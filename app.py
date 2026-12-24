@@ -117,8 +117,29 @@ def static_version() -> str:
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
-                 "portrait-player.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
+                 "portrait-player.js", "portrait-motion.js", "portrait-gestures.js", "personal-studio.js", "personal-motion.js", "runway.js", "runway-moves.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
                  "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
+                 "portrait-AvatarSDK-LICENSE.txt", "portrait-Eva-LICENSE.txt", "portrait-Quest-LICENSE.txt",
+                 # Studio motion assets
+                 "models/mp03.glb",
+                 "portrait-18.webp",
+                 "models/mp05.glb",
+                 "portrait-19.webp",
+                 "models/mp08.glb",
+                 "portrait-22.webp",
+                 "models/mp09.glb",
+                 "portrait-23.webp",
+                 "models/yaryna.glb",
+                 "portrait-24.webp",
+                 "models/maksym.glb",
+                 *(f"faces-{i}.webp" for i in model_studio.ACTIVE_MODELS),
+                 *(f"closet-{i}.webp" for i in (15, 16, 17, 25)),
+                 "portrait-25.webp",
+                 "portrait-26.webp", "portrait-27.webp", "models/zlata.glb", "models/taras.glb",
+                 "portrait-emotions.js", "models/marta-closet.glb", "models/denys-closet.glb",
+                 "models/marta-hair.glb", "models/denys-hair.glb",
+                 "models/solomiia-closet.glb", "models/maksym-closet.glb",
+                 "models/solomiia-hair.glb", "models/maksym-hair.glb",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
@@ -1117,6 +1138,8 @@ STARTER_ITEMS = [
 STARTER_LOOKS = {
     "iris": {**DEFAULT_AVATAR, "body": "female", "hair_style": "bun",
              "hair_color": "#1a1a1a", "eye_color": "#4a6741", "top": "shirt"},
+    "sky": {**DEFAULT_AVATAR, "top_color": "#3b6fd4", "bottom_color": "#2e4a7a",
+            "eye_color": "#3f6d8e", "top": "shirt"},
     "ocean": {**DEFAULT_AVATAR, "top_color": "#3b6fd4",
               "eye_color": "#3f6d8e", "bottom_color": "#2e4a7a"},
     "coral": {**DEFAULT_AVATAR, "body": "female", "hair_style": "short",
@@ -1131,16 +1154,17 @@ STARTER_LOOKS = {
 # Old invitation URLs and older clients can still send one of the outfit keys.
 STARTER_MODELS = {
     "iris": (model_studio.MARTA, "Marta"),
-    "coral": (model_studio.SOLOMIIA, "Solomiia"),
     "onyx": (model_studio.DENYS, "Denys"),
+    "coral": (model_studio.SOLOMIIA, "Solomiia"),
+    "sky": (model_studio.MAKSYM, "Maksym"),
 }
-_STARTER_UK = {"Marta": "Марта", "Solomiia": "Соломія", "Denys": "Денис"}
+_STARTER_UK = {"Marta": "Марта", "Solomiia": "Соломія", "Denys": "Денис", "Maksym": "Максим"}
 
 
 def starter_selection(value: str) -> tuple[int | None, str | None]:
     """Accept old links and keep their original outfit without duplicate tiles."""
     for outfit, (number, _) in STARTER_MODELS.items():
-        if value == f"model-{number}":
+        if value in (outfit, f"model-{number}"):
             return number, outfit
     for outfit, old in (("iris", 8), ("coral", 9), ("onyx", 10), ("ocean", 14)):
         if value in (outfit, f"model-{old}"):
@@ -12109,10 +12133,18 @@ class SocialHandler(BaseHTTPRequestHandler):
             fragment = "?room=" + room + fragment
         if tab == "world" and self.query.get("pet", [""])[0] == "miso":
             fragment = "?pet=miso#world-room"
-        if tab == "studio" and re.fullmatch(r"[1-9][0-9]?", look):
-            number = model_studio.RETIRED_MODELS.get(int(look), int(look))
-            if number in model_studio.ACTIVE_MODELS:
-                fragment = f"?look={number}" + fragment
+        if tab == "studio":
+            options = {}
+            if re.fullmatch(r"[1-9][0-9]?", look):
+                number = model_studio.RETIRED_MODELS.get(int(look), int(look))
+                if number in model_studio.ACTIVE_MODELS:
+                    options["look"] = number
+            move = self.query.get("move", [""])[0]
+            if move in ("Living", "Step", "Still", "Nod", "Glance", "Smile", "HipHop", "Salsa",
+                        "Waving", "Waving-Gesture", "Idle", "Walking-InPlace", "Peace", "ThumbsUp", "Salute", "Clapping", "Talking", "Samba"):
+                options["move"] = move
+            if options:
+                fragment = "?" + urlencode(options) + fragment
         destination = "/profile/" + quote(user["username"]) + fragment
         if self.headers.get("X-Orysa-Resolve") == "profile":
             # A fetch following a redirect cannot recover a #wardrobe fragment.
@@ -30497,6 +30529,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         title, text = article
         sources = (
             '<p><a href="/static/portrait-AvatarSDK-LICENSE.txt">Avatar SDK · BSD 3-Clause</a></p>'
+            '<p><a href="/static/portrait-Eva-LICENSE.txt">MetaPerson Three.js · BSD 3-Clause</a></p>'
+            '<p><a href="/static/portrait-Quest-LICENSE.txt">MetaPerson Quest / ARPI · BSD 3-Clause</a></p>'
             '<p><a href="/static/scans-LICENSE.txt">HSRD-100 · Digital Reality Lab · CC BY 4.0</a></p>'
             if slug == "3d-studio" else ""
         )

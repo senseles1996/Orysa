@@ -61,6 +61,8 @@ def check(port):
         box = choice.bounding_box()
         page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         expect(page.locator('input[name="starter_look"]:checked')).to_have_value("model-17")
+        page.locator('.starter-looks label:has(input[value="model-25"])').tap()
+        expect(page.locator('input[name="starter_look"]:checked')).to_have_value("model-25")
         assert not errors, errors
         browser.close()
 

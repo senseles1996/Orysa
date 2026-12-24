@@ -499,5 +499,15 @@ export function motionFor(model,readClip) {
   }
   pose.seat=seat;
   pose.canPerform=canPerform;
+  // Per-rig capabilities. A valid GLB can be a static mesh with one joint.
+  // A custom idle is still usable even when the anatomical rig is absent.
+  pose.motions=[2];
+  if(duration||valid)pose.motions.push(0);
+  if(valid) {
+    pose.motions.push(3,4,5,6);
+    if(legs.every(Boolean))pose.motions.push(1);
+    if(map.Jaw&&map.Lip_L&&map.Lip_R)pose.motions.push(7);
+    if(canPerform)pose.motions.push(8,9,10,11,12,13,14);
+  }
   return pose;
 }

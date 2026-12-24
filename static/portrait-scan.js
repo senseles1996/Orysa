@@ -75,7 +75,7 @@ async function atlas(url,signal) {
   if(!res.ok)throw Error('atlas');
   const data=await res.json();
   signal?.throwIfAborted();
-  if(!Array.isArray(data.refs)||data.refs.length<17||data.refs.some(r=>r?.length!==468)||
+  if(!Array.isArray(data.refs)||data.refs.length<27||data.refs.some(r=>r?.length!==468)||
      !Array.isArray(data.triangles)||!data.triangles.length)throw Error('atlas');
   layout={url,data};
   return data;
@@ -341,7 +341,7 @@ function project(frame,points,num,{refs,triangles},sides=[]) {
   // The 468-point topology has no pupil vertex. Only direct camera
   // measurements provide the ten additional iris points. Keep retargeting
   // on the original topology, and never use an outlying gaze as a UV pivot.
-  if([8,10,13,14,15,16,17].includes(num)&&points.length>=478){
+  if([8,10,13,14,15,16,17,18,19,22,23,24,25,26,27].includes(num)&&points.length>=478){
     for(let eye=0;eye<2;eye++){
       const i=468+5*eye;
       const rim=points.slice(i+1,i+5);

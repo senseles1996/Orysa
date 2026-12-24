@@ -61,7 +61,7 @@ def check(port, db_path):
             page.screenshot(path=str(Path(os.environ["WARDROBE_SNAPSHOTS"]) / (name+".png")))
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=['--use-angle=swiftshader','--enable-unsafe-swiftshader'])
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM") or which("chromium"), args=['--use-angle=swiftshader','--enable-unsafe-swiftshader'])
         guest = browser.new_page(service_workers="block")
         guest.goto(url + path + "#wardrobe", wait_until="domcontentloaded")
         expect(guest.locator("[data-collection], .loft-closet, .profile-wardrobe")).to_have_count(0)
@@ -90,9 +90,11 @@ def check(port, db_path):
             expect(photo).to_have_count(0)
 
         def expect_chooser(live=False):
-            expect(models).to_have_count(3, timeout=15000)
-            expect(models).to_have_text(["Марта","Соломія","Денис"])
-            for index, number in enumerate((15,16,17)):
+            expect(models).to_have_count(11, timeout=15000)
+            expect(models).to_have_text([
+                "Марта", "Денис", "Соломія", "Максим", "Остап", "Роман",
+                "Єва", "Емілія", "Ярина", "Злата", "Тарас"])
+            for index, number in enumerate((15,17,16,25,18,19,22,23,24,26,27)):
                 expect(models.nth(index)).to_have_attribute("data-model", str(number))
             if live:
                 expect(dialog.locator(".wc-studio-host .pm-figure.live canvas")).to_be_visible()
@@ -401,13 +403,18 @@ def check(port, db_path):
 
         # A local synthetic rig takes precedence only in this device's shelf.
         page.evaluate("async () => {" + AVATAR_JS + """
-            const api = await import('/static/personal-store.js?v=3');
+            const api = await import('/static/personal-store.js?v=7');
             const owner = document.querySelector('#world-room').dataset.scan;
             const [id] = await api.addAvatars(owner, [{name:'Local',buffer:avatar('Local')}]);
             await api.setActive(owner, {id,frame:0,angle:0,scene:0,light:1,motion:0});
         }""")
-        page.goto(url + "/me?tab=wardrobe")
-        expect(dialog.locator('.wc-rack[data-mode="personal"]')).to_have_count(1, timeout=15000)
+        page.goto(url + "/me")
+        page.wait_for_function("""async () => {
+            const api=await import('/static/personal-account.js?v=3');
+            return !!(await api.listAvatars(document.querySelector('#world-room').dataset.scan)).active;
+        }""")
+        page.locator(".loft-wardrobe").click()
+        expect(dialog.locator('.wc-rack[data-mode="personal"]')).to_have_count(1, timeout=30000)
         expect(dialog.locator(".pc-people button")).to_have_text("Local")
         expect(models).to_have_count(0)
         expect_profile()

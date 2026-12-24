@@ -10,11 +10,13 @@ COATS = (
 
 # Never reuse an ID. Remap in memory only so an archived selection, its
 # controls, garment entitlements and revision survive a catalogue change.
-MARTA, SOLOMIIA, DENYS = ACTIVE_MODELS = (15, 16, 17)
+MARTA, SOLOMIIA, DENYS, OSTAP, ROMAN, EVA, EMILIA, YARYNA, MAKSYM, ZLATA, TARAS = ACTIVE_MODELS = (
+    15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27,
+)
 RETIRED_MODELS = {
     **dict.fromkeys((1, 5, 7, 8, 11, 12), MARTA),
     **dict.fromkeys((9, 13), SOLOMIIA),
-    **dict.fromkeys((2, 3, 4, 6, 10, 14), DENYS),
+    **dict.fromkeys((2, 3, 4, 6, 10, 14, 20, 21), DENYS),
 }
 # Previously open clients may still submit a draft from the previous roster.
 # Keep old vest/base flags as bounded data. The new rigs wear their own outfits.
@@ -24,7 +26,7 @@ FITTED_MODELS = (*ACTIVE_MODELS, 8, 10, 13, 14)
 # Explicit integer ranges prevent URLs, face images and arbitrary user strings
 # from entering public profile markup. Dyes and scenes are local assets.
 RANGES = {
-    "model": (1, max(ACTIVE_MODELS)), "light": (0, 2), "motion": (0, 11),
+    "model": (1, max(ACTIVE_MODELS)), "light": (0, 2), "motion": (0, 19),
     "scene": (0, 2), "frame": (0, 2), "angle": (-180, 180),
     "body": (-10, 10), "jaw": (-10, 10), "face": (-10, 10),
     "tone": (0, 6), "hair": (0, 4), "active": (0, 1),
@@ -49,6 +51,16 @@ def initial(cfg):
 def is_model(value):
     if not isinstance(value, dict) or value.get("model") not in ACTIVE_MODELS + PREVIOUS_MODELS:
         return False
+    if value.get("motion") in (12, 13, 14, 15, 16, 17, 18, 19) and value["model"] not in ACTIVE_MODELS:
+        return False
+    # Optional keys preserve compatibility with profiles saved before modular outfits.
+    choices = {"emotion": 20}
+    if value["model"] in (MARTA, DENYS, SOLOMIIA, MAKSYM):
+        choices.update(hairStyle=3, topStyle=2, bottomStyle=3, shoeStyle=2)
+    if any(type(value[k]) is not int or not 0 <= value[k] <= choices[k]
+           for k in choices.keys() & value.keys()):
+        return False
+    value = {k:v for k,v in value.items() if k not in choices}
     # Only bounded, editable parameters may appear in profile markup.
     # Never accept a photo, personal texture or landmark array.
     for name, maximum in (("upper",3), ("lower",3), ("vest",2), ("base",1)):

@@ -1643,11 +1643,11 @@ async function drainPosterQueue() {
   posterBusy = false;
 }
 // Share the same cast between profile cards, the studio and the wardrobe.
-const studioRoster = [15,16,17];
+const studioRoster = [15,17,16,25,18,19,22,23,24,26,27];
 const studioNames = document.documentElement.lang === 'uk'
-  ? {15:'Марта',16:'Соломія',17:'Денис'}
-  : {15:'Marta',16:'Solomiia',17:'Denys'};
-const retiredStudioModels = {1:15,2:17,3:17,4:17,5:15,6:17,7:15,8:15,9:16,10:17,11:15,12:15,13:16,14:17};
+  ? {15:'Марта',16:'Соломія',17:'Денис',18:'Остап',19:'Роман',22:'Єва',23:'Емілія',24:'Ярина',25:'Максим',26:'Злата',27:'Тарас'}
+  : {15:'Marta',16:'Solomiia',17:'Denys',18:'Ostap',19:'Roman',22:'Eva',23:'Emilia',24:'Yaryna',25:'Maksym',26:'Zlata',27:'Taras'};
+const retiredStudioModels = {1:15,2:17,3:17,4:17,5:15,6:17,7:15,8:15,9:16,10:17,11:15,12:15,13:16,14:17,20:17,21:17};
 const studioModelId = id => retiredStudioModels[id] ?? id;
 // SS27 numbers identify purchasable outfits, not the people showing them.
 const studioRunwayCast = Object.freeze({2:15,3:17,4:16,6:17});

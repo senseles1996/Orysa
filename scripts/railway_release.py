@@ -31,8 +31,29 @@ urlopen = build_opener(NoRedirect()).open
 
 
 CLIENT_FILES = (
-    "portrait-player.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
-    "portrait-AvatarSDK-LICENSE.txt", "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
+    "portrait-player.js", "portrait-motion.js", "portrait-gestures.js", "personal-studio.js", "personal-motion.js", "runway.js", "runway-moves.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
+    "portrait-AvatarSDK-LICENSE.txt", "portrait-Eva-LICENSE.txt", "portrait-Quest-LICENSE.txt",
+    "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
+    # Studio motion assets
+    "models/mp03.glb",
+    "portrait-18.webp",
+    "models/mp05.glb",
+    "portrait-19.webp",
+    "models/mp08.glb",
+    "portrait-22.webp",
+    "models/mp09.glb",
+    "portrait-23.webp",
+    "models/yaryna.glb",
+    "portrait-24.webp",
+    "models/maksym.glb",
+    *(f"faces-{i}.webp" for i in (15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27)),
+    *(f"closet-{i}.webp" for i in (15, 16, 17, 25)),
+    "portrait-25.webp",
+    "portrait-26.webp", "portrait-27.webp", "models/zlata.glb", "models/taras.glb",
+    "portrait-emotions.js", "models/marta-closet.glb", "models/denys-closet.glb",
+    "models/marta-hair.glb", "models/denys-hair.glb",
+    "models/solomiia-closet.glb", "models/maksym-closet.glb",
+    "models/solomiia-hair.glb", "models/maksym-hair.glb",
     "revision.txt", "styles.css", "app.js", "studio-export.js", "calls.js", "group-calls.js",
     "passkeys.js", "photo3d.js", "avatar3d.js", "showroom.js",
     "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "pearl-match.js", "pearl-match.css",
@@ -61,6 +82,14 @@ def client_bytes(path):
     source = Path("assets-b64") / (path + ".b64")
     if source.is_file():
         return base64.b64decode(source.read_bytes())
+    chunks = sorted(source.parent.glob(source.name + ".part[0-9][0-9][0-9]"))
+    if chunks:
+        # Docker joins the parts before decoding. Never accept a missing
+        # middle chunk or compare a stale local GLB from a previous build.
+        for n, part in enumerate(chunks, 1):
+            if part.name != f"{source.name}.part{n:03d}":
+                raise ValueError("Missing release asset part: " + path)
+        return base64.b64decode(b"".join(part.read_bytes() for part in chunks))
     return Path(path).read_bytes()
 
 

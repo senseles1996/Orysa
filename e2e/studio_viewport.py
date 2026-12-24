@@ -69,12 +69,14 @@ def check(port):
             touch.press('ArrowRight')
             for name in tabs:
                 tab(name)
-                if name in ('cast','style'):
+                if name=='cast':
                     selected=studio.locator(f'[data-key=model][data-value="{number}"]')
                     expect(selected).to_have_attribute('aria-pressed','true')
                     selected.click()
                     expect(studio.locator('.pm-figure')).not_to_have_attribute('aria-busy','true')
                 if name=='style':
+                    if number in (15,16,17,25):
+                        studio.locator('[data-rack=hairStyle]').click()
                     hair=studio.locator('[data-hair-row]')
                     expect(hair).to_be_visible()
                     expect(studio.locator('[data-key=base],[data-key=vest]')).to_have_count(0)

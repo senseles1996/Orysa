@@ -93,7 +93,7 @@
   }
   // Only the server-rendered owner gets a local collection. Never populate a
   // guest draft, the public roster or a profile save payload from local bytes.
-  let collection=null;
+  let collection=null, pendingCollection=null;
   const localStore=()=>import('./personal-account.js?v=3');
   // Server inventory shared by the owner profile and its studio.
   let wardrobeItems=[];
@@ -197,18 +197,30 @@
     draft.upper=0;
     draft.lower=0;
   }
-  const clips={0:'Idle',1:'Walking-InPlace',2:'Still',3:'Nod',4:'Glance',7:'Smile',10:'Waving',11:'Waving-Gesture'};
+  const clips={0:'Living',1:'Step',2:'Still',3:'Nod',4:'Glance',7:'Smile',8:'HipHop',9:'Salsa',
+    10:'Waving',11:'Waving-Gesture',12:'Idle',13:'Walking-InPlace',
+    14:'Peace',15:'ThumbsUp',16:'Salute',17:'Clapping',18:'Talking',19:'Samba'};
+  const fullBody=mode=>mode===0||mode===1||mode>=8;
   const requested=Object.keys(clips).find(id=>clips[id]===params.get('move'));
-  if(editor && requested && studioRoster.includes(look)){
+  if(editor && requested && !privateMode && studioRoster.includes(draft.model)){
     draft.motion=Number(requested);
+    if(fullBody(draft.motion))draft.frame=0;
     tab='motion';
   }
+  const wardrobeModels=[15,17,16,25];
+  const modular=()=>wardrobeModels.includes(draft.model);
+  const layered=cfg=>cfg.model===16?cfg.topStyle===1:[15,22,23,26].includes(cfg.model)&&!cfg.topStyle;
+  const parts=['hairStyle','topStyle','bottomStyle','shoeStyle'];
   function normalizeDraft() {
     if(!studioRoster.includes(draft.model))return;
+    draft.emotion??=0;
+    for(const key of parts){
+      if(modular())draft[key]??=0;
+      else delete draft[key];
+    }
     draft.upper??=0;
     draft.lower??=0;
     // Archived vest/base selections stay in saved data without fitting this rig.
-    if(draft.motion===8||draft.motion===9)draft.motion=0;
     if(draft.motion===6)draft.motion=10;
   }
   if(!privateMode)normalizeDraft();
@@ -219,11 +231,10 @@
       tab='style';
     }
   }
-  // Only Marta has a separate jacket and shirt. On the others, choosing
-  // a dye replaces the shirt override and vice versa.
+  // Jacket and shirt on the layered tops have separate colour controls.
   function dye(config,tone) {
     config.tone=tone;
-    if(config.model!==15)config.upper=0;
+    if(!layered(config))config.upper=0;
   }
   const palette=['','#201f25','#545663','#b7a7ce','#e9e0d6','#7c2540','#187671'];
   const hair=['','#292324','#9c5031','#d4b07a','#613248'];
@@ -236,7 +247,7 @@
   const lights=t(['День','Захід','Неон'],['Day','Sunset','Neon']);
   const places=t(['Лофт','Зала','Місто'],['Loft','Hall','City']);
   const motions=t(['Живий образ','Крок','Без руху'],['Living portrait','Step','Still']);
-  const names={cast:t('Образ','Look'),shape:t('Риси','Shape'),style:t('Стиль','Style'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
+  const names={cast:t('Образ','Look'),shape:t('Риси','Face'),style:t('Гардероб','Wardrobe'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
   const icon=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const wrap=document.createElement('div');
   wrap.className='pm-set';
@@ -340,7 +351,7 @@
   const inFitting=()=>!!wrap.closest('.wc-studio-host');
   const inRoom=()=>inline && document.body.classList.contains('in-loft') && !inFitting();
   let greeting=null;
-  let manualPlay=false,posterOnly=false;
+  let manualPlay=false,posterOnly=false,showJoints=false;
   function setPosterOnly(value) {
     if(posterOnly===value)return;
     posterOnly=value;
@@ -585,6 +596,7 @@
     animate();
   }
   async function load() {
+    if(showJoints)setJoints(false);
     manualPlay=false;
     const token=++epoch, model=draft.model;
     fitting?.abort();
@@ -656,7 +668,7 @@
         if(token!==epoch)return;
       }
       viewer ||= module.viewer(assetV,{preview:inline,wide:true});
-      await viewer.select(fig,model-1);
+      await viewer.select(fig,model-1,editor?undefined:draft);
       if (token!==epoch) return;
       setFace(source,source?.num===model?source:pending);
       pending=null;
@@ -706,11 +718,17 @@
       b.setAttribute('aria-pressed',String(!custom&&draft[key]===+b.dataset.value));
     });
     if(privateMode) {
-      shelf?.sync(draft,loaded,index=>viewer?.canDress?.(index),loaded&&viewer?.canPerform?.());
+      const fallback=shelf?.sync(draft,loaded,index=>viewer?.canDress?.(index),loaded&&viewer?.canPerform?.(),loaded&&viewer?.motions?.());
+      if(Number.isInteger(fallback)&&draft.motion!==fallback){draft.motion=fallback;compose();syncButtons();return;}
       editor.querySelector('.pm-camera').hidden=!draft.id;
       editor.querySelector('.pm-expand').hidden=!draft.id;
       return;
     }
+    editor.querySelectorAll('[data-set]').forEach(b=>{
+      const on=['topStyle','bottomStyle','shoeStyle'].every(k=>draft[k]===Number(b.dataset.set))&&
+        !draft.tone&&!draft.lower&&!draft.upper;
+      b.setAttribute('aria-pressed',String(on));
+    });
     editor.querySelectorAll('[data-tab]').forEach(b=>{
       const selected=tab===b.dataset.tab;
       b.setAttribute('aria-selected',String(selected));
@@ -749,6 +767,8 @@
     if(reset)reset.disabled=!!capture;
     const download=editor.querySelector('.pm-glb');
     if(download)download.disabled=!loaded||busy;
+    const marker=editor.querySelector('.pm-joints');
+    if(marker)marker.disabled=!loaded||busy||!!capture;
   }
   if (inline) {
     let started=false;
@@ -1019,7 +1039,7 @@
       // styled editor draft must survive switching tabs.
       const current=privateMode?previous.draft:draft;
       const follow=current.model===saved.model && current.tone===saved.tone &&
-        (current.model===15 || (current.upper??0)===(saved.upper??0));
+        (layered(current) || (current.upper??0)===(saved.upper??0));
       dye(saved,tone);
       if(!follow)return;
       dye(current,tone);
@@ -1034,31 +1054,165 @@
   const buttons=(key,labels,colors)=>`<div class="pm-choices">${labels.map((label,i)=>
     `<button type="button" data-key="${key}" data-value="${i}" title="${label}" aria-label="${label}">${colors?`<i data-color="${colors[i]}"></i>`:label}</button>`).join('')}</div>`;
   const slider=(key,label)=>`<label class="pm-range">${label}<input type="range" min="-10" max="10" data-range="${key}" value="${draft[key]}"><output>${draft[key]}</output></label>`;
+  function setJoints(enabled){
+    showJoints=enabled;
+    viewer?.joints?.(enabled);
+    options.querySelector('.pm-joints')?.setAttribute('aria-pressed',String(enabled));
+  }
+  let category='topStyle',shapePage='emotions',facePage=0,dyeLayer='tone';
+  let movementPage=motionPageFor(draft.motion);
+  const dressFields=['topStyle','bottomStyle','shoeStyle','hairStyle','tone','upper','lower','hair'];
+  const sessionLooks=new Map();
+  const readStyle=look=>Object.fromEntries(dressFields.map(k=>[k,look[k]??0]));
+  function motionPageFor(id){
+    if([8,9,19].includes(id))return 'dance';
+    if(id===5)return 'own';
+    return [3,7,10,11,14,15,16,17,18].includes(id)?'gestures':'calm';
+  }
+  function strip(key,choices,selected,label){
+    return `<div class="pm-strip" role="group" aria-label="${label}">${choices.map(([value,name])=>
+      `<button type="button" data-${key}="${value}" aria-pressed="${selected===value}">${name}</button>`).join('')}</div>`;
+  }
+  const colorLine=(key,label,labels,colors)=>`<div class="pm-tints"><span>${label}</span>${buttons(key,labels,colors)}</div>`;
+  function imageTile(key,id,label,row,cols=4,rows=5){
+    const x=id%cols*100/(cols-1),y=row*100/(rows-1);
+    return `<button type="button" ${key==='set'?`data-set="${id}"`:`data-key="${key}" data-value="${id}"`} class="pm-tile" title="${label}" aria-label="${label}"><i aria-hidden="true" data-x="${x}" data-y="${y}"></i><span>${label}</span></button>`;
+  }
+  function paintTiles(){
+    const faces=tab==='shape';
+    const path=versioned('/static/'+(faces?'faces':'closet')+'-'+draft.model+'.webp');
+    for(const item of options.querySelectorAll('.pm-tile i')){
+      item.style.backgroundImage='url("'+path+'")';
+      item.style.backgroundPosition=item.dataset.x+'% '+item.dataset.y+'%';
+      item.style.backgroundSize=faces?'700% 300%':'400% 500%';
+    }
+    for(const i of options.querySelectorAll('[data-color]'))i.style.backgroundColor=i.dataset.color;
+  }
+  function localOutfit(write){
+    if(!ownerKey||!modular())return null;
+    // Only catalogue indices and tints, scoped to this account and actor.
+    const key='orysa.outfit.1.'+ownerKey+'.'+draft.model;
+    try{
+      if(write===null){localStorage.removeItem(key);return null;}
+      if(write)localStorage.setItem(key,JSON.stringify(readStyle(write)));
+      const data=JSON.parse(localStorage.getItem(key));
+      if(!data||!dressFields.every(k=>Number.isInteger(data[k])&&data[k]>=0&&
+        data[k]<=({tone:6,hair:4,upper:3,lower:3,hairStyle:3,bottomStyle:3}[k]??2)))return null;
+      return readStyle(data);
+    }catch{
+      if(write!==undefined)state.textContent=t('Сховище недоступне','Storage unavailable');
+      return null;
+    }
+  }
+  const garmentLink=()=>`<a class="pm-garments" href="${editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe'}">${t('Мої речі','My items')}</a>`;
+  const downloadLink=()=>`<button class="pm-glb" type="button" title="${t('Оригінал без ваших змін','Original without your edits')}">${t('Оригінал GLB','Original GLB')}</button>`;
+  function wardrobe(){
+    const female=draft.model===15||draft.model===16;
+    const swapped=draft.model===16||draft.model===25;
+    const fit=labels=>swapped?[labels[1],labels[0],labels[2]]:labels;
+    const cuts={
+      15:t(['Хвилі','Хвіст','Дві коси','Чубчик'],['Waves','Ponytail','Twin braids','Side fringe']),
+      16:t(['Пучок','Хвилі','Дві коси','Хвіст'],['Bun','Waves','Twin braids','Ponytail']),
+      17:t(['Кучері','Назад','Брейди','Чубчик'],['Curls','Swept back','Cornrows','Side fringe']),
+      25:t(['Коротка','Кучері','Пробір','Чубчик'],['Short crop','Short curls','Side part','Side fringe'])
+    };
+    const looks={
+      set:fit(t(['Місто','Щодня','Вихідні'],['City','Everyday','Weekend'])),
+      topStyle:fit(female?t(['Куртка','Худі','Светр'],['Jacket','Hoodie','Knit']):
+        t(['Куртка','Лонгслів','Футболка'],['Jacket','Long sleeve','T-shirt'])),
+      bottomStyle:fit(female?t(['Скінні','Кльош','Завужені'],['Skinny','Flared','Tapered']):
+        t(['Карго','Джинси','Чиноси'],['Cargo','Jeans','Chinos'])).concat(t('Денім','Light denim')),
+      shoeStyle:female?t(['Білі','Спорт','Чорні'],['White','Sport','Black']):t(['Спорт','Чорні','Замша'],['Sport','Black','Suede']),
+      hairStyle:cuts[draft.model]
+    };
+    const shades=t(['Оригінал','Графіт','Індиго','Олива'],['Original','Graphite','Indigo','Olive']);
+    const basic=['','#42414a','#364879','#706e43'];
+    const shade=(key,title)=>colorLine(key,title,shades,basic);
+    const hairColor=colorLine('hair',t('Волосся','Hair'),hairLabels,hair);
+    const mainColor=colorLine('tone',t('Колір','Colour'),tones,palette);
+    const links=`<div class="pm-links">${downloadLink()}${garmentLink()}</div>`;
+    if(posterOnly)return links;
+    if(!modular())return `<div class="pm-fixed-look"><span>${t('Готовий комплект · можна змінювати кольори','Fixed outfit · editable colours')}</span>
+      <button type="button" data-switch-cast>${t('Змінити модель','Switch model')}</button></div>`+
+      mainColor+shade('upper',t('Верх','Top'))+shade('lower',t('Низ','Bottom'))+`<div data-hair-row>${hairColor}</div>`+links;
+    const stripBar=strip('rack',[
+      ['set',t('Образи','Looks')],['topStyle',t('Верх','Tops')],['bottomStyle',t('Низ','Bottoms')],
+      ['shoeStyle',t('Взуття','Shoes')],['hairStyle',t('Зачіски','Hair')]
+    ],category,t('Розділ гардероба','Wardrobe category'));
+    const row=['topStyle','bottomStyle','shoeStyle','hairStyle','set'].indexOf(category);
+    const cards=looks[category].map((name,i)=>imageTile(category,i,name,row)).join('');
+    let tools='';
+    if(category==='topStyle'){
+      const inner=layered(draft)&&dyeLayer==='upper';
+      const label=layered(draft)?`<button type="button" class="pm-layer" data-layer="${inner?'tone':'upper'}" title="${t('Перемкнути шар','Switch layer')}">${inner?t('Під низ','Shirt'):t('Куртка','Jacket')} ${icon('M5 8h14l-3-3M19 16H5l3 3')}</button>`:t('Колір','Colour');
+      tools=inner?shade('upper',label):colorLine('tone',label,tones,palette);
+    }else if(category==='hairStyle')tools=hairColor;
+    else if(category==='bottomStyle')tools=shade('lower',t('Колір','Colour'));
+    else if(category==='shoeStyle')tools='';
+    else{
+      const favorite=localOutfit();
+      tools=ownerKey?`<div class="pm-stash">
+        <button type="button" data-outfit="store" title="${t('На цьому пристрої','On this device')}">${icon('M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z')}${favorite?t('Оновити','Update'):t('Запам’ятати образ','Keep this look')}</button>
+        ${favorite?`<button type="button" data-outfit="use">${t('Мій образ','My look')}</button>
+        <button type="button" data-outfit="clear" aria-label="${t('Забути образ на цьому пристрої','Forget local outfit')}">${icon('M4 7h16M10 3h4m-8 4 1 14h10l1-14m-8 4v6m4-6v6')}</button>`:garmentLink()}</div>`:links;
+    }
+    return stripBar+`<div class="pm-tiles" data-section="${category}" ${category==='hairStyle'?'data-hair-row':''}>${cards}</div>`+tools;
+  }
+  function applySet(look){
+    Object.assign(draft,look,{frame:0});
+    dyeLayer='tone';
+    compose();syncButtons();
+  }
+  function faceControls(){
+    const head=strip('subface',[['emotions',t('Емоції · 20','Expressions · 20')],['features',t('Риси й тіло','Face & body')]],shapePage,t('Обличчя','Face'));
+    return head+(shapePage==='features'?slider('face',t('Обличчя','Face'))+slider('jaw',t('Щелепа','Jaw'))+
+      slider('body',t('Статура','Build')):emotions());
+  }
+  function emotions(){
+    const names=t(['Авто','Усмішка','Сміх','Подив','Тривога','Гнів','Сумнів','Підморгнути','Увага','Огида','Усмішка набік',
+        'Захват','Сум','Страх','Цікавість','Гордість','Сором','Полегшення','Задума','Втома','Ніжність'],
+      ['Auto','Smile','Laughter','Surprise','Worry','Anger','Doubt','Wink','Focus','Disgust','Smirk',
+        'Delight','Sadness','Fear','Curiosity','Pride','Shyness','Relief','Pensive','Fatigue','Tenderness']);
+    const first=1+4*facePage;
+    const cards=names.slice(first,first+4).map((name,i)=>imageTile('emotion',first+i,name,Math.floor((first+i)/7),7,3));
+    const dots=Array.from({length:5},(_,i)=>`<button type="button" data-faces="${i}" aria-label="${t('Сторінка','Page')} ${i+1}" aria-pressed="${facePage===i}"><i></i></button>`).join('');
+    return `<div class="pm-tiles" data-section="emotions">${cards.join('')}</div>
+      <div class="pm-pages">
+        <button type="button" data-key="emotion" data-value="0">${names[0]}</button>
+        <button type="button" data-faces="${(facePage+4)%5}" aria-label="${t('Попередні емоції','Previous expressions')}">${icon('M15 5 8 12l7 7')}</button>
+        <div class="pm-dots">${dots}</div>
+        <button type="button" data-faces="${(facePage+1)%5}" aria-label="${t('Наступні емоції','Next expressions')}">${icon('M9 5l7 7-7 7')}</button>
+        <output aria-live="polite">${first}–${first+3}</output>
+      </div>`;
+  }
+  let swipe;
+  options.addEventListener('touchstart',e=>{
+    swipe=e.target.closest('[data-section=emotions]')&&e.touches.length===1?e.touches[0]:null;
+  },{passive:true});
+  options.addEventListener('touchend',e=>{
+    if(!swipe)return;
+    const dx=e.changedTouches[0].clientX-swipe.clientX,dy=e.changedTouches[0].clientY-swipe.clientY;
+    swipe=null;
+    if(Math.abs(dx)>44&&Math.abs(dx)>1.6*Math.abs(dy)){
+      facePage=(facePage+(dx<0?1:4))%5;build();
+    }
+  },{passive:true});
   function build() {
+    if(showJoints&&tab!=='motion')setJoints(false);
     editor.dataset.tool=tab;
     options.setAttribute('aria-labelledby','pm-tab-'+tab);
     if(tab==='cast') {
       options.innerHTML=`<div class="pm-roster">${roster.map(i=>
         `<button data-key="model" data-value="${i}"><span><img src="${versioned('/static/portrait-'+i+'.webp')}" alt="" loading="eager"></span>${models[i]}</button>`).join('')}</div>
         <p>${posterOnly?t('Статичний перегляд. Для руху й налаштування зовнішності потрібен WebGL 2.','Still preview. Motion and appearance controls require WebGL 2.'):
-          t('Поверніть модель пальцем. Подвійний дотик повертає її в центр.','Drag to rotate. Double tap to face forward.')}</p>`;
+          t('Поверніть модель пальцем. Подвійний дотик повертає її в центр.','Drag to rotate. Double tap to face forward.')}</p>
+        <div class="pm-links">${downloadLink()}${garmentLink()}</div>`;
     } else if(tab==='shape') {
-      options.innerHTML=slider('face',t('Обличчя','Face'))+slider('jaw',t('Щелепа','Jaw'))+slider('body',t('Статура','Build'));
+      options.innerHTML=faceControls();
+      paintTiles();
     } else if(tab==='style') {
-      const caption=t('Змінити персонажа','Change character');
-      const shades=t(['Оригінал','Графіт','Індиго','Олива'],['Original','Graphite','Indigo','Olive']);
-      options.innerHTML=`<div data-scan-layers>
-      <div class="pm-line">${t('Верх','Top')}${buttons('upper',shades)}</div>
-      <div class="pm-line">${t('Низ','Bottom')}${buttons('lower',shades)}</div>
-      </div>
-      <div class="pm-line pm-look-row">${t('Весь образ','Full look')}<div class="pm-outfits" role="group" aria-label="${caption}">
-      ${roster.map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="${versioned('/static/portrait-'+i+'.webp')}" alt=""></button>`).join('')}
-      </div></div>
-      <div class="pm-line">${t('Колір','Dye')}${buttons('tone',tones,palette)}</div>
-      <div class="pm-line" data-hair-row>${t('Волосся','Hair')}${buttons('hair',hairLabels,hair)}</div>
-      <div class="pm-links"><button class="pm-glb" type="button" title="${t('Оригінал без ваших змін','Original without your edits')}">${t('Оригінал GLB','Original GLB')}</button>
-      <a class="pm-garments" href="${editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe'}">${t('Мої речі','My items')}</a></div>`;
-      for (const i of options.querySelectorAll('[data-color]')) i.style.backgroundColor=i.dataset.color;
+      options.innerHTML=wardrobe();
+      paintTiles();
     } else if(tab==='motion') {
       motionControls();
     } else {
@@ -1073,19 +1227,37 @@
   function motionControls() {
     const names=motions.concat(t(['Кивок','Погляд'],['Nod','Glance']));
     if(draft.gesture)names.push(t('Мій жест','My gesture'));
-    options.innerHTML=`<div class="pm-moves">${buttons('motion',names)}</div>
-      <div class="pm-capture">
+    // IDs are shared by viewer, deep links and saved profile settings.
+    names[7]=t('Усмішка','Smile');
+    names[8]=t('Хіп-хоп','Hip-hop');
+    names[9]=t('Сальса','Salsa');
+    names[10]=t('Помах','Wave');
+    names[11]=t('Вітання','Greeting');
+    names[12]=t('Стійка','Idle');
+    names[13]=t('Хода','Walk');
+    names[14]=t('Знак миру','Peace');
+    names[15]=t('Клас','Thumbs up');
+    names[16]=t('Привіт','Say hi');
+    names[17]=t('Оплески','Clap');
+    names[18]=t('Розмова','Talking');
+    names[19]=t('Самба','Samba');
+    const groups={calm:[0,12,2,1,13,4],gestures:[3,7,10,11,14,15,16,17,18],dance:[8,9,19],own:draft.gesture?[5]:[]};
+    const chooser=strip('movegroup',[
+      ['calm',t('Спокій','Basics')],['gestures',t('Жести','Gestures')],
+      ['dance',t('Танці','Dance')],['own',t('Свій рух','Custom')]],movementPage,t('Види рухів','Motion type'));
+    const labelJoints=t('Маяки','Joints');
+    const joints=`<button type="button" class="pm-joints" aria-pressed="${showJoints}" aria-label="${labelJoints}"
+      title="${labelJoints}">${icon('M9 4a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 7v7M4 8l8 2 8-2M7 21l5-7 5 7M3 8h1m16 0h1M6 21h1m10 0h1')}</button>`;
+    const display=groups[movementPage].map(id=>
+      `<button type="button" data-key="motion" data-value="${id}">${names[id]}</button>`).join('');
+    options.innerHTML=`<div class="pm-motion-bar">${chooser}${joints}</div>
+      <div class="pm-sequences" data-group="${movementPage}">${display}</div>`;
+    if(movementPage!=='own')return;
+    options.insertAdjacentHTML('beforeend',`<div class="pm-capture">
         <input type="file" hidden accept="video/*">
         <button type="button" class="pm-import">${t('Рух із відео','Motion from video')}</button>
         <output aria-live="polite"></output>
-      </div>`;
-    const grid=options.querySelector('.pm-moves .pm-choices');
-    for(const [idx,name] of [[7,t('Усмішка','Smile')],
-      [10,t('Помах','Wave')],[11,t('Вітання','Greeting')]]) {
-      const button=document.createElement('button');
-      button.type='button';button.textContent=name;button.dataset.key='motion';button.dataset.value=idx;
-      grid.append(button);
-    }
+      </div>`);
     const start=options.querySelector('.pm-import'), input=options.querySelector('input');
     const note=options.querySelector('output');
     const label=start.textContent;
@@ -1094,8 +1266,7 @@
     const info=t('У профілі буде видно рух. Відео на сервер не передається.',
                  'The motion will appear on your profile. The video stays here.');
     start.title=hint;
-    note.textContent=draft.motion===5?info:draft.motion===0?
-      t('Моргання, усмішка, помах рукою та крок.','Blink, smile, wave and step.'):hint;
+    note.textContent=draft.motion===5?info:hint;
     start.onclick=()=>{
       if(capture) {stopCapture();return;}
       input.click();
@@ -1141,6 +1312,7 @@
     document.querySelector('dialog.pm-scanner[open]')?.close();
   }
   editor.addEventListener('studiohidden',()=>{
+    if(showJoints)setJoints(false);
     viewer?.suspend(true);
     cancelScan();
   });
@@ -1498,7 +1670,7 @@
 
   function downloadModel() {
     if(privateMode||!loaded)return;
-    const slug={15:'marta',16:'solomiia',17:'denys'}[draft.model];
+    const slug={15:'marta',16:'solomiia',17:'denys',18:'mp03',19:'mp05',22:'mp08',23:'mp09',24:'yaryna',25:'maksym',26:'zlata',27:'taras'}[draft.model];
     if(!slug)return;
     const link=document.createElement('a');
     link.href=versioned('/static/models/'+slug+'.glb');
@@ -1536,6 +1708,32 @@
       syncButtons();
       return;
     }
+    if(b.hasAttribute('data-switch-cast')){tab='cast';build();return;}
+    // Keep keyboard navigation on the selected item when a subpanel is replaced.
+    const rebuildAt=selector=>{
+      build();
+      if(!e.detail)options.querySelector(selector)?.focus({preventScroll:true});
+    };
+    if(b.dataset.movegroup){movementPage=b.dataset.movegroup;rebuildAt('[data-movegroup][aria-pressed=true]');return;}
+    if(b.dataset.subface){shapePage=b.dataset.subface;rebuildAt('[data-subface][aria-pressed=true]');return;}
+    if(b.hasAttribute('data-faces')){facePage=Number(b.dataset.faces);rebuildAt(".pm-dots [aria-pressed=true]");return;}
+    if(b.dataset.layer){dyeLayer=b.dataset.layer;rebuildAt("[data-layer]");return;}
+    if(b.dataset.rack){
+      category=b.dataset.rack;
+      draft.frame=category==='hairStyle'?2:category==='topStyle'?1:0;
+      compose();rebuildAt('[data-rack][aria-pressed=true]');return;
+    }
+    if(b.hasAttribute('data-set')){
+      const value=Number(b.dataset.set);
+      applySet({topStyle:value,bottomStyle:value,shoeStyle:value,upper:0,tone:0,lower:0});return;
+    }
+    if(b.dataset.outfit){
+      if(b.dataset.outfit==='store')localOutfit(draft);
+      else if(b.dataset.outfit==='clear')localOutfit(null);
+      else {const look=localOutfit();if(look)applySet(look);}
+      build();return;
+    }
+    if(b.classList.contains('pm-joints'))return setJoints(!showJoints);
     if(b.classList.contains('pm-glb'))return downloadModel();
     if(b.classList.contains('pm-scene-reset')) {
       draft.scene=saved.scene;
@@ -1546,6 +1744,8 @@
     if(b.dataset.tab){
       if(tab===b.dataset.tab)return;
       tab=b.dataset.tab;
+      if(tab==='motion')movementPage=motionPageFor(draft.motion);
+      if(tab==='shape')facePage=Math.max(0,Math.floor(((draft.emotion||0)-1)/4));
       if(!reduced.matches) {
         options.animate([{opacity:.22,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:240,easing:'ease-out'});
       }
@@ -1555,6 +1755,8 @@
     if(b.classList.contains('pm-reset')){
       const reload=!loaded || draft.model!==saved.model || (initialPatch && initialPatch.num!==saved.model);
       draft={...saved};normalizeDraft();paused=false;guestView=false;
+      sessionLooks.clear();dyeLayer='tone';movementPage=motionPageFor(draft.motion);
+      facePage=Math.max(0,Math.floor(((draft.emotion||0)-1)/4));
       setFace(initialPatch);remember=!!patch;state.textContent='';
       if(reload)load();else compose();
       build();return;
@@ -1563,29 +1765,36 @@
     if(!key) return;
     if(key==='motion'){
       paused=false;manualPlay=true;
-      if([0,1,10,11].includes(+b.dataset.value))draft.frame=0;
+      if(fullBody(+b.dataset.value))draft.frame=0;
     }
     if(key==='model' && draft.model===+b.dataset.value) {
       if(!loaded && !fig.hasAttribute('aria-busy'))load();
       return;
     }
+    if(key==='model'){
+      sessionLooks.set(draft.model,readStyle(draft));
+      Object.assign(draft,sessionLooks.get(Number(b.dataset.value))||readStyle({}));
+      dyeLayer='tone';
+    }
     if(key==='tone')dye(draft,+b.dataset.value);
     else {
       draft[key]=+b.dataset.value;
-      if(key==='upper'&&draft.model!==15)draft.tone=0;
+      if(key==='upper'&&!layered(draft))draft.tone=0;
+      if(key==='hairStyle'||key==='emotion')draft.frame=2;
+      if(key==='topStyle'){draft.frame=1;draft.tone=0;draft.upper=0;}
+      if(key==='bottomStyle'||key==='shoeStyle')draft.frame=0;
     }
     if (key==='model') {
       normalizeDraft();
       draft.angle=0;
       draft.frame=0;
       load();
+      if(tab==='style')build();
       centerChoice();
     }
     else compose();
-    if(key==='motion') {
-      motionControls();
-      options.querySelector('[data-value="'+draft.motion+'"]').focus({preventScroll:true});
-    }
+    if(key==='topStyle'){dyeLayer='tone';rebuildAt('[data-key=topStyle][aria-pressed=true]');}
+    if(key==='motion'&&movementPage==='own')motionControls();
     syncButtons();
   });
   options.oninput=e=>{
@@ -1630,7 +1839,7 @@
   // Sign-in can return to an account that already has its own scan. Carry
   // only editable guest controls. Never read face data or consent from storage.
   const stash='orysa:pending-portrait';
-  const ranges={model:[1,17],light:[0,2],motion:[0,11],scene:[0,2],frame:[0,2],
+  const ranges={model:[1,Math.max(...studioRoster)],light:[0,2],motion:[0,19],scene:[0,2],frame:[0,2],
     angle:[-180,180],body:[-10,10],jaw:[-10,10],face:[-10,10],tone:[0,6],hair:[0,4]};
   function guestLook(value) {
     const look={};
@@ -1644,6 +1853,10 @@
     for(const field of ['upper','lower']){
       const id=value[field];
       look[field]=Number.isInteger(id)&&id>=0&&id<=3?id:0;
+    }
+    for(const field of ['emotion',...(wardrobeModels.includes(look.model)?parts:[])]){
+      const id=value[field];
+      if(Number.isInteger(id)&&id>=0&&id<=(field==='emotion'?20:['hairStyle','bottomStyle'].includes(field)?3:2))look[field]=id;
     }
     if(look.motion===5) {
       const clip=value.gesture;
@@ -1674,8 +1887,24 @@
     try { sessionStorage.setItem(stash,JSON.stringify(guestLook(draft))); } catch {}
   };
   build();compose();
-  if(mine && (location.hash==='#mine' || (collection?.active && !look && location.hash!=='#draft' && !openOnLoad)))startMine();
-  else load();
+  const resumeSelection=mine && !look && location.hash!=='#draft' && !openOnLoad;
+  if(mine && (location.hash==='#mine' || (collection?.active && resumeSelection)))startMine();
+  else {
+    load();
+    // A slow account read may arrive after the catalogue fallback. Only
+    // resume on an untouched editor. Never interrupt an edit or explicit link.
+    if(resumeSelection && !collection && pendingCollection){
+      const guard=new AbortController();
+      for(const type of ['pointerdown','keydown','click','input','studiohidden'])
+        editor.addEventListener(type,()=>guard.abort(),{capture:true,signal:guard.signal});
+      pendingCollection.then(data=>{
+        const untouched=!guard.signal.aborted;
+        guard.abort();
+        if(untouched && data?.active && !editor.hidden && !disposed && !privateMode && !busy && !capture)
+          startMine();
+      });
+    }
+  }
   }
   const profile=document.getElementById('world-room');
   const standalone=document.getElementById('portrait-editor');
@@ -1710,10 +1939,11 @@
     const rememberOutfit=event=>{committed=event.detail;};
     profile?.addEventListener('personal-saved',rememberOutfit);
     // Local storage may be blocked or slow. The public profile must still work.
+    pendingCollection=localStore().then(store=>store.listAvatars(key)).catch(()=>null);
     Promise.race([
-      localStore().then(store=>store.listAvatars(key)),
+      pendingCollection,
       new Promise(resolve=>setTimeout(()=>resolve(null),5000))
-    ]).catch(()=>null).then(data=>{
+    ]).then(data=>{
       profile?.removeEventListener('personal-saved',rememberOutfit);
       collection=data;
       if(committed && data?.active?.id===committed.id &&
