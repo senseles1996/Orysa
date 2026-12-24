@@ -11,11 +11,11 @@ class StudioReturnTest(unittest.TestCase):
         js = (Path(__file__).resolve().parents[1] / "static/model-studio.js").read_text()
         opening = js[js.index("  async function openMine()"):js.index("  if(mine)mine.onclick")]
         opening = opening.replace("import(versioned('/static/personal-studio.js'))", "pending")
-        start = js[js.index("  build();compose();\n  if(mine &&"):js.index("\n  }\n  const profile=document.getElementById")]
+        start = js[js.rindex("  build();compose();\n"):js.index("\n  }\n  const profile=document.getElementById")]
         subprocess.run(["node", "--input-type=module", "-e", """
             import assert from 'node:assert/strict';
             const tick=()=>new Promise(resolve=>setImmediate(resolve));
-            async function check(cancel) {
+            async function check(cancel,late=false) {
                 const editor=Object.assign(new EventTarget(),{
                     querySelector:()=>({}),classList:{add(){}},hidden:false});
                 const mine={},location={hash:'#studio'},ownerKey='1',look=0,state={},openOnLoad=false;
@@ -23,11 +23,22 @@ class StudioReturnTest(unittest.TestCase):
                 let collection={active:{id:'first'}},busy=false,capture=null,privateMode=false;
                 let shelf,previous,draft={},paused=false,loaded=false,disposed=false,resolvePanel;
                 const pending=new Promise(resolve=>{resolvePanel=resolve});
-                let current=collection;
+                let current=collection, finishRead;
+                const pendingCollection=new Promise(resolve=>{finishRead=resolve});
+                if(late)collection=null;
                 const localStore=async()=>({listAvatars:()=>current});
                 const renders=[];
                 const load=()=>renders.push(draft.id || 'catalog');
         """ + opening + start + """
+                if(late){
+                    assert.deepEqual(renders,['catalog']);
+                    if(cancel)editor.dispatchEvent(new Event('pointerdown'));
+                    resolvePanel({personalPanel:({choose})=>({open:data=>choose(data.active.id)})});
+                    finishRead(current);
+                    await tick();
+                    assert.deepEqual(renders,cancel?['catalog']:['catalog','first']);
+                    return;
+                }
                 editor.hidden=true;
                 resolvePanel({personalPanel:({choose})=>({open:data=>choose(data.active.id)})});
                 await tick();
@@ -44,4 +55,6 @@ class StudioReturnTest(unittest.TestCase):
             }
             await check(false);
             await check(true);
+            await check(false,true);
+            await check(true,true);
         """], check=True, timeout=10)

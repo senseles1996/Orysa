@@ -37,6 +37,12 @@ def check(port):
             const [id] = await api.addAvatars(owner, [{name:'Test', buffer:avatar('Test')}]);
             await api.setActive(owner, {id, frame:0, angle:0, scene:2, light:1, motion:0});
         }""")
+        # Resume a local selection even if the account is slower than the
+        # public catalogue fallback. No external account or files needed.
+        account = Path(__file__).resolve().parents[1] / "static/personal-account.js"
+        page.route("**/static/personal-account.js?*", lambda route: route.fulfill(
+            content_type="text/javascript",
+            body="await new Promise(resolve=>setTimeout(resolve,5800));\n" + account.read_text()))
         page.goto(url + "/me?tab=studio")
         studio = page.locator("#portrait-editor")
         stage = studio.locator(".pm-set")

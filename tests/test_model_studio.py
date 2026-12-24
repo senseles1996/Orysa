@@ -44,6 +44,10 @@ class ProfileModelTest(unittest.TestCase):
         cls.server.server_close()
         cls.folder.cleanup()
 
+    def setUp(self):
+        # Independent cases use the same loopback IP and local HTTP server.
+        self.server.rate_limiter.reset("register:127.0.0.1")
+
     def account(self, username):
         client = Client(self.port)
         status, _, body = client.request("POST", "/register", data={
@@ -196,6 +200,36 @@ class ProfileModelTest(unittest.TestCase):
         self.assertEqual(post(dict(draft,motion=0),1),200)
         self.assertNotIn('&quot;gesture&quot;',owner.request("GET",path)[2])
 
+    def test_wardrobe_and_expression_round_trip(self):
+        user = self.account("knitwear")
+        for rev, actor in enumerate((15,17,16,25)):
+            look = dict(model_studio.DEFAULT, active=1, model=actor, topStyle=2, bottomStyle=3,
+                        shoeStyle=1, hairStyle=3, emotion=20, motion=19)
+            self.assertEqual(user.post_json("/model/save", {"settings":look,"revision":rev})[0],200)
+            html = user.request("GET", "/model")[2]
+            for field in ("emotion", "topStyle", "bottomStyle", "shoeStyle", "hairStyle"):
+                self.assertIn(f'&quot;{field}&quot;: {look[field]}', html)
+            for invalid in [dict(look,model=18),dict(look,shoeStyle=3),dict(look,hairStyle=True),
+                            dict(look,bottomStyle=4),dict(look,hairStyle=4),
+                            dict(look,bottomStyle=1.0),dict(look,emotion=-1),dict(look,texture="img")]:
+                self.assertFalse(model_studio.is_model(invalid))
+        self.assertTrue(model_studio.is_model(model_studio.DEFAULT))
+
+    def test_every_expression_survives_save_and_reload(self):
+        owner = self.account("expressions")
+        # Cross the previous upper limit, then restore automatic expressions.
+        with social_app.connect(self.db) as conn:
+            uid = conn.execute("SELECT id FROM users WHERE username='expressions'").fetchone()[0]
+            for revision, emotion in enumerate((*range(1, 21), 0)):
+                model = model_studio.ACTIVE_MODELS[revision % len(model_studio.ACTIVE_MODELS)]
+                draft = dict(model_studio.DEFAULT, active=1, model=model, motion=18, emotion=emotion)
+                with self.subTest(emotion=emotion):
+                    self.assertEqual(owner.post_json("/model/save", {
+                        "revision": revision, "settings": draft})[0], 200)
+                    self.assertEqual(model_studio.load(conn, uid), (draft, revision + 1))
+            self.assertFalse(model_studio.is_model(dict(draft, emotion=21)))
+            self.assertFalse(model_studio.is_model(dict(draft, emotion="20")))
+
     def test_scan_is_eligible_owner_only(self):
         owner = self.account("studio_scan")
         guest = Client(self.port)
@@ -213,7 +247,12 @@ class ProfileModelTest(unittest.TestCase):
 
     def test_scan_profiles_and_deep_links(self):
         user=self.account("studio_models")
-        self.assertEqual(model_studio.ACTIVE_MODELS, (15, 16, 17))
+        for local_id in (20, 21):
+            previous = dict(model_studio.DEFAULT, model=local_id, motion=19, emotion=11)
+            self.assertFalse(model_studio.is_model(previous))
+            self.assertEqual(model_studio.read_settings(json.dumps(previous)),
+                             dict(previous, model=model_studio.DENYS))
+        self.assertEqual(model_studio.ACTIVE_MODELS, (15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27))
         self.assertIn('&quot;model&quot;: 15', user.request("GET","/model")[2])
         for revision,number in enumerate(model_studio.ACTIVE_MODELS):
             draft=dict(model_studio.DEFAULT,model=number,active=1,upper=2,lower=3,motion=9)
@@ -222,6 +261,15 @@ class ProfileModelTest(unittest.TestCase):
             status, headers, _ = user.request("GET",f"/me?tab=studio&look={number}")
             self.assertEqual(status,303)
             self.assertEqual(headers["location"],[f"/profile/studio_models?look={number}#studio"])
+        for move in ("Clapping", "Talking", "Samba"):
+            status, headers, _ = user.request("GET", f"/me?tab=studio&look=15&move={move}")
+            self.assertEqual(status, 303)
+            self.assertEqual(headers["location"], [f"/profile/studio_models?look=15&move={move}#studio"])
+        self.assertEqual(user.request("GET", "/me?tab=studio&move=unlisted")[1]["location"],
+                         ["/profile/studio_models#studio"])
+        for number in model_studio.ACTIVE_MODELS:
+            for mode in range(14, 20):
+                self.assertTrue(model_studio.is_model(dict(model_studio.DEFAULT, model=number, motion=mode)))
         self.check_retired_portraits(user)
 
     def check_retired_portraits(self, user):
@@ -253,7 +301,7 @@ class ProfileModelTest(unittest.TestCase):
     def test_untrusted_input(self):
         user = self.account("portrait_input")
         for key,value in (("file","bad"),("angle",181),("active",True),
-                          ("model","1"),("jaw",-11),("model",18),("model",[]),("model",15.0),("hair",1.5)):
+                          ("model","1"),("jaw",-11),("model",28),("emotion",21),("emotion",True),("emotion",4.5),("topStyle",3),("hairStyle",-1),("motion",20),("model",[]),("model",15.0),("hair",1.5)):
             settings=dict(model_studio.DEFAULT, **{key:value})
             self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":0})[0],400)
 

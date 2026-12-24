@@ -17,7 +17,12 @@ class StarterLookTest(unittest.TestCase):
         cls.addClassCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         cls.addClassCleanup(server.shutdown)
+        cls.server = server
         cls.port = server.server_port
+
+    def setUp(self):
+        # Independent cases use the same loopback IP and local HTTP server.
+        self.server.rate_limiter.reset("register:127.0.0.1")
 
     def register(self, name, **fields):
         client = Client(self.port)
@@ -31,7 +36,7 @@ class StarterLookTest(unittest.TestCase):
         return json.loads(data)["avatar"]
 
     def test_only_starter_inventory_and_rendered_previews(self):
-        self.assertEqual([n for n, _ in app.STARTER_MODELS.values()], [15, 16, 17])
+        self.assertEqual([n for n, _ in app.STARTER_MODELS.values()], [15, 17, 16, 25])
         for key, (number, _) in app.STARTER_MODELS.items():
             look = app.STARTER_LOOKS[key]
             with self.subTest(key=key):
@@ -47,6 +52,8 @@ class StarterLookTest(unittest.TestCase):
                 status, headers, _ = Client(self.port).request("GET", f"/static/portrait-{number}.webp")
                 self.assertEqual(status, 200)
                 self.assertEqual(headers["content-type"], ["image/webp"])
+                if key not in ("iris", "coral", "onyx"):
+                    continue  # Only legacy clients used separate starter thumbnails.
                 status, headers, _ = Client(self.port).request("GET", f"/static/starter-{key}.webp")
                 self.assertEqual(status, 200)
                 self.assertEqual(headers["content-type"], ["image/webp"])
@@ -59,7 +66,7 @@ class StarterLookTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn("untrusted", body)
 
-    def test_signup_shows_only_three_live_models_and_keeps_old_outfits(self):
+    def test_signup_shows_four_live_models_and_keeps_old_outfits(self):
         client = Client(self.port)
         for key, old, live in (("iris", 8, 15), ("coral", 9, 16), ("onyx", 10, 17), ("ocean", 14, 17)):
             for value in (key, f"model-{old}"):
@@ -68,12 +75,12 @@ class StarterLookTest(unittest.TestCase):
                     page = client.request("GET", "/register?starter_look=" + value,
                                           headers={"Accept-Language":"uk"})[2]
                     options = page.split('class="starter-looks"', 1)[1].split('</fieldset>', 1)[0]
-                    self.assertEqual(options.count('name="starter_look"'), 3)
+                    self.assertEqual(options.count('name="starter_look"'), 4)
                     self.assertEqual(options.count(' checked'), 1)
                     self.assertRegex(options, f'value="model-{live}" [^>]* checked>')
                     self.assertEqual('name="starter_outfit" value="ocean"' in options, key == "ocean")
                     self.assertNotIn('/static/runway-', options)
-                    for title in ("Марта", "Соломія", "Денис"):
+                    for title in ("Марта", "Соломія", "Денис", "Максим"):
                         self.assertIn(f'aria-label="{title}"', options)
             self.assertEqual(self.register("legacy_" + key, starter_look=f"model-{old}"),
                              app.STARTER_LOOKS[key])

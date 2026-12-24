@@ -1,7 +1,7 @@
 // Portrait camera for a self-contained studio GLB. No network assets.
 import { decodeAvatar } from './personal-format.js?v=2';
 import { extendRig } from './personal-rig.js';
-import { motionFor, presenceAt } from './personal-motion.js?v=6';
+import { motionFor, presenceAt } from './personal-motion.js?v=7';
 import { dynamicsFor } from './personal-dynamics.js?v=5';
 import { clothFor } from './personal-cloth.js?v=1';
 import { clipSampler } from './runway-moves.js?v=atelier1';
@@ -620,6 +620,7 @@ function actor({preview=false,onFallback}={},read) {
   return {
     get animated(){return !!renderer?.animated;},
     canPerform(){return !!pose?.canPerform;},
+    motions(){return pose?.motions;},
     async select(fig,input,outfit=0) {
       if(disposed)return;
       const token=++epoch;
@@ -744,6 +745,10 @@ export function duoViewer(options) {
     thumbnail(canvas,value,index=0){slots[index].view.thumbnail(canvas,value);},
     canDress(index=0){return slots[index].view.canDress();},
     canPerform(){return slots.every(({view})=>view.canPerform());},
+    motions(){
+      const [a,b]=slots.map(({view})=>view.motions());
+      return a&&b?a.filter(id=>b.includes(id)):undefined;
+    },
     frame:both('frame'),turn:both('turn'),light:both('light'),
     pose:both('pose'),suspend:both('suspend'),gaze:both('gaze'),dispose
   };

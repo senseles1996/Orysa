@@ -918,10 +918,15 @@ function motionTools(area, get, preset, stopSpin=stop) {
     return btn;
   }
   const choices=[
-    ['Idle',t('Живий образ','Living portrait'),0],['Walking-InPlace',t('Крок','Step'),1],
+    ['Living',t('Живий образ','Living portrait'),0],['Step',t('Крок','Step'),1],
     ['Nod',t('Кивок','Nod'),3],['Glance',t('Погляд','Glance'),4],
     ['Smile',t('Усмішка','Smile'),7],['Waving',t('Помах','Wave'),10],
-    ['Waving-Gesture',t('Привітання','Greeting'),11]
+    ['Waving-Gesture',t('Привітання','Greeting'),11],
+    ['HipHop',t('Хіп-хоп','Hip-hop'),8],['Salsa',t('Сальса','Salsa'),9],
+    ['Idle',t('Стійка','Idle'),12],['Walking-InPlace',t('Хода','Walk'),13],
+    ['Peace',t('Знак миру','Peace'),14],['ThumbsUp',t('Клас','Thumbs up'),15],
+    ['Salute',t('Привіт','Say hi'),16],['Clapping',t('Оплески','Clap'),17],
+    ['Talking',t('Розмова','Talking'),18],['Samba',t('Самба','Samba'),19]
   ];
   const picker=node('label','move-picker');
   const caption=node('span','',t('Рухи','Moves'));
@@ -936,7 +941,7 @@ function motionTools(area, get, preset, stopSpin=stop) {
     stopSpin();
     menu.value=id;
     motion=choices[menu.selectedIndex][2];
-    walk=motion===1;
+    walk=motion===1||motion===13;
     caption.textContent=menu.selectedOptions[0].text;
     picker.title=caption.textContent;
     sync();
@@ -962,7 +967,7 @@ function motionTools(area, get, preset, stopSpin=stop) {
     if (!view) return;
     view.light(preset);
     view.portrait({motion});
-    view.pose(walk?'walk':'idle');
+    view.pose(motion===1?'walk':'idle');
     suspend();
     gait.setAttribute('aria-pressed',String(walk && !paused));
     pause.setAttribute('aria-pressed',String(paused));

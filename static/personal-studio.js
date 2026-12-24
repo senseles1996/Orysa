@@ -14,19 +14,30 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   const addTitle=t('Додати з файлу','Add from file');
   const moves=t(['Дихання','Хода','Спокій','Кивок','Погляд','Мій жест','Привіт','Усмішка',
                  'Хіп-хоп','Сальса','Помах','Вітання','Стійка','Крок','Сісти'],
-                ['Breathe','Walk','Still','Nod','Glance','My move','Wave','Smile',
-                 'Hip-hop','Salsa','Wave hand','Greeting','Idle','Step','Sit down']);
+                ['Breathe','Walk','Still','Nod','Glance','My move','Say hi','Smile',
+                 'Hip-hop','Salsa','Wave','Greeting','Idle','Step','Sit down']);
+  const groups=[
+    [t('Спокій','Basics'),[0,2,12,1,13,14]],
+    [t('Жести','Gestures'),[3,4,7,6,10,11]],
+    [t('Танці','Dance'),[8,9]],
+    [t('Свій рух','Custom'),[5]]
+  ];
+  const duoTitle=t('Удвох','Duo');
+  const privateLabel=t('Лише я','Only me');
+  const lock=icon('M6 10h12v11H6zM8 10V7a4 4 0 0 1 8 0v3');
+  const wardrobeRow=key=>`<div class="pm-local-row">
+    <span></span>
+    <div class="pm-local-fixed" hidden>${lock}${t('Вбудований одяг','Fixed outfit')}</div>
+    <div role="group">${buttons(key,outfits)}</div>
+  </div>`;
   panel.innerHTML=`
-    <div class="pm-local-head">
-      <button type="button" class="pm-catalog">${icon('M15 5 8 12l7 7')}${t('Каталог','Catalog')}</button>
-      <span>${icon('M6 10h12v11H6zM8 10V7a4 4 0 0 1 8 0v3')}${t('Лише я','Only me')}</span>
-      <button type="button" class="pm-erase" title="${del}" aria-label="${del}">${icon('M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7')}</button>
-    </div>
     <div class="pm-local-files">
+      <button type="button" class="pm-catalog" aria-label="${t('Каталог','Catalog')}">${icon('M15 5 8 12l7 7')}<span>${t('Каталог','Catalog')}</span></button>
       <input type="file" multiple hidden accept=".glb,.zip,model/gltf-binary,application/zip">
-      <button type="button" class="pm-add" aria-label="${addTitle}">${icon('M12 5v14M5 12h14')}<span>${addTitle}</span></button>
       <div class="pm-local-list" role="group" aria-label="${t('Мої моделі','My models')}"></div>
-      <button type="button" class="pm-together">${t('Удвох','Duo')}</button>
+      <button type="button" class="pm-add" aria-label="${addTitle}" title="${addTitle}">${icon('M12 5v14M5 12h14')}<span>${addTitle}</span></button>
+      <button type="button" class="pm-together" aria-label="${duoTitle}" title="${duoTitle}">${icon('M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3a4 4 0 0 1 0 8M18 14q4 1 4 6')}</button>
+      <button type="button" class="pm-erase" title="${del}" aria-label="${del}">${icon('M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7')}</button>
     </div>
     <div class="pm-local-controls">
       <div class="pm-local-tabs" role="group" aria-label="${t('Редактор','Editor')}">
@@ -35,6 +46,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
         <button type="button" data-section="scene">${t('Сцена','Scene')}</button>
         <button type="button" data-section="devices">${t('Пристрої','Devices')}</button>
       </div>
+      <div class="pm-local-scroll">
       <div data-pane="devices" hidden>
         <strong class="pm-sync-label"></strong>
         <div class="pm-sync-actions">
@@ -42,16 +54,27 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
           <button type="button" class="pm-sync-remove">${t('Видалити копію','Remove copy')}</button>
         </div>
       </div>
-      <div data-pane="outfit">${group('look','',outfits)}${group('partnerLook','',outfits)}</div>
-      <div data-pane="move">${buttons('motion',moves)}
-        <input type="file" hidden accept="video/*"><button type="button" class="pm-movie">${t('+ Відео','+ Video')}</button>
+      <div data-pane="outfit">
+        ${wardrobeRow('look')}${wardrobeRow('partnerLook')}
+        <button type="button" class="pm-change-model" hidden>${t('Вибрати модель із каталогу','Choose a catalog model')}${icon('m9 5 7 7-7 7')}</button>
       </div>
-      <div data-pane="scene">
+      <div data-pane="move" hidden>
+        <div class="pm-motion-types" role="group" aria-label="${t('Категорія руху','Motion category')}">
+          ${groups.map(([name],i)=>`<button type="button" data-kind="${i}">${name}</button>`).join('')}
+        </div>
+        ${groups.map(([name,ids],i)=>`<div class="pm-sequences" data-kind-panel="${i}" role="group" aria-label="${name}" hidden>
+          ${ids.map(id=>`<button type="button" data-key="motion" data-value="${id}">${moves[id]}</button>`).join('')}
+          ${i===3?`<input type="file" hidden accept="video/*"><button type="button" class="pm-movie">${icon('M12 5v14M5 12h14')}${t('Вибрати відео','Choose video')}</button>`:''}
+        </div>`).join('')}
+      </div>
+      <div data-pane="scene" hidden>
         ${group('scene',t('Фон','Scene'),t(['Лофт','Зала','Місто'],['Loft','Hall','City']))}
         ${group('light',t('Світло','Light'),t(['День','Захід','Неон'],['Day','Sunset','Neon']))}
       </div>
+      <output class="pm-local-hint" role="status"></output>
+      </div>
     </div>
-    <output class="pm-local-hint" role="status"></output>
+    <output class="pm-import-hint" role="status" hidden></output>
     <div class="pm-local-actions">
       <button type="button" class="pm-pin"></button>
       <button type="button" class="pm-unpin">${t('Прибрати з профілю','Hide on profile')}</button>
@@ -59,11 +82,49 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   root.append(panel);
   const find=s=>panel.querySelector(s);
   const picker=find('input'),add=find('.pm-add'),list=find('.pm-local-list'),duo=find('.pm-together');
-  const hint=find('output'),erase=find('.pm-erase'),pin=find('.pm-pin'),clear=find('.pm-unpin');
+  let hint=find('.pm-local-hint');
+  const erase=find('.pm-erase'),pin=find('.pm-pin'),clear=find('.pm-unpin');
   const upload=find('.pm-sync-upload'),remove=find('.pm-sync-remove'),status=find('.pm-sync-label');
   const movie=find('.pm-movie'),video=find('[accept="video/*"]');
+  const outfitPane=find('[data-pane=outfit]');
+  const wardrobe=[...outfitPane.querySelectorAll('.pm-local-row')];
+  const changeModel=find('.pm-change-model');
   const motionPane=find('[data-pane=move]');
-  const clips=[...motionPane.querySelectorAll('[data-key=motion]')].slice(8);
+  const scroll=find('.pm-local-scroll'),types=find('.pm-motion-types');
+  const tabs=[...types.querySelectorAll('[data-kind]')];
+  const grids=[...motionPane.querySelectorAll('[data-kind-panel]')];
+  const moveButtons=[...motionPane.querySelectorAll('[data-key=motion]')];
+  let kind=0,lastMotion,available=[];
+  const category=motion=>groups.findIndex(([,ids])=>ids.includes(motion));
+  function filterMotion(next,announce=false) {
+    kind=next;
+    for(const [i,tab] of tabs.entries()){
+      tab.setAttribute('aria-pressed',String(i===next));
+      grids[i].hidden=i!==next;
+    }
+    if(section!=='move')return;
+    scroll.scrollTop=0;
+    if(announce)hint.textContent=next===3 ?
+      t('До 120 МБ · перші 3 с обробляються на пристрої','Up to 120 MiB · first 3 s processed on device'):
+      available.length===1?t('Для цієї моделі доступна лише статична поза.','This model supports a still pose only.'):
+      category(config?.motion)!==next&&config?t('Обрано · ','Selected · ')+moves[config.motion]:'';
+  }
+  tabs.forEach((tab,i)=>tab.onclick=()=>filterMotion(i,true));
+  function capabilities(draft,ids){
+    available=ids;
+    for(const b of moveButtons){
+      const id=Number(b.dataset.value);
+      b.hidden=!ids.includes(id)||(id===5&&!draft.gesture);
+    }
+    for(const [i,tab] of tabs.entries()){
+      tab.hidden=!groups[i][1].some(id=>ids.includes(id));
+      grids[i].dataset.count=grids[i].querySelectorAll('button:not([hidden])').length;
+    }
+    types.hidden=tabs.filter(tab=>!tab.hidden).length<2;
+    if(!ids.includes(draft.motion)||(draft.motion===5&&!draft.gesture))return ids.includes(0)?0:2;
+    if(draft.motion!==lastMotion||tabs[kind].hidden)filterMotion(category(draft.motion),true);
+    lastMotion=draft.motion;
+  }
   let shelf,current='',partner='',config,writing=false,job,section='outfit',receipt='';
   const looks=new Map(),drafts=new Map(),canDress=new Map();
   const privacy=t('За замовчуванням моделі зберігаються лише тут.','Models stay on this device by default.');
@@ -102,25 +163,37 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   }
   function show(next) {
     section=next;
+    scroll.scrollTop=0;
     receipt='';
     if(config)updatePin(config);
     for(const b of panel.querySelectorAll('[data-section]'))b.setAttribute('aria-pressed',String(b.dataset.section===next));
     for(const pane of panel.querySelectorAll('[data-pane]'))pane.hidden=pane.dataset.pane!==next;
+    if(!current)return;
     if(next==='devices'){devices();return;}
-    if(current&&next==='outfit'&&!partner&&canDress.get(current)===false) {
-      hint.textContent=t('Ця модель має вбудований одяг.','This model has a fixed outfit.');
+    if(next==='move'){
+      filterMotion(category(config?.motion)<0?0:category(config.motion),true);
       return;
     }
-    if(current&&next==='outfit'&&shelf.active?.id===current&&(shelf.active.partner||'')===partner) {
+    if(next==='outfit'&&!canChangeOutfits()) {
+      hint.textContent=t('Для примірки потрібна модель з окремими речами.','Try on clothes with a model that has separate garments.');
+      return;
+    }
+    if(next==='outfit'&&shelf.active?.id===current&&(shelf.active.partner||'')===partner) {
       const link=document.createElement('a');
       link.href=document.getElementById('world-room')?'#wardrobe':'/me?tab=wardrobe';
-      link.textContent=t('Приміряти речі на збереженому образі','Try on clothes with your saved look');
+      link.textContent=t('Скласти свій комплект','Build an outfit');
       hint.replaceChildren(link);
       return;
     }
-    if(current)hint.textContent=next==='move'?t('Відео до 120 МБ · перші 3 с лише на пристрої','Video up to 120 MiB · first 3 s on device'):
-      partner?t('Щоб залишити одного, торкніться імені.','Tap a name to show one person.'):
-      isSynced()?t('Приватна копія в акаунті · Пристрої','Private account copy · Devices'):privacy;
+    if(next==='outfit'){
+      hint.textContent=t('Збережи образ, щоб приміряти речі окремо.','Save this look to try individual items.');
+      return;
+    }
+    if(current)hint.textContent=partner?t('Щоб залишити одного, торкніться імені.','Tap a name to show one person.'):
+      isSynced()?t('Приватна копія в акаунті','Private account copy'):t('Лише на цьому пристрої','Only on this device');
+  }
+  function canChangeOutfits(){
+    return [current,partner].some(id=>id&&canDress.get(id)!==false);
   }
   // An outfit follows the person if they swap sides or leave a pair.
   function applyLooks(view,id,partner,source) {
@@ -143,6 +216,9 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     current=id;partner=other;
     const empty=!current;
     panel.classList.toggle('is-empty',empty);
+    hint=find(empty?'.pm-import-hint':'.pm-local-hint');
+    find('.pm-import-hint').hidden=!empty;
+    lastMotion=undefined;
     erase.hidden=empty||!!partner||!!item(current)?.remote;
     find('.pm-local-controls').hidden=empty;
     find('.pm-local-actions').hidden=empty;
@@ -156,13 +232,17 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     for(const entry of shelf.items) {
       const button=document.createElement('button');
       button.type='button';
-      button.textContent=entry.name;
-      button.title=entry.name;
+      button.innerHTML=lock;
+      const label=document.createElement('span');
+      label.textContent=entry.name;
+      button.append(label);
+      button.title=entry.name+' · '+privateLabel;
+      button.setAttribute('aria-label',button.title);
       if(shelf.account?.active?.id===entry.id)button.classList.add('has-account');
       button.setAttribute('aria-pressed',String(entry.id===id||entry.id===partner));
       if(active?.id===entry.id||active?.partner===entry.id) {
         button.classList.add('is-pinned');
-        button.setAttribute('aria-label',entry.name+t(' · у профілі',' · on profile'));
+        button.setAttribute('aria-label',button.title+t(' · у профілі',' · on profile'));
       }
       button.onclick=()=>{
         if(writing||(!partner&&current===entry.id))return;
@@ -174,14 +254,14 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     }
     const selected=list.querySelector('[aria-pressed=true]');
     if(selected)list.scrollLeft=selected.offsetLeft+(selected.offsetWidth-list.clientWidth)/2;
-    const rows=panel.querySelectorAll('[data-pane=outfit] .pm-local-row');
     [id,other].forEach((who,i)=>{
-      const row=rows[i],name=item(who)?.name||'';
+      const row=wardrobe[i],name=item(who)?.name||'';
       row.hidden=!who;
       row.firstElementChild.textContent=name;
       row.firstElementChild.title=name;
       row.lastElementChild.setAttribute('aria-label',name);
     });
+    changeModel.hidden=true;
     const view={...(drafts.get(key(id,other))||(pinned?active:null))};
     view.look??=(imported&&other?1:0);
     if(other)view.partnerLook??=(imported?2:0);
@@ -299,7 +379,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     job?.abort();
     job=null;movie.disabled=false;
   }
-  find('.pm-catalog').onclick=()=>{
+  changeModel.onclick=find('.pm-catalog').onclick=()=>{
     if(writing)return;
     stop();remember();
     panel.hidden=true;
@@ -327,10 +407,14 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
       else display(shelf.items[0]?.id||'');
       (list.querySelector('[aria-pressed=true]')||add).focus({preventScroll:true});
     },
-    sync(draft,loaded,dressable,canPerform=false) {
+    sync(draft,loaded,dressable,canPerform=false,supportedMotions) {
       if(config!==draft)stop();
       config=draft;
-      panel.querySelectorAll('[data-pane=outfit] .pm-local-row').forEach((row,i)=>{
+      ready=loaded;
+      if(!current)return;
+      outfitPane.inert=motionPane.inert=!loaded;
+      const previouslyChangeable=canChangeOutfits();
+      wardrobe.forEach((row,i)=>{
         const custom=!!draft[i?'partnerFit':'fit'];
         row.classList.toggle('has-fit',custom);
         if(loaded) {
@@ -338,23 +422,17 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
           if(!id)return;
           if(!canDress.has(id))canDress.set(id,dressable?.(i)!==false);
           const supported=canDress.get(id);
-          for(const button of row.querySelectorAll('button')) {
-            button.disabled=!supported;
-            if(!supported)button.setAttribute('aria-pressed',String(button.dataset.value==='0'));
-          }
-          if(!i&&!supported&&!partner&&section==='outfit')hint.textContent=t(
-            'Ця модель має вбудований одяг. Для примірки вибери іншу модель.',
-            'This model has a fixed outfit. Select a different model to try on clothes.');
+          row.lastElementChild.hidden=!supported;
+          row.querySelector('.pm-local-fixed').hidden=supported;
         }
         const label=row.firstElementChild;
         label.title=label.textContent+(custom?t(' · Мій комплект',' · Custom outfit'):'');
       });
-      ready=loaded;
+      changeModel.hidden=!loaded||canChangeOutfits();
+      if(loaded&&previouslyChangeable&&!canChangeOutfits()&&section==='outfit')show(section);
       updatePin(draft);
       devices();
-      find('[data-key=motion][data-value="5"]').hidden=!draft.gesture;
-      motionPane.classList.toggle('has-clips',canPerform);
-      for(const button of clips)button.hidden=!canPerform;
+      if(loaded)return capabilities(draft,supportedMotions||moves.map((_,i)=>i).filter(id=>id<8||canPerform));
     }
   };
 }

@@ -1,7 +1,18 @@
-// Three skinned portraits. Reuse the runway's Three instance and one drawing
-// surface per viewer. The rig, facial shapes and motion live inside each GLB.
+import {portraitEmotions} from './portrait-emotions.js';
+// MetaPerson portraits. Reuse the runway's Three instance and one drawing
+// surface per viewer. Each GLB provides a rig and facial shapes for the shared motion bank.
 const actors = {
-  15: ['marta', 1.7483], 16: ['solomiia', 1.777], 17: ['denys', 1.836]
+  15: ['marta', 1.7483],
+  16: ['solomiia', 1.777],
+  17: ['denys', 1.836],
+  18: ['mp03', 1.8184],
+  19: ['mp05', 1.8045],
+  22: ['mp08', 1.751],
+  23: ['mp09', 1.7483],
+  24: ['yaryna', 1.763],
+  25: ['maksym', 1.8494],
+  26: ['zlata', 1.777],
+  27: ['taras', 1.8045]
 };
 const colors = {
   tone: [0, 0x201f25, 0x545663, 0xb7a7ce, 0xe9e0d6, 0x7c2540, 0x187671],
@@ -24,6 +35,14 @@ function sample(data, phase, stride, channel) {
 // Tint the fabric after reading its albedo, leaving normal maps and highlights
 // untouched. Zero selects the original texture with no colour conversion.
 function fabric(mat,slot) {
+  if(slot==='hair'&&mat.alphaTest>0&&mat.map){
+    // The SDK HairCard textures encode partially transparent tips. Keep
+    // depth testing against skin and clothing, then blend the hair ribbons.
+    mat.transparent=true;mat.depthWrite=false;mat.opacity=.8784314;
+    mat.alphaTest=.015;
+    mat.map.anisotropy=4;mat.roughness=.68;
+    if(mat.normalMap){mat.normalScale.multiplyScalar(1.25);mat.normalMap.anisotropy=4;}
+  }
   const tint={value:mat.color.clone()}, mix={value:0};
   mat.onBeforeCompile=shader=>{
     shader.uniforms.orysaTint=tint;
@@ -56,63 +75,298 @@ function free(root) {
   bitmaps.forEach(image=>image?.close?.());
 }
 
-// The 468 reference positions in face-atlas.json were detected on neutral,
-// unskinned heads, rendered front-on in an 800px square covering 30 cm.
-// Bind the local photo in those same coordinates before any morph or skinning.
-// A second UV channel preserves the original brows, eyes and animated jaw.
-function faceLayer(mesh,id){
-  const mat=mesh.material, geometry=mesh.geometry, pos=geometry.attributes.position;
-  const centre=id===17?1.65:1.60;
-  const source={value:null};
-  let current=null;
-  mat.customProgramCacheKey=()=>source.value?'portrait-face-v1':'portrait-base-v1';
-  mat.onBeforeCompile=shader=>{
-    if(!source.value)return;
-    shader.uniforms.localFace=source;
-    shader.vertexShader='attribute vec3 scanCoords;\nvarying vec3 scanPoint;\n'+
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nscanPoint = scanCoords;');
-    shader.fragmentShader='uniform sampler2D localFace;\nvarying vec3 scanPoint;\n'+
-      shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n'+
-        'vec4 localSkin=texture2D(localFace,scanPoint.xy);\n'+
-        'vec3 localMean=texture2D(localFace,scanPoint.xy,4.0).rgb;\n'+
-        'vec3 micro=clamp((localSkin.rgb+.045)/(localMean+.045),.35,1.90);\n'+
-        'vec3 fitted=mix(diffuseColor.rgb*micro,localSkin.rgb,.29);\n'+
-        'vec2 edge=min(scanPoint.xy,1.0-scanPoint.xy);\n'+
-        'float mask=smoothstep(.0,.20,edge.x)*smoothstep(.0,.18,edge.y);\n'+
-        'diffuseColor.rgb=mix(diffuseColor.rgb,fitted,localSkin.a*scanPoint.z*mask*.87);');
-  };
-  return patch=>{
-    if(patch?.num!==id)patch=null;
+// Sample each cheek separately, comparing the incoming patch to this head's
+// unlit texture. Never infer a skin colour from the camera background.
+function cheekTone(mesh,pos,coords,eye,image){
+  const map=mesh.material.map,uv=mesh.geometry.attributes.uv;
+  if(!map?.image||!uv)return;
+  const canvas=document.createElement('canvas');
+  function read(src,n){
+    canvas.width=canvas.height=n;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(src,0,0,n,n);
+    const data=ctx.getImageData(0,0,n,n).data;
+    const cell=x=>Math.max(0,Math.min(n-1,Math.floor(n*x)));
+    return (u,v)=>{
+      const i=4*(cell(v)*n+cell(u));
+      return data[i+3]>220?[data[i],data[i+1],data[i+2]]:null;
+    };
+  }
+  try{
+    const scan=read(image,160),base=read(map.image,256),sides=[[],[]];
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i),dy=eye-pos.getY(i);
+      if(Math.abs(x)<.02||Math.abs(x)>.053||dy<.015||dy>.039||pos.getZ(i)<.068||coords.getZ(i)<.18)continue;
+      const a=scan(coords.getX(i),coords.getY(i)),b=base(uv.getX(i),map.flipY?1-uv.getY(i):uv.getY(i));
+      if(!a||!b||Math.min(...a)<12||Math.max(...a)>250||Math.min(...b)<16)continue;
+      const [r,g,blue]=a;
+      if(blue>r+18||g>r+16||g<r*.33||blue<r*.2||blue>g+18)continue;
+      sides[Number(x>0)].push([a,b]);
+    }
+    if(sides.some(a=>a.length<5))return;
+    const linear=x=>x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);
+    const median=a=>a.sort((x,y)=>x-y)[a.length>>1]/255;
+    const colour=(s,k)=>[0,1,2].map(i=>linear(median(s.map(v=>v[k][i]))));
+    const [l,r]=sides.map(v=>colour(v,0)),[a,b]=sides.map(v=>colour(v,1));
+    const skew=Math.abs(Math.log(l[1]/r[1]));
+    if(skew>1.5)return;
+    const odds=v=>Math.log(v/Math.max(.001,1-v)),factor=mesh.material.color.toArray();
+    const own=a.map((v,i)=>(v+b[i])*.5*factor[i]);
+    const delta=l.map((v,i)=>odds((v+r[i])*.5)-odds(own[i]));
+    const brightness=v=>.2126*v[0]+.7152*v[1]+.0722*v[2];
+    // Camera shadows should not be baked as pigment. Use the same neutral
+    // transform below the jaw and on all visible skin, including shirt changes.
+    const mean=brightness(delta),confidence=.96-.35*smooth((skew-.26)/1.24);
+    return {gains:delta.map(d=>Math.exp(bound(confidence*(mean+bound(d-mean,.59)),2.08))),level:brightness(own)};
+  }catch{return;}finally{canvas.width=canvas.height=0;}
+}
+
+
+// The mp03 atlas used for Maksym retains close-cropped roots under the
+// removable locks. Tint them together, stopping before skin, ears and stubble.
+function cropTint(shader,uniforms){
+  Object.assign(shader.uniforms,uniforms);
+  shader.vertexShader='varying float cropY;\n'+shader.vertexShader.replace(
+    '#include <begin_vertex>', '#include <begin_vertex>\ncropY=position.y;');
+  shader.fragmentShader='varying float cropY;uniform vec3 rootTint;uniform float rootMix;\n'+
+    shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      vec2 atlas=vec2(min(vMapUv.x,1.-vMapUv.x),vMapUv.y)*1024.;
+      float u=atlas.x;
+      float hairline=mix(600.,510.,smoothstep(77.,154.,u));
+      hairline=mix(hairline,354.,smoothstep(145.,225.,u));
+      hairline=mix(hairline,371.,smoothstep(210.,275.,u));
+      hairline=mix(hairline,226.,smoothstep(273.,323.,u));
+      hairline=mix(hairline,140.,smoothstep(313.,426.,u));
+      hairline=mix(hairline,119.,smoothstep(418.,502.,u));
+      float roots=smoothstep(-18.,19.,hairline-atlas.y)*smoothstep(1.578,1.62,cropY);
+      float lum=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+      roots*=1.-smoothstep(.155,.34,lum)*smoothstep(-25.,-4.,atlas.y-hairline);
+      vec3 dyed=mix(diffuseColor.rgb,rootTint*(.23+1.27*sqrt(lum)),rootMix);
+    `).replace('#include <color_fragment>',`
+      diffuseColor.rgb=mix(diffuseColor.rgb,dyed,roots);
+      #include <color_fragment>
+    `);
+}
+
+// Tone both materials with a single bounded colour transform. The private
+// texture is bound only to the head. Eyes, lashes and mouth remain articulated.
+function faceLayer(mesh,id,root){
+  const mat=mesh.material,geometry=mesh.geometry,pos=geometry.attributes.position.clone();
+  const centre=[15,16,22,23,24,26].includes(id)?1.60:1.65;
+  const [eye,mouth]=({15:[1.621,1.558],16:[1.619,1.556],17:[1.673,1.603],
+    18:[1.673,1.608],19:[1.686,1.615],
+    22:[1.619,1.557],23:[1.621,1.556],24:[1.619,1.557],25:[1.673,1.606],26:[1.621,1.556],27:[1.686,1.615]})[id];
+  const source={value:null},gain={value:[1,1,1]},level={value:.35},confidence={value:0};
+  const crop=id===25?{rootTint:{value:mat.color.clone()},rootMix:{value:0}}:null;
+  let current=null,body;
+  root.traverse(n=>{if(n.material?.name==='AvatarBody')body=n.material;});
+  for(const m of [mat,body].filter(Boolean)){
+    const head=m===mat;
+    m.customProgramCacheKey=()=>'portrait-tone-v5-'+head+'-'+!!source.value+'-'+!!crop;
+    m.onBeforeCompile=shader=>{
+      if(!source.value){
+        if(head&&crop)cropTint(shader,crop);
+        return;
+      }
+      shader.uniforms.scanGain=gain;
+      const adjust=`
+        #include <map_fragment>
+        vec3 skinBase=clamp(diffuseColor.rgb,0.,1.);
+        vec3 corrected=skinBase*scanGain/(1.+skinBase*(scanGain-1.));
+      `;
+      let prefix='uniform vec3 scanGain;\n',code='diffuseColor.rgb=corrected;';
+      if(head){
+        Object.assign(shader.uniforms,{localFace:source,scanEye:{value:eye},skinLevel:level,scanConfidence:confidence});
+        prefix+='uniform sampler2D localFace;uniform float scanConfidence;uniform float skinLevel;varying vec4 scanPoint;\n';
+        shader.vertexShader='attribute vec3 scanCoords;uniform float scanEye;varying vec4 scanPoint;\n'+
+          shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nscanPoint=vec4(scanCoords,smoothstep(.008,.035,position.y-scanEye));');
+        code=`
+          float pigment=1.-smoothstep(.12,.5,dot(skinBase,vec3(.2126,.7152,.0722))/max(.015,skinLevel));
+          float coverage=1.-pigment*max(scanPoint.w,.7*scanPoint.z*smoothstep(.96,1.25,scanGain.g));
+          diffuseColor.rgb=mix(skinBase,corrected,coverage);
+          vec4 localSkin=texture2D(localFace,scanPoint.xy);
+          vec4 localMean=texture2D(localFace,scanPoint.xy,3.);
+          vec3 micro=clamp((localSkin.rgb+.04)/(localMean.rgb+.04),.45,1.75);
+          vec3 detail=mix(vec3(dot(micro,vec3(.2126,.7152,.0722))),micro,.55*scanConfidence);
+          // Preserve high frequency skin detail. Taper low-frequency camera
+          // colour first so the native jaw and neck share exactly one curve.
+          vec3 fitted=mix(diffuseColor.rgb*detail,localSkin.rgb,
+              .17*scanConfidence*smoothstep(.48,.98,scanPoint.z));
+          vec2 edge=min(scanPoint.xy,1.-scanPoint.xy);
+          float mask=smoothstep(.0,.18,edge.x)*smoothstep(.0,.16,edge.y);
+          float fade=localSkin.a*smoothstep(.22,.88,localMean.a)*smoothstep(.0,1.,scanPoint.z)*coverage;
+          diffuseColor.rgb=mix(diffuseColor.rgb,fitted,mask*fade*.90);
+        `;
+      }
+      shader.fragmentShader=prefix+shader.fragmentShader.replace('#include <map_fragment>',adjust+code);
+      // Sample native root colour before the scan pass and restore it after.
+      if(head&&crop)cropTint(shader,crop);
+    };
+  }
+  return (patch,hair)=>{
+    if(crop){
+      const tone=colors.hair[hair];
+      crop.rootMix.value=tone ? .72 : 0;
+      if(tone)crop.rootTint.value.setHex(tone);
+    }
+    if(patch?.num!==id||!patch.image?.width||!patch.image.height||!(patch.w>0&&patch.h>0))patch=null;
     if(patch===current)return;
     current=patch;
     source.value?.dispose();
-    source.value=null;
-    if(patch?.image){
-      const attribute=pos.clone();
-      const scale=512/Math.max(patch.w,patch.h);
+    source.value=null;gain.value=[1,1,1];level.value=.35;confidence.value=0;
+    if(patch){
+      const attribute=pos.clone(),scale=512/Math.max(patch.w,patch.h);
       for(let i=0;i<pos.count;i++){
-        const x=(.5+pos.getX(i)/.3)*800, y=(.5+(centre-pos.getY(i))/.3)*800;
-        const u=(x-patch.x)*scale/patch.image.width, v=(y-patch.y)*scale/patch.image.height;
-        const front=smooth((pos.getZ(i)-.028)/.048);
-        attribute.setXYZ(i,u,v,u>0&&u<1&&v>0&&v<1?front:0);
+        const px=pos.getX(i),py=pos.getY(i),a=Math.abs(px);
+        const x=(.5+px/.3)*800,y=(.5+(centre-py)/.3)*800;
+        const u=(x-patch.x)*scale/patch.image.width,v=(y-patch.y)*scale/patch.image.height;
+        // In bind space the exposed neck is part of AvatarHead. A jaw
+        // contour anchored to each mouth prevents photo pixels reaching it.
+        const jawFeather=smooth((py-mouth+.047-.013*smooth((a-.02)/.044))/.043);
+        const front=jawFeather*smooth((pos.getZ(i)-.028)/.048);
+        const lid=smooth((.021-Math.abs(a-.032))/.007)*smooth((.012-Math.abs(py-eye))/.006);
+        const gap=smooth((.026-a)/.010)*smooth((.006-Math.abs(py-mouth))/.004);
+        attribute.setXYZ(i,u,v,u>0&&u<1&&v>0&&v<1?front*(1-lid)*(1-gap):0);
       }
       if(geometry.hasAttribute('scanCoords'))geometry.attributes.scanCoords.copyArray(attribute.array);
       else geometry.setAttribute('scanCoords',attribute);
       geometry.attributes.scanCoords.needsUpdate=true;
+      const tone=cheekTone(mesh,pos,attribute,eye,patch.image);
+      if(tone){gain.value=tone.gains;level.value=tone.level;confidence.value=1;}
       const texture=new mat.map.constructor(patch.image);
-      texture.flipY=false;
-      texture.colorSpace=mat.map.colorSpace;
-      texture.needsUpdate=true;
+      texture.flipY=false;texture.colorSpace=mat.map.colorSpace;texture.needsUpdate=true;
       source.value=texture;
     }
+    if(body)body.needsUpdate=true;
     mat.needsUpdate=true;
   };
 }
 
-function prepare(engine, asset, id) {
-  let face;
+// Secondary motion runs on one continuous clock across the whole action.
+// Capture the raw head and chest for the outgoing pose to prevent double
+// application of their offsets when the next action starts immediately.
+function secondaryMotion(bones,faces,id,shape){
+  const head=bones.Head,chest=bones.Spine2,eyes=[bones.LeftEye,bones.RightEye];
+  const rawHead=head.quaternion.clone(),rawChest=chest.quaternion.clone(),restY=chest.scale.y;
+  const seed=id*.61803398875%1,sign=id%2?1:-1;
+  const expression=portraitEmotions(faces,bones,id),blink=[0,0];
+  const targets=[[0,0],[.063,.014],[.01,-.01],[0,0],[-.071,.024],[-.022,.003],[0,0],[.015,.02]];
+  const lids=['eyeBlinkLeft','eyeBlinkRight'].map(name=>faces.flatMap(m=>{
+    const i=m.morphTargetDictionary[name];
+    return i==null?[]:[{values:m.morphTargetInfluences,i}];
+  }));
+  const locks=[];
+  for(const mesh of faces){
+    const names=mesh.morphTargetDictionary;
+    for(const prefix of ['Sweep','BobSweep','Plait']){
+      const r=names[prefix+'Right'],l=names[prefix+'Left'];
+      if(r==null||l==null)continue;
+      locks.push({values:mesh.morphTargetInfluences,r,l,x:0,v:0,rate:prefix==='Plait'?11:prefix==='Sweep'?21:16});
+    }
+  }
+  const anchor=head.position.clone(),previous=anchor.clone(),right=anchor.clone();
+  let clock=0,effort=0,phase=0,emotion=0,primed=false;
+  function hair(dt){
+    if(!locks.length)return;
+    head.localToWorld(anchor.set(0,.075,.105));
+    right.set(1,0,0).transformDirection(head.matrixWorld);
+    const speed=primed&&dt>0?bound(previous.sub(anchor).dot(right)/dt,1.2):0;
+    previous.copy(anchor);primed=true;
+    for(const k of locks){
+      for(let left=Math.min(.125,dt);left>0;){
+        const h=Math.min(.012,left);
+        k.v+=h*k.rate*(k.rate*(speed*(k.rate===11?1.4:1)-k.x)-1.26*k.v);
+        k.x+=k.v*h;left-=h;
+      }
+      k.values[k.r]=Math.max(0,bound(k.x));
+      k.values[k.l]=Math.max(0,bound(-k.x));
+    }
+  }
+  return {
+    release(){head.quaternion.copy(rawHead);chest.quaternion.copy(rawChest);},
+    restore(){chest.scale.y=restY;},
+    update(dt,key,time,engage,choice=0,frozen=false){
+      rawHead.copy(head.quaternion);rawChest.copy(chest.quaternion);
+      if(key===2){
+        clock=effort=emotion=phase=0;primed=false;
+        for(const k of locks)k.x=k.v=0;
+        blink[0]=blink[1]=0;
+        expression(0,key,time,choice,blink,true);
+        return;
+      }
+      const dance=key===8||key===9||key===19,wave=key===10||key===11;
+      const beat=wave?time%(key===10?6.8:6.1):time;
+      const target=engage??(wave?smooth(beat/.48)*smooth((3.05-beat)/1.1):dance?.48:0);
+      clock+=dt;
+      emotion+=(target-emotion)*(1-Math.exp(-dt*9));
+      effort+=((dance?1:0)-effort)*(1-Math.exp(-dt*1.2));
+      phase+=dt*(1.49+.73*effort);
+      const breath=phase+seed*6.28+.14*Math.sin(clock*.58);
+      const inhale=(Math.sin(breath)+.14*Math.sin(2*breath))*(1-.37*effort);
+      chest.scale.y=restY*(1+.0065*inhale);
+      chest.rotateX(-.008*inhale);head.rotateX(.005*inhale);
+      const rhythm=clock/(1.42+.52*seed)+.082*Math.sin(clock*1.31);
+      const index=Math.floor(rhythm),u=rhythm-index;
+      const a=targets[index%targets.length],b=targets[(index+1)%targets.length];
+      const eye=smooth((u-.64)/.066),neck=smooth((u-.73)/.27);
+      const attention=1-.68*emotion;
+      const yaw=(a[0]+(b[0]-a[0])*neck)*sign*attention*.32;
+      head.rotateY(yaw);
+      const x=(a[0]+(b[0]-a[0])*eye)*sign*attention-yaw;
+      const y=(a[1]+(b[1]-a[1])*eye)*attention;
+      for(const bone of eyes){bone.rotateY(x);bone.rotateX(y);}
+      blink[0]=blink[1]=0;
+      if(choice||key>=8||key===3||key===4){
+        for(let side=0;side<2;side++){
+          const t=(clock+seed*.61+side*.006)%(14.1+2*seed);
+          const since=t>=11.64?t-11.64:t>=7.22?t-7.22:t>=4.38?t-4.38:t-2.57;
+          blink[side]=frozen?0:smooth(since/.077)*smooth((.228-since)/.132);
+          if(key>=8||key===3||key===4)
+            for(const {values,i} of lids[side])values[i]=blink[side];
+        }
+      }
+      if(emotion>.001&&key!==5){
+        const pulse=.5+.5*Math.sin(clock*2.36+id);
+        const smile=emotion*(.38+.084*pulse);
+        shape('mouthSmileLeft',smile*(1+sign*.07));shape('mouthSmileRight',smile*(1-sign*.07));
+        shape('cheekSquintLeft',smile*.44);shape('cheekSquintRight',smile*.39);
+        shape('jawOpen',smile*(.12+.10*pulse));shape('browInnerUp',smile*.34);
+        shape(sign===1?'browOuterUpLeft':'browOuterUpRight',smile*.27);
+        head.rotateZ(.027*sign*emotion);
+      }
+      expression(dt,key,time,choice,blink,frozen);
+      hair(dt);
+    }
+  };
+}
+
+// The wardrobe and the hair packs share the original animation rig. Rebinding
+// to its actual joints keeps one mixer and one head pose per character.
+function attachHair(scene,pack){
+  // The bun has three separately skinned primitives under one hair node.
+  // Mark all of them as the native style before attaching the alternate cuts.
+  let base;
+  scene.traverse(n=>{
+    if(!n.isSkinnedMesh||!['haircut','Honey','Biscuit','Brown'].includes(n.material.name))return;
+    n.userData.style=0;
+    base??=n;
+  });
+  if(!base)throw Error('Missing hair anchor');
+  const list=[];
+  pack.traverse(n=>{if(n.isSkinnedMesh&&[1,2,3].includes(n.userData.style))list.push(n);});
+  if(!list.length)throw Error('Empty hair pack');
+  for(const n of list){
+    if(n.skeleton.bones.length!==base.skeleton.bones.length||
+      n.skeleton.bones.some((b,i)=>b.name!==base.skeleton.bones[i].name))throw Error('Hair rig mismatch');
+    n.bind(base.skeleton,base.bindMatrix);
+    (base.parent.isBone ? base.parent : scene.getObjectByName("AvatarRoot")||base.parent).add(n);
+  }
+}
+function prepare(engine,asset,id,movement) {
+  let face,shoes;
   const root=asset.scene, clip=asset.animations[0], mixer=new engine.AnimationMixer(root);
-  const bones={}, faces=[], dyes=[], cuts=[];
+  const bones={}, faces=[], dyes=[], cuts=[], parts=[];
   const height=actors[id][1], scale=.966/height;
   root.scale.setScalar(scale);
   root.position.y=.015;
@@ -122,10 +376,24 @@ function prepare(engine, asset, id) {
     n.frustumCulled=false;
     if(n.morphTargetInfluences)faces.push(n);
     const mat=n.material, name=mat.name;
-    if(name==='AvatarHead')face=faceLayer(n,id);
-    if(/^(haircut|Honey|Brown|Biscuit)/i.test(name))dyes.push(fabric(mat,'hair'));
+    const tag=n.userData.orysaSlot?n.userData:n.parent.userData;
+    if(tag.orysaSlot){
+      const key={top:'topStyle',bottom:'bottomStyle',shoes:'shoeStyle'}[tag.orysaSlot];
+      parts.push({mesh:n,key,value:tag.orysaLook});
+      n.visible=tag.orysaLook===0;
+    }
+    if(n.userData.style!=null){
+      parts.push({mesh:n,key:'hairStyle',value:n.userData.style});
+      n.visible=n.userData.style===0;
+    }
+    if(name==='outfit_shoes'&&n.visible)shoes=n;
+    if(name==='AvatarHead')face=faceLayer(n,id,root);
+    if(n.userData.style!=null||/^(haircut|Honey|Brown|Biscuit|Braids)/i.test(name))dyes.push(fabric(mat,'hair'));
     if(/^Orysa_(Oxblood|Welt)/.test(name))dyes.push(fabric(mat,'tone'));
-    if(name==='outfit_top')dyes.push(fabric(mat,id===15?'upper':'shirt'));
+    if(name==='outfit_top'){
+      const layered=id===16?tag.orysaLook===1:[15,22,23,26].includes(id)&&!tag.orysaLook;
+      dyes.push(fabric(mat,layered?'upper':'shirt'));
+    }
     if(name==='outfit_bottom')dyes.push(fabric(mat,'lower'));
     const slot=name==='AvatarHead'?-1:/^(Orysa_(Oxblood|Welt|Brass)|outfit_top)/.test(name)?0:
       name==='outfit_bottom'?1:name==='outfit_shoes'?2:null;
@@ -159,6 +427,9 @@ function prepare(engine, asset, id) {
   const neutral=mixer.clipAction(clip.clone());
   neutral.paused=true;
   neutral.setEffectiveWeight(0).play();
+  mixer.setTime(.12);
+  const hand=movement.portraitGesture(bones);
+  const motionRig=shoes&&movement.portraitMotion(root,bones,shoes,height,movement.clipSampler);
   const rest=[bones.Head,bones.LeftEye,bones.RightEye,bones.Spine2];
   const rotations=rest.map(b=>b.quaternion.clone());
   const weights=faces.map(m=>m.morphTargetInfluences.slice());
@@ -168,8 +439,16 @@ function prepare(engine, asset, id) {
       if(i!=null)m.morphTargetInfluences[i]=Math.max(m.morphTargetInfluences[i],bound(value));
     }
   };
+  const life=secondaryMotion(bones,faces,id,shape);
   let settings={},sizes=[],time=0,motion=0;
   function dress(){
+    for(const {mesh,key,value} of parts){
+      mesh.visible=(settings[key]??0)===value;
+      if(mesh.visible&&key==='shoeStyle'&&shoes!==mesh){
+        shoes=mesh;
+        motionRig?.footwear(shoes);
+      }
+    }
     const body=1+.09*bound(settings.body/10);
     root.scale.x=scale*body;
     bones.Head.scale.x=(1+.065*bound(settings.face/10))/body;
@@ -178,30 +457,42 @@ function prepare(engine, asset, id) {
     cuts.forEach(fn=>fn(jaw,sizes));
   }
   function play(key){
-    if(motion!==key){time=0;motion=key;}
+    if(motion===key)return;
+    life.release();
+    motionRig?.select(key);
+    time=0;motion=key;
   }
-  function tick(dt,turn,gaze,reaction){
+  function tick(dt,turn,gaze,reaction,frozen=false){
     time+=dt;
     root.rotation.y=turn;
     // Restore unmodified bone and shape values even when a paused mixer
     // skips writing an unchanged track on a drag or a lighting change.
+    life.restore();
+    hand?.restore();
+    motionRig?.restore();
     rest.forEach((b,i)=>b.quaternion.copy(rotations[i]));
     faces.forEach((f,i)=>{for(let j=0;j<weights[i].length;j++)f.morphTargetInfluences[j]=weights[i][j];});
     let t=time%clip.duration,weight=1;
     if(motion===1)t=backAndForth(time,9.36,11.92);
     if(motion===2)t=.12;
     if([3,4,5].includes(motion))t=backAndForth(time,0,2.5);
-    if([6,7,10,11].includes(motion)){
+    const active=motionRig&&((motion>=8&&motion<=13)||motion===18||motion===19);
+    if(active)t=backAndForth(time,0,2.5);
+    else if([6,7,10,11].includes(motion)){
       const [from,to]=motion===7?[2.4,5.63]:motion===11?[0,9.39]:[5.55,9.39];
       const local=time%(to-from+.45);
       t=Math.min(to,from+local);
       weight=smooth(local/.38)*smooth((to-t)/.42);
     }
+    const gesture=hand?.sample(motion,time);
+    if(gesture){t=gesture.t;weight=gesture.weight;}
     action.setEffectiveWeight(weight);
     neutral.setEffectiveWeight(1-weight);
     mixer.setTime(t);
     rest.forEach((b,i)=>rotations[i].copy(b.quaternion));
     faces.forEach((f,i)=>{for(let j=0;j<weights[i].length;j++)weights[i][j]=f.morphTargetInfluences[j];});
+    motionRig?.apply(time,dt);
+    hand?.apply(motion,time);
     const phase=time%4.35;
     const move=k=>motion===5?sample(settings.gesture,phase,4,k):0;
     const glance=motion===4 ? .37*Math.sin(time*1.26):0;
@@ -212,12 +503,14 @@ function prepare(engine, asset, id) {
     bones.Head.rotateZ(.27*move(2));
     bones.Spine2.rotateZ(.112*move(3));
     for(const eye of [bones.LeftEye,bones.RightEye])eye.rotateY(look*.7+glance*.3);
+    life.update(dt,motion,time,gesture?.engage,settings.emotion||0,frozen);
     if(motion===5)expressions.forEach((key,i)=>shape(key,sample(settings.emotes,phase,6,i)));
     if(reaction)for(const side of ['Left','Right'])shape('mouthSmile'+side,Math.abs(reaction)*.65);
   }
   return {root,bones,id,tick,play,
-    portrait(draft,patch){face?.(patch);settings={...draft};play(Number(draft.motion)||0);dress();},
+    portrait(draft,patch){face?.(patch,draft.hair);settings={...draft};play(Number(draft.motion)||0);dress();},
     fit(values){sizes=values||[];dress();},
+    get space(){return motion===8?.84:motion===9?.74:motion===18?.81:motion===19?.91:0;},
     get moving(){return motion!==2;},
     close(){face?.(null);mixer.stopAllAction();mixer.uncacheRoot(root);root.removeFromParent();free(root);}
   };
@@ -232,7 +525,7 @@ export function portraitPlayer(engine,version,{preview=false,wide=false,onLandma
   const scene=new engine.Scene(), camera=new engine.PerspectiveCamera(18.8,1/3,.02,8);
   const loader=new engine.GLTFLoader();
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
-  let target,actor,abort,disposed=false,sequence=0,shown=true,suspended=reduced.matches;
+  let target,actor,markers,abort,disposed=false,sequence=0,shown=true,suspended=reduced.matches;
   let dirty=false,handle=0,last=null,turn=0,look=0,gaze=0,reaction=0,zoom=1,lens=1,aspect=1/3;
   camera.position.set(0,.5,3.19);
   renderer?.setClearColor(0x000000,0);
@@ -254,21 +547,24 @@ export function portraitPlayer(engine,version,{preview=false,wide=false,onLandma
     if(canvas.width!==w||canvas.height!==h)renderer.setSize(w,h,false);
     canvas.style.width=(300*aspect)+'%';
     canvas.style.left=(50-150*aspect)+'%';
+    markers?.resize();
     draw();
   }
   function draw(dt=0){
     if(!actor || !renderer || disposed || context.isContextLost())return;
     let blend=1-Math.exp(-dt*11);
     if(reduced.matches||suspended)blend=1;
-    zoom+=(lens-zoom)*blend;
+    const framed=actor.space&&lens===1?Math.min(.91,aspect/actor.space):lens;
+    zoom+=(framed-zoom)*blend;
     look+=(gaze-look)*blend;
     reaction*=Math.exp(-dt*2.5);
     camera.aspect=aspect;
     camera.zoom=zoom;
-    camera.position.y=.5+.507*(1-1/zoom);
+    camera.position.y=.5+(zoom<1?.482:.507)*(1-1/zoom);
     camera.updateProjectionMatrix();
-    actor.tick(suspended?0:dt,turn,look,reaction);
+    actor.tick(suspended?0:dt,turn,look,reaction,suspended);
     renderer.render(scene,camera);
+    markers?.draw();
     if(onLandmarks){
       const p=camera.position.clone(), q=p.clone(), b=actor.bones;
       const spot=(a,c)=>{
@@ -313,14 +609,20 @@ export function portraitPlayer(engine,version,{preview=false,wide=false,onLandma
     handle=0;last=null;dirty=false;
     observer.disconnect();intersection.disconnect();
     target?.classList.remove('live');
+    markers?.remove();markers=null;
     canvas.remove();
     actor?.close();actor=null;
   }
   return {
-    async select(node,index){
+    async select(node,index,display){
       const id=index+1, [name]=actors[id];
+      // Visitors do not need the entire fitting room for the original look.
+      const modular=[15,16,17,25].includes(id);
+      const wardrobe=modular&&(!display||!!(display.topStyle||display.bottomStyle||display.shoeStyle));
+      const locks=modular&&(!display||!!display.hairStyle);
+      const variant=(wardrobe?1:0)+(locks?2:0);
       if(disposed)return;
-      if(node===target&&actor?.id===id)return;
+      if(node===target&&actor?.id===id&&actor.variant===variant)return;
       const token=++sequence;
       detach();target=node;shown=true;
       if(!renderer){
@@ -329,15 +631,27 @@ export function portraitPlayer(engine,version,{preview=false,wide=false,onLandma
         return;
       }
       abort=new AbortController();
-      const url='/static/models/'+name+'.glb?v='+encodeURIComponent(version);
+      const url=suffix=>'/static/models/'+name+suffix+'.glb?v='+encodeURIComponent(version);
       try{
-        const res=await fetch(url,{signal:abort.signal});
-        if(!res.ok)throw Error(name+' '+res.status);
-        const bytes=await res.arrayBuffer();
+        const v=encodeURIComponent(version);
+        const signal=abort.signal;
+        const read=async suffix=>{
+          const res=await fetch(url(suffix),{signal});
+          if(!res.ok)throw Error(name+suffix+' '+res.status);
+          return res.arrayBuffer();
+        };
+        const [bytes,hairBytes,motion,bank,hands]=await Promise.all([
+          read(wardrobe?'-closet':''),locks?read('-hair'):null,
+          import('./portrait-motion.js?v='+v),import('./runway-moves.js?v='+v),import('./portrait-gestures.js?v='+v)
+        ]);
         if(disposed||sequence!==token)return;
-        const asset=await loader.parseAsync(bytes,'/static/models/');
-        if(disposed||sequence!==token){free(asset.scene);return;}
-        actor=prepare(engine,asset,id);
+        const parse=file=>loader.parseAsync(file,'/static/models/');
+        const [asset,hairAsset]=await Promise.all([parse(bytes),hairBytes?parse(hairBytes):null]);
+        if(disposed||sequence!==token){free(asset.scene);if(hairAsset)free(hairAsset.scene);return;}
+        if(hairAsset)attachHair(asset.scene,hairAsset.scene);
+        actor=prepare(engine,asset,id,{portraitMotion:motion.portraitMotion,
+          clipSampler:bank.clipSampler,portraitGesture:hands.portraitGesture});
+        actor.variant=variant;
         scene.add(actor.root);
         canvas.dataset.model=String(id);
         canvas.dataset.renderer='rigged';
@@ -352,6 +666,10 @@ export function portraitPlayer(engine,version,{preview=false,wide=false,onLandma
       }
     },
     portrait(draft,patch){actor?.portrait(draft,patch);invalidate();},
+    joints(enabled){
+      if(!enabled){markers?.remove();markers=null;return;}
+      if(actor&&!markers&&!disposed){markers=jointOverlay(canvas,camera,actor.bones);invalidate();}
+    },
     pose(mode){if(mode==='walk')actor?.play(1);if(mode==='still')actor?.play(2);invalidate();},
     turn(angle){turn=Number(angle)||0;invalidate();},
     gaze(value){gaze=bound(value);invalidate();},
@@ -375,4 +693,63 @@ export function portraitPlayer(engine,version,{preview=false,wide=false,onLandma
       renderer?.dispose();
     }
   };
+}
+
+// Overlay for the local editor. Each point uses the actual skinned rig.
+function jointOverlay(canvas,camera,bones){
+  const layer=document.createElement('canvas'),ctx=layer.getContext('2d');
+  if(!ctx)return;
+  layer.className='pm-joint-layer';
+  layer.setAttribute('aria-hidden','true');
+  canvas.after(layer);
+  const points=new Map(),links=[];
+  function chain(names,color,radius){
+    let previous;
+    for(const name of names){
+      const bone=bones[name];
+      if(!bone){previous=null;continue;}
+      if(!points.has(name))points.set(name,{bone,p:bone.position.clone(),color,radius});
+      const {p}=points.get(name);
+      if(previous)links.push([previous,p]);
+      previous=p;
+    }
+  }
+  chain(['Hips','Spine1','Spine2','Neck'],'#ffe3a0',2.9);
+  for(const side of ['Left','Right']){
+    const color=side==='Left'?'#91ffea':'#e1c3ff';
+    chain([side+'Eye'],'#ffe3a0',1.9);
+    chain(['Spine2',side+'Arm',side+'ForeArm',side+'Hand'],color,3.1);
+    chain(['Hips',side+'UpLeg',side+'Leg',side+'Foot',side+'ToeBase'],color,3.1);
+    for(const finger of ['Thumb','Index','Middle','Ring','Pinky']){
+      chain([side+'Hand',...[1,2,3,4].map(i=>side+'Hand'+finger+i)],color,1.1);
+    }
+  }
+  let scale;
+  function resize(){
+    layer.width=canvas.width;layer.height=canvas.height;
+    layer.style.cssText=canvas.style.cssText;
+    scale=layer.height/(canvas.offsetHeight||layer.height);
+  }
+  resize();
+  return {resize,remove(){layer.remove();},draw(){
+    const {width,height}=layer;
+    ctx.clearRect(0,0,width,height);
+    for(const {p,bone} of points.values()){
+      p.setFromMatrixPosition(bone.matrixWorld).project(camera);
+      p.x=(1+p.x)*width*.5;p.y=(1-p.y)*height*.5;
+    }
+    ctx.beginPath();
+    for(const [a,b] of links){
+      if(Math.abs(a.z)>1||Math.abs(b.z)>1)continue;
+      ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+    }
+    ctx.lineWidth=scale*2;ctx.strokeStyle='rgba(30,17,49,.47)';ctx.stroke();
+    ctx.lineWidth=scale;ctx.strokeStyle='rgba(255,255,255,.82)';ctx.stroke();
+    ctx.strokeStyle='#25193e';
+    for(const {p,color,radius} of points.values()){
+      if(Math.abs(p.z)>1||p.x<0||p.x>width||p.y<0||p.y>height)continue;
+      ctx.beginPath();ctx.arc(p.x,p.y,radius*scale*Math.sqrt(Math.max(1,camera.zoom)),0,Math.PI*2);
+      ctx.fillStyle=color;ctx.fill();ctx.stroke();
+    }
+  }};
 }
