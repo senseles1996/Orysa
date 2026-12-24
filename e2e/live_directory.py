@@ -22,6 +22,7 @@ def directory(port):
         browser = pw.chromium.launch(executable_path=which("chromium"),
                                      args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
         page = browser.new_page(locale="uk-UA", viewport={"width":390, "height":844},
+                                has_touch=True, is_mobile=True,
                                 service_workers="block", reduced_motion="reduce")
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -29,8 +30,8 @@ def directory(port):
         page.goto(url + "/live")
         expect(page.locator(".live-grid .empty-state")).to_be_visible()
         start = page.locator(".live-open")
-        start.click()
-        sheet = page.locator(".live-setup")
+        start.tap()
+        sheet = page.locator("#new-live.live-setup")
         expect(sheet).to_be_visible()
         sheet.locator("input[name=title]").fill("Мій перший ефір")
 
