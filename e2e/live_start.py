@@ -23,13 +23,23 @@ def check(port):
         # A slow or missing script must not strand the top-right action.
         plain = browser.new_page(locale="uk-UA", viewport={"width":393, "height":852},
                                  is_mobile=True, has_touch=True, java_script_enabled=False,
-                                 service_workers="block")
+                                 reduced_motion="reduce", service_workers="block")
         plain.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in host.cookies.items()])
+        # Locator.tap uses animation-frame callbacks to detect stability.
+        # With page scripting off, send a physical tap at the visible center.
+        def tap_link(selector):
+            link = plain.locator(selector)
+            expect(link).to_be_visible()
+            box = link.bounding_box()
+            x, y = box["x"] + box["width"]/2, box["y"] + box["height"]/2
+            assert 0 < x < 393 and 0 < y < 852, box
+            plain.touchscreen.tap(x, y)
+
         plain.goto(base + "/live")
         expect(plain.locator("#new-live")).to_be_hidden()
-        plain.locator("a.live-open").tap()
+        tap_link("a.live-open")
         expect(plain.locator('#new-live form[action="/live/start"]')).to_be_visible()
-        plain.locator(".live-collapse").tap()
+        tap_link(".live-collapse")
         expect(plain.locator("#new-live")).to_be_hidden()
         plain.close()
 
