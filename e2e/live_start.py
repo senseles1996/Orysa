@@ -68,7 +68,9 @@ def check(port):
                   Object.defineProperty(visualViewport, 'height', {value:380, configurable:true});
                   visualViewport.dispatchEvent(new Event('resize'));
                 }""")
-                page.wait_for_function("document.querySelector('.live-setup').getBoundingClientRect().bottom <= 381")
+                expect(sheet).to_have_css("bottom", "188px")
+                box = sheet.bounding_box()
+                assert box["y"] + box["height"] <= 381, box
                 expect(submit).to_be_in_viewport(ratio=1)
                 assert not writes and page.evaluate("mediaRequests === 0")
                 submit.click()
