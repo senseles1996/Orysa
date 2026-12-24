@@ -1197,6 +1197,28 @@
         ctx.font='800 5.9px system-ui';ctx.fillText(i,0,.12);
         ctx.restore();
       }
+      if(drag?.pull&&!current&&!sent)pullMeter();
+    }
+
+    // Screen-space feedback shares the release threshold with end().
+    function pullMeter(){
+      const [x,y]=point(cx,cz,9.4), armed=drag.armed;
+      const level=armed?+power.value:0;
+      const ink=!armed?'#ffad96':level>85?'#ffcb74':'#85ffdf';
+      const bx=Math.max(22,Math.min(width-22,x));
+      const by=y<48?y+32:y-32;
+      ctx.save();
+      ctx.lineCap='round';
+      circle(ctx,x,y,14);
+      ctx.strokeStyle='#081d29cc';ctx.lineWidth=4;ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x,y,14,-Math.PI/2,Math.PI*(level/50-.5),false);
+      ctx.strokeStyle=ink;ctx.lineWidth=2.5;ctx.stroke();
+      ctx.beginPath();ctx.moveTo(bx-12,by);ctx.lineTo(bx+12,by);
+      ctx.lineWidth=18;ctx.strokeStyle='#071a25f5';ctx.stroke();
+      ctx.fillStyle=ink;ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.font='800 11px system-ui';ctx.fillText(armed?level+'%':'×',bx,by);
+      ctx.restore();
     }
 
     let boundsKey="";
@@ -1377,6 +1399,12 @@
     function dragAim(e){
       if(drag?.id!==e.pointerId||!ready())return;
       const [x,z]=vector(e), d=Math.hypot(x,z);
+      if(drag.pull){
+        drag.armed=Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>=14&&d>=19;
+        if(!drag.armed){
+          power.value=drag.power;aim(drag.selectedAngle);return;
+        }
+      }
       if(d<4)return;
       if(drag.pull){
         power.value=Math.min(100,Math.max(1,Math.round((d-4)*1.3)));
@@ -1411,7 +1439,8 @@
       if(!cancel&&!p.pull)return;
       // A pull has a dead zone. Moving back to the ball cancels it even if
       // the finger previously passed the release threshold.
-      if(!cancel&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>=14&&Math.hypot(...vector(e))>=19){
+      if(!cancel&&p.armed){
+        paint();
         hit();return;
       }
       if(cancel&&cue!==p.cue)selectBall(p.cue);
