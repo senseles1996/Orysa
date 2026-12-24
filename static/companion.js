@@ -1,6 +1,16 @@
 // Miso is a free room companion. Only the server updates care and daily rewards.
 export function install(root,hero,t,paint) {
   let data=JSON.parse(root.dataset.collection).daily, busy=false;
+  // Wardrobe, journey and the daily allowance belong to the account. The
+  // selected animal owns its needs, memories, friendship and game records.
+  const companion=()=>data.companion||'miso';
+  const names={miso:t('Місо','Miso'),luna:t('Луна','Luna'),leo:t('Лео','Leo')};
+  const nameOf=(form='nom')=>companion()==='luna'&&form!=='nom'?
+    t({acc:'Луну',gen:'Луни',ins:'Луною',dat:'Луні'}[form],'Luna'):names[companion()];
+  const friendship=()=>data.pet.friendship?.days??data.days;
+  const daily=payload=>postJson('/world/daily',{...payload,companion:companion(),companionRevision:data.companionRevision??0});
+  const avatar=(el,image)=>el.style.setProperty('--face','url("'+versioned('/static/'+image+'.webp')+'")');
+  const face={miso:'miso',luna:'miso-silver',leo:'miso-amber'};
   function node(tag,cls,parent,text='') {
     const el=document.createElement(tag);
     el.className=cls;
@@ -17,17 +27,96 @@ export function install(root,hero,t,paint) {
   roomPiece.setAttribute('aria-hidden','true');
   const vessel=node('canvas','',roomPiece);
   const dlg=node('dialog','miso',document.body);
-  dlg.setAttribute('aria-label',t('Місо й декор','Miso and decor'));
+  dlg.setAttribute('aria-label',t('Компаньйони й декор','Companions and decor'));
   dlg.style.setProperty('--pet-landscapes','url("'+versioned('/static/miso-journey.webp')+'")');
   const head=node('header','',dlg);
   const balance=node('strong','',head);
+  const picker=node('button','pet-picker',head);
   const clothes=node('button','pet-open',head,t('Гардероб','Wardrobe'));
-  clothes.setAttribute('aria-label',t('Гардероб Місо','Miso’s wardrobe'));
+  clothes.setAttribute('aria-label',t('Гардероб','Wardrobe'));
   const close=node('button','miso-x',head,'×');
   close.setAttribute('aria-label',t('Закрити','Close'));
   close.onclick=()=>dlg.close();
+  const friends=node('section','pet-friends',dlg);
+  friends.id='pet-friends';
+  friends.hidden=true;
+  picker.setAttribute('aria-controls',friends.id);
+  picker.setAttribute('aria-expanded','false');
+  node('h2','',friends,t('Мої компаньйони','My companions'));
+  node('p','',friends,t('Кожен росте у своєму темпі. Обери, з ким проведеш час сьогодні.',
+    'Each grows at their own pace. Choose who to spend time with today.'));
+  const favorites={miso:'bay',luna:'meadow',leo:'express'};
+  const cardsByPet=Object.keys(names).map(id=>{
+    const card=node('button','pet-friend',friends);
+    card.dataset.companion=id;
+    avatar(card,face[id]);
+    const copy=node('span','',card);
+    node('b','',copy,names[id]);
+    const favorite=node('small','',copy);
+    const goal=node('small','',copy);
+    const check=node('span','pet-check',card);
+    const value=node('b','',check);
+    node('small','',check,t('турбота','care'));
+    card.onclick=async()=>{
+      if(busy)return;
+      msg.textContent='';
+      if(companion()!==id)await run(async()=>{
+        const result=await daily({action:'switch_companion',day:data.day,value:id});
+        accept(result);
+        if(result.stale||result.expired){
+          msg.textContent=t('Стан оновлено. Обери ще раз.','Updated. Please choose again.');
+          return;
+        }
+      });
+      if(!dlg.open||friends.hidden)return;
+      if(msg.textContent){friends.append(msg);return;}
+      select(0);
+      picker.focus({preventScroll:true});
+      welcome(true);
+    };
+    return {id,card,goal,favorite,value,check};
+  });
+  node('p','pet-shared',friends,t('Їжа та гра разом додають день дружби. Гардероб, маршрут і монети спільні.',
+    'Feed and play for a friendship day. Outfits, route and coins are shared.'));
+  function drawFriends(){
+    const id=companion();
+    avatar(picker,face[id]);
+    picker.textContent=nameOf();
+    picker.hidden=!Array.isArray(data.companions);
+    picker.setAttribute('aria-label',t('Змінити компаньйона · ','Change companion · ')+nameOf());
+    for(const {id:key,card,goal,favorite,value,check} of cardsByPet){
+      const item=data.companions?.find(p=>p.id===key);
+      card.hidden=!item;
+      if(!item)continue;
+      card.setAttribute('aria-pressed',String(key===id));
+      favorite.textContent=t('Гра · ','Game · ')+adventures.get(favorites[key]).name;
+      const care=item.care||{};
+      const loved=care.loved||recall('cuddle',key)===data.day;
+      const done=(item.done||0)+(loved&&!care.loved?1:0);
+      check.style.setProperty('--done',done*25+'%');
+      value.textContent=done+'/4';
+      goal.textContent=t('Днів дружби ','Days together ')+(item.days||0)+' · '+
+        (item.sleeping?t('Спить','Sleeping'):done===4?t('Усе зроблено','All done'):!care.fed?t('Час їсти','Feed'):!care.played?t('Пограймо','Play'):
+         !loved?t('Погладь мене','Pet me'):t('Час купатися','Bath time'));
+    }
+  }
+  picker.onclick=()=>{
+    if(busy||loading||opening||endGame)return;
+    const show=friends.hidden;
+    select(0);
+    if(!show)return;
+    picker.setAttribute('aria-expanded','true');
+    tabs.hidden=home.hidden=true;
+    friends.hidden=false;
+    friends.append(msg);
+    model?.refresh();
+    run(refresh);
+  };
+  dlg.addEventListener('cancel',e=>{
+    if(!friends.hidden){e.preventDefault();select(0);picker.focus();}
+  });
   const tabs=node('div','miso-tabs',dlg);
-  const panes=[t('Місо','Miso'),t('Колесо','Wheel'),t('Декор','Decor'),t('Призи','Prizes')].map((label,i)=>{
+  const panes=[t('Догляд','Care'),t('Колесо','Wheel'),t('Декор','Decor'),t('Призи','Prizes')].map((label,i)=>{
     const tab=node('button','',tabs,label);
     const panel=node('section','miso-pane',dlg);
     tab.onclick=()=>{if(!busy)select(i);};
@@ -43,18 +132,18 @@ export function install(root,hero,t,paint) {
   const scene=node('div','miso-scenery',field);
   scene.setAttribute('aria-hidden','true');
   const room=node('button','miso-floor',hero);
-  room.setAttribute('aria-label',t('Відкрити Місо','Open Miso'));
+  room.setAttribute('aria-label',t('Догляд','Care'));
   room.setAttribute('aria-haspopup','dialog');
   room.onclick=()=>launch.click();
   const portrait=node('button','miso-cat',field);
   portrait.disabled=true;
-  portrait.setAttribute('aria-label',t('Погладити Місо. Стрілки обертають модель','Pet Miso. Arrow keys rotate the model'));
+  portrait.setAttribute('aria-label',t('Погладити','Pet'));
   const activity=node('span','miso-activity',field);
   const fireflies=node('span','miso-fireflies',field);
   fireflies.setAttribute('aria-hidden','true');
   for(let i=0;i<2;i++)node('i','',fireflies);
   const spark=node('button','miso-firefly',field);
-  spark.setAttribute('aria-label',t('Показати Місо світлячка','Show Miso a firefly'));
+  spark.setAttribute('aria-label',t('Показати світлячка','Show a firefly'));
   spark.onclick=()=>{
     if(busy||data.pet.rest||home.classList.contains('tossing')||!model)return;
     model.express('firefly');
@@ -74,6 +163,54 @@ export function install(root,hero,t,paint) {
   const tip=node('small','miso-tip',field,t('Мейн-кун','Maine Coon'));
   let model,restTimer;
   inspect(false);
+  const strokeBar=node('div','pet-stroke',home);
+  strokeBar.setAttribute('role','group');
+  strokeBar.setAttribute('aria-label',t('Хто погладить компаньйона','Who will pet your companion'));
+  const strokeLabel=node('span','',strokeBar,t('Погладити','Pet with'));
+  let strokeRequest=0;
+  const partners=[[15,t('Марта','Marta')],[17,t('Денис','Denys')]].map(([id,name])=>{
+    const button=node('button','',strokeBar,name);
+    avatar(button,'portrait-'+id);
+    button.dataset.partner=id;
+    button.setAttribute('aria-pressed','false');
+    button.onclick=async()=>{
+      if(busy||!model?.petWith||data.pet.rest||home.hidden||home.classList.contains('tossing'))return;
+      if(portrait.dataset.petWith===String(id)||button.hasAttribute('aria-busy')){stopStroke();return;}
+      clearMoment();
+      if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
+      const token=++strokeRequest;
+      for(const partner of partners)partner.removeAttribute('aria-busy');
+      button.setAttribute('aria-busy','true');
+      strokeLabel.textContent=t('Завантажую…','Loading…');
+      const ok=await model.petWith(id);
+      if(token!==strokeRequest)return;
+      button.removeAttribute('aria-busy');
+      strokeLabel.textContent=t('Погладити','Pet with');
+      if(!ok){
+        instruction.textContent=t('Не вдалося завантажити персонажа. Спробуй ще раз.','Unable to load. Try again.');
+        return;
+      }
+      // Acknowledge a single successful invitation. The looping contact
+      // animation and local strokes must never send repeated care requests.
+      if(dlg.open&&!home.hidden&&!busy&&!data.pet.rest)await claim('pet');
+    };
+    return button;
+  });
+  function stopStroke(){
+    ++strokeRequest;
+    const pending=partners.some(btn=>btn.hasAttribute('aria-busy'));
+    for(const button of partners)button.removeAttribute('aria-busy');
+    strokeLabel.textContent=t('Погладити','Pet with');
+    if(portrait.dataset.petWith||pending)model?.petWith?.(0);
+  }
+  portrait.addEventListener('petwithchange',e=>{
+    for(const button of partners)button.setAttribute('aria-pressed',String(button.dataset.partner===String(e.detail)));
+    if(!e.detail){
+      ++strokeRequest;
+      for(const button of partners)button.removeAttribute('aria-busy');
+      strokeLabel.textContent=t('Погладити','Pet with');
+    }
+  });
   const stats=node('div','miso-stats',home);
   const needs=['food','energy','mood','health','love'].map((key,i)=>{
     const label=node('label','',stats,[t('Ситість','Food'),t('Енергія','Energy'),t('Настрій','Mood'),t('Здоров’я','Health'),t('Любов','Love')][i]);
@@ -97,19 +234,19 @@ export function install(root,hero,t,paint) {
   const bond=node('div','miso-bond',home);
   const affection=node('span','',bond);
   const meter=node('progress','',bond);
-  meter.setAttribute('aria-label',t('Дружба з Місо','Friendship with Miso'));
-  const invite=node('button','miso-invite',home,t('Покликати Місо','Call Miso'));
+  meter.setAttribute('aria-label',t('Дружба з '+nameOf(),'Friendship with '+nameOf()));
+  const invite=node('button','miso-invite',home,t('Покликати '+nameOf(),'Call '+nameOf()));
   const reply=node('div','miso-reply',hero);
   reply.setAttribute('role','status');
   invite.hidden=true;
   invite.onclick=()=>{
     if(busy||!model||home.classList.contains('tossing'))return;
     dlg.close();
-    model.call(data.days);
+    model.call(friendship());
   };
   const petId='miso';
   const closet=()=>data.wardrobes[petId];
-  const wardrobeName=t('Гардероб Місо','Miso’s wardrobe');
+  const wardrobeName=()=>t('Гардероб '+nameOf('gen'),nameOf()+'’s wardrobe');
   let wardrobe,opening=false;
   const outfitColors={moon:2,lantern:9,aurora:3,amber:1,silver:2,chestnut:4,opal:5,lagoon:6,ember:7,nebula:8};
   function outfit(id=closet().equipped){
@@ -119,12 +256,13 @@ export function install(root,hero,t,paint) {
     if(id!=='natural'){
       const look=closet().items.find(i=>i.id===id);
       clothes.title=t(look.ua,look.en);
-    }else clothes.title=wardrobeName;
+    }else clothes.title=wardrobeName();
   }
   outfit();
 
   import(versioned('/static/miso-3d.js')).then(({mountMiso})=>{
     model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t,onPet,onStroke:cuddle});
+    model.companion?.(companion());
     outfit();
     model.setSleep(!!data.pet.rest);
     model.setActivity?.(data.pet.activity?.kind);
@@ -133,9 +271,9 @@ export function install(root,hero,t,paint) {
     room.hidden=invite.hidden=true;
     const photo=node('img','',portrait);
     photo.alt=t('Мейн-кун','Maine Coon');
-    photo.src=versioned('/static/miso.webp');
+    photo.src=versioned('/static/'+face[companion()]+'.webp');
     portrait.disabled=false;
-    portrait.setAttribute('aria-label',t('Погладити Місо','Pet Miso'));
+    portrait.setAttribute('aria-label',t('Погладити '+nameOf('acc'),'Pet '+nameOf()));
     portrait.onclick=onPet;
   });
   const mood=node('h2','',home);
@@ -144,15 +282,16 @@ export function install(root,hero,t,paint) {
   // Like personal bests, these memories belong to one pet and account on
   // this device. Never touch a shared key if the account ID is unavailable.
   const account=root.dataset.scan;
-  const memoryKey='orysa:pet:v1:'+encodeURIComponent(petId)+':'+account+':';
+  const memoryKey=(id=companion())=>'orysa:pet:v1:'+encodeURIComponent(id)+':'+account+':';
   const memories={};
-  function recall(name){
-    if(account)try{return localStorage.getItem(memoryKey+name)??memories[name];}catch{}
-    return memories[name];
+  function recall(name,id){
+    const key=memoryKey(id)+name;
+    if(account)try{return localStorage.getItem(key)??memories[key];}catch{}
+    return memories[key];
   }
   function remember(name,value){
-    memories[name]=value;
-    if(account)try{localStorage.setItem(memoryKey+name,value);}catch{}
+    memories[memoryKey()+name]=value;
+    if(account)try{localStorage.setItem(memoryKey()+name,value);}catch{}
   }
   let momentTimer,ordinaryMood;
   function firstGold(){
@@ -181,8 +320,8 @@ export function install(root,hero,t,paint) {
     clearMoment();
     ordinaryMood=mood.textContent;
     mood.dataset.moment=gold?'gold':'reunion';
-    mood.textContent=gold?t('Місо святкує перше золото!','Miso celebrates your first gold!'):
-      t('Місо радий тебе бачити!','Miso is happy to see you!');
+    mood.textContent=gold?t(nameOf()+' святкує перше золото!',nameOf()+' celebrates your first gold!'):
+      t(nameOf()+' радіє зустрічі!',nameOf()+' is happy to see you!');
     momentTimer=setTimeout(clearMoment,3900);
     if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
     model?.express(mood.dataset.moment);
@@ -324,8 +463,8 @@ export function install(root,hero,t,paint) {
       let score=0;
       try{
         const id=game==='bay'?'ricochet':game;
-        const legacy=account&&game==='meadow'?localStorage.getItem('orysa:meadow:v1:'+account):null;
-        if(account)score=Number(localStorage.getItem('orysa:game:v1:'+id+':'+encodeURIComponent(petId)+':'+account)??legacy)||0;
+        const legacy=companion()==='miso'&&account&&game==='meadow'?localStorage.getItem('orysa:meadow:v1:'+account):null;
+        if(account)score=Number(localStorage.getItem('orysa:game:v1:'+id+':'+encodeURIComponent(companion())+':'+account)??legacy)||0;
       }catch{}
       const rank=medals(score);
       badge.dataset.medal=rank.n;
@@ -378,7 +517,7 @@ export function install(root,hero,t,paint) {
         let receipt=null;
         await run(async()=>{
           const before=data.journey.routes;
-          const result=await postJson('/world/daily',payload);
+          const result=await daily(payload);
           accept(result);
           const j=result.journey;
           const next=j.step<6&&adventures.get(j.stages[j.step%3].game);
@@ -398,7 +537,7 @@ export function install(root,hero,t,paint) {
               result.expired?t('Почався новий день','A new day has started'):t('Збережений прогрес синхронізовано','Saved progress synced'),
             prizeLabel:available?t('Відкрити гардероб','Open wardrobe'):null,
             prizes:available?()=>openWardrobe(available.id):gift?()=>select(3):null,
-            button:next&&!result.pet.rest?t('Далі · ','Next · ')+next.name:t('До Місо','Back to Miso'),
+            button:next&&!result.pet.rest?t('Далі · ','Next · ')+next.name:t('До '+nameOf('gen'),'Back to '+nameOf()),
             proceed:next&&!result.pet.rest?()=>next.btn.click():null
           };
         });
@@ -432,7 +571,8 @@ export function install(root,hero,t,paint) {
       queueMicrotask(()=>welcome(false));
     }
     btn.onclick=async()=>{
-      if(busy||loading||endGame||data.pet.rest)return;
+      if(busy||loading||endGame||data.pet.rest||home.hidden)return;
+      stopStroke();
       loading=true;
       btn.setAttribute('aria-busy','true');
       try{
@@ -446,7 +586,7 @@ export function install(root,hero,t,paint) {
         msg.textContent='';
         endGame=playGame({dialog:dlg,node,t,account,exit,
           mission:missionFor(game,short),level:data.journey.level,medals,onGold:firstGold,
-          pet:model.player,create,reward:()=>claim(data.played?'fetch':'play',undefined,name)});
+          pet:{...model.player,id:companion(),name:nameOf(),legacyKeys:companion()==='miso'?model.player.legacyKeys:null},create,reward:()=>claim(data.played?'fetch':'play',undefined,name)});
       }catch{
         msg.textContent=t('Не вдалося завантажити гру. Спробуй ще раз.','Could not load the game. Try again.');
       }finally{loading=false;btn.removeAttribute('aria-busy');}
@@ -455,8 +595,13 @@ export function install(root,hero,t,paint) {
   }));
   // Keep the full growth and personality notes with the level details.
   title.after(stageLine);
+  const story=node('p','pet-growth',track);
+  stageLine.after(story);
+  const preferred=node('button','pet-favorite',track);
+  story.after(preferred);
+  preferred.onclick=()=>adventures.get(favorites[companion()]).btn.click();
   home.append(invite);
-  field.after(mood);
+  field.after(strokeBar,mood);
   stats.after(care);
   care.after(bond,journey);
   const ball=node('button','miso-ball',field);
@@ -481,8 +626,8 @@ export function install(root,hero,t,paint) {
   node('h3','',lifeJournal,t('Журнал життя','Life journal'));
   const lifeList=node('ul','',lifeJournal);
   const lifeEmpty=node('p','miso-journal-empty',lifeJournal,
-    t('Поки що тихо. Записи з’являться, коли Місо поживе трохи без тебе — або після першої турботи разом.',
-      'Quiet for now. Entries appear once Miso has lived a little without you — or after your first care together.'));
+    t('Поки що тихо. Тут з’являться спогади про ваш час разом.',
+      'Quiet for now. Memories of your time together will appear here.'));
   function journalWhen(at){
     const d=new Date(at*1000),now=new Date();
     const hm=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
@@ -531,16 +676,17 @@ export function install(root,hero,t,paint) {
   }
   function routineStatus(){
     const clean=freshness();
-    const washed=recall('bathDay')===data.day, loved=recall('cuddle')===data.day;
-    const done=[data.fed,data.played,washed,loved].filter(Boolean).length;
+    const {fed,played,washed=recall('bathDay')===data.day,loved=false}=data.pet.care||data;
+    const cuddled=loved||recall('cuddle')===data.day;
+    const done=[fed,played,washed,cuddled].filter(Boolean).length;
     status.textContent=done===4?t('День разом ✓','Together ✓'):t('Турбота ','Care ')+done+'/4';
     status.dataset.complete=String(done===4);
     labelCare(bath,sponge,t('Ванна\n','Bath\n')+clean+'%');
-    bath.title=t('Купання · чистота Місо','Bath · Miso cleanliness');
+    bath.title=t('Купання · чистота '+nameOf('gen'),'Bath · '+nameOf()+' cleanliness');
     bath.disabled=!!data.pet.rest;
     const love=Number.isFinite(data.pet.love)?data.pet.love:70;
     labelCare(cuddleBtn,heart,t('Ласка\n','Pet\n')+love+'%');
-    cuddleBtn.title=t('Погладити Місо','Pet Miso');
+    cuddleBtn.title=t('Погладити '+nameOf('acc'),'Pet '+nameOf());
     cuddleBtn.disabled=!!data.pet.rest;
     const health=Number.isFinite(data.pet.health)?data.pet.health:90;
     labelCare(healBtn,tea,t('Чай\n','Tea\n')+health+'%');
@@ -551,24 +697,29 @@ export function install(root,hero,t,paint) {
     // Petting the model is local. The heart also updates love on the server.
     const wish=data.pet.wish?.action;
     const actions={
-      wake:[nap,t('Потягни вгору, щоб розбудити','Slide up to wake Miso')],
+      wake:[nap,t('Потягни вгору, щоб розбудити','Slide up to wake '+nameOf())],
       sleep:[nap,t('Потягни «Спати» вниз для сну','Pull Sleep down for a nap')],
-      heal:[healBtn,t('Зігрій Місо чаєм і ковдрою','Offer warm tea and a blanket')],
-      feed:[feed,t('Перетягни рибку до Місо','Drag the fish to Miso')],
+      heal:[healBtn,t('Зігрій '+nameOf('acc')+' чаєм і ковдрою','Offer warm tea and a blanket')],
+      feed:[feed,t('Перетягни рибку до '+nameOf('gen'),'Drag the fish to '+nameOf())],
       bath:[bath,t('Вимий і витри лапки','Wash and dry those paws')],
       pet:[cuddleBtn,t('Торкнись сердечка','Tap the heart')],
-      cuddle:[cuddleBtn,t('Погладь Місо або торкнись серця','Pet Miso or tap the heart')],
-      play:[play,t('Кинь Місо м’ячик','Toss the ball to Miso')]
+      cuddle:[cuddleBtn,t('Погладь '+nameOf('acc')+' або торкнись серця','Pet '+nameOf()+' or tap the heart')],
+      play:[play,t('Кинь '+nameOf('dat')+' м’ячик','Toss the ball to '+nameOf())]
     };
     const next=data.pet.rest?'wake':
       wish!=='cuddle'&&actions[wish]&&!actions[wish][0].disabled?wish:
-      !loved?'cuddle':!data.fed&&!feed.disabled?'feed':!washed?'bath':!data.played?'play':null;
-    const [tool,hint]=actions[next]||[null,t('Усе готово · обери пригоду','All done · pick an adventure')];
+      !cuddled?'cuddle':!fed&&!feed.disabled?'feed':!washed?'bath':!played?'play':null;
+    const [tool,hint]=actions[next]||[null,t('Зіграємо? ','Play next? ')+adventures.get(favorites[companion()]).name];
     instruction.textContent=hint;
+    preferred.hidden=!!data.pet.rest||['heal','sleep','feed','bath'].includes(wish);
+    // Once fed, there is only one step left for a friendship day. Surface
+    // the animal's game here without modifying the shared route or XP.
+    if(fed&&!played&&!preferred.hidden)bond.after(preferred);
+    else if(preferred.parentNode!==track)story.after(preferred);
     for(const button of [feed,bath,cuddleBtn,healBtn,play,nap])
       button.toggleAttribute('data-wanted',button===tool);
     if(!['cuddle','wake'].includes(next)&&wish==='cuddle'&&!data.pet.stage?.celebration&&data.pet.mood<90)
-      mood.textContent=t('Місо муркоче','Miso is purring');
+      mood.textContent=t(nameOf()+' муркоче',nameOf()+' is purring');
   }
   function cuddle(){
     if(recall('cuddle')!==data.day){
@@ -651,7 +802,7 @@ export function install(root,hero,t,paint) {
     field.toggleAttribute('data-accept',nearCat(e));
   },e=>{
     if(nearCat(e))feed.click();
-    else instruction.textContent=t('Відпусти рибку над котиком','Release the fish over Miso');
+    else instruction.textContent=t('Відпусти рибку над котиком','Release the fish over '+nameOf());
   });
   function shade(e,start){
     return clamp((e.clientY-start.y)*(data.pet.rest?-1:1)/Math.min(94,field.clientHeight*.55),0,1);
@@ -678,6 +829,7 @@ export function install(root,hero,t,paint) {
     model?.play(false);
   }
   function enter(kind){
+    stopStroke();
     clearMoment();
     inspect(false);
     msg.textContent='';
@@ -902,7 +1054,7 @@ export function install(root,hero,t,paint) {
   };
   function equip(slot,value){
     return run(async()=>{
-      const result=await postJson('/world/daily',{action:'award',slot,value,day:data.day,revision:data.journey.equipped.revision});
+      const result=await daily({action:'award',slot,value,day:data.day,revision:data.journey.equipped.revision});
       accept(result);
       msg.textContent=result.stale||result.expired?t('Колекцію оновлено. Обери ще раз.','Collection updated. Choose again.'):
         value?t('Нагороду застосовано','Reward equipped'):t('Знято','Removed');
@@ -971,6 +1123,8 @@ export function install(root,hero,t,paint) {
   }
   async function openWardrobe(initial){
     if(opening||busy||!dlg.open||!panel.hidden)return;
+    if(!friends.hidden)select(0);
+    stopStroke();
     clearMoment();
     if(home.classList.contains('tossing')){stopGame();draw();}
     opening=true;
@@ -991,11 +1145,11 @@ export function install(root,hero,t,paint) {
           read:()=>data,leave:leaveWardrobe,busy:()=>busy,apply:applyLook,
           setGoal(value,status){
             run(async()=>{
-              const result=await postJson('/world/daily',{action:'pet_goal',day:data.day,pet:petId,
+              const result=await daily({action:'pet_goal',day:data.day,pet:petId,
                 value,previous:closet().goal});
               accept(result);
               status.textContent=result.stale||result.expired?t('Дані оновлено. Обери ще раз.','Updated. Choose again.'):
-                value?t('Ціль збережено. Прогрес видно на вкладці Місо.','Goal saved. Track progress on Miso’s tab.'):
+                value?t('Ціль збережено. Прогрес видно у вкладці «Догляд».','Goal saved. Track progress in Care’s tab.'):
                 t('Ціль скасовано.','Goal cleared.');
             });
           },
@@ -1011,8 +1165,8 @@ export function install(root,hero,t,paint) {
       for(const {panel} of panes)panel.hidden=true;
       tabs.hidden=note.hidden=true;
       dlg.classList.add('dressing');
-      clothes.textContent=t('‹ До Місо','‹ Back');
-      clothes.setAttribute('aria-label',t('Повернутися до Місо','Back to Miso'));
+      clothes.textContent=t('‹ До '+nameOf('gen'),'‹ Back');
+      clothes.setAttribute('aria-label',t('Повернутися до '+nameOf('gen'),'Back to '+nameOf()));
       msg.textContent='';
       panel.after(msg);
       wardrobe.open(initial);
@@ -1029,7 +1183,7 @@ export function install(root,hero,t,paint) {
       if(!item.owned){
         const remaining=data.balance-item.price;
         if(remaining<0){
-          status.textContent=t('Бракує ','Need ')+(-remaining)+t(' OC. Грай із Місо або обертай колесо.',' OC. Play with Miso or spin the wheel.');
+          status.textContent=t('Бракує ','Need ')+(-remaining)+t(' OC. Грай із '+nameOf('ins')+' або обертай колесо.',' OC. Play with '+nameOf()+' or spin the wheel.');
           return;
         }
         const question=t('Купити «'+label+'» за '+item.price+' тестових OC? Залишиться ',
@@ -1042,7 +1196,7 @@ export function install(root,hero,t,paint) {
         status.textContent=t('Додано до гардероба. Тепер можна вдягнути.','Added to your wardrobe. Ready to wear.');
         return;
       }
-      const result=await postJson('/world/daily',{action:'wear_pet',day:data.day,pet:petId,value:item.id,revision:closet().revision});
+      const result=await daily({action:'wear_pet',day:data.day,pet:petId,value:item.id,revision:closet().revision});
       accept(result);
       status.textContent=result.stale||result.expired?t('Дані оновлено. Обери ще раз.','Updated. Choose again.'):
         t('Вдягнено · ','Wearing · ')+label;
@@ -1053,10 +1207,14 @@ export function install(root,hero,t,paint) {
     dlg.classList.remove('dressing');
     tabs.hidden=note.hidden=false;
     clothes.textContent=t('Гардероб','Wardrobe');
-    clothes.setAttribute('aria-label',wardrobeName);
+    clothes.setAttribute('aria-label',wardrobeName());
     wardrobe.close();
   }
   function select(active) {
+    stopStroke();
+    tabs.hidden=false;
+    friends.hidden=true;
+    picker.setAttribute('aria-expanded','false');
     clearMoment();
     resetWardrobe();
     if(home.classList.contains('tossing')){stopGame();draw();}
@@ -1077,15 +1235,28 @@ export function install(root,hero,t,paint) {
   function draw() {
     clearMoment();
     const {fed,played,care,spin,days,cases,until,decor,placed}=data;
+    drawFriends();
+    const fallbackPhoto=portrait.querySelector(':scope > img');
+    if(fallbackPhoto)fallbackPhoto.src=versioned('/static/'+face[companion()]+'.webp');
+    launch.querySelector('span').textContent=nameOf();
+    dlg.setAttribute('aria-label',t(nameOf()+' й декор',nameOf()+' and decor'));
+    if(panel.hidden)clothes.setAttribute('aria-label',wardrobeName());
+    room.setAttribute('aria-label',t('Відкрити догляд · ','Open care · ')+nameOf());
+    portrait.setAttribute('aria-label',t('Погладити '+nameOf('acc')+'. Стрілки обертають модель','Pet '+nameOf()+'. Arrow keys rotate the model'));
+    spark.setAttribute('aria-label',t('Показати '+nameOf('dat')+' світлячка','Show '+nameOf()+' a firefly'));
+    meter.setAttribute('aria-label',t('Дружба з '+nameOf('ins'),'Friendship with '+nameOf()));
+    invite.textContent=t('Покликати '+nameOf('acc'),'Call '+nameOf());
+    for(const button of partners)button.disabled=!!data.pet.rest;
     const available=decor.filter(d=>!d[4]).length;
     balance.textContent=data.balance+' OC';
-    mood.textContent=fed&&played?t('Місо муркоче','Miso is purring'):t('Привіт, я Місо','Hi, I’m Miso');
+    mood.textContent=fed&&played?t(nameOf()+' муркоче',nameOf()+' is purring'):t('Привіт, я '+nameOf(),'Hi, I’m '+nameOf());
     const pet=data.pet;
     needs.forEach(update=>update(pet));
     // Стадія життя: серверне pet.stage; у старих відповідях без нього
     // стадію чесно виводимо з рівня подорожі за тими самими порогами.
     const stageKinds=['baby','junior','adult','wise'];
-    const stageNames={baby:t('Малюк','Baby'),junior:t('Юніор','Junior'),
+    const stageNames=companion()==='luna'?{baby:t('Малеча','Baby'),junior:t('Юніорка','Junior'),
+      adult:t('Доросла','Adult'),wise:t('Мудра','Wise')}:{baby:t('Малюк','Baby'),junior:t('Юніор','Junior'),
       adult:t('Дорослий','Adult'),wise:t('Мудрий','Wise')};
     const journeyLevel=data.journey?.level||1;
     const fallbackStage=stageKinds[journeyLevel>=20?3:journeyLevel>=10?2:journeyLevel>=5?1:0];
@@ -1097,15 +1268,21 @@ export function install(root,hero,t,paint) {
     if(pet.character){charTag.hidden=false;charTag.textContent=t('Характер · ','Character · ')+t(pet.character.ua,pet.character.en);}
     else charTag.hidden=true;
     const resting=!!pet.rest;
-    if(resting)mood.textContent=t('Місо спить · ще ','Miso is sleeping · ')+Math.ceil(pet.rest/60)+t(' хв',' min left');
-    else if(pet.wish&&pet.wish.kind==='cuddle'&&pet.mood>=90)mood.textContent=t('Місо в захваті','Miso is delighted');
+    const best=favorites[companion()];
+    preferred.disabled=resting;
+    preferred.textContent=(pet.care?.fed&&!pet.care.played?t('Гра для дружби · ','Finish today · '):
+      t('Улюблена гра · ','Favorite game · '))+adventures.get(best).name+' ›';
+    story.textContent=t('Ріст · ','Growth · ')+(stage.score||0)+t(' балів. Їжа й гра за один день додають 25 балів. XP маршруту отримує той, хто пройшов етап.',
+      ' points. Feed and play on the same day for 25 points. Route XP goes toward the active companion’s growth.');
+    if(resting)mood.textContent=t(nameOf()+' спить · ще ',nameOf()+' is sleeping · ')+Math.ceil(pet.rest/60)+t(' хв',' min left');
+    else if(pet.wish&&pet.wish.kind==='cuddle'&&pet.mood>=90)mood.textContent=t(nameOf()+' в захваті',nameOf()+' is delighted');
     else if(pet.wish)mood.textContent=t(pet.wish.ua,pet.wish.en);
-    else if(pet.food<45)mood.textContent=t('Місо зголоднів','Miso is hungry');
-    else if(pet.energy<30)mood.textContent=t('Місо хоче подрімати','Miso needs a nap');
-    else if(pet.mood<55)mood.textContent=t('Місо хоче гратися','Miso wants to play');
-    else if(pet.mood>=90)mood.textContent=t('Місо в захваті','Miso is delighted');
+    else if(pet.food<45)mood.textContent=t(nameOf()+' хоче їсти',nameOf()+' is hungry');
+    else if(pet.energy<30)mood.textContent=t(nameOf()+' хоче подрімати',nameOf()+' needs a nap');
+    else if(pet.mood<55)mood.textContent=t(nameOf()+' хоче гратися',nameOf()+' wants to play');
+    else if(pet.mood>=90)mood.textContent=t(nameOf()+' в захваті',nameOf()+' is delighted');
     // Свято переходу стадії — поверх звичайного підпису настрою.
-    if(stage.celebration&&!resting)mood.textContent=t('Місо підріс: ','Miso grew up: ')+stageNames[stage.kind]+'!';
+    if(stage.celebration&&!resting)mood.textContent=t(nameOf()+' росте · ',nameOf()+' grew up: ')+stageNames[stage.kind]+'!';
     field.toggleAttribute('data-asleep',resting);
     nap.textContent=resting?t('Розбудити','Wake up'):t('Спати','Sleep');
     nap.setAttribute('aria-pressed',String(resting));
@@ -1126,13 +1303,14 @@ export function install(root,hero,t,paint) {
     feed.disabled=resting||(fed&&pet.food>=85);
     invite.disabled=play.disabled=resting;
     renderRoute(resting);
-    const next=[3,7,14,30].find(n=>n>days);
-    const rank=days>=30?t('Нерозлучні','Inseparable'):days>=14?t('Найкращі друзі','Best friends'):
-      days>=7?t('Друзі','Friends'):days>=3?t('Довіра','Trust'):t('Знайомство','Getting closer');
-    affection.textContent=stageNames[stage.kind]+' · '+rank+' · '+days+(next?' / '+next:'')+t(' дн.',' days');
+    const together=friendship();
+    const next=[3,7,14,30].find(n=>n>together);
+    const rank=together>=30?t('Нерозлучні','Inseparable'):together>=14?t('Найкращі друзі','Best friends'):
+      together>=7?t('Друзі','Friends'):together>=3?t('Довіра','Trust'):t('Знайомство','Getting closer');
+    affection.textContent=stageNames[stage.kind]+' · '+rank+' · '+together+(next?' / '+next:'')+t(' дн.',' days');
     meter.max=next||30;
-    meter.value=days;
-    labelCare(feed,fish,fed?(pet.food>=85?t('Ситий ✓','Fed ✓'):t('Перекус','Snack')):t('Їжа','Feed')+'\n+'+care+' OC');
+    meter.value=together;
+    labelCare(feed,fish,fed?(pet.food>=85?t(companion()==='luna'?'Сита ✓':'Ситий ✓','Fed ✓'):t('Перекус','Snack')):t('Їжа','Feed')+'\n+'+care+' OC');
     labelCare(play,yarn,played?t('Ще раз','Play again'):t('М’ячик','Ball')+'\n+'+care+' OC');
     routineStatus();
     progress.textContent=!available?t('Усі вази зібрано. Кейси залишаться на майбутнє.','Collection complete. Cases stay in reserve.'):
@@ -1153,7 +1331,7 @@ export function install(root,hero,t,paint) {
       label.parentNode.setAttribute('aria-pressed',String(placed===key));
     });
     drawAwards();
-    outfits.textContent=wardrobeName+'  ·  '+closet().items.filter(i=>i.owned).length+' / '+closet().items.length+'  ›';
+    outfits.textContent=wardrobeName()+'  ·  '+closet().items.filter(i=>i.owned).length+' / '+closet().items.length+'  ›';
     if(panel.hidden)outfit();
     else wardrobe?.draw();
     roomPiece.hidden=!placed;
@@ -1164,7 +1342,9 @@ export function install(root,hero,t,paint) {
   }
   function accept(result) {
     if(!result.ok||!Array.isArray(result.decor))throw Error();
+    if(companion()!==(result.companion||'miso')||data.companionRevision!==result.companionRevision)stopStroke();
     data=result;
+    model?.companion?.(companion());
     scheduleWake();
     root.dispatchEvent(new CustomEvent('world-daily',{detail:data}));
     draw();
@@ -1183,7 +1363,7 @@ export function install(root,hero,t,paint) {
       else run(visit);
     },1000*delay+250);
   }
-  const refresh=async()=>accept(await postJson('/world/daily',{action:'state'}));
+  const refresh=async()=>accept(await daily({action:'state'}));
   async function visit(){
     await refresh();
     welcome(true);
@@ -1204,7 +1384,8 @@ export function install(root,hero,t,paint) {
   }
   function claim(action,value,gameName) {
     return run(async()=>{
-      const result=await postJson('/world/daily',{action,value,day:data.day,opened:data.opened,revision:data.pet.revision});
+      if(['sleep','feed','snack','heal'].includes(action))stopStroke();
+      const result=await daily({action,value,day:data.day,opened:data.opened,revision:data.pet.revision});
       const animate=!matchMedia('(prefers-reduced-motion: reduce)').matches;
       if(action==='spin'&&result.earned&&animate&&wheel.animate) {
         const end=1080-90*result.sectors.indexOf(result.spin);
@@ -1226,23 +1407,25 @@ export function install(root,hero,t,paint) {
         }
       }
       if(result.expired)msg.textContent=t('Почався новий день. Обери дію ще раз.','A new day started. Try again.');
-      else if(result.stale)msg.textContent=t('Стан Місо оновлено. Спробуй ще раз.','Miso was updated. Try again.');
+      else if(result.stale)msg.textContent=t('Стан '+nameOf('gen')+' оновлено. Спробуй ще раз.',nameOf()+' was updated. Try again.');
       else if(action==='fetch'&&gameName&&!result.replay)msg.textContent=gameName+t(' · зіграно',' · played');
-      else if(action==='fetch'&&!result.replay)msg.textContent=t('Місо зловив м’ячик!','Miso caught the ball!');
+      else if(action==='fetch'&&!result.replay)msg.textContent=t(companion()==='luna'?'Луна зловила м’ячик!':nameOf()+' зловив м’ячик!',nameOf()+' caught the ball!');
       else if(action==='snack'&&!result.replay)model?.feed();
       else if(action==='bath'&&!result.replay){
         msg.textContent=t('М’яка й пухнаста шерстка!','All soft and fluffy!');
         model?.express('reunion');sound.purr();
       }
       else if(action==='pet'&&!result.replay&&result.journal?.[0]?.kind==='care_pet_stop'){
-        msg.textContent=t('Місо хоче трохи перепочити','Miso would like a short break');
+        stopStroke();
+        msg.textContent=t(nameOf()+' хоче трохи перепочити',nameOf()+' would like a short break');
       }
       else if(action==='pet'&&!result.replay){
-        msg.textContent=t('Місо муркотить від задоволення','Miso purrs happily');
-        model?.express('reunion');cuddle();
+        msg.textContent=t(nameOf()+' муркотить від задоволення',nameOf()+' purrs happily');
+        if(!portrait.dataset.petWith)model?.express('reunion');
+        cuddle();
       }
       else if(action==='heal'&&!result.replay){
-        msg.textContent=t('Теплий чай і ковдра — Місо одужує','Warm tea and a blanket — Miso is recovering');
+        msg.textContent=t('Теплий чай і ковдра — '+nameOf()+' одужує','Warm tea and a blanket — '+nameOf()+' is recovering');
         model?.express('reunion');sound.purr();
       }
       else if(result.replay)msg.textContent=t('Уже отримано','Already claimed');
@@ -1261,7 +1444,7 @@ export function install(root,hero,t,paint) {
     if(owned)return claim('place',key===data.placed?'':key);
     run(async()=>{
       if(price>data.balance) {
-        msg.textContent=t('Бракує ','Need ')+(price-data.balance)+t(' OC. Грай із Місо або обертай колесо.',' OC. Play with Miso or spin the wheel.');
+        msg.textContent=t('Бракує ','Need ')+(price-data.balance)+t(' OC. Грай із '+nameOf('ins')+' або обертай колесо.',' OC. Play with '+nameOf()+' or spin the wheel.');
         return;
       }
       const prompt=t('Ваза «'+ua+'» за '+price+' тестових OC. Залишиться ',en+' vase for '+price+' test OC. Remaining balance ')+(data.balance-price)+' OC.';
@@ -1296,6 +1479,7 @@ export function install(root,hero,t,paint) {
     else scheduleWake();
   });
   dlg.addEventListener('close',()=>{
+    stopStroke();
     active?.rollback?.();active=null;resetTouch();sound.close();
     clearMoment();
     resetWardrobe();
@@ -1324,7 +1508,7 @@ function careSound(node,field,t){
   const button=node('button','miso-audio',field);
   const Audio=window.AudioContext||window.webkitAudioContext;
   button.hidden=!Audio;
-  button.setAttribute('aria-label',t('Звуки Місо','Miso sounds'));
+  button.setAttribute('aria-label',t('Звуки догляду','Care sounds'));
   function icon(){
     button.setAttribute('aria-pressed',String(!!audio));
     button.innerHTML='<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M3 9h4l5-5v16l-5-5H3zM'+(audio?'16 9q3 3 0 6m3-10q7 7 0 14':'16 9l6 6m0-6-6 6')+'"/></svg>';

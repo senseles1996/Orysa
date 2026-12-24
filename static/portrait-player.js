@@ -573,6 +573,7 @@ function prepare(engine,asset,id,movement) {
       name==='outfit_bottom'?1:name==='outfit_shoes'?2:null;
     if(slot===null)return;
     if(slot===0){
+      if(!movement)return;
       const resize=movement.fitTop(n,height);
       garments.push(resize);
       cuts.push((jaw,sizes)=>resize(bound(sizes[0],.12)));
@@ -608,8 +609,8 @@ function prepare(engine,asset,id,movement) {
   neutral.paused=true;
   neutral.setEffectiveWeight(0).play();
   mixer.setTime(.12);
-  const hand=movement.portraitGesture(bones);
-  const motionRig=shoes&&movement.portraitMotion(root,bones,shoes,height,movement.clipSampler,garments);
+  const hand=movement?.portraitGesture(bones);
+  const motionRig=shoes&&movement?.portraitMotion(root,bones,shoes,height,movement.clipSampler,garments);
   const rest=[bones.Head,bones.LeftEye,bones.RightEye,bones.Spine2];
   const rotations=rest.map(b=>b.quaternion.clone());
   const weights=faces.map(m=>m.morphTargetInfluences.slice());
@@ -695,6 +696,30 @@ function prepare(engine,asset,id,movement) {
     get moving(){return motion!==2;},
     close(){face?.(null);mixer.stopAllAction();mixer.uncacheRoot(root);root.removeFromParent();free(root);}
   };
+}
+
+// A companion scene needs the dressed neutral pose, not a second canvas,
+// wardrobe archive, motion bank, account or the owner's private scan.
+export async function petGuest(engine,id,url,signal){
+  if(id!==15&&id!==17)throw Error('Unsupported companion');
+  const path=url('/static/models/'+actors[id][0]+'.glb');
+  const response=await fetch(path,{signal});
+  if(!response.ok)throw Error('Unavailable companion');
+  const asset=await new engine.GLTFLoader().parseAsync(await response.arrayBuffer(),'/static/models/');
+  try{
+    signal.throwIfAborted();
+    const version=new URL(path,location.href).searchParams.get('v')||'';
+    await hairMaps(asset.scene,id,encodeURIComponent(version),signal);
+    signal.throwIfAborted();
+    const actor=prepare(engine,asset,id);
+    actor.portrait({motion:2,emotion:1});
+    actor.tick(0,0,0,0);
+    actor.root.scale.setScalar(1);
+    return actor;
+  }catch(error){
+    free(asset.scene);
+    throw error;
+  }
 }
 
 export function portraitPlayer(engine,version,{preview=false,wide=false,onLandmarks}={}) {
