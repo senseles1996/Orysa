@@ -102,3 +102,13 @@
  @keyframes orysa-wave-sway {0%{opacity:0;transform:translateX(-10px) scale(.65)} 40%{opacity:1;transform:translateX(4px) rotate(9deg)} 70%{transform:translateX(-2px) rotate(-5deg)} 100%{transform:none}}
  @keyframes orysa-wave-ring {0%{opacity:0;transform:scale(.6)} 25%{opacity:.7} 100%{opacity:0;transform:scale(2.3)}}
 }
+
+/* Preview stays local: replay never invokes a gift endpoint. */
+.broadcast-sheet .gift-sample {position:relative;isolation:isolate;overflow:hidden}
+.broadcast-sheet .gift-sample .orysa-gift-preview {display:inline-grid;place-items:center;transform-origin:center;position:relative}
+@media (prefers-reduced-motion:no-preference) {
+ .broadcast-sheet .orysa-gift-preview {animation:orysa-preview-arrival 1.5s cubic-bezier(.2,.8,.2,1) both}
+ .broadcast-sheet .orysa-gift-preview::after {content:"";position:absolute;inset:-8px;border:1px solid #bfa7ff80;border-radius:50%;pointer-events:none;animation:orysa-preview-ring 1.5s ease-out both}
+ @keyframes orysa-preview-arrival {0%{opacity:0;transform:translateY(8px) scale(.65)} 45%{opacity:1;transform:translateY(-3px) scale(1.1)} 100%{transform:none}}
+ @keyframes orysa-preview-ring {0%,15%{opacity:0;transform:scale(.5)} 35%{opacity:.8} 100%{opacity:0;transform:scale(1.8)}}
+}
