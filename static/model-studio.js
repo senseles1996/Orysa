@@ -207,9 +207,9 @@
     if(fullBody(draft.motion))draft.frame=0;
     tab='motion';
   }
-  const wardrobeModels=[15,17,16,25];
+  const wardrobeModels=studioRoster;
   const modular=()=>wardrobeModels.includes(draft.model);
-  const layered=cfg=>cfg.model===16?cfg.topStyle===1:[15,22,23,26].includes(cfg.model)&&!cfg.topStyle;
+  const layered=cfg=>cfg.model===16?cfg.topStyle===1:cfg.model===15&&!cfg.topStyle;
   const parts=['hairStyle','topStyle','bottomStyle','shoeStyle'];
   function normalizeDraft() {
     if(!studioRoster.includes(draft.model))return;
@@ -300,7 +300,7 @@
         ${ownerKey?`<button type="button" class="pm-mine" aria-label="${t('Мої 3D','My 3D')}">${icon('M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10')}<span>${t('Мої 3D','My 3D')}</span></button>`:''}
         <a class="pm-source"></a>
         ${canScan?`<button class="pm-scan" type="button">${icon('M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M8 9v2m8-2v2m-7 4q3 3 6 0')}<span></span></button>`:''}</div>
-      ${ownerKey?`<output class="pm-refit-note" hidden role="status">${t('Фото не завантажилося. Натисніть «Бачу я», щоб повторити.','Photo unavailable. Select My view to retry.')}</output>`:''}
+      ${ownerKey?`<output class="pm-refit-note" hidden role="status"></output>`:''}
       <div class="pm-tabs" role="tablist" aria-label="${t('Налаштування аватара','Avatar controls')}">${Object.keys(names).map(key=>
         `<button type="button" role="tab" id="pm-tab-${key}" aria-controls="pm-options" data-tab="${key}">${names[key]}</button>`).join('')}</div>
       <div class="pm-options" role="tabpanel" id="pm-options"></div>
@@ -750,13 +750,22 @@
       scan.disabled=!!capture||!loaded||busy;
       scan.querySelector('span').textContent=draft.features?t('Моє обличчя','My face'):t('Сканувати','Scan face');
     }
-    const local=loaded && fittedPatch?.num===draft.model;
+    const local=loaded && !posterOnly && fittedPatch?.num===draft.model;
     editor.dataset.localFace=String(local);
     const audience=editor.querySelector('.pm-audience');
     if(audience) {
       audience.hidden=!patch||posterOnly;
       editor.querySelector('.pm-title').hidden=!!patch&&!posterOnly;
-      editor.querySelector('.pm-refit-note').hidden=posterOnly||!loaded||!patch||local;
+      const note=editor.querySelector('.pm-refit-note');
+      note.hidden=!loaded||privateMode||!draft.features;
+      if(!note.hidden){
+        if(posterOnly)note.textContent=t('Щоб побачити обличчя в 3D, відкрийте сторінку в браузері з WebGL 2.','Open this page in a browser with WebGL 2 to see the face in 3D.');
+        else if(patch&&!local)note.textContent=t('Фото не завантажилося. Натисніть «Бачу я», щоб повторити.','Photo unavailable. Select My view to retry.');
+        else if(guestView||!patch)note.textContent=t('Видно риси обличчя без фото.','Facial proportions only. No photo is shown.');
+        else if(!remember)note.textContent=t('Фото накладено до виходу. Щоб залишити його, відкрийте «Моє обличчя».','Photo applied for this preview. Open My face to keep it.');
+        else if(patch===initialPatch)note.textContent=t('Фото накладено лише в цьому браузері.','Photo applied only in this browser.');
+        else note.textContent=t('Фото накладено. Збережіть профіль, щоб залишити його в цьому браузері.','Photo applied. Save your profile to keep it in this browser.');
+      }
       for(const b of audience.children) {
         b.disabled=!loaded||busy||!!capture;
         b.setAttribute('aria-pressed',String(guestView===(b.dataset.view==='guest')));
@@ -1362,7 +1371,7 @@
         </div>
         <div class="scan-actions">
           <label><input type="checkbox" class="scan-own"><span>${t('Це моє обличчя. Мені є 18 років. Погоджуюся на локальну обробку.','This is my face. I am 18 or older and agree to on-device processing.')}</span></label>
-          <label><input type="checkbox" class="scan-remember"><span>${t('Зберегти текстуру в цьому браузері разом із профілем','Keep the texture in this browser when I save the profile')}</span></label>
+          <label><input type="checkbox" class="scan-remember"><span>${t('Після збереження профілю показувати мені фото на персонажі в цьому браузері','Keep showing my photo on the character in this browser after I save my profile')}</span></label>
           <input hidden class="scan-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/avif,video/*">
           <output role="status"></output>
           <button type="button" disabled class="scan-start">${icon('M3 6h4l2-3h6l2 3h4v14H3z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0')}${t('Сканувати камерою','Scan with camera')}</button>
@@ -1389,7 +1398,7 @@
         <div class="scan-angles" role="group" aria-label="${t('Ракурси','Angles')}">${angles.map(x=>
           `<button type="button" class="scan-angle"><img alt="" draggable="false"><span>${x}</span></button>`).join('')}</div>
         <p id="scan-review-note">${t('Торкніться ракурсу, щоб збільшити. Перевірте очі та контур обличчя.','Tap an angle to enlarge it. Check the eyes and facial contour.')}</p>
-        <button type="button" class="scan-apply">${icon('M4 12l5 5L20 6')}${t('Застосувати до чернетки','Apply to draft')}</button>
+        <button type="button" class="scan-apply">${icon('M4 12l5 5L20 6')}${t('Накласти на персонажа','Apply to character')}</button>
         <button type="button" class="scan-retake">${icon('M4 10a8 8 0 1 1 1 6M4 4v6h6')}${t('Зняти ще раз','Retake')}</button>
         <button type="button" class="scan-cancel">${t('Скасувати','Cancel')}</button>
       </div>`;
@@ -1648,14 +1657,18 @@
         }
         delete draft.contour;
         Object.assign(draft,result.settings,{frame:2,angle:0});
+        // The close-up is fixed above the stage. A dance can take the head
+        // completely out of that frame. Video scans retain their own motion.
+        if(fullBody(draft.motion))draft.motion=0;
+        shapePage='features';
         tab=posterOnly?'cast':draft.emotes?'motion':'shape';
         paused=false;
         capture=null;
         job.abort();
+        // Keep feedback in the controls. The stage status covers the face.
+        state.textContent='';
         compose();build();
         modal.close();
-        state.textContent=posterOnly?t('Для перегляду рис на моделі потрібен WebGL 2.','Previewing facial features requires WebGL 2.'):
-          source?'':t('Чернетка готова. Перевірте риси перед збереженням.','Draft ready. Review your features before saving.');
       } catch(error) {
         if(capture!==job)return;
         reset(({
@@ -1738,7 +1751,7 @@
 
   function downloadModel() {
     if(privateMode||!loaded)return;
-    const slug={15:'marta',16:'solomiia',17:'denys',18:'mp03',19:'mp05',22:'mp08',23:'mp09',24:'yaryna',25:'maksym',26:'zlata',27:'taras'}[draft.model];
+    const slug={15:'marta',16:'solomiia',17:'denys',25:'maksym'}[draft.model];
     if(!slug)return;
     const link=document.createElement('a');
     link.href=versioned('/static/models/'+slug+'.glb');
@@ -1907,17 +1920,18 @@
   // Sign-in can return to an account that already has its own scan. Carry
   // only editable guest controls. Never read face data or consent from storage.
   const stash='orysa:pending-portrait';
-  const ranges={model:[1,Math.max(...studioRoster)],light:[0,2],motion:[0,23],scene:[0,2],frame:[0,2],
+  const ranges={light:[0,2],motion:[0,23],scene:[0,2],frame:[0,2],
     angle:[-180,180],body:[-10,10],jaw:[-10,10],face:[-10,10],tone:[0,6],hair:[0,4]};
   function guestLook(value) {
-    const look={};
+    // An older session can carry an ID higher than today's largest model.
+    if(!Number.isInteger(value?.model))return null;
+    const look={model:studioModelId(value.model)};
+    if(!studioRoster.includes(look.model))return null;
     for(const [key,[low,high]] of Object.entries(ranges)) {
       const n=value?.[key];
       if(!Number.isInteger(n)||n<low||n>high)return null;
       look[key]=n;
     }
-    look.model=studioModelId(look.model);
-    if(!studioRoster.includes(look.model))return null;
     for(const field of ['upper','lower']){
       const id=value[field];
       look[field]=Number.isInteger(id)&&id>=0&&id<=3?id:0;

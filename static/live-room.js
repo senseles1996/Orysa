@@ -259,6 +259,20 @@
   // One-way WebRTC. Only signed-in viewers can use the session signalling API.
   if (form && !ai) stage.dataset.sfu ? setupSfu() : setupVideo();
 
+  function cameraError(error, fallback) {
+    if (!navigator.mediaDevices?.getUserMedia)
+      return tr("Відкрийте Orysa через HTTPS у браузері з підтримкою камери.",
+        "Open Orysa over HTTPS in a browser with camera support.");
+    if (error?.name === "NotAllowedError")
+      return tr("Дозвольте доступ до камери в браузері.", "Allow camera access in your browser.");
+    if (error?.name === "NotFoundError")
+      return tr("Камеру не знайдено. Перевірте підключення.", "No camera found. Check the connection.");
+    if (error?.name === "NotReadableError")
+      return tr("Камера недоступна. Закрийте інші застосунки, які її використовують.",
+        "Camera unavailable. Close other apps using it.");
+    return fallback;
+  }
+
   // LiveKit SFU: no viewer limit, the host uploads one stream.
   function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -272,9 +286,9 @@
   async function setupSfu() {
     try {
       await loadScript("/static/livekit-client.umd.js");
-      await loadScript("/static/live-sfu.js");
+      await loadScript(versioned("/static/live-sfu.js"));
       await window.orysaLiveSfu.setup({
-        stage, publishing: !report, tr, el, button, notify, postJson,
+        stage, publishing: !report, tr, el, button, notify, postJson, cameraError,
         liveId: form.getAttribute("action").match(/\/live\/(\d+)\//)[1],
         setStop: fn => { stopVideo = fn; },
       });
@@ -431,7 +445,8 @@
         throw new Error("Unavailable");
       }
     }
-    const unavailable = tr("Перевірте доступ до публічного ефіру.", "Check public room access.");
+    const unavailable = tr("Для відео потрібен активний ефір з публічного профілю. Перевірте доступ і спробуйте ще раз.",
+      "Video requires an active live room on a public profile. Check access and try again.");
     checkVideo = page => {
       if (!publishing || !active) return;
       const {signal} = active;
@@ -572,8 +587,15 @@
             return;
           }
           if (signal.aborted) return;
-          if (HTMLCanvasElement.prototype.captureStream) {
-            const {openCamera} = await import(versioned("/static/camera-tools.js"));
+          // Effects are optional. If the module cannot load, keep the native
+          // camera available. Never retry a denied camera permission.
+          let openCamera;
+          if (HTMLCanvasElement.prototype.captureStream && signal.throwIfAborted) {
+            try { ({openCamera} = await import(versioned("/static/camera-tools.js"))); }
+            catch { /* use the browser video track below */ }
+            if (signal.aborted) return;
+          }
+          if (openCamera) {
             const camera = await openCamera(signal, notify, () => { if (!signal.aborted) finish(failure); });
             if (signal.aborted) return;
             source = camera.stream();
@@ -631,8 +653,7 @@
         }
         poll(signal);
       } catch (error) {
-        if (!signal.aborted) finish(error.name === "NotAllowedError" ?
-          tr("Дозвольте доступ до камери в браузері.", "Allow camera access in your browser.") : failure);
+        if (!signal.aborted) finish(publishing ? cameraError(error, failure) : failure);
       }
     }
     audio.addEventListener("pause", updateSound);

@@ -219,21 +219,69 @@ function cropTint(shader,uniforms){
     `);
 }
 
+// Heights in the same bind pose used to build face-atlas.json.
+const faceHeights={15:[1.621,1.558],16:[1.619,1.556],17:[1.673,1.608],
+    18:[1.673,1.608],19:[1.686,1.615],
+    22:[1.619,1.557],23:[1.621,1.556],24:[1.619,1.557],25:[1.673,1.606],26:[1.621,1.556],27:[1.686,1.615]};
+
+// Apply the normalized controls from portrait-scan.metrics in bind space.
+// Keep the UVs and relative expression targets attached to the moving skin.
+// Eyes, lids and lashes follow the same horizontal displacement.
+function fitFace(mesh,id,height){
+  const pos=mesh.geometry.attributes.position,head=mesh.material.name==='AvatarHead';
+  const [eye,mouth]=faceHeights[id],scale=(eye-mouth)/.063;
+  let original,previous='';
+  return (jaw,sizes,{features,contour})=>{
+    const controls=Array.from({length:14},(_,i)=>bound((i<8?features?.[i]:contour?.[i-8])/10));
+    const key=[jaw,...controls].join(',');
+    if(key===previous)return;
+    previous=key;
+    if(!original){
+      if(!jaw&&!controls.some(Boolean))return;
+      original=pos.clone();
+    }
+    const [length,width,spacing,lips,nostrils,depth,lower,chin,
+           eyes,brows,nose,fullness,tip,cheeks]=controls;
+    for(let i=0;i<pos.count;i++){
+      const x=original.getX(i),y=original.getY(i),z=original.getZ(i);
+      const a=Math.abs(x),side=Math.sign(x),dy=(y-eye)/scale;
+      const front=smooth((z-.036)/.041);
+      const socket=smooth((.029-Math.abs(a-.032))/.012)*smooth((.029-Math.abs(dy))/.014);
+      const eyeShift=side*socket*front*(spacing*.0023+eyes*(a-.032)*.085);
+      if(!head){pos.setX(i,x+eyeShift);continue;}
+      const jawBand=smooth((y/height-.828)/.036)*smooth((.918-y/height)/.034);
+      const skin=front*smooth((dy+.118)/.022)*smooth((.051-dy)/.026)*smooth((.077-a)/.019);
+      // Distances are in metres. Fade to zero at the temples and below the chin.
+      const spot=(cx,cy,rx,ry)=>smooth(1-Math.abs(a-cx)/rx)*smooth(1-Math.abs(dy-cy)/ry);
+      const bridge=spot(0,-.036,.027,.034);
+      const lip=spot(0,-.063,.046,.017);
+      const pad=spot(.039,-.031,.036,.034);
+      const point=spot(0,-.094,.046,.031);
+      const lowerFace=smooth((-dy-.009)/.085);
+      const dx=width*x*.075*pad+lips*x*.21*spot(.022,-.063,.027,.019)+
+        nostrils*x*.21*spot(.013,-.039,.017,.016)+tip*x*.18*point;
+      const lift=brows*.0036*spot(.03,.019,.034,.015)-nose*.003*bridge+
+        fullness*(dy+.063)*.34*lip-length*.004*lowerFace-lower*.0025*lowerFace-chin*.003*point;
+      const dz=depth*.005*bridge+cheeks*.004*pad+fullness*.002*lip;
+      pos.setXYZ(i,x*(1+jawBand*.095*jaw)+eyeShift+skin*dx,y+skin*scale*lift,z+skin*dz);
+    }
+    pos.needsUpdate=true;
+  };
+}
+
 // Tone both materials with a single bounded colour transform. The private
 // texture is bound only to the head. Eyes, lashes and mouth remain articulated.
 function faceLayer(mesh,id,root){
   const mat=mesh.material,geometry=mesh.geometry,pos=geometry.attributes.position.clone();
   const centre=[15,16,22,23,24,26].includes(id)?1.60:1.65;
-  const [eye,mouth]=({15:[1.621,1.558],16:[1.619,1.556],17:[1.673,1.603],
-    18:[1.673,1.608],19:[1.686,1.615],
-    22:[1.619,1.557],23:[1.621,1.556],24:[1.619,1.557],25:[1.673,1.606],26:[1.621,1.556],27:[1.686,1.615]})[id];
+  const [eye,mouth]=faceHeights[id];
   const source={value:null},gain={value:[1,1,1]},level={value:.35},confidence={value:0};
   const crop=id===25?{rootTint:{value:mat.color.clone()},rootMix:{value:0}}:null;
   let current=null,body;
   root.traverse(n=>{if(n.material?.name==='AvatarBody')body=n.material;});
   for(const m of [mat,body].filter(Boolean)){
     const head=m===mat;
-    m.customProgramCacheKey=()=>'portrait-tone-v5-'+head+'-'+!!source.value+'-'+!!crop;
+    m.customProgramCacheKey=()=>'portrait-tone-v6-'+head+'-'+!!source.value+'-'+!!crop;
     m.onBeforeCompile=shader=>{
       if(!source.value){
         if(head&&crop)cropTint(shader,crop);
@@ -253,20 +301,21 @@ function faceLayer(mesh,id,root){
           shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nscanPoint=vec4(scanCoords,smoothstep(.008,.035,position.y-scanEye));');
         code=`
           float pigment=1.-smoothstep(.12,.5,dot(skinBase,vec3(.2126,.7152,.0722))/max(.015,skinLevel));
-          float coverage=1.-pigment*max(scanPoint.w,.7*scanPoint.z*smoothstep(.96,1.25,scanGain.g));
+          float coverage=1.-pigment*scanPoint.w;
           diffuseColor.rgb=mix(skinBase,corrected,coverage);
           vec4 localSkin=texture2D(localFace,scanPoint.xy);
           vec4 localMean=texture2D(localFace,scanPoint.xy,3.);
           vec3 micro=clamp((localSkin.rgb+.04)/(localMean.rgb+.04),.45,1.75);
           vec3 detail=mix(vec3(dot(micro,vec3(.2126,.7152,.0722))),micro,.55*scanConfidence);
-          // Preserve high frequency skin detail. Taper low-frequency camera
-          // colour first so the native jaw and neck share exactly one curve.
+          // A failed cheek colour estimate must not erase the portrait.
+          // Use the photo across the face and native shading along the edges.
+          float likeness=mix(.68,.86,scanConfidence)*smoothstep(.12,.85,scanPoint.z);
           vec3 fitted=mix(diffuseColor.rgb*detail,localSkin.rgb,
-              .17*scanConfidence*smoothstep(.48,.98,scanPoint.z));
+              likeness);
           vec2 edge=min(scanPoint.xy,1.-scanPoint.xy);
           float mask=smoothstep(.0,.18,edge.x)*smoothstep(.0,.16,edge.y);
           float fade=localSkin.a*smoothstep(.22,.88,localMean.a)*smoothstep(.0,1.,scanPoint.z)*coverage;
-          diffuseColor.rgb=mix(diffuseColor.rgb,fitted,mask*fade*.90);
+          diffuseColor.rgb=mix(diffuseColor.rgb,fitted,mask*fade);
         `;
       }
       shader.fragmentShader=prefix+shader.fragmentShader.replace('#include <map_fragment>',adjust+code);
@@ -295,8 +344,8 @@ function faceLayer(mesh,id,root){
         // contour anchored to each mouth prevents photo pixels reaching it.
         const jawFeather=smooth((py-mouth+.047-.013*smooth((a-.02)/.044))/.043);
         const front=jawFeather*smooth((pos.getZ(i)-.028)/.048);
-        const lid=smooth((.021-Math.abs(a-.032))/.007)*smooth((.012-Math.abs(py-eye))/.006);
-        const gap=smooth((.026-a)/.010)*smooth((.006-Math.abs(py-mouth))/.004);
+        const lid=smooth((.019-Math.abs(a-.032))/.006)*smooth((.009-Math.abs(py-eye))/.005);
+        const gap=smooth((.026-a)/.010)*smooth((.0035-Math.abs(py-mouth))/.0025);
         attribute.setXYZ(i,u,v,u>0&&u<1&&v>0&&v<1?front*(1-lid)*(1-gap):0);
       }
       if(geometry.hasAttribute('scanCoords'))geometry.attributes.scanCoords.copyArray(attribute.array);
@@ -569,7 +618,11 @@ function prepare(engine,asset,id,movement) {
       dyes.push(fabric(mat,layered?'upper':'shirt'));
     }
     if(name==='outfit_bottom')dyes.push(fabric(mat,'lower'));
-    const slot=name==='AvatarHead'?-1:/^(Orysa_(Oxblood|Welt|Brass)|outfit_top)/.test(name)?0:
+    if(/^Avatar(Head|Eyelashes|LeftEyeball|RightEyeball)$/.test(name)){
+      cuts.push(fitFace(n,id,height));
+      return;
+    }
+    const slot=/^(Orysa_(Oxblood|Welt|Brass)|outfit_top)/.test(name)?0:
       name==='outfit_bottom'?1:name==='outfit_shoes'?2:null;
     if(slot===null)return;
     if(slot===0){
@@ -581,22 +634,17 @@ function prepare(engine,asset,id,movement) {
     const pos=n.geometry.getAttribute('position');
     let original,previous=0;
     cuts.push((jaw,sizes)=>{
-      const k=slot<0?jaw:bound(sizes[slot],.12);
+      const k=bound(sizes[slot],.12);
       if(k===previous)return;
       previous=k;
       if(!original)original=pos.clone();
       for(let i=0;i<pos.count;i++){
-        const x=original.getX(i), y=original.getY(i)/height, z=original.getZ(i);
-        if(slot<0){
-          const w=smooth((y-.828)/.036)*smooth((.918-y)/.034);
-          pos.setX(i,x*(1+w*.095*k));
-        }else{
-          // Keep seams and shoe centres stable. Never accumulate adjustments.
-          const centre=slot===2?Math.sign(x)*.082:0;
-          const amount=slot===1?k*.32:k*.35;
-          pos.setX(i,x+(x-centre)*amount);
-          pos.setZ(i,z*(1+amount));
-        }
+        const x=original.getX(i), z=original.getZ(i);
+        // Keep seams and shoe centres stable. Never accumulate adjustments.
+        const centre=slot===2?Math.sign(x)*.082:0;
+        const amount=slot===1?k*.32:k*.35;
+        pos.setX(i,x+(x-centre)*amount);
+        pos.setZ(i,z*(1+amount));
       }
       pos.needsUpdate=true;
     });
@@ -634,7 +682,7 @@ function prepare(engine,asset,id,movement) {
     bones.Head.scale.x=(1+.065*bound(settings.face/10))/body;
     const jaw=bound(settings.jaw/10);
     dyes.forEach(fn=>fn(settings));
-    cuts.forEach(fn=>fn(jaw,sizes));
+    cuts.forEach(fn=>fn(jaw,sizes,settings));
     life.fitHair(settings.topStyle??0);
   }
   function play(key){

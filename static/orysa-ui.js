@@ -206,6 +206,11 @@
   function live(){
     const open=document.querySelector('.live-open');
     if(open)open.click();
+    else if(location.pathname==='/live'&&document.getElementById('new-live')){
+      const controls=document.getElementById('new-live');
+      controls.scrollIntoView({block:'center'});
+      controls.focus({preventScroll:true});
+    }
     else location.assign('/live#new-live');
   }
   const actions=[
@@ -234,10 +239,6 @@
     if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();
   };
   window.addEventListener('pagehide',()=>{if(sheet.open)close();});
-  if(location.pathname==='/live'&&location.hash==='#new-live'){
-    history.replaceState(history.state,'',location.pathname+location.search);
-    document.querySelector('.live-open')?.click();
-  }
   if(composer&&location.hash==='#new-video'){
     history.replaceState(history.state,'',location.pathname+location.search);
     composer.open=true;

@@ -90,11 +90,9 @@ def check(port, db_path):
             expect(photo).to_have_count(0)
 
         def expect_chooser(live=False):
-            expect(models).to_have_count(11, timeout=15000)
-            expect(models).to_have_text([
-                "Марта", "Денис", "Соломія", "Максим", "Остап", "Роман",
-                "Єва", "Емілія", "Ярина", "Злата", "Тарас"])
-            for index, number in enumerate((15,17,16,25,18,19,22,23,24,26,27)):
+            expect(models).to_have_count(4, timeout=15000)
+            expect(models).to_have_text(["Марта", "Денис", "Соломія", "Максим"])
+            for index, number in enumerate((15,17,16,25)):
                 expect(models.nth(index)).to_have_attribute("data-model", str(number))
             if live:
                 expect(dialog.locator(".wc-studio-host .pm-figure.live canvas")).to_be_visible()

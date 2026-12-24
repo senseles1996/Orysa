@@ -1643,11 +1643,14 @@ async function drainPosterQueue() {
   posterBusy = false;
 }
 // Share the same cast between profile cards, the studio and the wardrobe.
-const studioRoster = [15,17,16,25,18,19,22,23,24,26,27];
+const studioRoster = [15,17,16,25];
 const studioNames = document.documentElement.lang === 'uk'
-  ? {15:'Марта',16:'Соломія',17:'Денис',18:'Остап',19:'Роман',22:'Єва',23:'Емілія',24:'Ярина',25:'Максим',26:'Злата',27:'Тарас'}
-  : {15:'Marta',16:'Solomiia',17:'Denys',18:'Ostap',19:'Roman',22:'Eva',23:'Emilia',24:'Yaryna',25:'Maksym',26:'Zlata',27:'Taras'};
-const retiredStudioModels = {1:15,2:17,3:17,4:17,5:15,6:17,7:15,8:15,9:16,10:17,11:15,12:15,13:16,14:17,20:17,21:17};
+  ? {15:'Марта',16:'Соломія',17:'Денис',25:'Максим'}
+  : {15:'Marta',16:'Solomiia',17:'Denys',25:'Maksym'};
+const retiredStudioModels = {
+  1:15,2:17,3:17,4:17,5:15,6:17,7:15,8:15,9:16,10:17,11:15,12:15,13:16,14:17,
+  18:25,19:17,20:17,21:17,22:16,23:15,24:16,26:15,27:17
+};
 const studioModelId = id => retiredStudioModels[id] ?? id;
 // SS27 numbers identify purchasable outfits, not the people showing them.
 const studioRunwayCast = Object.freeze({2:15,3:17,4:16,6:17});
@@ -10187,11 +10190,12 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       avatar.setAttribute("aria-hidden", "true");
       avatar.textContent = m.forwarded_initial;
       // Rebuild only server-issued chat portraits, including sanitized group rows.
-      const previous = /^\/static\/runway-(8|9|10|13|14)\.webp$/.exec(m.forwarded_picture);
-      const src = previous ? "/static/portrait-" + studioModelId(Number(previous[1])) + ".webp" : m.forwarded_picture;
+      const previous = /^\/static\/(?:runway-(8|9|10|13|14)|portrait-(\d{2}))\.webp$/.exec(m.forwarded_picture);
+      const model = previous && studioModelId(Number(previous[1] || previous[2]));
+      const src = studioRoster.includes(model) ? "/static/portrait-" + model + ".webp" : m.forwarded_picture;
       if (/^\/profile-photo\/[a-f0-9]{32}\.jpg$/.test(src) ||
           /^\/media\/[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/.test(src) ||
-          /^\/static\/portrait-(?:15|16|17)\.webp$/.test(src)) {
+          studioRoster.includes(model)) {
         const picture = document.createElement("img");
         picture.alt = "";
         picture.loading = "lazy";
@@ -11581,9 +11585,9 @@ if (document.querySelector(".live-room")) {
     sub.textContent = parts[1];
   }
   if (cards.length) rings?.remove();
-  const controls = grid.nextElementSibling;
+  const controls = document.getElementById("new-live");
   const form = controls?.querySelector('form[action="/live/start"],form[action="/live/stop"]');
-  if (!header || !form || !window.HTMLDialogElement) return;
+  if (!header || !form || !window.HTMLDialogElement?.prototype.showModal) return;
   const active = form.getAttribute("action") === "/live/stop";
   const open = document.createElement("button");
   open.type = "button";
@@ -11592,6 +11596,9 @@ if (document.querySelector(".live-room")) {
   open.setAttribute("aria-haspopup", "dialog");
   const sheet = document.createElement("dialog");
   sheet.className = "broadcast-sheet live-setup";
+  sheet.id = "live-setup";
+  open.setAttribute("aria-controls", sheet.id);
+  open.setAttribute("aria-expanded", "false");
   const head = document.createElement("div");
   head.className = "sheet-head";
   const title = controls.querySelector("h2") || document.createElement("h2");
@@ -11603,13 +11610,51 @@ if (document.querySelector(".live-room")) {
   close.setAttribute("aria-label", tr("Закрити", "Close"));
   close.textContent = "×";
   close.addEventListener("click", () => sheet.close());
-  open.addEventListener("click", () => sheet.showModal());
+  const fit = () => {
+    const view = window.visualViewport;
+    if (view) sheet.style.setProperty("--live-keyboard",
+      Math.max(0, innerHeight - view.height - view.offsetTop) + "px");
+  };
+  open.addEventListener("click", () => {
+    if (sheet.open) return;
+    try {
+      sheet.showModal();
+    } catch {
+      // A partial dialog implementation must not make the native form unreachable.
+      head.remove();
+      controls.append(title, ...sheet.childNodes);
+      controls.hidden = false;
+      sheet.remove();
+      open.remove();
+      controls.focus();
+      return;
+    }
+    open.setAttribute("aria-expanded", "true");
+    fit();
+    window.visualViewport?.addEventListener("resize", fit);
+    window.visualViewport?.addEventListener("scroll", fit);
+  });
+  sheet.addEventListener("close", () => {
+    open.setAttribute("aria-expanded", "false");
+    window.visualViewport?.removeEventListener("resize", fit);
+    window.visualViewport?.removeEventListener("scroll", fit);
+    open.focus({preventScroll: true});
+  });
   head.append(title, close);
   sheet.append(head, ...controls.childNodes);
-  controls.remove();
+  controls.hidden = true;
   document.body.append(sheet);
   header.classList.add("live-directory-head");
   header.append(open);
+  // A back/forward cache restore may otherwise show the disabled submit button
+  // and the wrong start/stop action after the original POST succeeded.
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && form.dataset.submitting) location.reload();
+  });
+  if (location.hash === "#new-live") {
+    open.click();
+    try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
+  }
 })();
 
 // Fixed destinations only. Pass the fragment through sign-in, passkeys and onboarding.

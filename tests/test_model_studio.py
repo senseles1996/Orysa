@@ -263,7 +263,7 @@ class ProfileModelTest(unittest.TestCase):
             self.assertFalse(model_studio.is_model(previous))
             self.assertEqual(model_studio.read_settings(json.dumps(previous)),
                              dict(previous, model=model_studio.DENYS))
-        self.assertEqual(model_studio.ACTIVE_MODELS, (15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27))
+        self.assertEqual(model_studio.ACTIVE_MODELS, (15, 16, 17, 25))
         self.assertIn('&quot;model&quot;: 15', user.request("GET","/model")[2])
         for revision,number in enumerate(model_studio.ACTIVE_MODELS):
             draft=dict(model_studio.DEFAULT,model=number,active=1,upper=2,lower=3,motion=9)
@@ -273,10 +273,12 @@ class ProfileModelTest(unittest.TestCase):
             self.assertEqual(status,303)
             self.assertEqual(headers["location"],[f"/profile/studio_models?look={number}#studio"])
         for model, style, expected in [(15, "3", "&hairStyle=3"), (17, "0", "&hairStyle=0"),
-                                       (16, "-1", ""), (25, "4", ""), (23, "2", "")]:
+                                       (16, "-1", ""), (25, "4", "")]:
             url = f"/me?tab=studio&look={model}&hairStyle={style}"
             self.assertEqual(user.request("GET", url)[1]["location"],
                              [f"/profile/studio_models?look={model}{expected}#studio"])
+        self.assertEqual(user.request("GET", "/me?tab=studio&look=23&hairStyle=2")[1]["location"],
+                         ["/profile/studio_models?look=15&hairStyle=2#studio"])
         for move in ("Clapping", "Talking", "Samba", "ArmWave", "RunningMan", "Charleston", "Bboy"):
             status, headers, _ = user.request("GET", f"/me?tab=studio&look=15&move={move}")
             self.assertEqual(status, 303)
@@ -292,11 +294,18 @@ class ProfileModelTest(unittest.TestCase):
         guest = Client(self.port)
         with social_app.connect(self.db) as conn:
             uid = conn.execute("SELECT id FROM users WHERE username='studio_models'").fetchone()[0]
-            for old, current in enumerate((15,17,17,17,15,17,15,15,16,17,15,15,16,17), 1):
+            retired = dict(enumerate((15,17,17,17,15,17,15,15,16,17,15,15,16,17), 1))
+            retired.update({18:25, 19:17, 22:16, 23:15, 24:16, 26:15, 27:17})
+            for old, current in retired.items():
                 settings = dict(model_studio.DEFAULT, model=old, active=1, motion=5,
                                 gesture=[1]*96, emotes=[2]*144, angle=29, body=-3)
                 if old in (8,10,13,14):
                     settings.update(base=1, upper=2, lower=3, vest=1)
+                if old >= 18:
+                    settings.update(upper=2, lower=3, emotion=12)
+                    scanned = dict(settings, features=[1]*8, contour=[-2]*6)
+                    self.assertEqual(model_studio.read_settings(json.dumps(scanned)),
+                                     dict(scanned, model=current))
                 raw = json.dumps(settings)
                 conn.execute("INSERT OR REPLACE INTO profile_models(user_id,settings,revision)"
                              " VALUES (?,?,7)", (uid,raw))
