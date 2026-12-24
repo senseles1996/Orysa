@@ -729,7 +729,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     angle+=Math.atan2(Math.sin(target-angle),Math.cos(target-angle))*(reduced.matches?1:1-Math.exp(-dt*11));
     root.rotation.y=angle;
     root.position.y=game&&chase.jump?.03:0;
-    const distance=detail&&closeUp?1.24:1.62;
+    const distance=game?1.91:detail&&closeUp?1.35:1.62;
     camera.position.set(0,.44,distance);
     camera.lookAt(0,.196,0);
     view.style.setProperty('--step','0%');
