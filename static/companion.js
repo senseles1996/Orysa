@@ -49,6 +49,19 @@ export function install(root,hero,t,paint) {
   const portrait=node('button','miso-cat',field);
   portrait.disabled=true;
   portrait.setAttribute('aria-label',t('Погладити Місо. Стрілки обертають модель','Pet Miso. Arrow keys rotate the model'));
+  const activity=node('span','miso-activity',field);
+  const fireflies=node('span','miso-fireflies',field);
+  fireflies.setAttribute('aria-hidden','true');
+  for(let i=0;i<2;i++)node('i','',fireflies);
+  const spark=node('button','miso-firefly',field);
+  spark.setAttribute('aria-label',t('Показати Місо світлячка','Show Miso a firefly'));
+  spark.onclick=()=>{
+    if(busy||data.pet.rest||home.classList.contains('tossing')||!model)return;
+    model.express('firefly');
+    if(!reduced.matches)spark.animate([
+      {transform:'translateY(0)'},{transform:'translateY(-22px) scale(1.26)',offset:.32},
+      {transform:'translateY(0)'}],{duration:1860,easing:'ease-in-out'});
+  };
   const nap=node('button','miso-nap',field);
   nap.onclick=()=>claim(data.pet.rest?'wake':'sleep');
   const zoom=node('button','miso-zoom',field);
@@ -114,6 +127,7 @@ export function install(root,hero,t,paint) {
     model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t,onPet,onStroke:cuddle});
     outfit();
     model.setSleep(!!data.pet.rest);
+    model.setActivity?.(data.pet.activity?.kind);
     invite.hidden=room.hidden||!!hero.querySelector('.pm-set:not([hidden],[data-frame="0"])');
   }).catch(()=>{
     room.hidden=invite.hidden=true;
@@ -439,10 +453,12 @@ export function install(root,hero,t,paint) {
     };
     return [game,{game,name,btn,num,sub,badge,medals}];
   }));
-  home.append(bond,invite);
+  // Keep the full growth and personality notes with the level details.
+  title.after(stageLine);
+  home.append(invite);
   field.after(mood);
   stats.after(care);
-  care.after(journey);
+  care.after(bond,journey);
   const ball=node('button','miso-ball',field);
   const bath=node('button','miso-bath',care);
   care.insertBefore(bath,play);
@@ -499,7 +515,9 @@ export function install(root,hero,t,paint) {
   const tea='<svg aria-hidden="true" viewBox="0 0 48 40"><path fill="#7fb6d9" d="M8 14h26v8c0 8-5 13-13 13S8 30 8 22Z"/><path fill="none" stroke="#7fb6d9" stroke-width="3.4" d="M34 16c5-1 8 2 8 6s-3 7-8 6"/><path fill="none" stroke="#cfe8f7" stroke-width="2.6" stroke-linecap="round" d="M15 8c0-3 3-3 3-6M24 8c0-3 3-3 3-6"/></svg>';
   function labelCare(button,icon,label){
     button.innerHTML=icon;
-    node('span','',button,label);
+    const [name,detail]=label.split('\n');
+    node('span','',button,name);
+    if(detail)node('small','',button,detail);
   }
   // Cleanliness is a server need now (pet.clean): the server clock fades it
   // and the bath action restores it, so every device shows the same coat.
@@ -517,23 +535,40 @@ export function install(root,hero,t,paint) {
     const done=[data.fed,data.played,washed,loved].filter(Boolean).length;
     status.textContent=done===4?t('День разом ✓','Together ✓'):t('Турбота ','Care ')+done+'/4';
     status.dataset.complete=String(done===4);
-    instruction.textContent=data.pet.rest?t('Потягни вгору, щоб розбудити','Slide up to wake Miso'):
-      !feed.disabled?t('Перетягни рибку до Місо','Drag the fish to Miso'):
-      !washed||clean<45?t('Вимий і витри лапки','Wash and dry those paws'):
-      !data.played?t('Кинь Місо м’ячик','Toss the ball to Miso'):
-      !loved?t('Погладь Місо','Give Miso a pat'):
-      t('Потягни «Спати» вниз для сну','Pull Sleep down for a nap');
-    labelCare(bath,sponge,t('Чистота ','Clean ')+clean+'%');
+    labelCare(bath,sponge,t('Ванна\n','Bath\n')+clean+'%');
     bath.title=t('Купання · чистота Місо','Bath · Miso cleanliness');
     bath.disabled=!!data.pet.rest;
     const love=Number.isFinite(data.pet.love)?data.pet.love:70;
-    labelCare(cuddleBtn,heart,t('Пестощі · любов ','Affection · love ')+love+'%');
+    labelCare(cuddleBtn,heart,t('Ласка\n','Pet\n')+love+'%');
     cuddleBtn.title=t('Погладити Місо','Pet Miso');
     cuddleBtn.disabled=!!data.pet.rest;
     const health=Number.isFinite(data.pet.health)?data.pet.health:90;
-    labelCare(healBtn,tea,t('Здоров’я ','Health ')+health+'%');
+    labelCare(healBtn,tea,t('Чай\n','Tea\n')+health+'%');
     healBtn.title=t('Лікування · теплий чай і ковдра','Healing · warm tea and a blanket');
     healBtn.disabled=!!data.pet.rest||health>=80;
+
+    // Respect a critical server wish before suggesting the next daily action.
+    // Petting the model is local. The heart also updates love on the server.
+    const wish=data.pet.wish?.action;
+    const actions={
+      wake:[nap,t('Потягни вгору, щоб розбудити','Slide up to wake Miso')],
+      sleep:[nap,t('Потягни «Спати» вниз для сну','Pull Sleep down for a nap')],
+      heal:[healBtn,t('Зігрій Місо чаєм і ковдрою','Offer warm tea and a blanket')],
+      feed:[feed,t('Перетягни рибку до Місо','Drag the fish to Miso')],
+      bath:[bath,t('Вимий і витри лапки','Wash and dry those paws')],
+      pet:[cuddleBtn,t('Торкнись сердечка','Tap the heart')],
+      cuddle:[cuddleBtn,t('Погладь Місо або торкнись серця','Pet Miso or tap the heart')],
+      play:[play,t('Кинь Місо м’ячик','Toss the ball to Miso')]
+    };
+    const next=data.pet.rest?'wake':
+      wish!=='cuddle'&&actions[wish]&&!actions[wish][0].disabled?wish:
+      !loved?'cuddle':!data.fed&&!feed.disabled?'feed':!washed?'bath':!data.played?'play':null;
+    const [tool,hint]=actions[next]||[null,t('Усе готово · обери пригоду','All done · pick an adventure')];
+    instruction.textContent=hint;
+    for(const button of [feed,bath,cuddleBtn,healBtn,play,nap])
+      button.toggleAttribute('data-wanted',button===tool);
+    if(!['cuddle','wake'].includes(next)&&wish==='cuddle'&&!data.pet.stage?.celebration&&data.pet.mood<90)
+      mood.textContent=t('Місо муркоче','Miso is purring');
   }
   function cuddle(){
     if(recall('cuddle')!==data.day){
@@ -593,6 +628,7 @@ export function install(root,hero,t,paint) {
     });
     const cancel=e=>{
       if(active?.button===button&&active.id===e.pointerId){
+        active.rollback?.();
         active=null;
         resetTouch();
         if(button===ball)toss();
@@ -686,19 +722,32 @@ export function install(root,hero,t,paint) {
       spa.dataset.step='dry';
       if(active)active.phase='finished';
     }else if(!soap&&!spa.querySelector('[data-foam]')){
-      // The finished wash is confirmed by the server bath action; bathDay
-      // stays only as the local display cache for today's care checkmark.
-      remember('bathAt',String(Date.now()));
-      remember('bathDay',data.day);
-      stopGame();draw();
-      claim('bath');
-      bath.focus({preventScroll:true});
+      // A swipe can still be cancelled after the last spot, before pointerup.
+      if(active){active.phase='finished';active.commit=finishBath;return;}
+      finishBath();
       return;
     }
     bathPrompt();
   }
+  function finishBath(){
+    stopGame();draw();
+    claim('bath');
+    bath.focus({preventScroll:true});
+  }
   function scrub(e,hand){
     if(hand.phase==='finished')return;
+    if(!hand.rollback){
+      const step=spa.dataset.step;
+      const before=Array.from(spa.children,spot=>[spot,spot.hidden,spot.hasAttribute('data-foam')]);
+      hand.rollback=()=>{
+        spa.dataset.step=step;
+        for(const [spot,hidden,foam] of before){
+          spot.hidden=hidden;
+          spot.toggleAttribute('data-foam',foam);
+        }
+        bathPrompt();
+      };
+    }
     const soap=spa.dataset.step==='soap';
     const x=e.clientX,y=e.clientY;
     aim(e);
@@ -711,7 +760,7 @@ export function install(root,hero,t,paint) {
     }
     hand.x=x;hand.y=y;
   }
-  handleDrag(spa,scrub,()=>{},true);
+  handleDrag(spa,scrub,(_,hand)=>hand.commit?.(),true);
   spa.onclick=()=>{
     const spot=spa.querySelector(spa.dataset.step==='soap'?':not([data-foam])':'[data-foam]');
     if(spot)cleanSpot(spot);
@@ -1061,22 +1110,30 @@ export function install(root,hero,t,paint) {
     nap.textContent=resting?t('Розбудити','Wake up'):t('Спати','Sleep');
     nap.setAttribute('aria-pressed',String(resting));
     model?.setSleep(resting);
-    // Автономна поведінка (Етап 2, дія 5): серверне pet.activity вмикає
-    // базову анімацію заняття, якщо рендерер уже вміє setActivity (зона
-    // Codex). Optional chaining: старий рендерер без методу не падає,
-    // а відповіді без activity дають null — поведінка як зараз (idle).
-    model?.setActivity?.(data.pet.activity?.kind || null);
+    const kind=resting?'sleeping':pet.activity?.kind;
+    const activityName={
+      welcome:t('Радіє тобі','Welcome'),window:t('Біля вікна','At the window'),
+      play_ball:t('Грається','Playing'),stroll:t('Досліджує','Exploring'),
+      morning_groom:t('Вмивається','Washing'),groom:t('Чепуриться','Grooming'),
+      daydream:t('Мріє','Dreaming'),bowl:t('Чекає їжі','At the bowl'),
+      sun_nap:t('На сонечку','Sunbathing'),dozing:t('Дрімає','Dozing'),
+      night_sleep:t('Солодкі сни','Dreaming'),sleeping:t('Відпочиває','Resting')
+    }[kind];
+    activity.textContent=activityName||'';
+    activity.hidden=!activityName;
+    field.dataset.activity=kind||'idle';
+    model?.setActivity?.(kind);
     feed.disabled=resting||(fed&&pet.food>=85);
     invite.disabled=play.disabled=resting;
     renderRoute(resting);
     const next=[3,7,14,30].find(n=>n>days);
     const rank=days>=30?t('Нерозлучні','Inseparable'):days>=14?t('Найкращі друзі','Best friends'):
       days>=7?t('Друзі','Friends'):days>=3?t('Довіра','Trust'):t('Знайомство','Getting closer');
-    affection.textContent=rank+' · '+days+(next?' / '+next:'')+t(' дн.',' days');
+    affection.textContent=stageNames[stage.kind]+' · '+rank+' · '+days+(next?' / '+next:'')+t(' дн.',' days');
     meter.max=next||30;
     meter.value=days;
-    labelCare(feed,fish,fed?(pet.food>=85?t('Ситий ✓','Fed ✓'):t('Перекус','Snack')):t('Годувати','Feed')+' +'+care+' OC');
-    labelCare(play,yarn,played?t('Ще раз','Play again'):t('М’ячик','Ball')+' +'+care+' OC');
+    labelCare(feed,fish,fed?(pet.food>=85?t('Ситий ✓','Fed ✓'):t('Перекус','Snack')):t('Їжа','Feed')+'\n+'+care+' OC');
+    labelCare(play,yarn,played?t('Ще раз','Play again'):t('М’ячик','Ball')+'\n+'+care+' OC');
     routineStatus();
     progress.textContent=!available?t('Усі вази зібрано. Кейси залишаться на майбутнє.','Collection complete. Cases stay in reserve.'):
       cases?t('У кейсі одна нова ваза. Шанс кожної — 1 з ','One new vase. Chance per vase is 1 in ')+available+'.':
@@ -1117,7 +1174,9 @@ export function install(root,hero,t,paint) {
     // Refresh an open, idle portrait on the energy clock. Sleep keeps
     // its existing minute countdown, and hidden pages never poll.
     if(document.hidden||(!data.pet.rest&&!dlg.open))return;
-    const delay=data.pet.rest?Math.min(dlg.open?60:600,data.pet.rest):300;
+    const remaining=(data.pet.activity?.until||0)-Date.now()/1000;
+    const delay=data.pet.rest?Math.min(dlg.open?60:600,data.pet.rest):
+      remaining>0?Math.max(5,Math.min(300,remaining)):300;
     restTimer=setTimeout(()=>{
       if(document.hidden||(!dlg.open&&!data.pet.rest))return;
       if(busy||active||endGame||(dlg.open&&home.hidden)||home.classList.contains('tossing'))scheduleWake();
@@ -1152,6 +1211,12 @@ export function install(root,hero,t,paint) {
         await wheel.animate([{transform:'rotate(0deg)'},{transform:'rotate('+end+'deg)'}],
           {duration:1250,easing:'cubic-bezier(.2,.7,.15,1)'}).finished.catch(()=>{});
       }
+      // Count only a confirmed wash. An interrupted request or stale tab
+      // must not mark today's routine complete.
+      if(action==='bath'&&!result.stale&&!result.expired&&!result.replay&&result.pet?.clean===100){
+        remember('bathAt',String(Date.now()));
+        remember('bathDay',result.day);
+      }
       accept(result);
       if(!result.stale&&!result.expired&&!result.replay&&dlg.open&&!home.hidden){
         if(action==='wake'){welcome(true);sound.note(330,660,.34);}
@@ -1169,13 +1234,16 @@ export function install(root,hero,t,paint) {
         msg.textContent=t('М’яка й пухнаста шерстка!','All soft and fluffy!');
         model?.express('reunion');sound.purr();
       }
+      else if(action==='pet'&&!result.replay&&result.journal?.[0]?.kind==='care_pet_stop'){
+        msg.textContent=t('Місо хоче трохи перепочити','Miso would like a short break');
+      }
       else if(action==='pet'&&!result.replay){
         msg.textContent=t('Місо муркотить від задоволення','Miso purrs happily');
-        sound.purr();
+        model?.express('reunion');cuddle();
       }
       else if(action==='heal'&&!result.replay){
         msg.textContent=t('Теплий чай і ковдра — Місо одужує','Warm tea and a blanket — Miso is recovering');
-        sound.purr();
+        model?.express('reunion');sound.purr();
       }
       else if(result.replay)msg.textContent=t('Уже отримано','Already claimed');
       else if(result.prize) {
@@ -1221,14 +1289,14 @@ export function install(root,hero,t,paint) {
   };
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){
-      active=null;resetTouch();sound.close();
+      active?.rollback?.();active=null;resetTouch();sound.close();
       if(!ball.hidden){cancelAnimationFrame(frame);frame=0;toss();}
     }
     if(!document.hidden&&!busy&&!endGame&&!home.classList.contains('tossing')&&(dlg.open||data.pet.rest))run(visit);
     else scheduleWake();
   });
   dlg.addEventListener('close',()=>{
-    active=null;resetTouch();sound.close();
+    active?.rollback?.();active=null;resetTouch();sound.close();
     clearMoment();
     resetWardrobe();
     endGame?.();
