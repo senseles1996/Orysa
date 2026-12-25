@@ -585,6 +585,8 @@ main.container { animation: page-in .35s ease both; }
 .avatar-3d { transition: filter .3s ease; }
 .live-room { text-align: center; }
 .live-chat { display: grid; gap: .35rem; max-height: 50vh; overflow-y: auto; }
+.live-gift { margin: 6px 0 0; }
+.live-gift a { font-size: .9rem; font-weight: 600; }
 
 /* Дуети: два відео поруч */
 .duet-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }

@@ -54,6 +54,10 @@ main.clear-shop .item-rail > .item-card {
 .clear-shop .item-stage .item-icon { color:#665781; filter:none; width:40%; height:40%; animation:none; }
 .clear-shop .item-actions { padding-top:5px; min-height:1.3rem; }
 .clear-shop .item-actions form { flex:1; }
+.clear-shop .item-actions .btn-try {
+  background:none; color:var(--link); box-shadow:none; border:0;
+  min-height:44px; padding-inline:4px; font-weight:600;
+}
 .clear-shop .item-actions .btn-price { width:100%; min-height:44px; font-size:.875rem; flex-wrap:wrap; gap:5px; box-shadow:none; }
 .clear-shop .item-actions .price-tag { display:flex; gap:.3rem; align-items:center; color:var(--shop-hint); font-size:.9rem; font-weight:600; }
 .clear-shop .price-tag .icon { color:var(--link); }

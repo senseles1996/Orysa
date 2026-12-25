@@ -12933,7 +12933,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-primary">{icon('gift')} {self._p('Надіслати подарунок')}</button>
           </form>"""
         gifts_section = f"""
-        <section class="card">
+        <section class="card" id="gifts">
           <h2>{self._p('Подарунки')} {icon('gift')}</h2>
           {f'<div class="gift-wall">{"".join(gift_items)}</div>' if gift_items else '<p class="muted">Подарунків ще немає.</p>'}
           {send_gift}
@@ -24991,8 +24991,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                      placeholder="Повідомлення в чат ефіру" aria-label="Чат ефіру">
               <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
             </form>
-            <p><a class="btn btn-secondary" href="/profile/{quote(host["username"])}">
-               Подарувати подарунок ведучому</a></p>"""
+            <p class="live-gift"><a href="/profile/{quote(host["username"])}#gifts">Подарувати подарунок ведучому</a></p>"""
         content = f"""
         <h1><span class="live-dot" aria-hidden="true"></span> {esc(live["title"] or host["display_name"])}{self._ai_badge(host)}</h1>
         {'<p class="ai-label">' + icon("sparkles") + ' Ефір ШІ-персонажа, не реальної людини. ' + esc(host["ai_disclosure"]) + '</p>' if host["is_ai"] else ""}
