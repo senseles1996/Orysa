@@ -72,6 +72,12 @@ class MeetTests(unittest.TestCase):
         paired = ada.request("GET", "/meet")[2]
         self.assertIn('class="meet-pair" data-user="meet_bo"', paired)
         self.assertNotIn('class="meet-card" data-user="meet_bo"', paired)
+        with sqlite3.connect(self.db_path) as conn:
+            stored = conn.execute(
+                "SELECT user_low, user_high, ended_at FROM meet_pairs").fetchall()
+            self.assertEqual(len(stored), 1)
+            self.assertLess(stored[0][0], stored[0][1])
+            self.assertIsNone(stored[0][2])
 
         removed = ada.post_json("/meet", {"choice": "unmatch", "username": "meet_bo"})
         self.assertTrue(json.loads(removed[2])["removed"])
@@ -79,6 +85,12 @@ class MeetTests(unittest.TestCase):
         self.assertNotIn('class="meet-pair" data-user="meet_bo"', after_remove)
         self.assertNotIn('class="meet-card" data-user="meet_bo"', after_remove)
         self.assertNotIn('class="meet-pair" data-user="meet_ada"', bo.request("GET", "/meet")[2])
+        with sqlite3.connect(self.db_path) as conn:
+            ended = conn.execute("SELECT ended_at, ended_by FROM meet_pairs").fetchone()
+            ada_id = conn.execute(
+                "SELECT id FROM users WHERE username = 'meet_ada'").fetchone()[0]
+            self.assertIsNotNone(ended[0])
+            self.assertEqual(ended[1], ada_id)
 
         undone = ada.post_json("/meet", {"choice": "undo"})
         self.assertTrue(json.loads(undone[2])["undone"])

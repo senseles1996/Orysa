@@ -1457,6 +1457,37 @@ def meet_compatibility(viewer_city: str, viewer_look: dict, person_city: str,
     return min(100, score), reasons
 
 
+def meet_pair_key(left: int, right: int) -> tuple[int, int]:
+    """Стабільний ключ пари: менше id, потім більше."""
+    return (left, right) if left < right else (right, left)
+
+
+def save_meet_pair(conn: sqlite3.Connection, actor_id: int, other_id: int, when: str) -> None:
+    """Відкриває пару, якщо інтерес взаємний, і закриває, якщо вже ні."""
+    if actor_id == other_id:
+        return
+    low, high = meet_pair_key(actor_id, other_id)
+    mutual = conn.execute(
+        "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+        (low, high)).fetchone() and conn.execute(
+        "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+        (high, low)).fetchone()
+    if mutual:
+        conn.execute(
+            "INSERT INTO meet_pairs (user_low, user_high, created_at, ended_at, ended_by) "
+            "VALUES (?, ?, ?, NULL, NULL) "
+            "ON CONFLICT(user_low, user_high) DO UPDATE SET "
+            "created_at = CASE WHEN meet_pairs.ended_at IS NULL "
+            "THEN meet_pairs.created_at ELSE excluded.created_at END, "
+            "ended_at = NULL, ended_by = NULL",
+            (low, high, when))
+        return
+    conn.execute(
+        "UPDATE meet_pairs SET ended_at = ?, ended_by = ? "
+        "WHERE user_low = ? AND user_high = ? AND ended_at IS NULL",
+        (when, actor_id, low, high))
+
+
 # --------------------------------------------------------------------------
 # База даних
 # --------------------------------------------------------------------------
@@ -2243,6 +2274,18 @@ CREATE TABLE IF NOT EXISTS meet_swipes (
 );
 CREATE INDEX IF NOT EXISTS idx_meet_swipes_target
     ON meet_swipes(target_id, liked);
+-- Одна пара на двох людей. user_low завжди менший за user_high.
+CREATE TABLE IF NOT EXISTS meet_pairs (
+    user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_high INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    ended_at TEXT,
+    ended_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    PRIMARY KEY (user_low, user_high),
+    CHECK (user_low < user_high)
+);
+CREATE INDEX IF NOT EXISTS idx_meet_pairs_high
+    ON meet_pairs(user_high, ended_at);
 CREATE TABLE IF NOT EXISTS profile_models (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     settings TEXT NOT NULL,
@@ -11548,21 +11591,18 @@ class SocialHandler(BaseHTTPRequestHandler):
         rows = conn.execute(
             """
             SELECT u.username, u.display_name
-            FROM meet_swipes mine
-            JOIN meet_swipes theirs
-              ON theirs.viewer_id = mine.target_id AND theirs.target_id = mine.viewer_id
-             AND theirs.liked = 1
-            JOIN users u ON u.id = mine.target_id
-            WHERE mine.viewer_id = ? AND mine.liked = 1
+            FROM meet_pairs p
+            JOIN users u ON u.id = CASE WHEN p.user_low = ? THEN p.user_high ELSE p.user_low END
+            WHERE (p.user_low = ? OR p.user_high = ?) AND p.ended_at IS NULL
               AND u.age_band = '18+' AND u.is_ai = 0
               AND (u.banned_until IS NULL OR u.banned_until <= ?)
               AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
                   (b.blocker_id = ? AND b.blocked_id = u.id)
                   OR (b.blocker_id = u.id AND b.blocked_id = ?))
-            ORDER BY mine.created_at DESC, u.id DESC
+            ORDER BY p.created_at DESC, u.id DESC
             LIMIT 30
             """,
-            (viewer["id"], now_iso(), viewer["id"], viewer["id"]),
+            (viewer["id"], viewer["id"], viewer["id"], now_iso(), viewer["id"], viewer["id"]),
         ).fetchall()
         if not rows:
             return ""
@@ -11628,6 +11668,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     conn.execute(
                         "DELETE FROM meet_swipes WHERE viewer_id = ? AND target_id = ?",
                         (user["id"], row["target_id"]))
+                    save_meet_pair(conn, user["id"], int(row["target_id"]), now_iso())
             conn.close()
             if self._wants_json():
                 self._send_json({"ok": True, "undone": bool(row)})
@@ -11653,6 +11694,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "WHERE viewer_id = ? AND target_id = ? AND liked = 1",
                         (user["id"], target["id"]))
                     removed = cur.rowcount > 0
+                    if removed:
+                        save_meet_pair(conn, user["id"], int(target["id"]), now_iso())
             conn.close()
             if self._wants_json():
                 self._send_json({"ok": True, "removed": removed})
@@ -11678,6 +11721,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             mutual = liked and conn.execute(
                 "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ? AND liked = 1",
                 (target["id"], user["id"])).fetchone()
+            save_meet_pair(conn, user["id"], int(target["id"]), now_iso())
         conn.close()
         if self._wants_json():
             self._send_json({

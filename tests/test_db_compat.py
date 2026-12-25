@@ -70,6 +70,38 @@ class MigrationsTest(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='index'")}
                 self.assertIn("idx_posts_author_created", indexes)
                 self.assertIn("idx_messages_pair_created", indexes)
+                self.assertIn("idx_meet_pairs_high", indexes)
+                tables = {r[0] for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'")}
+                self.assertIn("meet_pairs", tables)
+
+    def test_existing_mutual_swipes_become_a_pair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "pairs.db")
+            social_app.init_db(db)
+            with social_app.connect(db) as conn:
+                conn.execute("DELETE FROM schema_migrations WHERE version = 5")
+                ids = []
+                for name in ("pair_a", "pair_b"):
+                    conn.execute(
+                        "INSERT INTO users (username, display_name, password_hash,"
+                        " age_band, created_at) VALUES (?, ?, 'x', '18+', ?)",
+                        (name, name, "2026-01-01T00:00:00+00:00"))
+                    ids.append(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+                low, high = sorted(ids)
+                conn.execute("DELETE FROM meet_pairs")
+                for viewer, target in ((low, high), (high, low)):
+                    conn.execute(
+                        "INSERT INTO meet_swipes (viewer_id, target_id, liked, created_at)"
+                        " VALUES (?, ?, 1, ?)",
+                        (viewer, target, "2026-02-02T00:00:00+00:00"))
+                conn.commit()
+                applied = migrations.apply_migrations(conn)
+                self.assertEqual(applied, [5])
+                row = conn.execute(
+                    "SELECT user_low, user_high, ended_at FROM meet_pairs").fetchone()
+                self.assertEqual((row[0], row[1], row[2]), (low, high, None))
+                self.assertEqual(migrations.apply_migrations(conn), [])
 
 
 if __name__ == "__main__":

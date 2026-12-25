@@ -26,6 +26,14 @@ MIGRATIONS: list[tuple[int, str, str]] = [
     (4, "індекс повідомлень пари користувачів",
      "CREATE INDEX IF NOT EXISTS idx_messages_pair_created"
      " ON messages(sender_id, recipient_id, created_at, id)"),
+    (5, "пари знайомств із взаємних жестів",
+     "INSERT INTO meet_pairs (user_low, user_high, created_at) "
+     "SELECT a.viewer_id, a.target_id, "
+     "CASE WHEN a.created_at > b.created_at THEN a.created_at ELSE b.created_at END "
+     "FROM meet_swipes a JOIN meet_swipes b "
+     "ON b.viewer_id = a.target_id AND b.target_id = a.viewer_id AND b.liked = 1 "
+     "WHERE a.liked = 1 AND a.viewer_id < a.target_id "
+     "ON CONFLICT(user_low, user_high) DO NOTHING"),
 ]
 
 
