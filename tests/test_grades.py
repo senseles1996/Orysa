@@ -26,7 +26,18 @@ class GradeTest(unittest.TestCase):
         self.assertAlmostEqual(red[0], red[1], places=4)
         self.assertAlmostEqual(red[1], red[2], places=4)
 
-    def test_svg_uses_the_same_steps(self):
+    def test_rec709_primaries_need_no_matrix_and_the_toe_differs(self):
+        for light in (0.0, 0.01, 0.18, 0.5, 1.0):
+            self.assertAlmostEqual(grades.rec709_to_linear(grades.linear_to_rec709(light)), light, places=5)
+            self.assertAlmostEqual(grades.srgb_to_linear(grades.linear_to_srgb(light)), light, places=5)
+        # На 1% світла Rec. 709 ще в лінійному хвості, sRGB вже на степеневій кривій.
+        self.assertNotAlmostEqual(grades.linear_to_rec709(0.01), grades.linear_to_srgb(0.01), places=3)
+        self.assertGreater(grades.linear_to_srgb(0.01), grades.linear_to_rec709(0.01))
+
+    def test_svg_grades_in_linear_light(self):
+        svg = grades.grade_svg()
+        self.assertIn('color-interpolation-filters="linearRGB"', svg)
+        self.assertNotIn('color-interpolation-filters="sRGB"', svg)
         svg = grades.grade_svg()
         night = grades.GRADES["night"]
         self.assertIn('id="grade-night"', svg)
