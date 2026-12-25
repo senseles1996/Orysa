@@ -3993,6 +3993,17 @@ def record_event(conn: sqlite3.Connection, user_id: int | None,
         (user_id, event, json.dumps(safe_props), dedupe_key, now_iso()))
 
 
+def note_meaningful(conn: sqlite3.Connection, user_id: int,
+                    kind: str, ref: object) -> None:
+    """Осмислена дія для WMEU. Лайк і час у стрічці сюди не входять.
+
+    Неповнолітніх і операторів відсіює record_event. Повтор тієї самої
+    дії не додає другий рядок.
+    """
+    record_event(conn, user_id, "meaningful_action",
+                 {"type": kind}, f"meaningful:{kind}:{ref}")
+
+
 def clawback_coins(conn: sqlite3.Connection, user_id: int, reason: str,
                    ref_id: int) -> int:
     """Відкочує монети за видалений допис/коментар (анти-фарм QA P1.5).
@@ -13378,6 +13389,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (user["id"], post_id, fraction, now_iso()))
             if fraction >= 0.8 and (not previous or previous["fraction"] < 0.8):
                 self._learn_interests(conn, user["id"], post_id, 0.5)
+                note_meaningful(conn, user["id"], "watch", f"{user['id']}:{post_id}")
         conn.close()
         self._send_json({"ok": True})
 
@@ -21179,6 +21191,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (post_id, user["id"], body, now_iso()))
             self._notify(conn, post["author_id"], user["id"], "comment",
                          post_id=post_id)
+            if post["author_id"] != user["id"]:
+                note_meaningful(conn, user["id"], "comment", cursor.lastrowid)
             self._notify_mentions(conn, user["id"], body, post_id)
             response = {"data": {"id": cursor.lastrowid, "post_id": post_id}}
             self._api_store_idempotent(conn, user["id"], key, response)
@@ -21227,12 +21241,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["id"], target["id"], now_iso()))
                 state = "requested"
             else:
-                conn.execute(
+                cur = conn.execute(
                     "INSERT OR IGNORE INTO follows"
                     " (follower_id, following_id, created_at)"
                     " VALUES (?, ?, ?)",
                     (user["id"], target["id"], now_iso()))
                 self._notify(conn, target["id"], user["id"], "follow")
+                if cur.rowcount:
+                    note_meaningful(conn, user["id"], "follow",
+                                    f"{user['id']}:{target['id']}")
                 state = "following"
         conn.close()
         self._send_json({"data": {"username": username, "state": state}})
@@ -21839,6 +21856,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["id"], post_id, now_iso()))
                 if cur.rowcount:
                     self._learn_interests(conn, user["id"], post_id, 1.0)
+                    note_meaningful(conn, user["id"], "save",
+                                    f"{user['id']}:{post_id}")
             else:
                 conn.execute(
                     "DELETE FROM bookmarks WHERE user_id = ? AND post_id = ?",
@@ -21899,11 +21918,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["id"], target["id"], now_iso()))
                 state = "requested"
             else:
-                conn.execute(
+                cur = conn.execute(
                     "INSERT OR IGNORE INTO follows"
                     " (follower_id, following_id, created_at) VALUES (?, ?, ?)",
                     (user["id"], target["id"], now_iso()))
                 self._notify(conn, target["id"], user["id"], "follow")
+                if cur.rowcount:
+                    note_meaningful(conn, user["id"], "follow",
+                                    f"{user['id']}:{target['id']}")
                 state = "following"
         conn.close()
         self._send_json({"data": {"username": username, "state": state}})
@@ -24571,6 +24593,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     if cur.rowcount:
                         followed += 1
                         self._notify(conn, target["id"], user["id"], "follow")
+                        note_meaningful(conn, user["id"], "follow",
+                                        f"{user['id']}:{target['id']}")
             if str(data.get("import_posts") or "") in ("1", "true", "on"):
                 for body in posts:
                     exists = conn.execute(
@@ -27279,6 +27303,9 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p>Тижневі осмислено активні користувачі. WAU (за подіями): {wau},
              якість активності WMEU/WAU: {quality}%.
              NSM росте здорово, лише якщо частка не падає.</p>
+          <p>Осмислена дія — створити допис, зберегти, прокоментувати чужий,
+             підписатися або додивитися від 80%. Лайк і час у стрічці не входять.
+             Неповнолітніх у подію не пишемо.</p>
           <p>Публічні дописи з коментарями інших людей за 7 днів —
              <strong>{conversations_7d if conversations_7d is not None else '— (k&lt;5)'}</strong>.
              Кожен допис враховано один раз, окремо від WMEU.</p>
@@ -27432,8 +27459,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         </section>
         <section class="card">
           <h2>Рекомендації</h2>
-          <p>Осмислена дія після призначення: збереження, підписка, коментар
-          або додивлення від половини. Скарга чи блок — анти-метрика.
+          <p>Осмислена дія після призначення — та сама, що в WMEU: створити,
+          зберегти, прокоментувати чужий допис, підписатися або додивитися
+          від 80%. Лайк не входить. Неповнолітніх у метрику не пишемо.
+          Скарга чи блок — анти-метрика.
           Живий розкол лише <code>following_closeness</code>: B піднімає
           близьких у підписках, A лишає найновіші зверху. Обидва показують
           лише своїх. Інші ключі стрічки ще не змінюють порядок, тож їхній
@@ -27449,14 +27478,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         labels = {"wait": "ще рано", "keep_a": "лишити A",
                   "ship_b": "можна B", "stop": "зупинити"}
         action = (
-            "EXISTS(SELECT 1 FROM bookmarks b WHERE b.user_id=a.user_id"
-            " AND b.created_at>=a.assigned_at)"
-            " OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=a.user_id"
-            " AND f.created_at>=a.assigned_at)"
-            " OR EXISTS(SELECT 1 FROM comments c WHERE c.author_id=a.user_id"
-            " AND c.created_at>=a.assigned_at)"
-            " OR EXISTS(SELECT 1 FROM post_completions p WHERE p.user_id=a.user_id"
-            " AND p.fraction>=0.5 AND p.created_at>=a.assigned_at)")
+            "EXISTS(SELECT 1 FROM analytics_events e"
+            " WHERE e.user_id = a.user_id AND e.event = 'meaningful_action'"
+            " AND e.created_at >= a.assigned_at)")
         anti = (
             "EXISTS(SELECT 1 FROM reports r WHERE r.reporter_id=a.user_id"
             " AND r.created_at>=a.assigned_at)"
@@ -27989,6 +28013,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                   exclude_ids={post["author_id"]})
             if post["author_id"] != user["id"]:
                 earn_coins(conn, user["id"], "comment", cursor.lastrowid)
+                note_meaningful(conn, user["id"], "comment", cursor.lastrowid)
         comment_id = cursor.lastrowid
         count = conn.execute("SELECT comment_count FROM posts WHERE id = ?", (post_id,)).fetchone()
         conn.close()
@@ -31105,6 +31130,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                             "INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)",
                             (row["requester_id"], user["id"], now_iso()))
                         self._notify(conn, row["requester_id"], user["id"], "follow")
+                        note_meaningful(conn, row["requester_id"], "follow",
+                                        f"{row['requester_id']}:{user['id']}")
         finally:
             conn.close()
         if not self._wants_json() and inbox:
@@ -31172,6 +31199,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)",
                         (*pair, now_iso()))
                     following = True
+                    note_meaningful(conn, user["id"], "follow",
+                                    f"{user['id']}:{target['id']}")
                 self._notify(conn, target["id"], user["id"], "follow")
             result = {"ok": True, "following": following, "requested": requested}
             if not target["is_private"] or following:

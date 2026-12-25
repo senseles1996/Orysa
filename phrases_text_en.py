@@ -382,6 +382,7 @@ TEXT_EN: dict[str, str] = {
     "Камера й мікрофон вмикаються лише після початку дзвінка.": "Camera and microphone turn on only after the call starts.",
     "Аватар-режим: голос + ваш 3D-образ замість камери. Групові дзвінки спільнот — наступний етап.": "Avatar mode: your voice plus your 3D look instead of a camera. Community group calls are the next stage.",
     "Час у застосунку не оптимізуємо вгору: фіча, що піднімає час без осмислених дій, не викочується.": "We do not optimize time in app upward: a feature that raises time without meaningful actions does not ship.",
+    "Осмислена дія — створити допис, зберегти, прокоментувати чужий, підписатися або додивитися від 80%. Лайк і час у стрічці не входять. Неповнолітніх у подію не пишемо.": "A meaningful action is creating a post, saving, commenting on someone else’s post, following, or watching 80%. Likes and time in the feed do not count. Minors are not recorded.",
     "Монети заробляються активністю і не є грошима: їх не можна купити чи вивести в тестовому режимі. Жодного продажу випадковості.": "Coins are earned through activity and are not money: they cannot be bought or withdrawn in test mode. No selling randomness.",
     "Тестовий режим: реальні платежі не підключено. Випущено монет:": "Test mode: real payments are not connected. Coins issued:",
     ", витрачено:": ", spent:",
