@@ -6501,7 +6501,10 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         if (ws !== socket || document.hidden) return;
         if (data === "ring" || data === "call") {
           if (pollInFlight) pendingCall = true;
-          else if (pollDelay === 5000) poll();
+          else {
+            pollDelay = 5000;
+            poll();
+          }
         }
         if (["message", "signal", "call"].includes(data))
           window.dispatchEvent(new Event("orysa:" + data));
@@ -10333,7 +10336,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     schedule(0);
   });
   window.addEventListener("orysa:message", () => {
-    if (group || !reachable || document.hidden || delay > 4000) return;
+    if (group || !reachable || document.hidden) return;
+    if (delay > 4000) delay = 4000;
     if (polling) again = true;
     else schedule(25);
   });
