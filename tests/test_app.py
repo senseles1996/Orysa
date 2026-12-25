@@ -3326,6 +3326,7 @@ class SocialNetworkTest(unittest.TestCase):
             file_field="image", filename="night.mp4", file_bytes=mp4, file_type="video/mp4")
         _, _, feed = author.request("GET", "/")
         self.assertIn("filter-night", feed)
+        self.assertIn('id="grade-night"', feed)
         author.post_multipart(
             "/posts", {"body": "Звичайний кліп", "image_alt": "кліп", "video_filter": "evil"},
             file_field="image", filename="plain.mp4", file_bytes=mp4, file_type="video/mp4")
@@ -3335,7 +3336,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn("Вицвілий", studio)
         _, _, editor = author.request("GET", "/static/local-video.js")
         self.assertIn("video-filters", editor)
-        self.assertIn("brightness(0.78)", editor)
+        self.assertIn("url(#grade-night)", editor)
 
     def test_public_edit_templates(self):
         author, _ = self.register("tpl_author", "Шаблонер")

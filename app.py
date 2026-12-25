@@ -19,6 +19,7 @@ import listening
 import discovery
 import live_guests
 import live_gifts
+import grades
 import radio_directory
 import radio_stations
 import radio_library
@@ -7689,6 +7690,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <link rel="preload" as="script" href="/static/app.js?v={static_version()}">
 </head>
 <body{(' class=\"' + body_class + '\"') if body_class else ''}>
+{grades.grade_svg()}
 <a class="skip-link" href="#main">{t("skip_to_content")}</a>
 <header class="topbar">
   {parent_link}<a class="logo" href="/" aria-label="{esc(APP_NAME)}"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="dawn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B6FF0"/><stop offset=".55" stop-color="#E86AA8"/><stop offset="1" stop-color="#FF9E7A"/></linearGradient></defs><circle cx="16" cy="16" r="12.5" fill="none" stroke="url(#dawn)" stroke-width="3.4"/><circle cx="25.5" cy="7.5" r="3.2" fill="#FF9E7A"/></svg>orysa</a>

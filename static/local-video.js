@@ -29,14 +29,14 @@ export function editVideo(input, uk, workerUrl) {
   const video=document.createElement("video");
   const FILTERS = [
     ["none", "Без фільтра", "None", "none"],
-    ["dawn", "Світанок", "Dawn", "sepia(0.35) saturate(1.25) hue-rotate(-8deg) brightness(1.05)"],
-    ["plum", "Сливова ніч", "Plum night", "sepia(0.2) saturate(1.1) hue-rotate(18deg) brightness(0.96)"],
-    ["warm", "Теплий", "Warm", "sepia(0.45) saturate(1.15) brightness(1.03)"],
-    ["mono", "Чорно-білий", "Mono", "grayscale(1) contrast(1.08)"],
-    ["soft", "М'який", "Soft", "contrast(0.94) saturate(0.9) brightness(1.06)"],
-    ["vivid", "Яскравий", "Vivid", "saturate(1.45) contrast(1.08)"],
-    ["fade", "Вицвілий", "Fade", "contrast(0.9) saturate(0.8) brightness(1.08)"],
-    ["night", "Ніч", "Night", "brightness(0.78) saturate(1.15) hue-rotate(14deg) contrast(1.06)"]
+    ["dawn", "Світанок", "Dawn", "url(#grade-dawn)"],
+    ["plum", "Сливова ніч", "Plum night", "url(#grade-plum)"],
+    ["warm", "Теплий", "Warm", "url(#grade-warm)"],
+    ["mono", "Чорно-білий", "Mono", "url(#grade-mono)"],
+    ["soft", "М'який", "Soft", "url(#grade-soft)"],
+    ["vivid", "Яскравий", "Vivid", "url(#grade-vivid)"],
+    ["fade", "Вицвілий", "Fade", "url(#grade-fade)"],
+    ["night", "Ніч", "Night", "url(#grade-night)"]
   ];
   let filterId = "none";
   const filters = make("div");

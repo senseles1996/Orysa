@@ -573,14 +573,14 @@
 
   var FILTERS = {
     none: "none",
-    dawn: "sepia(0.35) saturate(1.25) hue-rotate(-8deg) brightness(1.05)",
-    plum: "sepia(0.2) saturate(1.1) hue-rotate(18deg) brightness(0.96)",
-    warm: "sepia(0.45) saturate(1.15) brightness(1.03)",
-    mono: "grayscale(1) contrast(1.08)",
-    soft: "contrast(0.94) saturate(0.9) brightness(1.06)",
-    vivid: "saturate(1.45) contrast(1.08)",
-    fade: "contrast(0.9) saturate(0.8) brightness(1.08)",
-    night: "brightness(0.78) saturate(1.15) hue-rotate(14deg) contrast(1.06)"
+    dawn: "url(#grade-dawn)",
+    plum: "url(#grade-plum)",
+    warm: "url(#grade-warm)",
+    mono: "url(#grade-mono)",
+    soft: "url(#grade-soft)",
+    vivid: "url(#grade-vivid)",
+    fade: "url(#grade-fade)",
+    night: "url(#grade-night)"
   };
   document.querySelectorAll('select[name="filter"]').forEach(function (select) {
     var video = select.closest("section") && select.closest("section").querySelector("video");
