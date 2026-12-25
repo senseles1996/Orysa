@@ -29,6 +29,7 @@ main > .home-filters ~ article.post .post-head > button.feed-options {
 .feed-feedback .ff-icon {display:grid;place-items:center;color:var(--link)}
 .feed-feedback .ff-icon svg {width:24px;height:24px}
 .feed-feedback .why,.feed-owner .why {margin:5px 0 0;padding:0 8px}
+.why-lead {margin:6px 8px 0;font-size:.82rem;color:var(--muted)}
 .feed-feedback .why summary,.feed-owner .why summary {
   display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;
   font-size:.92rem;font-weight:550;padding-block:12px;list-style:none

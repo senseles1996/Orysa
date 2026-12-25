@@ -9,6 +9,14 @@
 
 TEXT_EN: dict[str, str] = {
     "Для перегляду 3D увімкніть JavaScript.": "Enable JavaScript to see 3D.",
+    "Схоже на теми, які тебе цікавлять": "Similar to topics you care about",
+    "Ти вже цікавився дописами цього автора": "You have spent time with this author’s posts",
+    "Образ у стилі, який тобі подобається": "A look in a style you like",
+    "Люди зберігають і додивляються це": "People save this and watch it through",
+    "Автору дарують подарунки за такі дописи": "People gift the author for posts like this",
+    "Автор, на якого ти підписаний": "An author you follow",
+    "Свіжий допис": "A fresh post",
+    "Новий автор — даємо шанс": "A new author, given a chance",
     "Безкоштовно": "Free", "Базові речі": "Essentials",
     "Моя модель": "My model", "Графіт": "Graphite", "Лаванда": "Lavender", "Айворі": "Ivory",
     "3–30 символів: латинські літери, цифри або _":

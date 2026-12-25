@@ -7752,7 +7752,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not reasons:
             return ""
         items = "".join(f"<li>{esc(reason)}</li>" for reason in reasons)
-        return (f'<details class="why"><summary>{self._p('Чому я це бачу?')}</summary>'
+        lead = reasons[0]
+        return (f'<p class="why-lead">{esc(lead)}</p>'
+                f'<details class="why"><summary>{self._p("Чому я це бачу?")}</summary>'
                 f'<ul>{items}</ul></details>')
 
     def _ai_badge(self, row) -> str:
@@ -9579,13 +9581,14 @@ class SocialHandler(BaseHTTPRequestHandler):
         watch = "Відео" if uk else "Watch"
         vertical = self._t("vertical_feed", lang).lstrip("▶ ").strip()
         hints = {
-            "foryou": ("Добірка за вашими інтересами, не просто нове.",
-                       "A mix from your interests, not just the newest."),
-            "all": ("Усе нове по черзі.", "Everything new, in order."),
-            "following": ("Лише люди й спільноти, на які ви підписані.",
-                          "Only people and communities you follow."),
-            "news": ("Новини окремо від дописів друзів.",
-                     "News, apart from friends’ posts."),
+            "foryou": ("Спершу інтереси, якість і свіжість. Один автор — не частіше двох дописів із десяти. Бачене опускається вниз.",
+                       "Interests, quality and freshness first. One author, at most two posts in ten. Seen posts sink."),
+            "all": ("Від найновішого. Без підбору за інтересами.",
+                    "Newest first. No interest ranking."),
+            "following": ("Від найновішого: ви, підписки й співавтори, на яких ви підписані.",
+                          "Newest first: you, people you follow, and collaborators you follow."),
+            "news": ("Окрема добірка новин, не рейтинг дописів.",
+                     "A separate news edition, not a post ranking."),
         }
         hint = hints.get(feed_mode, hints["all"])[0 if uk else 1]
         return (f'<nav class="feed-tabs" aria-label="{"Стрічка і відео" if uk else "Feed and video"}">'
@@ -30763,12 +30766,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           Ціль для P0 (безпека дітей, загрози) — рішення ≤1 години.</p>
         </section>
         <section class="card"><h2>Як працює стрічка</h2>
-          <p>На кожному дописі є «Чому я це бачу?». Враховуємо підписки,
-          теми, мову, якість за діями людей і різноманітність. Ніколи не
-          враховуємо приватні повідомлення, вразливості чи емоційний стан;
-          неповнолітніх не профайлимо. Ціль — задоволення й осмислені дії,
-          не час у застосунку. Керування: «показувати менше такого»,
-          скидання інтересів і вимкнення персоналізації в налаштуваннях.</p>
+          <p>«Усі» й «Підписки» йдуть від найновішого. «Для вас» бере вікно свіжих дописів і добірку за збереженнями, коментарями й додивляннями: інтереси, автор, стиль образу, якість, свіжість і шанс новому автору. Подарунки мають стелю і не купують місце. Один автор — не більше двох дописів на кожні десять. Уже бачене опускається, але не зникає. На дописі видно головну причину й «Чому я це бачу?». Приватні повідомлення, вразливості й емоційний стан не враховуються; неповнолітніх не профайлимо. Ціль — задоволення, не час у застосунку.</p>
           <p>Тренди рахуються за унікальними людьми й осмисленими діями.
           Ящики нагород — лише за активність, вміст і ймовірності
           60/30/10 видно до відкриття.</p></section>
