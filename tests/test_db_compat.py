@@ -119,6 +119,44 @@ class MigrationsTest(unittest.TestCase):
                 self.assertEqual((row[0], row[1], row[2]), (low, high, None))
                 self.assertEqual(migrations.apply_migrations(conn), [])
 
+    def test_legacy_rowid_tables_collapse_to_one_btree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "legacy.db")
+            social_app.init_db(db)
+            with social_app.connect(db) as conn:
+                ids = []
+                for name in ("btree_a", "btree_b"):
+                    conn.execute(
+                        "INSERT INTO users (username, display_name, password_hash,"
+                        " created_at) VALUES (?, ?, 'x', '2026-01-01T00:00:00+00:00')",
+                        (name, name))
+                    ids.append(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+                left, right = ids
+                conn.executescript(f"""
+                    DROP TABLE meet_swipes;
+                    CREATE TABLE meet_swipes (
+                        viewer_id INTEGER NOT NULL,
+                        target_id INTEGER NOT NULL,
+                        liked INTEGER NOT NULL,
+                        created_at TEXT NOT NULL,
+                        PRIMARY KEY (viewer_id, target_id)
+                    );
+                    INSERT INTO meet_swipes VALUES ({left}, {right}, 1, '2026-01-01T00:00:00+00:00');
+                """)
+                social_app._cluster_meet_tables(conn)
+                sql = conn.execute(
+                    "SELECT sql FROM sqlite_master WHERE name = 'meet_swipes'").fetchone()[0]
+                self.assertIn("WITHOUT ROWID", sql.upper())
+                kept = conn.execute(
+                    "SELECT liked FROM meet_swipes WHERE viewer_id = ? AND target_id = ?",
+                    (left, right)).fetchone()[0]
+                self.assertEqual(kept, 1)
+                plan = conn.execute(
+                    "EXPLAIN QUERY PLAN SELECT liked FROM meet_swipes "
+                    "WHERE viewer_id = ? AND target_id = ?",
+                    (left, right)).fetchone()[-1]
+                self.assertIn("PRIMARY KEY", plan)
+
 
 if __name__ == "__main__":
     unittest.main()

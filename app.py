@@ -2271,7 +2271,7 @@ CREATE TABLE IF NOT EXISTS meet_swipes (
     created_at TEXT NOT NULL,
     PRIMARY KEY (viewer_id, target_id),
     CHECK (viewer_id <> target_id)
-);
+) WITHOUT ROWID;
 -- Одна пара на двох людей. user_low завжди менший за user_high.
 CREATE TABLE IF NOT EXISTS meet_pairs (
     user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2281,7 +2281,7 @@ CREATE TABLE IF NOT EXISTS meet_pairs (
     ended_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     PRIMARY KEY (user_low, user_high),
     CHECK (user_low < user_high)
-);
+) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_low
     ON meet_pairs(user_low, created_at DESC) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_high
@@ -3078,11 +3078,66 @@ def _upgrade_pet_catalog(conn):
         conn.execute("RELEASE pet_catalog")
 
 
+def _cluster_meet_tables(conn: sqlite3.Connection) -> None:
+    """Складає жести й пари в один B-tree ключа.
+
+    Звичайна таблиця SQLite — це дерево rowid, а первинний ключ —
+    друге дерево, яке лише вказує на той rowid. Ці дві таблиці завжди
+    шукають за власним ключем, тож друге дерево зайве. Нова база вже
+    створюється так; стара переноситься разом із рядками.
+    """
+    def clustered(name: str) -> bool:
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (name,)).fetchone()
+        return bool(row and row[0] and "WITHOUT ROWID" in row[0].upper())
+
+    if not clustered("meet_swipes"):
+        conn.executescript("""
+            CREATE TABLE meet_swipes_v2 (
+                viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                liked INTEGER NOT NULL CHECK (liked IN (0, 1)),
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (viewer_id, target_id),
+                CHECK (viewer_id <> target_id)
+            ) WITHOUT ROWID;
+            INSERT INTO meet_swipes_v2 (viewer_id, target_id, liked, created_at)
+                SELECT viewer_id, target_id, liked, created_at FROM meet_swipes;
+            DROP TABLE meet_swipes;
+            ALTER TABLE meet_swipes_v2 RENAME TO meet_swipes;
+        """)
+    if not clustered("meet_pairs"):
+        conn.executescript("""
+            CREATE TABLE meet_pairs_v2 (
+                user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                user_high INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL,
+                ended_at TEXT,
+                ended_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                PRIMARY KEY (user_low, user_high),
+                CHECK (user_low < user_high)
+            ) WITHOUT ROWID;
+            INSERT INTO meet_pairs_v2
+                (user_low, user_high, created_at, ended_at, ended_by)
+                SELECT user_low, user_high, created_at, ended_at, ended_by
+                FROM meet_pairs;
+            DROP TABLE meet_pairs;
+            ALTER TABLE meet_pairs_v2 RENAME TO meet_pairs;
+            CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_low
+                ON meet_pairs(user_low, created_at DESC) WHERE ended_at IS NULL;
+            CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_high
+                ON meet_pairs(user_high, created_at DESC) WHERE ended_at IS NULL;
+        """)
+    conn.commit()
+
+
 def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA + chat_lock.SCHEMA
                            + chat_four.SCHEMA + chat_boards.SCHEMA + watch_together.SCHEMA + radio_library.SCHEMA
                            + live_guests.SCHEMA + live_gifts.SCHEMA)
+        _cluster_meet_tables(conn)
         _upgrade_pet_catalog(conn)
         # Міграція для баз, створених до серверної чистоти Місо: наявні
         # улюбленці стартують із нейтрального значення 80, як нові.
