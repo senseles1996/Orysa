@@ -8445,6 +8445,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             return conn.execute(sql, params + [count, skip]).fetchall()
 
         posts = window(order, fetch_limit, 0 if fetch_limit != limit else offset)
+        if mood and video_only and mode == "foryou" and author_id is None \
+                and group_id is None:
+            posts = self._lead_with_mood(window, posts, mood, limit, offset, bool(viewer_id))
         if mode == "foryou" and viewer_id and author_id is None \
                 and group_id is None:
             # Квоти кандидатів (№83): свіжі + якісні за 7 днів, щоб
@@ -8464,6 +8467,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             if arm == "b":
                 posts = self._rank_following(
                     conn, posts, viewer_id, limit, offset)
+            else:
+                posts = posts[offset:offset + limit]
         else:
             self._following_arm = None
         if mode == "foryou" and viewer_id and author_id is None \
@@ -8540,6 +8545,33 @@ class SocialHandler(BaseHTTPRequestHandler):
         for row in rows:
             result[row["post_id"]].append(row)
         return result
+
+    def _lead_with_mood(self, window, posts, mood: str, limit: int, offset: int,
+                        signed_in: bool):
+        """Put caption matches first, including ones outside this page.
+
+        Guests have no ranker, and a signed-in window is only the newest
+        candidates. A matching video a little further back should still lead
+        the mix. The ordinary queue stays after the matches.
+        """
+        def matches(row) -> bool:
+            return reco.mood_match(mood, row["body"] or row["orig_body"] or "")
+
+        if signed_in:
+            seen = {row["id"] for row in posts}
+            if sum(1 for row in posts if matches(row)) >= limit:
+                return posts
+            for row in window("ORDER BY p.created_at DESC, p.id DESC", 160, 0):
+                if row["id"] in seen or not matches(row):
+                    continue
+                posts.append(row)
+                seen.add(row["id"])
+            return posts
+        pool = window("ORDER BY p.created_at DESC, p.id DESC", 160, 0)
+        matched = {row["id"] for row in pool if matches(row)}
+        first = [row for row in pool if row["id"] in matched]
+        rest = [row for row in pool if row["id"] not in matched]
+        return (first + rest)[offset:offset + limit]
 
     @staticmethod
     def _personalizes(conn, user_id):
@@ -10217,6 +10249,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                 caption = caption or post["orig_body"]
             if "<video " not in media:
                 continue
+            mood_line = ""
+            if mood and reco.mood_match(mood, caption or ""):
+                mood_label = {
+                    "calm": "Спокій" if uk else "Calm",
+                    "energy": "Драйв" if uk else "Energy",
+                    "curious": "Цікавість" if uk else "Curiosity",
+                    "inspired": "Натхнення" if uk else "Inspiration",
+                }[mood]
+                mood_line = f'<p class="watch-mood">{esc(mood_label)}</p>'
             if post["author_id"] in visible_profiles:
                 gift = (f'<a class="watch-gift" href="{profile}#gifts" '
                         f'aria-label="{"Подарувати" if uk else "Send a gift"}">{icon("gift")}</a>')
@@ -10243,6 +10284,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                   {gift}
                 </div>
                 {source}
+                {mood_line}
                 <p class="slide-body">{linkify_hashtags(caption or "")}</p>
               </div>
               <div class="slide-rail">

@@ -122,3 +122,13 @@ class WatchVideosTest(unittest.TestCase):
             self.assertFalse(set(start[:4]).intersection(more))
         modes = self.conn.execute("SELECT DISTINCT mode FROM post_impressions").fetchall()
         self.assertCountEqual([row[0] for row in modes], ["watch", "watch_mix"])
+
+    def test_mood_reaches_past_the_fresh_page(self):
+        curious = self.post()
+        self.conn.execute("UPDATE posts SET body='Космос і наука' WHERE id=?", (curious,))
+        for _ in range(60):
+            self.post()
+        self.assertEqual(self.ids(guest=True, mode="foryou", mood="curious", limit=5)[0], curious)
+        self.assertEqual(self.ids(mode="foryou", mood="curious", limit=5)[0], curious)
+        ordinary = self.ids(guest=True, mode="foryou", mood="curious", limit=5, offset=1)
+        self.assertNotIn(curious, ordinary)
