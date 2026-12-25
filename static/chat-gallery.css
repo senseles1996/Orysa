@@ -132,7 +132,7 @@ body.direct-chat .chat-gallery .gallery-more:disabled {opacity:.5}
   .chat-gallery .gallery-item:hover img {filter:brightness(1.12)}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .chat-gallery[open] {animation:gallery-arrive .19s ease-out}
+  .chat-gallery[open] {animation:gallery-arrive var(--fluid-sheet,350ms) var(--fluid-ease)}
   @keyframes gallery-arrive {from {opacity:0; transform:translateY(14px)}}
 }
 @media (max-height:400px) {
@@ -183,7 +183,7 @@ body.direct-chat .gallery-confirm-buttons .gallery-accept {
 }
 body.direct-chat .gallery-confirm-buttons button:disabled {opacity:.55}
 @media (prefers-reduced-motion:no-preference) {
-  .gallery-confirm[open] {animation:gallery-arrive .18s ease-out}
+  .gallery-confirm[open] {animation:gallery-arrive var(--fluid-sheet,350ms) var(--fluid-ease)}
   .chat-gallery .gallery-tab,.chat-gallery .gallery-item {transition:background-color .16s ease, transform .18s ease}
   .chat-gallery .gallery-item:active {transform:scale(.968)}
 }
@@ -263,6 +263,6 @@ body.direct-chat .gallery-circle .circle-jump {
   .gallery-circle .circle-disc {width:min(100%,100dvh - 70px)}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .gallery-circle[open] {animation:gallery-arrive .18s ease-out}
+  .gallery-circle[open] {animation:gallery-arrive var(--fluid-sheet,350ms) var(--fluid-ease)}
   .gallery-circle .circle-play svg {transition:opacity .18s}
 }
