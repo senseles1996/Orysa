@@ -92,3 +92,12 @@ class RecommendationTest(unittest.TestCase):
         self.assertLessEqual(max(authors[i:i+10].count(1) for i in range(13)), 2)
         one = [p for p in posts if p.author_id == 1]
         self.assertEqual(len(reco.rank(reco.UserProfile(), one)), len(one))
+
+    def test_following_lifts_a_close_friend_without_strangers(self):
+        close = reco.Post(1, 7, age_hours=20)
+        newer = reco.Post(2, 8, age_hours=0.5)
+        stale_close = reco.Post(3, 7, age_hours=80)
+        ranked = reco.rank_following([newer, close, stale_close], close_ids={7}, limit=3)
+        self.assertEqual([post.id for post, _ in ranked], [1, 2, 3])
+        self.assertEqual(ranked[0][1], "Близький друг")
+        self.assertEqual(ranked[1][1], "Свіжий допис")

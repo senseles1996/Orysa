@@ -297,3 +297,50 @@ def rank(user: UserProfile, posts: list[Post], limit: int = 20,
         scored.remove(best)
         selected.append(best)
     return [(p, total, explain(parts)) for p, total, parts in selected]
+
+
+def rank_following(posts: list[Post], *, close_ids: Collection[int] = (),
+                   author_weights: Mapping[int, float] | None = None,
+                   seen_ids: Mapping[int, int] | None = None,
+                   limit: int = 20) -> list[tuple[Post, str]]:
+    """Підписки: час головний, близькість і відгук лише піднімають своїх.
+
+    Чужих авторів ця функція не додає. Інтереси за тегами, стиль,
+    подарунки й «шанс новому» сюди не входять.
+    """
+    weights = author_weights or {}
+    seen = seen_ids or {}
+    close = set(close_ids)
+    scored: list[tuple[float, Post, str]] = []
+    for post in posts:
+        fresh = freshness(post)
+        is_close = post.author_id in close
+        care = math.tanh(max(0.0, weights.get(post.author_id, 0.0)))
+        q = quality(post)
+        penalty = seen_signal(seen.get(post.id, 0))
+        total = 2.4 * fresh + (1.6 if is_close else 0.0) + 1.1 * care + 0.5 * q - 1.5 * penalty
+        if is_close and fresh < 0.85:
+            reason = "Близький друг"
+        elif care > 0.15:
+            reason = "Ви часто відгукуєтесь цьому автору"
+        elif q > 1.8 and fresh < 0.6:
+            reason = "Люди зберігають і додивляються це"
+        else:
+            reason = "Свіжий допис"
+        scored.append((total, post, reason))
+    scored.sort(key=lambda item: (item[0], -item[1].age_hours, item[1].id), reverse=True)
+    selected: list[tuple[float, Post, str]] = []
+    deferred: list[tuple[float, Post, str]] = []
+    recent: list[int] = []
+    for item in scored:
+        author = item[1].author_id
+        if recent[-9:].count(author) >= AUTHOR_CAP_PER_10:
+            deferred.append(item)
+            continue
+        selected.append(item)
+        recent.append(author)
+        if len(selected) >= limit:
+            break
+    if len(selected) < limit:
+        selected.extend(deferred[:limit - len(selected)])
+    return [(post, reason) for _, post, reason in selected]

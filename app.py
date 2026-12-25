@@ -8385,7 +8385,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  if author_id is not None else
                  "ORDER BY p.created_at DESC, p.id DESC")
         fetch_limit = limit
-        if mode == "foryou" and viewer_id and author_id is None \
+        if mode in ("foryou", "following") and viewer_id and author_id is None \
                 and group_id is None:
             fetch_limit = min(200, (limit + offset) * 4)
         # Count the same visible posts as the profile gallery, before LIMIT.
@@ -8444,6 +8444,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             posts = list(posts) + [p for p in quality
                                    if p["id"] not in seen_ids]
         self._why = {}
+        if mode == "following" and viewer_id and author_id is None \
+                and group_id is None:
+            posts = self._rank_following(conn, posts, viewer_id, limit, offset)
         if mode == "foryou" and viewer_id and author_id is None \
                 and group_id is None:
             posts = self._rank_foryou(conn, posts, viewer_id, limit, offset,
@@ -8513,6 +8516,64 @@ class SocialHandler(BaseHTTPRequestHandler):
             "SELECT 1 FROM users u LEFT JOIN user_prefs p ON p.user_id = u.id"
             " WHERE u.id = ? AND u.age_band = '18+' AND COALESCE(p.personalization, 1) = 1",
             (user_id,)).fetchone() is not None
+
+    def _rank_following(self, conn: sqlite3.Connection, posts: list,
+                       viewer_id: int, limit: int, offset: int) -> list:
+        """Підписки: лише вже відібрані свої люди, без інтересів «Для вас»."""
+        if not posts:
+            return posts
+        now = datetime.now(timezone.utc)
+        personalize = self._personalizes(conn, viewer_id)
+        author_ids = list({post["author_id"] for post in posts})
+        close_ids = {row[0] for row in conn.execute(
+            "SELECT friend_id FROM close_friends WHERE owner_id = ?"
+            f" AND friend_id IN ({','.join('?' for _ in author_ids)})",
+            [viewer_id, *author_ids])}
+        weights: dict[int, float] = {}
+        seen: dict[int, int] = {}
+        if personalize:
+            for row in conn.execute(
+                    "SELECT key, weight FROM user_interests"
+                    " WHERE user_id = ? AND kind = 'author'", (viewer_id,)):
+                if str(row["key"]).isdecimal():
+                    weights[int(row["key"])] = row["weight"]
+            ids = [post["id"] for post in posts]
+            for row in conn.execute(
+                    f"SELECT post_id, COUNT(*) AS c FROM post_impressions"
+                    f" WHERE user_id = ? AND post_id IN ({','.join('?' for _ in ids)})"
+                    f" GROUP BY post_id", [viewer_id, *ids]):
+                seen[row["post_id"]] = row["c"]
+        placeholders = ",".join("?" for _ in posts)
+        id_list = [post["id"] for post in posts]
+        saves = {row["post_id"]: row["c"] for row in conn.execute(
+            f"SELECT post_id, COUNT(*) AS c FROM bookmarks WHERE post_id IN ({placeholders})"
+            " GROUP BY post_id", id_list)}
+        impressions = {row["post_id"]: row["c"] for row in conn.execute(
+            f"SELECT post_id, COUNT(*) AS c FROM post_impressions WHERE post_id IN ({placeholders})"
+            " GROUP BY post_id", id_list)}
+        completions = {row["post_id"]: row["a"] for row in conn.execute(
+            f"SELECT post_id, AVG(fraction) AS a FROM post_completions"
+            f" WHERE post_id IN ({placeholders}) GROUP BY post_id", id_list)}
+        by_id = {post["id"]: post for post in posts}
+        reco_posts = []
+        for post in posts:
+            try:
+                created = datetime.fromisoformat(post["created_at"])
+                age_hours = max(0.0, (now - created).total_seconds() / 3600)
+            except (TypeError, ValueError):
+                age_hours = 72.0
+            reco_posts.append(reco.Post(
+                id=post["id"], author_id=post["author_id"], age_hours=age_hours,
+                likes=post["like_count"], comments=post["comment_count"],
+                saves=saves.get(post["id"], 0),
+                impressions=impressions.get(post["id"], 0),
+                completion=completions.get(post["id"], 0.0) or 0.0))
+        ranked = reco.rank_following(
+            reco_posts, close_ids=close_ids, author_weights=weights,
+            seen_ids=seen, limit=min(len(reco_posts), offset + limit))
+        page = ranked[offset:offset + limit]
+        self._why = {post.id: [reason] for post, reason in page}
+        return [by_id[post.id] for post, reason in page]
 
     def _rank_foryou(self, conn: sqlite3.Connection, posts: list,
                      viewer_id: int, limit: int, offset: int, *,
@@ -9585,8 +9646,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                        "Interests, quality and freshness first. One author, at most two posts in ten. Seen posts sink."),
             "all": ("Від найновішого. Без підбору за інтересами.",
                     "Newest first. No interest ranking."),
-            "following": ("Від найновішого: ви, підписки й співавтори, на яких ви підписані.",
-                          "Newest first: you, people you follow, and collaborators you follow."),
+            "following": ("Спершу свіжі дописи близьких і тих, кому ви відгукуєтесь. Чужі автори сюди не входять.",
+                          "Fresh posts from close friends and people you respond to, first. No one you don’t follow."),
             "news": ("Окрема добірка новин, не рейтинг дописів.",
                      "A separate news edition, not a post ranking."),
         }
@@ -30766,7 +30827,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           Ціль для P0 (безпека дітей, загрози) — рішення ≤1 години.</p>
         </section>
         <section class="card"><h2>Як працює стрічка</h2>
-          <p>«Усі» й «Підписки» йдуть від найновішого. «Для вас» бере вікно свіжих дописів і добірку за збереженнями, коментарями й додивляннями: інтереси, автор, стиль образу, якість, свіжість і шанс новому автору. Подарунки мають стелю і не купують місце. Один автор — не більше двох дописів на кожні десять. Уже бачене опускається, але не зникає. На дописі видно головну причину й «Чому я це бачу?». Приватні повідомлення, вразливості й емоційний стан не враховуються; неповнолітніх не профайлимо. Ціль — задоволення, не час у застосунку.</p>
+          <p>«Усі» йдуть від найновішого. «Підписки» теж лише свої люди, але свіжий допис близького друга і того, кому ви часто відгукуєтесь, стоїть вище за просто новий. «Для вас» бере вікно свіжих дописів і добірку за збереженнями, коментарями й додивляннями: інтереси, автор, стиль образу, якість, свіжість і шанс новому автору. Подарунки мають стелю і не купують місце. Один автор — не більше двох дописів на кожні десять. Уже бачене опускається, але не зникає. На дописі видно головну причину й «Чому я це бачу?». Приватні повідомлення, вразливості й емоційний стан не враховуються; неповнолітніх не профайлимо. Ціль — задоволення, не час у застосунку.</p>
           <p>Тренди рахуються за унікальними людьми й осмисленими діями.
           Ящики нагород — лише за активність, вміст і ймовірності
           60/30/10 видно до відкриття.</p></section>

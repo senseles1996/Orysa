@@ -16,6 +16,8 @@ TEXT_EN: dict[str, str] = {
     "Автору дарують подарунки за такі дописи": "People gift the author for posts like this",
     "Автор, на якого ти підписаний": "An author you follow",
     "Свіжий допис": "A fresh post",
+    "Близький друг": "A close friend",
+    "Ви часто відгукуєтесь цьому автору": "You often respond to this author",
     "Новий автор — даємо шанс": "A new author, given a chance",
     "Безкоштовно": "Free", "Базові речі": "Essentials",
     "Моя модель": "My model", "Графіт": "Graphite", "Лаванда": "Lavender", "Айворі": "Ivory",
