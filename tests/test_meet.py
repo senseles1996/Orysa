@@ -78,6 +78,11 @@ class MeetTests(unittest.TestCase):
             self.assertEqual(len(stored), 1)
             self.assertLess(stored[0][0], stored[0][1])
             self.assertIsNone(stored[0][2])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 0)
+        self.assertNotIn("meet_bo", ada.request("GET", "/messages")[2])
+        sent = ada.post_json("/messages/meet_bo", {"body": "Привіт"})
+        self.assertEqual(sent[0], 201, sent[2])
+        self.assertIn("meet_bo", ada.request("GET", "/messages")[2])
 
         removed = ada.post_json("/meet", {"choice": "unmatch", "username": "meet_bo"})
         self.assertTrue(json.loads(removed[2])["removed"])
