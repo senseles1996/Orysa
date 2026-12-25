@@ -34,6 +34,10 @@ MIGRATIONS: list[tuple[int, str, str]] = [
      "ON b.viewer_id = a.target_id AND b.target_id = a.viewer_id AND b.liked = 1 "
      "WHERE a.liked = 1 AND a.viewer_id < a.target_id "
      "ON CONFLICT(user_low, user_high) DO NOTHING"),
+    (6, "прибрати зайвий індекс жестів",
+     "DROP INDEX IF EXISTS idx_meet_swipes_target"),
+    (7, "прибрати широкий індекс пар",
+     "DROP INDEX IF EXISTS idx_meet_pairs_high"),
 ]
 
 

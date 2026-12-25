@@ -70,10 +70,26 @@ class MigrationsTest(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='index'")}
                 self.assertIn("idx_posts_author_created", indexes)
                 self.assertIn("idx_messages_pair_created", indexes)
-                self.assertIn("idx_meet_pairs_high", indexes)
+                self.assertIn("idx_meet_pairs_open_low", indexes)
+                self.assertIn("idx_meet_pairs_open_high", indexes)
+                self.assertIn("idx_meet_opt_in_open", indexes)
+                self.assertNotIn("idx_meet_swipes_target", indexes)
+                self.assertNotIn("idx_meet_pairs_high", indexes)
                 tables = {r[0] for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'")}
                 self.assertIn("meet_pairs", tables)
+                low_plan = " ".join(row[3] for row in conn.execute(
+                    "EXPLAIN QUERY PLAN SELECT created_at FROM meet_pairs "
+                    "WHERE user_low = 1 AND ended_at IS NULL"))
+                high_plan = " ".join(row[3] for row in conn.execute(
+                    "EXPLAIN QUERY PLAN SELECT created_at FROM meet_pairs "
+                    "WHERE user_high = 1 AND ended_at IS NULL"))
+                self.assertIn("idx_meet_pairs_open_low", low_plan)
+                self.assertIn("idx_meet_pairs_open_high", high_plan)
+                open_plan = " ".join(row[3] for row in conn.execute(
+                    "EXPLAIN QUERY PLAN SELECT user_id FROM meet_opt_in "
+                    "WHERE open = 1 ORDER BY user_id DESC LIMIT 40"))
+                self.assertIn("idx_meet_opt_in_open", open_plan)
 
     def test_existing_mutual_swipes_become_a_pair(self):
         with tempfile.TemporaryDirectory() as tmp:

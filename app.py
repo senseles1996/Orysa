@@ -2272,8 +2272,6 @@ CREATE TABLE IF NOT EXISTS meet_swipes (
     PRIMARY KEY (viewer_id, target_id),
     CHECK (viewer_id <> target_id)
 );
-CREATE INDEX IF NOT EXISTS idx_meet_swipes_target
-    ON meet_swipes(target_id, liked);
 -- Одна пара на двох людей. user_low завжди менший за user_high.
 CREATE TABLE IF NOT EXISTS meet_pairs (
     user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2284,8 +2282,12 @@ CREATE TABLE IF NOT EXISTS meet_pairs (
     PRIMARY KEY (user_low, user_high),
     CHECK (user_low < user_high)
 );
-CREATE INDEX IF NOT EXISTS idx_meet_pairs_high
-    ON meet_pairs(user_high, ended_at);
+CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_low
+    ON meet_pairs(user_low, created_at DESC) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_high
+    ON meet_pairs(user_high, created_at DESC) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_meet_opt_in_open
+    ON meet_opt_in(user_id DESC) WHERE open = 1;
 CREATE TABLE IF NOT EXISTS profile_models (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     settings TEXT NOT NULL,
@@ -11496,18 +11498,20 @@ class SocialHandler(BaseHTTPRequestHandler):
             """
             SELECT u.id, u.username, u.display_name, u.bio, u.city, u.avatar_config,
                    CASE WHEN pic.user_id IS NULL THEN 0 ELSE 1 END AS has_photo
-            FROM users u
-            JOIN meet_opt_in m ON m.user_id = u.id AND m.open = 1
+            FROM meet_opt_in m
+            JOIN users u ON u.id = m.user_id
             LEFT JOIN profile_photos pic ON pic.user_id = u.id
-            WHERE u.age_band = '18+' AND u.is_ai = 0 AND u.is_private = 0
+            WHERE m.open = 1
+              AND u.age_band = '18+' AND u.is_ai = 0 AND u.is_private = 0
               AND u.id <> ?
               AND (u.banned_until IS NULL OR u.banned_until <= ?)
-              AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
-                  (b.blocker_id = ? AND b.blocked_id = u.id)
-                  OR (b.blocker_id = u.id AND b.blocked_id = ?))
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = ? AND b.blocked_id = u.id)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = u.id AND b.blocked_id = ?)
               AND NOT EXISTS(SELECT 1 FROM meet_swipes s
                   WHERE s.viewer_id = ? AND s.target_id = u.id)
-            ORDER BY u.id DESC
+            ORDER BY m.user_id DESC
             LIMIT 40
             """,
             (viewer["id"], now_iso(), viewer["id"], viewer["id"], viewer["id"]),
@@ -11591,18 +11595,24 @@ class SocialHandler(BaseHTTPRequestHandler):
         rows = conn.execute(
             """
             SELECT u.username, u.display_name
-            FROM meet_pairs p
-            JOIN users u ON u.id = CASE WHEN p.user_low = ? THEN p.user_high ELSE p.user_low END
-            WHERE (p.user_low = ? OR p.user_high = ?) AND p.ended_at IS NULL
-              AND u.age_band = '18+' AND u.is_ai = 0
+            FROM (
+                SELECT user_high AS other_id, created_at FROM meet_pairs
+                WHERE user_low = ? AND ended_at IS NULL
+                UNION ALL
+                SELECT user_low, created_at FROM meet_pairs
+                WHERE user_high = ? AND ended_at IS NULL
+            ) p
+            JOIN users u ON u.id = p.other_id
+            WHERE u.age_band = '18+' AND u.is_ai = 0
               AND (u.banned_until IS NULL OR u.banned_until <= ?)
-              AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
-                  (b.blocker_id = ? AND b.blocked_id = u.id)
-                  OR (b.blocker_id = u.id AND b.blocked_id = ?))
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = ? AND b.blocked_id = u.id)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = u.id AND b.blocked_id = ?)
             ORDER BY p.created_at DESC, u.id DESC
             LIMIT 30
             """,
-            (viewer["id"], viewer["id"], viewer["id"], now_iso(), viewer["id"], viewer["id"]),
+            (viewer["id"], viewer["id"], now_iso(), viewer["id"], viewer["id"]),
         ).fetchall()
         if not rows:
             return ""
@@ -11629,9 +11639,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             WHERE lower(u.username) = lower(?) AND u.age_band = '18+'
               AND u.is_ai = 0 AND u.is_private = 0 AND u.id <> ?
               AND (u.banned_until IS NULL OR u.banned_until <= ?)
-              AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
-                  (b.blocker_id = ? AND b.blocked_id = u.id)
-                  OR (b.blocker_id = u.id AND b.blocked_id = ?))
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = ? AND b.blocked_id = u.id)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = u.id AND b.blocked_id = ?)
             """,
             (username, viewer["id"], now_iso(), viewer["id"], viewer["id"]),
         ).fetchone()
