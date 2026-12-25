@@ -8446,7 +8446,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._why = {}
         if mode == "following" and viewer_id and author_id is None \
                 and group_id is None:
-            posts = self._rank_following(conn, posts, viewer_id, limit, offset)
+            viewer_row = conn.execute(
+                "SELECT * FROM users WHERE id = ?", (viewer_id,)).fetchone()
+            arm = experiment_assign(conn, viewer_row, "following_closeness")
+            self._following_arm = arm
+            if arm == "b":
+                posts = self._rank_following(
+                    conn, posts, viewer_id, limit, offset)
+        else:
+            self._following_arm = None
         if mode == "foryou" and viewer_id and author_id is None \
                 and group_id is None:
             posts = self._rank_foryou(conn, posts, viewer_id, limit, offset,
@@ -9675,6 +9683,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             "news": ("Окрема добірка новин, не рейтинг дописів.",
                      "A separate news edition, not a post ranking."),
         }
+        if feed_mode == "following" and getattr(self, "_following_arm", None) != "b":
+            hints["following"] = (
+                "Від найновішого серед людей, на яких ви підписані.",
+                "Newest first, only from people you follow.")
         hint = hints.get(feed_mode, hints["all"])[0 if uk else 1]
         return (f'<nav class="feed-tabs" aria-label="{"Стрічка і відео" if uk else "Feed and video"}">'
                 + links + f'<a class="chip chip-watch" href="/watch" aria-label="{vertical}">'
@@ -27422,8 +27434,10 @@ class SocialHandler(BaseHTTPRequestHandler):
           <h2>Рекомендації</h2>
           <p>Осмислена дія після призначення: збереження, підписка, коментар
           або додивлення від половини. Скарга чи блок — анти-метрика.
-          A і B зараз бачать одну й ту саму стрічку, тож це ще не тест
-          алгоритму. Рішення не впроваджує варіант B.</p>
+          Живий розкол лише <code>following_closeness</code>: B піднімає
+          близьких у підписках, A лишає найновіші зверху. Обидва показують
+          лише своїх. Інші ключі стрічки ще не змінюють порядок, тож їхній
+          B не впроваджується.</p>
           <table><thead><tr><th>Ключ</th><th>Дні</th><th>A</th><th>B</th>
           <th>Ефект, п.п.</th><th>95%</th><th>Рішення</th></tr></thead>
           <tbody>{readout}</tbody></table>
@@ -27433,7 +27447,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _recommendation_readout(self, conn: sqlite3.Connection) -> str:
         """Рішення №66 для рекомендаційних ключів. Порожня вибірка — «ще рано»."""
         labels = {"wait": "ще рано", "keep_a": "лишити A",
-                  "ship_b": "B вищий, не впроваджувати", "stop": "зупинити"}
+                  "ship_b": "можна B", "stop": "зупинити"}
         action = (
             "EXISTS(SELECT 1 FROM bookmarks b WHERE b.user_id=a.user_id"
             " AND b.created_at>=a.assigned_at)"
@@ -27479,11 +27493,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             span = result.get("ci95_pp")
             effect_text = "—" if effect is None else f"{effect:g}"
             span_text = "—" if not span else f"{span[0]:g}…{span[1]:g}"
+            decision = result["decision"]
+            if decision == "ship_b" and key not in experiments.LIVE_FEED_KEYS:
+                label = "B вищий, не впроваджувати"
+            else:
+                label = labels.get(decision, decision)
             lines.append(
                 f"<tr><td>{esc(key)}</td><td>{days:.0f}</td>"
                 f"<td>{conv_a}/{n_a}</td><td>{conv_b}/{n_b}</td>"
                 f"<td>{effect_text}</td><td>{span_text}</td>"
-                f"<td>{esc(labels.get(result['decision'], result['decision']))}</td></tr>")
+                f"<td>{esc(label)}</td></tr>")
         return "".join(lines)
 
     def page_wallet(self) -> None:
@@ -30918,7 +30937,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           Ціль для P0 (безпека дітей, загрози) — рішення ≤1 години.</p>
         </section>
         <section class="card"><h2>Як працює стрічка</h2>
-          <p>«Усі» йдуть від найновішого. «Підписки» теж лише свої люди, але свіжий допис близького друга і того, кому ви часто відгукуєтесь, стоїть вище за просто новий. «Для вас» бере вікно свіжих дописів і добірку за збереженнями, коментарями й додивляннями: інтереси, автор, стиль образу, якість, свіжість і шанс новому автору. Подарунки мають стелю і не купують місце. Один автор — не більше двох дописів на кожні десять. Уже бачене опускається, але не зникає. На дописі видно головну причину й «Чому я це бачу?». Приватні повідомлення, вразливості й емоційний стан не враховуються; неповнолітніх не профайлимо. Ціль — задоволення, не час у застосунку.</p>
+          <p>«Усі» йдуть від найновішого. «Підписки» теж лише свої люди. Зараз порівнюємо два порядки: у частини людей спершу близькі, у частини — просто найновіші. «Для вас» бере вікно свіжих дописів і добірку за збереженнями, коментарями й додивляннями: інтереси, автор, стиль образу, якість, свіжість і шанс новому автору. Подарунки мають стелю і не купують місце. Один автор — не більше двох дописів на кожні десять. Уже бачене опускається, але не зникає. На дописі видно головну причину й «Чому я це бачу?». Приватні повідомлення, вразливості й емоційний стан не враховуються; неповнолітніх не профайлимо. Ціль — задоволення, не час у застосунку.</p>
           <p>Тренди рахуються за унікальними людьми й осмисленими діями.
           Ящики нагород — лише за активність, вміст і ймовірності
           60/30/10 видно до відкриття.</p></section>

@@ -117,3 +117,53 @@ class RecommendationTest(unittest.TestCase):
         cared = reco.Post(2, 2, 5, tags={"dance"})
         order = [post.id for post, _, _ in reco.rank(user, [bought, cared])]
         self.assertEqual(order[0], 2)
+
+    def test_following_split_keeps_both_arms_to_people_you_follow(self):
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        older = (now - timedelta(hours=20)).isoformat()
+        newer = (now - timedelta(minutes=30)).isoformat()
+        close_post = self.conn.execute(
+            "INSERT INTO posts(author_id,body,created_at) VALUES(?,?,?)",
+            (self.a, "close", older)).lastrowid
+        fresh_post = self.conn.execute(
+            "INSERT INTO posts(author_id,body,created_at) VALUES(?,?,?)",
+            (self.b, "fresh", newer)).lastrowid
+        stranger = self.conn.execute(
+            "INSERT INTO posts(author_id,body,created_at) VALUES(?,?,?)",
+            (self.c, "stranger", newer)).lastrowid
+        for author in (self.a, self.b):
+            self.conn.execute(
+                "INSERT INTO follows(follower_id,following_id,created_at)"
+                " VALUES(?,?,?)", (self.viewer, author, self.stamp))
+        self.conn.execute(
+            "INSERT INTO close_friends(owner_id,friend_id,created_at)"
+            " VALUES(?,?,?)", (self.viewer, self.a, self.stamp))
+        other = self.conn.execute(
+            "INSERT INTO users(username,display_name,password_hash,age_band,created_at)"
+            " VALUES('other','other','x','18+',?)", (self.stamp,)).lastrowid
+        for author in (self.a, self.b):
+            self.conn.execute(
+                "INSERT INTO follows(follower_id,following_id,created_at)"
+                " VALUES(?,?,?)", (other, author, self.stamp))
+        self.conn.execute(
+            "INSERT INTO close_friends(owner_id,friend_id,created_at)"
+            " VALUES(?,?,?)", (other, self.a, self.stamp))
+        self.conn.execute(
+            "INSERT INTO experiment_assignments"
+            " (experiment,user_id,variant,assigned_at) VALUES(?,?,?,?)",
+            ("following_closeness", self.viewer, "a", self.stamp))
+        self.conn.execute(
+            "INSERT INTO experiment_assignments"
+            " (experiment,user_id,variant,assigned_at) VALUES(?,?,?,?)",
+            ("following_closeness", other, "b", self.stamp))
+        self.conn.commit()
+
+        def following(viewer):
+            rows, _ = self.handler._fetch_posts(
+                self.conn, viewer, mode="following")
+            return [row["id"] for row in rows]
+
+        self.assertEqual(following(self.viewer), [fresh_post, close_post])
+        self.assertEqual(following(other)[0], close_post)
+        self.assertNotIn(stranger, following(self.viewer) + following(other))
