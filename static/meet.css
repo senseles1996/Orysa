@@ -22,6 +22,9 @@
 }
 .meet-page .meet-caption strong {font-size:1.45rem;letter-spacing:-.03em}
 .meet-page .meet-caption span {opacity:.9;font-size:.9rem}
+.meet-page .meet-note {margin:0 0 8px}
+.meet-page .meet-fit {margin:0;padding:0 14px 12px;color:var(--muted);font-size:.82rem}
+.meet-page .meet-fit b {color:var(--text);font-weight:680}
 .meet-page .meet-bio {
   margin:0;padding:10px 14px 12px;display:-webkit-box;-webkit-line-clamp:3;
   -webkit-box-orient:vertical;overflow:hidden

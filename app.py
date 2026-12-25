@@ -1409,6 +1409,54 @@ def owner_portrait(settings: dict, revision: int, avatar: dict) -> dict:
             else model_studio.initial(avatar))
 
 
+_MEET_LOOK = ("top", "bottoms", "shoes", "accessory", "scene")
+
+
+def meet_compatibility(viewer_city: str, viewer_look: dict, person_city: str,
+                       person_look: dict, shared: dict | None = None) -> tuple[int, list[str]]:
+    """Прозора сумісність пари від 0 до 100.
+
+    Місто дає 40. Кожна спільна підписка дає 10, але не більше 30.
+    Тема дає 8, до 16. Спільнота дає 8, до 16. Відмінна деталь образу,
+    яку ви обоє змінили однаково, дає 6, до 18. Вже наявна підписка
+    між вами дає 8. Фото на бал не впливає: воно лише показує людину.
+    """
+    shared = shared or {}
+    score = 0
+    reasons: list[str] = []
+    mine = (viewer_city or "").strip().casefold()
+    theirs = (person_city or "").strip().casefold()
+    if mine and mine == theirs:
+        score += 40
+        reasons.append("те саме місто")
+    follows = max(0, int(shared.get("follows") or 0))
+    if follows:
+        score += min(30, follows * 10)
+        reasons.append("спільна підписка" if follows == 1
+                       else f"спільні підписки: {follows}")
+    tags = max(0, int(shared.get("tags") or 0))
+    if tags:
+        score += min(16, tags * 8)
+        reasons.append("спільна тема" if tags == 1 else f"спільні теми: {tags}")
+    groups = max(0, int(shared.get("groups") or 0))
+    if groups:
+        score += min(16, groups * 8)
+        reasons.append("спільна спільнота" if groups == 1
+                       else f"спільні спільноти: {groups}")
+    look = 0
+    for key in _MEET_LOOK:
+        chosen = viewer_look.get(key)
+        if chosen and chosen != DEFAULT_AVATAR.get(key) and chosen == person_look.get(key):
+            look += 1
+    if look:
+        score += min(18, look * 6)
+        reasons.append("схожий образ")
+    if shared.get("linked"):
+        score += 8
+        reasons.append("вже знайомі тут")
+    return min(100, score), reasons
+
+
 # --------------------------------------------------------------------------
 # База даних
 # --------------------------------------------------------------------------
@@ -11371,6 +11419,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </section>"""
         else:
             body = f"""
+            <p class="muted meet-note">{self._p("Вище в колоді ті, з ким збігаються місто, підписки, теми, спільноти й образ. Фото на бал не впливає.")}</p>
             <div class="meet-stage" aria-live="polite">{cards or
                 '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
             <div class="meet-actions">
@@ -11413,28 +11462,84 @@ class SocialHandler(BaseHTTPRequestHandler):
                   OR (b.blocker_id = u.id AND b.blocked_id = ?))
               AND NOT EXISTS(SELECT 1 FROM meet_swipes s
                   WHERE s.viewer_id = ? AND s.target_id = u.id)
-            ORDER BY has_photo DESC, u.id DESC
-            LIMIT 20
+            ORDER BY u.id DESC
+            LIMIT 40
             """,
             (viewer["id"], now_iso(), viewer["id"], viewer["id"], viewer["id"]),
         ).fetchall()
-        self._picture_urls(conn, viewer["id"], [row["username"] for row in rows])
+        signals = self._meet_signals(conn, int(viewer["id"]), [int(row["id"]) for row in rows])
+        viewer_look = avatar_config_of(viewer)
+        ranked = []
+        for row in rows:
+            score, reasons = meet_compatibility(
+                viewer["city"], viewer_look, row["city"], avatar_config_of(row),
+                signals.get(int(row["id"])))
+            ranked.append((score, int(row["has_photo"]), int(row["id"]), row, reasons))
+        ranked.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        self._picture_urls(conn, viewer["id"], [item[3]["username"] for item in ranked[:12]])
         cards = []
-        for index, person in enumerate(rows):
+        for index, (score, _photo, _id, person, reasons) in enumerate(ranked[:12]):
             photo = self._profile_pictures.get(person["username"])
             visual = (f'<img src="{esc(photo)}" alt="">' if photo else
                       f'<canvas width="432" height="540" {self._picture_attrs(person["username"])}'
                       f'data-initials="{esc(initials(person["display_name"], person["username"]))}" '
                       f'aria-hidden="true"></canvas>')
             city = f' · {esc(person["city"])}' if person["city"] else ""
+            fit = (f'<p class="meet-fit"><b>Сумісність {score}</b> · {esc(" · ".join(reasons))}</p>'
+                   if reasons else "")
             bio = (f'<p class="meet-bio">{esc(person["bio"])}</p>' if person["bio"] else "")
             cards.append(
                 f'<article class="meet-card" data-user="{esc(person["username"])}" '
-                f'data-name="{esc(person["display_name"])}" style="--i:{index}">'
+                f'data-name="{esc(person["display_name"])}" data-score="{score}" style="--i:{index}">'
                 f'<div class="meet-frame">{visual}'
                 f'<p class="meet-caption"><strong>{esc(person["display_name"])}</strong>'
-                f'<span>@{esc(person["username"])}{city}</span></p></div>{bio}</article>')
-        return "".join(cards), (rows[0]["username"] if rows else "")
+                f'<span>@{esc(person["username"])}{city}</span></p></div>{bio}{fit}</article>')
+        return "".join(cards), (ranked[0][3]["username"] if ranked else "")
+
+    def _meet_signals(self, conn: sqlite3.Connection, viewer_id: int, ids: list[int]) -> dict[int, dict]:
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        found: dict[int, dict] = {person_id: {"follows": 0, "tags": 0, "groups": 0, "linked": False}
+                                  for person_id in ids}
+
+        def fill(sql: str, key: str) -> None:
+            for row in conn.execute(sql, (viewer_id, *ids)):
+                bucket = found.get(int(row["id"]))
+                if bucket is not None:
+                    bucket[key] = int(row["n"])
+
+        fill(f"""
+            SELECT other.follower_id AS id, COUNT(*) AS n
+            FROM follows mine
+            JOIN follows other ON other.following_id = mine.following_id
+            WHERE mine.follower_id = ? AND other.follower_id IN ({marks})
+              AND other.following_id <> mine.follower_id
+            GROUP BY other.follower_id
+            """, "follows")
+        fill(f"""
+            SELECT theirs.user_id AS id, COUNT(*) AS n
+            FROM tag_follows mine
+            JOIN tag_follows theirs ON theirs.tag = mine.tag
+            WHERE mine.user_id = ? AND theirs.user_id IN ({marks})
+            GROUP BY theirs.user_id
+            """, "tags")
+        fill(f"""
+            SELECT theirs.user_id AS id, COUNT(*) AS n
+            FROM group_members mine
+            JOIN group_members theirs ON theirs.group_id = mine.group_id
+            WHERE mine.user_id = ? AND theirs.user_id IN ({marks})
+            GROUP BY theirs.user_id
+            """, "groups")
+        for row in conn.execute(
+                f"SELECT following_id AS id FROM follows WHERE follower_id = ? AND following_id IN ({marks})",
+                (viewer_id, *ids)):
+            found[int(row["id"])]["linked"] = True
+        for row in conn.execute(
+                f"SELECT follower_id AS id FROM follows WHERE following_id = ? AND follower_id IN ({marks})",
+                (viewer_id, *ids)):
+            found[int(row["id"])]["linked"] = True
+        return found
 
     def _meet_target(self, conn, viewer, username: str):
         return conn.execute(

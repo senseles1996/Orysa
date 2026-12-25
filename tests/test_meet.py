@@ -95,6 +95,36 @@ class MeetTests(unittest.TestCase):
         body = viewer.request("GET", "/meet")[2]
         self.assertLess(body.index("meet_photo"), body.index("meet_plain"))
 
+    def test_same_city_outranks_a_photo(self):
+        score, reasons = social_app.meet_compatibility(
+            "Київ", {"top": "hoodie"}, "Київ", {"top": "hoodie"},
+            {"follows": 2, "tags": 1, "groups": 0, "linked": True})
+        self.assertEqual(score, 40 + 20 + 8 + 6 + 8)
+        self.assertEqual(reasons[0], "те саме місто")
+        self.assertIn("схожий образ", reasons)
+        empty, no_reasons = social_app.meet_compatibility("", {}, "", {}, {})
+        self.assertEqual((empty, no_reasons), (0, []))
+        self.assertEqual(social_app.meet_compatibility("Київ", {}, "київ", {}, {})[0], 40)
+
+        photo = self.register("fit_photo")
+        local = self.register("fit_local")
+        viewer = self.register("fit_view")
+        for client in (photo, local, viewer):
+            self.opt_in(client)
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("UPDATE users SET city = 'Львів' WHERE username = 'fit_view'")
+            conn.execute("UPDATE users SET city = 'Львів' WHERE username = 'fit_local'")
+            conn.execute("UPDATE users SET city = 'Одеса' WHERE username = 'fit_photo'")
+            uid = conn.execute("SELECT id FROM users WHERE username = 'fit_photo'").fetchone()[0]
+            conn.execute(
+                "INSERT INTO profile_photos (user_id, revision, photo) VALUES (?, ?, ?)",
+                (uid, "ef" * 16, b"\xff\xd8\xff\xd9"))
+        body = viewer.request("GET", "/meet")[2]
+        self.assertLess(body.index("fit_local"), body.index("fit_photo"))
+        self.assertIn("те саме місто", body)
+        self.assertIn("Сумісність 40", body)
+        self.assertIn("Фото на бал не впливає", body)
+
 
 if __name__ == "__main__":
     unittest.main()
