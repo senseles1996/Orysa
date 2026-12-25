@@ -9000,13 +9000,33 @@ class SocialHandler(BaseHTTPRequestHandler):
         if style:
             signals.append(("style", style))
         signals.extend(("tag", row["tag"]) for row in rows if row["tag"])
+        stored = {
+            (row["kind"], row["key"]): row
+            for row in conn.execute(
+                "SELECT kind, key, weight, updated_at FROM user_interests"
+                " WHERE user_id = ?", (user_id,))}
+        now = datetime.now(timezone.utc)
+        learned = []
+        for kind, key in signals:
+            previous = stored.get((kind, key))
+            base = 0.0
+            if previous is not None:
+                try:
+                    updated = datetime.fromisoformat(previous["updated_at"])
+                    if updated.tzinfo is None:
+                        updated = updated.replace(tzinfo=timezone.utc)
+                    days = max(0.0, (now - updated).total_seconds() / 86400)
+                except (TypeError, ValueError):
+                    days = 0.0
+                base = reco.decay(float(previous["weight"]), days)
+            learned.append((user_id, kind, key, min(5.0, base + weight), stamp))
         conn.executemany(
             "INSERT INTO user_interests (user_id, kind, key, weight,"
             " updated_at) VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT(user_id, kind, key) DO UPDATE SET"
-            " weight = MIN(5.0, weight + excluded.weight),"
+            " weight = excluded.weight,"
             " updated_at = excluded.updated_at",
-            [(user_id, kind, key, weight, stamp) for kind, key in signals])
+            learned)
 
     def _record_views(self, conn: sqlite3.Connection, posts: list,
                       viewer_id: int | None) -> None:

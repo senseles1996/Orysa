@@ -1,6 +1,7 @@
 """Ranked feed continuity, account isolation and control over recommendations."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from datetime import datetime, timedelta, timezone
 import unittest
 
 import app
@@ -60,6 +61,20 @@ class RecommendationTest(unittest.TestCase):
             self.feed(viewer)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM post_impressions").fetchone()[0], 0)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM user_interests").fetchone()[0], 0)
+
+    def test_a_new_signal_fades_the_stored_interest_first(self):
+        clip = self.post(self.a)
+        self.handler._learn_interests(self.conn, self.viewer, clip, 4.0)
+        old = (datetime.now(timezone.utc) - timedelta(days=60)).isoformat()
+        self.conn.execute(
+            "UPDATE user_interests SET weight = 4, updated_at = ? WHERE user_id = ?",
+            (old, self.viewer))
+        self.handler._learn_interests(self.conn, self.viewer, clip, 1.0)
+        weight = self.conn.execute(
+            "SELECT weight FROM user_interests WHERE user_id = ? AND kind = 'author'",
+            (self.viewer,)).fetchone()[0]
+        self.assertAlmostEqual(weight, reco.decay(4.0, 60) + 1.0, places=2)
+        self.assertLess(weight, 4.0)
 
     def test_pages_do_not_skip_after_demotion_or_log_lookahead(self):
         clips = {self.post(a) for a in (self.a, self.b, self.c, self.viewer) * 4}
