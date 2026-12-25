@@ -144,7 +144,7 @@ def static_version() -> str:
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -8236,7 +8236,18 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<a class="chip group-chip" href="/groups/{quote(slug)}">'
                 f'{icon("users")} {esc(name)}</a>')
 
-    EDIT_FILTERS = {"none", "dawn", "plum", "warm", "mono"}
+    VIDEO_FILTERS = (
+        ("none", "Без фільтра"),
+        ("dawn", "Світанок"),
+        ("plum", "Сливова ніч"),
+        ("warm", "Теплий"),
+        ("mono", "Чорно-білий"),
+        ("soft", "М'який"),
+        ("vivid", "Яскравий"),
+        ("fade", "Вицвілий"),
+        ("night", "Ніч"),
+    )
+    EDIT_FILTERS = frozenset(key for key, _label in VIDEO_FILTERS)
     EDIT_SPEEDS = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0}
 
     @classmethod
@@ -16257,7 +16268,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                   {"".join(f'<option value="{v}" {"selected" if float(graph.get("speed") or 1) == v else ""}>{v}×</option>' for v in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0))}
                 </select></label>
                 <label>Фільтр <select name="filter">
-                  {"".join(f'<option value="{v}" {"selected" if graph.get("filter", "none") == v else ""}>{label}</option>' for v, label in (("none", "Без фільтра"), ("dawn", "Світанок"), ("plum", "Сливова ніч"), ("warm", "Теплий"), ("mono", "Чорно-білий")))}
+                  {"".join(f'<option value="{v}" {"selected" if graph.get("filter", "none") == v else ""}>{label}</option>' for v, label in self.VIDEO_FILTERS)}
                 </select></label>
                 <label><input type="checkbox" name="avatar_overlay" value="1" {"checked" if graph.get("avatar_overlay") else ""}> Аватар поверх відео (VTuber)</label>
                 <label>Позиція аватара <select name="overlay_pos">
@@ -16310,7 +16321,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                    "підписи й обкладинка безкоштовні назавжди. ШІ-контент "
                    "позначається чесно.</p>" + public_block
                    + ("".join(cards) or "<p>Створіть перший допис.</p>")
-                   + '<script src="/static/studio-export.js" defer></script>')
+                   + '<script src="/static/studio-export.js?v=' + static_version() + '" defer></script>')
         self._send_html(self._page("Студія автора", content, viewer))
 
     def action_studio_edit(self, post_id: int) -> None:
@@ -27333,6 +27344,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     self._notify_mentions(conn, user["id"], body,
                                           cursor.lastrowid)
                 if media_kind == "video" and image_name:
+                    chosen = str(data.get("video_filter") or "")
+                    if chosen in self.EDIT_FILTERS and chosen != "none":
+                        conn.execute(
+                            "UPDATE posts SET edit_graph = ? WHERE id = ?",
+                            (json.dumps({"version": 2, "filter": chosen,
+                                         "speed": 1.0}), cursor.lastrowid))
                     conn.execute(
                         "INSERT INTO media_jobs(post_id, source_name,"
                         " kind, created_at) VALUES (?, ?, ?, ?)",

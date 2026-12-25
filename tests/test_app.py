@@ -3318,6 +3318,25 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertNotIn("filter-evil", body)
         self.assertNotIn('data-speed="99', body)
 
+    def test_composer_filter_shows_on_the_video(self):
+        author, _ = self.register("clip_grade", "Колір")
+        mp4 = (b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + b"\x00" * 64)
+        author.post_multipart(
+            "/posts", {"body": "Нічний кліп", "image_alt": "ніч", "video_filter": "night"},
+            file_field="image", filename="night.mp4", file_bytes=mp4, file_type="video/mp4")
+        _, _, feed = author.request("GET", "/")
+        self.assertIn("filter-night", feed)
+        author.post_multipart(
+            "/posts", {"body": "Звичайний кліп", "image_alt": "кліп", "video_filter": "evil"},
+            file_field="image", filename="plain.mp4", file_bytes=mp4, file_type="video/mp4")
+        _, _, feed = author.request("GET", "/")
+        self.assertNotIn("filter-evil", feed)
+        _, _, studio = author.request("GET", "/studio")
+        self.assertIn("Вицвілий", studio)
+        _, _, editor = author.request("GET", "/static/local-video.js")
+        self.assertIn("video-filters", editor)
+        self.assertIn("brightness(0.78)", editor)
+
     def test_public_edit_templates(self):
         author, _ = self.register("tpl_author", "Шаблонер")
         guest, _ = self.register("tpl_guest", "Гість")

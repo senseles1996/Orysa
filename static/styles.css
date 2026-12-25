@@ -931,10 +931,20 @@ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){display:flex;
 .group-call-mod{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 12px}
 .video-wrap { position: relative; display: block; }
 .video-wrap .post-video { display: block; }
-.filter-dawn { filter: saturate(1.15) hue-rotate(-8deg) brightness(1.05); }
-.filter-plum { filter: saturate(1.1) hue-rotate(18deg) contrast(1.05); }
-.filter-warm { filter: sepia(.28) saturate(1.2) brightness(1.03); }
+.filter-dawn { filter: sepia(0.35) saturate(1.25) hue-rotate(-8deg) brightness(1.05); }
+.filter-plum { filter: sepia(0.2) saturate(1.1) hue-rotate(18deg) brightness(0.96); }
+.filter-warm { filter: sepia(0.45) saturate(1.15) brightness(1.03); }
 .filter-mono { filter: grayscale(1) contrast(1.08); }
+.filter-soft { filter: contrast(0.94) saturate(0.9) brightness(1.06); }
+.filter-vivid { filter: saturate(1.45) contrast(1.08); }
+.filter-fade { filter: contrast(0.9) saturate(0.8) brightness(1.08); }
+.filter-night { filter: brightness(0.78) saturate(1.15) hue-rotate(14deg) contrast(1.06); }
+[data-testid="video-editor"] .video-filters {display:flex;gap:8px;overflow:auto;padding:4px 0 8px}
+[data-testid="video-editor"] .video-filter {
+  min-height:44px;padding:0 12px;border:1px solid var(--border);border-radius:999px;
+  background:transparent;color:inherit;white-space:nowrap
+}
+[data-testid="video-editor"] .video-filter[aria-pressed="true"] {background:var(--surface-2)}
 .video-avatar-overlay { position: absolute; padding: .35rem .6rem; border-radius: 999px; background: rgba(18,16,26,.72); color: #FAF6F0; font-size: .8rem; border: 1.5px solid #FF9E7A; pointer-events: none; }
 .video-avatar-overlay.pos-br { right: .6rem; bottom: .8rem; }
 .video-avatar-overlay.pos-bl { left: .6rem; bottom: .8rem; }
