@@ -3847,6 +3847,8 @@ class SocialNetworkTest(unittest.TestCase):
         _, _, body = sender.request("GET", "/collections")
         self.assertIn("Колекції моди", body)
         self.assertIn("Вишиванка", body)
+        self.assertIn("collection-ukraine.jpg", body)
+        self.assertIn("collection-dawn.jpg", body)
         self.assertIn("Міфічна", body)
 
     def test_pet_outfits(self):

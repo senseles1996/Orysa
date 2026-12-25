@@ -144,7 +144,7 @@ def static_version() -> str:
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -15385,17 +15385,22 @@ class SocialHandler(BaseHTTPRequestHandler):
         <p class="muted">12 колекцій по 8 речей. Повний образ збирається без
            платної випадковості; міфічні речі — лише сезонні нагороди
            за активність, пропущене повертається наступного року.</p>
-        {''.join(
-            f'<section class="card"><h3>{esc(c["label"])}'
-            f' <span class="muted">{esc(c["label_en"])}</span></h3>'
-            f'<div class="item-rail">' + ''.join(
-                f'<div class="item-card rarity-border-{i["rarity"]}">'
-                f'<strong>{esc(i["label"])}</strong>'
-                f'<span class="rarity-tag rarity-{i["rarity"]}">'
-                f'{esc(RARITY_LABELS[i["rarity"]])}</span></div>'
-                for i in c["items"]) + '</div></section>'
-            for c in catalogs.FASHION_COLLECTIONS)}"""
+        {''.join(self._fashion_collection(c) for c in catalogs.FASHION_COLLECTIONS)}"""
         self._send_html(self._page("Колекції", content, viewer))
+
+    def _fashion_collection(self, collection: dict) -> str:
+        look = collection.get("look")
+        image = (f'<img class="collection-look" alt="{esc(collection["label"])}" '
+                 f'src="/static/{esc(look)}?v={static_version()}">' if look else "")
+        cards = "".join(
+            f'<div class="item-card rarity-border-{item["rarity"]}">'
+            f'<strong>{esc(item["label"])}</strong>'
+            f'<span class="rarity-tag rarity-{item["rarity"]}">'
+            f'{esc(RARITY_LABELS[item["rarity"]])}</span></div>'
+            for item in collection["items"])
+        return (f'<section class="card">{image}<h3>{esc(collection["label"])}'
+                f' <span class="muted">{esc(collection["label_en"])}</span></h3>'
+                f'<div class="item-rail">{cards}</div></section>')
 
     def page_avatar(self) -> None:
         # The public models share the studio route. Personal editing still requires login.

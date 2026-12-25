@@ -344,4 +344,8 @@ article.post .post-body,article.post video.post-video,.group-chat .bubble,.watch
   }
   body main.find-view > nav.feed-tabs .chip[aria-current]::after {content:none;display:none;background:none;height:0}
 }
+main .collection-look {
+  display:block;width:100%;max-height:min(70vh,520px);margin:0 0 12px;border-radius:18px;
+  object-fit:cover;object-position:center;background:var(--surface-2)
+}
 
