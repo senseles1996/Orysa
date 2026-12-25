@@ -17577,6 +17577,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             </span>
           </a>
         </section>"""
+        direct_head = (f'<h2 class="inbox-kind">{self._p("Особисті")}</h2>'
+                       if items and (chat_items or secret_links) else "")
         content = f"""
         <div class="screen-head">
           <h1>{self._p('Повідомлення')}</h1>
@@ -17608,7 +17610,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <button type="submit" class="btn btn-secondary">Знайти</button>
         </form>
         {assistant}
-        <section class="card people-list" data-direct-list>{listing}</section>
+        <section class="card people-list" data-direct-list>{direct_head}{listing}</section>
         {f'<section class="secret-list"><h2>{self._p("Секретні чати")}</h2>{secret_links}</section>' if secret_links else ''}
         {f'<section class="card"><h2>{self._p("Групові чати")}</h2>'
           f'<div class="people-list">{chat_items}</div></section>'

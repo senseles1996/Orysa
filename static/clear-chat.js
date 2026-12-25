@@ -87,6 +87,31 @@
   window.addEventListener("resize", coverEdges);
   if (window.ResizeObserver) new ResizeObserver(coverEdges).observe(box);
   coverEdges();
+  const field = composer.querySelector("#reply-box");
+  if (field && box.dataset.pollUser !== "orysa_assistant") {
+    const lines = document.createElement("div");
+    lines.className = "quick-lines";
+    lines.setAttribute("role", "group");
+    lines.setAttribute("aria-label", text("Короткі відповіді", "Short replies"));
+    for (const line of uk ? ["Зараз", "Добре", "❤️"] : ["On it", "Okay", "❤️"]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = line;
+      button.addEventListener("click", () => {
+        field.value = field.value.trim() ? field.value.replace(/\s+$/, "") + " " + line : line;
+        field.dispatchEvent(new Event("input", {bubbles: true}));
+        field.focus();
+      });
+      lines.append(button);
+    }
+    const syncLines = () => {
+      lines.hidden = composer.matches(".has-text,[data-recording]") || !!field.value.trim();
+    };
+    field.addEventListener("input", syncLines);
+    new MutationObserver(syncLines).observe(composer, {attributes: true, attributeFilter: ["class"]});
+    syncLines();
+    composer.before(lines);
+  }
   const presence = document.querySelector(".chat-presence");
   const handle = presence.textContent;
   const tools = document.querySelector(".chat-tools");
@@ -95,7 +120,7 @@
   let expiry;
   function setOnline(online) {
     clearTimeout(expiry);
-    const label = online ? text("онлайн", "online") : handle;
+    const label = online ? handle + " · " + text("онлайн", "online") : handle;
     if (presence.textContent !== label) presence.textContent = label;
     presence.classList.toggle("online", online);
     if (online) expiry = setTimeout(() => setOnline(false), 15000);

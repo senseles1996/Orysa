@@ -235,6 +235,18 @@ body.direct-chat .conversation-head .author-name {
   line-height: 1.3; font-size: 1.075rem; font-weight: 580; color: var(--text);
 }
 body.direct-chat .conversation-head .chat-presence { font-size: .86rem; line-height: 1.25; }
+body.direct-chat .quick-lines {
+  display:flex; gap:8px; margin:0 2px 8px; overflow-x:auto; scrollbar-width:none;
+}
+body.direct-chat .quick-lines[hidden] { display:none; }
+body.direct-chat .quick-lines button {
+  flex:none; min-height:36px; padding:0 14px; border:0; border-radius:18px;
+  background:var(--dm-glass, var(--surface-2)); color:inherit; font:600 .9rem/1 system-ui;
+}
+main.chat-inbox .inbox-kind {
+  margin:2px 4px 8px; font-size:.72rem; font-weight:750; letter-spacing:.06em;
+  text-transform:uppercase; color:var(--muted);
+}
 main > a.chat-block-link {
   display: block; width: fit-content; margin: 14px 0 4px; font-size: .85rem; color: var(--muted);
 }
