@@ -342,5 +342,16 @@ article.post .post-body,article.post video.post-video,.group-chat .bubble,.watch
   body > nav.bottom-nav.bottom-nav > a > span:last-child {
     max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
   }
+  body main.find-view > nav.feed-tabs .chip[aria-current]::after {content:none;display:none;background:none;height:0}
+  body main :is(button,a).btn-primary:not(.btn-danger):not([data-call-mode]),
+  body:not(.watch-page,.broadcast,.world-profile) main.container :is(.auth-card,.search-form,.studio-actions,.live-directory-head,.settings-group,.group-list,.empty-state,.friend-actions) .btn.btn-primary:not(.btn-danger),
+  :root[data-theme="dark"] body main .btn.btn-primary:not(.btn-danger):not([data-call-mode]) {
+    background:var(--fluid-orbit);color:#261632;border-color:transparent;
+    box-shadow:inset 0 1px 1px #fff5,0 3px 12px #4116782b;text-shadow:none
+  }
+  body main .broadcast-leave .btn-primary {background:#b81947;color:#fff;box-shadow:none}
+  body main.find-people .discover-grid .person-card > .btn-primary {
+    background:color-mix(in srgb,var(--link) 14%,var(--surface));color:var(--link);box-shadow:none
+  }
 }
 

@@ -55,6 +55,16 @@ def check(port):
               });
             }"""), width
         page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(base + "/search?q=образ&tab=people")
+        found = paint(page, ".feed-tabs a[aria-current]")
+        assert found and found["after"] in ("none", "normal") and found["h"] >= 43.5, found
+        action = page.evaluate("""() => {
+          const el = document.querySelector(".search-form .btn-primary");
+          const style = getComputedStyle(el);
+          return {image: style.backgroundImage, color: style.color};
+        }""")
+        assert "gradient" in action["image"], action
+        assert action["color"] in ("rgb(38, 22, 50)", "#261632"), action
         page.goto(base + "/messages")
         inbox = paint(page, ".inbox-filters button[aria-pressed=true]")
         assert inbox and inbox["after"] == "none" and inbox["h"] >= 43.5, inbox

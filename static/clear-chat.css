@@ -483,9 +483,9 @@ main > .message-form .chat-icon {
 }
 main > .message-form .chat-icon:is(:hover,[aria-expanded=true]) { color: var(--ink-iris, var(--iris)); }
 main > .message-form:has(textarea[name=body]) button.btn-primary[type=submit] {
-  background: linear-gradient(140deg, #8854f5, #6035cf); color: #fff;
-  border: none; box-shadow: 0 2px 9px #6533d733; border-radius: 50%; corner-shape: round;
-  justify-content: center; width: 44px; height: 44px; padding: 0; flex: none;
+  background:var(--fluid-orbit);color:#261632;
+  border:none;box-shadow:inset 0 1px 1px #fff5,0 3px 12px #4116782b;border-radius:50%;corner-shape:round;
+  justify-content:center;width:44px;height:44px;padding:0;flex:none;
 }
 body.group-chat main > .message-form:has(textarea[name=body]) button.btn-primary[type=submit] {
   background:var(--fluid-orbit); color:#261632;
@@ -1270,7 +1270,7 @@ body.direct-chat .chat-sheet .voice-form #voice-record svg {color:inherit;opacit
   body:is(.direct-chat,.group-chat) :is(.chat-sheet[open]:has(.voice-form),.chat-tools[open],.group-options[open]) {animation:chat-surface var(--fluid-sheet,350ms) var(--fluid-ease)}
   body:is(.direct-chat,.group-chat) .dm-reactions .dm-item {transition:scale .17s var(--fluid-spring)}
   body:is(.direct-chat,.group-chat) .dm-reactions .dm-item:active {scale:1.21}
-  body.direct-chat .message-form.has-text button.btn-primary[type=submit] {animation:chat-confirm .2s var(--fluid-spring)}
+  body.direct-chat .message-form.has-text button.btn-primary[type=submit] {animation:chat-confirm var(--fluid-quick,160ms) var(--fluid-spring)}
 }
 @keyframes chat-surface {from {opacity:0;translate:0 14px}}
 @keyframes chat-confirm {from {opacity:0;scale:.76}}
