@@ -10571,7 +10571,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                       AND p2.status = 'published' AND p2.held = 0
                       AND p2.audience = 'public' AND p2.group_id IS NULL
                       AND u2.age_band = '18+' AND u2.is_private = 0
-                      AND c.created_at >= datetime('now', '-7 days'))
+                      AND c.created_at >= datetime('now', '-7 days')
+                      AND c.author_id <> p2.author_id)
                        AS commenters,
                    (SELECT COUNT(DISTINCT bm.user_id) FROM bookmarks bm
                     JOIN post_tags pt3 ON pt3.post_id = bm.post_id
@@ -10580,7 +10581,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     WHERE pt3.tag = pt.tag
                       AND p3.status = 'published' AND p3.held = 0
                       AND p3.audience = 'public' AND p3.group_id IS NULL
-                      AND u3.age_band = '18+' AND u3.is_private = 0)
+                      AND u3.age_band = '18+' AND u3.is_private = 0
+                      AND bm.created_at >= datetime('now', '-7 days')
+                      AND bm.user_id <> p3.author_id)
                        AS savers
             FROM post_tags pt
             JOIN posts p ON p.id = pt.post_id

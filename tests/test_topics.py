@@ -101,6 +101,43 @@ class TopicsTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("#світанок", body)
 
+    def test_old_or_own_save_does_not_lift_a_topic(self):
+        import sqlite3
+        quiet = Client(self.port)
+        lively_a = Client(self.port)
+        lively_b = Client(self.port)
+        for client, name in ((quiet, "trend_quiet"), (lively_a, "trend_live_a"),
+                             (lively_b, "trend_live_b")):
+            status, _, body = client.request(
+                "POST", "/register",
+                data={"username": name, "display_name": name,
+                      "password": "password-123", "date_of_birth": "1990-01-01",
+                      "rules_accepted": "1"})
+            self.assertEqual(status, 303, body)
+        quiet.post_json("/posts", {"body": "Тихий запис #тиха"})
+        lively_a.post_json("/posts", {"body": "Жива тема #жива"})
+        lively_b.post_json("/posts", {"body": "Ще жива #жива"})
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        post_id, author_id = conn.execute(
+            "SELECT id, author_id FROM posts WHERE body LIKE '%#тиха'").fetchone()
+        other_id = conn.execute(
+            "SELECT id FROM users WHERE username = 'trend_live_a'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO bookmarks (user_id, post_id, created_at) VALUES (?, ?, ?)",
+            (other_id, post_id, "2020-01-01T00:00:00+00:00"))
+        conn.execute(
+            "INSERT INTO bookmarks (user_id, post_id, created_at) VALUES (?, ?, ?)",
+            (author_id, post_id, "2026-12-25T00:00:00+00:00"))
+        conn.commit()
+        social_app.SocialHandler.refresh_trend_aggregates(conn)
+        rows = {r["tag"]: dict(r) for r in conn.execute(
+            "SELECT tag, people, savers, score FROM trend_aggregates")}
+        conn.close()
+        self.assertEqual(rows["тиха"]["savers"], 0)
+        self.assertGreaterEqual(rows["жива"]["people"], 2)
+        self.assertGreater(rows["жива"]["score"], rows["тиха"]["score"])
+
 
     def test_related_topics_cooccurrence(self):
         client = Client(self.port)
