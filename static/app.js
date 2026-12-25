@@ -7173,6 +7173,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     // A quick second navigation can cancel the first snapshot before it is
     // ready, including on pages without a matching shared element.
     vt.ready?.catch(() => {});
+    document.documentElement.dataset.moved = "1";
     // A snapshot of the collapsed form can obscure the focused editor.
     const destination = e.type === "pageswap" ? e.activation?.entry?.url : location.href;
     if (destination === location.origin + "/#compose" ||
@@ -8611,6 +8612,11 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   const box = document.querySelector(".conversation[data-poll-user]");
   if (!head || !box || !document.querySelector(".voice-form")) return;
   const callPath = "/calls/" + encodeURIComponent(box.dataset.pollUser);
+  const calls = document.createElement("div");
+  calls.className = "call-pair";
+  calls.setAttribute("role", "group");
+  calls.setAttribute("aria-label", uk ? "Дзвінок" : "Call");
+  head.append(calls);
   function callLink(kind, label, path) {
     const link = document.createElement("a");
     link.className = "chat-icon " + kind;
@@ -8632,16 +8638,16 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       window.addEventListener(type, sync);
     }
     sync();
-    head.append(link);
+    calls.append(link);
   }
-  callLink("chat-call", uk ? "Дзвінок" : "Call", callPath);
-  callLink("chat-video", uk ? "Відеодзвінок" : "Video call", callPath + "?mode=video");
+  callLink("chat-call", uk ? "Голос" : "Voice", callPath);
+  callLink("chat-video", uk ? "Відео" : "Video", callPath + "?mode=video");
   const back = document.querySelector('.back-link a[href="/messages"]');
   const search = document.querySelector(".chat-search");
   const voice = document.querySelector(".voice-form");
   // Меню «+» вкладень ініціалізується окремо нижче: шит живе
   // всередині форми повідомлення й власних форм не має.
-  const block = head.querySelector('a[href$="#block"]');
+  const block = document.querySelector("main > a.chat-block-link");
   if (!window.HTMLDialogElement || !reply || !back || !voice || !search) return;
   document.body.classList.add("direct-chat");
   setupChatLayout(back);

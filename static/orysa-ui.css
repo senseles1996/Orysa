@@ -92,6 +92,8 @@ body:has(#fluid-create[open]) {overflow:hidden}
 #fluid-create header button {width:44px;height:44px;justify-content:center;background:var(--fluid-tint);border-radius:50%}
 #fluid-create [data-create] {width:100%;min-height:68px;font-weight:620;line-height:1.35}
 #fluid-create i {display:grid;place-items:center;flex:none;width:44px;height:44px;background:color-mix(in srgb,var(--tone) 14%,var(--surface-solid));border-radius:15px;color:color-mix(in srgb,var(--tone) 60%,var(--text))}
+#fluid-create .create-group {margin:10px 14px 0;font-size:.72rem;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#fluid-create .create-group + [data-create] {margin-top:2px}
 #fluid-create [data-create=post] {--tone:#986cff}
 #fluid-create [data-create=story] {--tone:#dd579d}
 #fluid-create [data-create=video] {--tone:#419ad6}

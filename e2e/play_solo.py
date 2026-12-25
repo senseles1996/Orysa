@@ -34,7 +34,8 @@ def run(port):
         room = page.locator(".arena-room")
         for game in ("hockey", "tennis", "penalty", "tower", "pool", "puzzle", "race", "fleet",
                      "sketch", "detective", "deberts", "durak"):
-            page.locator(".pair-gamepad").tap()
+            page.locator(".chat-more").tap()
+            page.locator(".chat-tools .together-open").tap()
             page.locator(".ob-practice-menu").tap()
             page.locator('[data-activity="'+game+'"]').tap()
             page.locator(".ob-solo").tap()

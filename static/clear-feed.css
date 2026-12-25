@@ -27,17 +27,13 @@ main .feed-actions > .composer:not([open]) summary.composer-open {
   font-weight: 700; border-radius: 24px;
 }
 main .feed-actions .composer-open .composer-cam { display: none; }
-main .feed-actions .composer:not([open]) .composer-prompt::before {
-  content: "+"; display: inline-block; margin-inline-end: 5px;
-  font-size: 1.25rem; font-weight: 400; line-height: 1; vertical-align: -1px;
-}
-main .feed-actions .composer-open .composer-prompt { overflow-wrap: anywhere; max-inline-size: 100%; }
+main .feed-actions .composer:not([open]) .composer-prompt { overflow-wrap: anywhere; max-inline-size: 100%; }
 main .feed-actions > button.feed-sections { flex: 0.7 1 4rem; }
 main .feed-actions .stories-list .story-ring.story-add-label,
 main .feed-actions button.feed-sections { font-size: .875rem; }
 main .feed-actions:has(.composer[open]) > :is(.stories-row, .feed-sections) { flex-basis: 44%; }
 main .feed-actions + .home-links:not([hidden]) { margin-bottom: 12px; }
-main .feed-actions ~ article.post:has(.feed-owner) .post-actions a[href$="#gifts"] { display: none; }
+main .feed-actions ~ article.post .post-actions > a[href$="#gifts"] { display: none; }
 main .feed-actions ~ article.post .post-actions summary { min-width: 44px; min-height: 44px; }
 main .feed-actions ~ article.post .post-actions summary > svg { width: 21px; height: 21px; }
 main .feed-actions ~ article.post .post-actions .share-menu { margin-inline-start: auto; }

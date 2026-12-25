@@ -2691,7 +2691,7 @@ main .message-form input[type="text"], main .chat-search input[type="search"] { 
   }
 }
 
-::view-transition-group(chat-partner) { animation-duration: .3s; }
+::view-transition-group(chat-partner) { animation-duration: .38s; }
 .chat-options { display: inline-block; vertical-align: middle; }
 .chat-options[open] { display: block; }
 .chat-options summary {

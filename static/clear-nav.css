@@ -306,7 +306,7 @@ main.container.runway-home > form.hero:has(.btn-hero) + .home-links {
 
 @media (prefers-reduced-motion:no-preference) {
   @view-transition { navigation:auto; }
-  ::view-transition-group(root) { animation-duration:.2s; }
+  ::view-transition-group(root) { animation-duration:.38s; }
   .collection-controls button, .collection-preview .open-look { transition:transform .18s, background .18s; }
   .collection-controls button:active, .collection-preview .open-look:active { transform:scale(.95); }
 }
@@ -399,6 +399,7 @@ body:not(.watch-page) .feed-tabs a.chip[aria-current]::after {background:current
   main.container :is(.btn,.chip,.story-portal,.dialog,.look-card),.bottom-nav a {transition:background-color .24s,box-shadow .24s,scale .24s}
   main.container :is(.btn,.chip,.story-portal,.dialog,.look-card):active,.bottom-nav a:active {scale:.965}
   main.container > :is(.auth-card,.clear-chat,.feed-actions,.studio-heading,.activity-list,.post,.search-explore):nth-child(-n+5) {animation:orysa-enter .47s cubic-bezier(.18,.78,.25,1) backwards}
+  html[data-moved] main.container > :is(.auth-card,.clear-chat,.feed-actions,.studio-heading,.activity-list,.post,.search-explore):nth-child(-n+5) {animation:none}
   @keyframes orysa-enter {from{opacity:.32;translate:0 10px}}
 }
 .collection-frame .collection-actor {position:absolute;display:block;aspect-ratio:1/3;pointer-events:none;translate:-50% -50%}
@@ -483,3 +484,6 @@ main .live-public strong {font-size:1.01rem;line-height:1.15;display:block}
 main .live-public small {display:block;color:#ffffffc7;margin-top:6px;font-size:.78rem;line-height:1.25}
 main .live-grid:has(.empty-state) .empty-state {padding-block:18px}
 main .live-grid .empty-state .empty-ring {display:none}
+
+#about-orysa .about-links {display:flex;flex-wrap:wrap;gap:8px;margin:0}
+#about-orysa .about-links a {display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;background:color-mix(in srgb,var(--muted) 12%,transparent);font-weight:650}

@@ -218,12 +218,22 @@
     ['studio',t('Відеостудія','Video studio'),t('Монтаж відео','Edit video'),'M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5',()=>location.assign('/studio')],
     ['model',t('3D-студія','3D studio'),t('Створити образ персонажа','Style your avatar'),'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',()=>location.assign('/model')]
   ];
-  for(const [key,title,sub,path,run] of actions){
-    const item=document.createElement('button');
-    item.type='button';item.dataset.create=key;
-    item.innerHTML='<i>'+svg(path)+'</i><span>'+title+'<small>'+sub+'</small></span>'+svg('M9 6l6 6-6 6');
-    item.onclick=()=>{close();run();};
-    sheet.append(item);
+  const groups = [
+    [t('Опублікувати','Publish'), actions.slice(0, 4)],
+    [t('Майстерня','Workshop'), actions.slice(4)]
+  ];
+  for (const [heading, items] of groups) {
+    const group = document.createElement('p');
+    group.className = 'create-group';
+    group.textContent = heading;
+    sheet.append(group);
+    for (const [key,title,sub,path,run] of items) {
+      const item=document.createElement('button');
+      item.type='button';item.dataset.create=key;
+      item.innerHTML='<i>'+svg(path)+'</i><span>'+title+'<small>'+sub+'</small></span>'+svg('M9 6l6 6-6 6');
+      item.onclick=()=>{close();run();};
+      sheet.append(item);
+    }
   }
   dock.querySelector('a[href="/search"]').after(trigger);
   document.querySelector(".feed-actions")?.closest("main")?.classList.add("quiet-feed");

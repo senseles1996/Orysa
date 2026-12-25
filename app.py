@@ -7518,7 +7518,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 </main>
 <footer class="footer">{esc(APP_NAME)} · {t("tagline")} ·
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
-<a href="/pricing">{self._p('Ціни')}</a> · <a href="/beta">{self._p('Бета')}</a> · <a href="/referrals">{self._p('Запрошення')}</a></footer>
+<a href="/pricing">{self._p('Як Orysa заробляє')}</a></footer>
 {bottom_nav}
 {before_app}<script src="/static/app.js?v={static_version()}" defer></script>
 <script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
@@ -7863,18 +7863,18 @@ class SocialHandler(BaseHTTPRequestHandler):
           <div class="post-actions">{like_button}
             <a class="like-btn" href="/posts/{post["id"]}/comments"
                aria-label="{self._tr("comments", viewer)}"><span>{icon("comment")}</span><span data-comment-count>{post["comment_count"]}</span></a>
+            {bookmark_button}
             <a class="like-btn" href="/profile/{quote(post["username"])}#gifts"
-               aria-label="{self._p('Подарувати')}"><span>{icon("gift")}</span></a>
+               aria-label="{self._p('Подарувати авторові')}"><span>{icon("gift")}</span></a>
             {self._reaction_bar(viewer, post)}
             <details class="share-menu"><summary aria-label="{self._p('Поділитися')}">{icon("share")}</summary>
               <div class="share-menu-body">
-              {bookmark_button}
               {self._repost_form(viewer, post)}
               {self._duet_form(viewer, post)}
-              <a href="https://t.me/share/url?url={quote('/profile/' + post["username"], safe='')}&text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">Telegram</a>
-              <a href="https://twitter.com/intent/tweet?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">X</a>
-              <a href="https://wa.me/?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">WhatsApp</a>
-              <a href="/card/{quote(post["username"])}">Картка образу</a>
+              <a href="https://t.me/share/url?url={quote('/profile/' + post["username"], safe='')}&text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">{self._p('Поділитися в Telegram')}</a>
+              <a href="https://twitter.com/intent/tweet?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">{self._p('Поділитися в X')}</a>
+              <a href="https://wa.me/?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">{self._p('Поділитися у WhatsApp')}</a>
+              <a href="/card/{quote(post["username"])}">{self._p('Картка образу')}</a>
               {self._report_controls(viewer, post)}
               </div>
             </details>
@@ -9577,8 +9577,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             + tab("following", "Підписки" if uk else self._t("following_tab", lang)))
         links += tab("news", "Новини" if uk else "News")
         watch = "Відео" if uk else "Watch"
-        return (f'<nav class="feed-tabs" aria-label="{"Режим стрічки" if uk else "Feed mode"}">'
-                + links + f'<a class="chip chip-watch" href="/watch" aria-label="{watch}">'
+        vertical = self._t("vertical_feed", lang).lstrip("▶ ").strip()
+        return (f'<nav class="feed-tabs" aria-label="{"Стрічка і відео" if uk else "Feed and video"}">'
+                + links + f'<a class="chip chip-watch" href="/watch" aria-label="{vertical}">'
                 + f'{icon("play")}<span>{watch}</span></a></nav>')
 
     def page_feed(self) -> None:
@@ -14205,6 +14206,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             for code in i18n.LOCALES)
         content = f"""
         <h1>{self._p('Налаштування')}</h1>
+        <section class="card" id="about-orysa">
+          <h2>{self._p('Про Orysa')}</h2>
+          <nav class="about-links" aria-label="{self._p('Про Orysa')}">
+            <a href="/trust">{self._p('Довіра')}</a>
+            <a href="/rules">{self._p('Правила')}</a>
+            <a href="/pricing">{self._p('Як Orysa заробляє')}</a>
+            <a href="/beta">{self._p('Бета')}</a>
+            <a href="/referrals">{self._p('Запрошення')}</a>
+          </nav>
+        </section>
         <section class="card" id="language" data-setting-note="{esc(i18n.native_name(current_lang))}">
           <h2>{icon('globe')} {self._t("language", current_lang)}</h2>
           <form method="post" action="/settings/language" class="form">
@@ -18072,7 +18083,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             <a class="author-name" href="/profile/{quote(partner["username"])}">{esc(partner["display_name"])}</a>
             <span class="muted chat-presence">@{esc(partner["username"])}</span>
             {f'<span class="typing" aria-live="polite">друкує…</span>' if is_typing else ''}
-            <span class="muted"><a href="/profile/{quote(partner["username"])}#block">Заблокувати</a></span>
           </div>
         </section>
         {assistant_banner}
@@ -18086,7 +18096,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           {f'<a class="btn btn-secondary" href="/messages/{quote(partner["username"])}">Скинути</a>' if search_q else ''}
         </form>
         {pinned_html}
-        {f'<a class="saved-return" href="/messages/{quote(partner["username"])}">← {self._p("Усі повідомлення")} · {self._p("Збережені")} ({len(rows)})</a>' if saved_only else ''}
+        {f'<a class="saved-return" href="/messages/{quote(partner["username"])}">← {self._p("Уся розмова")}</a>' if saved_only else ''}
         {f'<p class="muted" role="status">Знайдено повідомлень: {len(rows)}</p>' if search_q else ''}
         {f'<p class="older-link"><a class="btn btn-secondary" href="?{older_prefix}before={rows[0]["id"]}">Раніші повідомлення</a></p>' if has_older else ''}
         {f'<p class="newest-link"><a class="btn btn-secondary" href="?saved=1">Найновіші повідомлення ↓</a></p>' if before_id is not None and saved_only else ''}
@@ -18116,7 +18126,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     autocapitalize="sentences" autocomplete="off" enterkeyhint="enter"
                     dir="auto" spellcheck="true"></textarea>
           <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
-        </form>{attach_fallback}{voice_form}{circle_block}"""
+        </form>{attach_fallback}{voice_form}{circle_block}
+        <a class="chat-block-link" href="/profile/{quote(partner["username"])}#block">{self._p("Заблокувати")}</a>"""
         self._send_html(self._page(f"Розмова з {partner['display_name']}",
                                    content, viewer))
 
@@ -19731,7 +19742,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         bubbles = "".join(rendered)
         history_nav = ""
         if saved or search or before:
-            history_nav = f'<a class="saved-return" href="{home}">{self._p("← Усі повідомлення")}</a>'
+            history_nav = f'<a class="saved-return" href="{home}">{self._p("← Уся розмова")}</a>'
         # Як і в DM: проба замість len(rows) == 100 — кнопка лише коли
         # старіші повідомлення у цьому режимі справді існують.
         has_older = bool(rows) and conn.execute(

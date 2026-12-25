@@ -45,7 +45,8 @@ def run(port):
         a = chat(owner, "mariia", 320, 680)
         b = chat(peer, "andrii", 390, 844)
         pages = (a,b)
-        a.locator(".pair-gamepad").tap()
+        a.locator(".chat-more").tap()
+        a.locator(".chat-tools .together-open").tap()
         expect(a.locator(".pair-grid button")).to_have_count(14)
         # Check actual raster output even with WebGL disabled.
         def rendered(page, selector, count=1):
@@ -61,7 +62,7 @@ def run(port):
         a.locator(".pair-top button:visible").last.tap()
         draft = "Уже бачу, де твій шматочок!"
         a.locator("#reply-box").fill(draft)
-        expect(a.locator(".pair-gamepad")).to_be_hidden()
+        expect(a.locator(".message-form .pair-gamepad")).to_have_count(0)
 
         def select(page, activity):
             page.locator(".chat-more").tap()
@@ -131,7 +132,8 @@ def run(port):
         b.locator(".ob-preview").tap()
         # Drag the correct piece home and verify a single synchronized swap.
         b.locator(".ob-fold").tap()
-        b.locator(".pair-gamepad").tap()
+        b.locator(".chat-more").tap()
+        b.locator(".chat-tools .together-open").tap()
         expect(b.locator(".ob-resume-btn")).to_have_count(1)
         b.locator('[data-activity="puzzle"]').tap()
         expect(b.locator(".ob-fold")).to_have_attribute("aria-expanded","true")

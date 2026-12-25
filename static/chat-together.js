@@ -130,25 +130,16 @@
     el(button,"span",button===duel?"attach-ic":"pair-dot").innerHTML=icon("together");
     el(button,"span","attach-label",button===duel?t("Разом · ігри й медіа","Together · games & media"):title);
     if(button!==duel) el(button,"small","",t("Ігри, YouTube, музика","Games, YouTube, music"));
-    button.onclick=()=>home();
+    button.onclick=()=>{
+      if(tools?.contains(button)) tools.close();
+      home();
+    };
   });
-  // Keep the full writing area once a draft is started.
-  const field=menu.closest("form").querySelector(".chat-write");
-  const playNow=field && el(field,"button","pair-gamepad");
-  if(playNow){
-    field.querySelector(".emoji-toggle")?.before(playNow);
-    glyph(playNow,"game",t("Ігри та медіа удвох","Games and media together"));
-    playNow.setAttribute("aria-haspopup","dialog");
-    playNow.onclick=()=>{if(!locked)home();};
-  }
+  // Games stay in the conversation menu. The writing row keeps one job: the message.
   let boardReady=false;
   function showTurn(){
     const ready=boardReady || !!(currentGame?.status==="active" && currentGame.turn);
     for(const btn of mediaLaunchers)btn.classList.toggle("pair-turn",ready);
-    if(playNow){
-      playNow.classList.toggle("pair-turn",ready);
-      glyph(playNow,"game",ready?t("Ігри · твій хід","Games · your turn"):t("Ігри та медіа удвох","Games and media together"));
-    }
   }
   box.addEventListener("boardturn",e=>{boardReady=e.detail;showTurn();});
   // Keep the original music picker wired, without two similar rows in the tray.

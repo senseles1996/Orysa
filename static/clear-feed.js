@@ -439,8 +439,8 @@
   const respond = document.createElement("button");
   respond.type = "button";
   respond.innerHTML = glyph('<path d="M12 5v14M5 12h14"/>');
-  respond.append(label("Створити","Create"));
-  respond.setAttribute("aria-label",label("Створити допис", "Create post"));
+  respond.append(label("Взяти ідею","Use this idea"));
+  respond.setAttribute("aria-label",label("Почати допис з цієї ідеї", "Start a post from this idea"));
   respond.onclick = () => {
     if (!hasDraft() && !body.value) {
       body.value = ideaText + " — ";

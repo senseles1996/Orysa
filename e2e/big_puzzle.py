@@ -43,7 +43,8 @@ def run(port):
             assert not errors, errors
 
         def select(page, size, solo=False):
-            page.locator(".pair-gamepad").tap()
+            page.locator(".chat-more").tap()
+            page.locator(".chat-tools .together-open").tap()
             if solo:
                 page.locator(".ob-practice-menu").tap()
             page.locator('.pair-grid [data-activity="puzzle"]').tap()

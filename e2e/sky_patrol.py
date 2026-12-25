@@ -83,7 +83,8 @@ def run(port):
         a.set_viewport_size(dict(width=390,height=844))
         for i,p in enumerate(pages):
             p.goto(base+"/messages/"+people[1-i])
-        a.locator(".pair-gamepad").tap()
+        a.locator(".chat-more").tap()
+        a.locator(".chat-tools .together-open").tap()
         grab(a,"sky-chat")
         a.locator("[data-cat-play=sky]").tap()
         a.locator(".ob-start").tap()
