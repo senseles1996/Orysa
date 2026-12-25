@@ -98,7 +98,7 @@ body .chat-portrait-card .portrait-stage .chat-face {
 }
 .chat-portrait-card svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media (prefers-reduced-motion:no-preference) {
-  .chat-portrait-card[open] {animation:show-chat-portrait .22s cubic-bezier(.18,.76,.32,1)}
+  .chat-portrait-card[open] {animation:show-chat-portrait var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.18,.76,.32,1))}
   .chat-portrait-card[open] .portrait-stage .chat-face {
     animation:show-chat-portrait .3s cubic-bezier(.18,.76,.32,1);
   }

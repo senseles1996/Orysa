@@ -1267,7 +1267,7 @@ body.direct-chat .chat-sheet .voice-form #voice-record svg {color:inherit;opacit
 @media (prefers-reduced-motion:no-preference) {
   body.direct-chat .voice-progress::before {transition:width 1s linear}
   body:is(.direct-chat,.group-chat) main .dm-sheet[open],
-  body.direct-chat .chat-sheet[open]:has(.voice-form) {animation:chat-surface var(--fluid-sheet,350ms) var(--fluid-ease)}
+  body:is(.direct-chat,.group-chat) :is(.chat-sheet[open]:has(.voice-form),.chat-tools[open],.group-options[open]) {animation:chat-surface var(--fluid-sheet,350ms) var(--fluid-ease)}
   body:is(.direct-chat,.group-chat) .dm-reactions .dm-item {transition:scale .17s var(--fluid-spring)}
   body:is(.direct-chat,.group-chat) .dm-reactions .dm-item:active {scale:1.21}
   body.direct-chat .message-form.has-text button.btn-primary[type=submit] {animation:chat-confirm .2s var(--fluid-spring)}
@@ -1473,8 +1473,7 @@ body.direct-chat .chat-tools .dm-shortcuts .dm-item:active {background:var(--flu
   body.direct-chat .chat-tools .dm-shortcuts .dm-item:hover {background:var(--fluid-edge)}
 }
 @media (prefers-reduced-motion:no-preference) {
-  body:is(.direct-chat,.group-chat) main .conversation .dm-sheet.dm-popover[open] {animation:dm-appear .16s var(--fluid-ease)}
-  body.direct-chat .chat-tools[open] {animation:chat-surface var(--fluid-sheet,350ms) var(--fluid-ease)}
+  body:is(.direct-chat,.group-chat) main .conversation .dm-sheet.dm-popover[open] {animation:dm-appear var(--fluid-quick,160ms) var(--fluid-ease)}
 }
 @keyframes dm-appear {from {opacity:.3;transform:scale(.95)}}
 

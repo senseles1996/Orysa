@@ -168,7 +168,7 @@ body:has(#orysa-world) { padding-top:0!important }
   width:min(91vw,378px);max-height:84dvh;overflow:auto;border-radius:32px;color:white;margin:0;
   padding:22px;background:linear-gradient(140deg,#806675ad,#302234ce 70%);backdrop-filter:blur(38px);
 }
-#orysa-world .ow-dialog[open] {animation:ow-open .4s var(--curve)}
+#orysa-world .ow-dialog[open] {animation:ow-open var(--fluid-sheet,350ms) var(--fluid-ease,var(--curve))}
 #orysa-world .ow-dialog::backdrop {background:#1a102c35;backdrop-filter:blur(5px)}
 #orysa-world .ow-dialog h2 {font-size:28px;margin:5px 40px 18px 0}
 #orysa-world .ow-dialog [data-do=close] {position:absolute;top:20px;right:16px;width:42px;height:42px;background:#fff2;border-radius:50%}

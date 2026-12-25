@@ -118,7 +118,7 @@ button.hidden-lock-now svg {width:20px;height:20px}
   #hidden-gate .gate-emblem:before {inset:-48px}
 }
 @media (prefers-reduced-motion:no-preference) {
-  #hidden-gate form.gate-entry {animation:gate-arrive .28s var(--fluid-ease)}
+  #hidden-gate form.gate-entry {animation:gate-arrive var(--fluid-sheet,350ms) var(--fluid-ease)}
   #hidden-gate :is(button,a),button.hidden-lock-now {transition:transform .16s var(--fluid-ease)}
   #hidden-gate :is(button,a):active,button.hidden-lock-now:active {transform:scale(.97)}
   @keyframes gate-arrive {from {opacity:0;transform:translateY(8px)}to {opacity:1;transform:none}}

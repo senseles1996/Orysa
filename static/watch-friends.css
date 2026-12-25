@@ -46,7 +46,7 @@ body.watch-page .slide .slide-rail .watch-together svg {color:#d9edff;filter:dro
   .watch-friends .wf-help {display:none}
 }
 @media(prefers-reduced-motion:no-preference) {
-  .watch-friends[open] {animation:wf-open .21s ease-out}
+  .watch-friends[open] {animation:wf-open var(--fluid-sheet,350ms) var(--fluid-ease,ease-out)}
   @keyframes wf-open {from{opacity:0;transform:translateY(16px)}}
 }
 

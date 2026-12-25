@@ -39,6 +39,16 @@ def check(port):
         expect(page.locator("#motion .setting-note")).to_have_text("Жваво")
         timing = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--fluid-sheet').trim()")
         assert timing == "220ms", timing
+        lively_sheet = page.evaluate("""() => {
+          const sheet = document.createElement("dialog");
+          sheet.className = "confirm-sheet";
+          sheet.setAttribute("open", "");
+          document.body.append(sheet);
+          const duration = getComputedStyle(sheet).animationDuration;
+          sheet.remove();
+          return duration;
+        }""")
+        assert lively_sheet in ("0.22s", "220ms"), lively_sheet
         preview = page.evaluate("getComputedStyle(document.querySelector('#motion .fluid-preview i')).animationDuration")
         assert preview in ("0.22s", "220ms"), preview
         page.reload()
@@ -50,6 +60,16 @@ def check(port):
         assert stored == "system", stored
         calm = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--fluid-sheet').trim()")
         assert calm == "350ms", calm
+        system_sheet = page.evaluate("""() => {
+          const sheet = document.createElement("dialog");
+          sheet.className = "confirm-sheet";
+          sheet.setAttribute("open", "");
+          document.body.append(sheet);
+          const duration = getComputedStyle(sheet).animationDuration;
+          sheet.remove();
+          return duration;
+        }""")
+        assert system_sheet in ("0.35s", "350ms"), system_sheet
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors, errors
         browser.close()

@@ -2984,18 +2984,18 @@ body { background-attachment: scroll; }
 
 /* 3. Bottom-sheet + exit (toast/sheet) */
 .sheet-backdrop { position:fixed; inset:0; z-index:60;
-  background:rgba(10,6,20,.5); animation:fade-in .25s ease both; }
+  background:rgba(10,6,20,.5); animation:fade-in var(--fluid-tab,240ms) var(--fluid-ease,ease) both; }
 .sheet { position:fixed; inset-inline:0; bottom:0; z-index:61;
   background:var(--surface-solid); border-radius:24px 24px 0 0;
   padding:1rem 1rem calc(1rem + env(safe-area-inset-bottom));
-  animation:sheet-in .45s var(--ease-pulse) both; }
+  animation:sheet-in var(--fluid-sheet,350ms) var(--fluid-spring,var(--ease-pulse)) both; }
 .sheet::before { content:""; display:block; width:40px; height:4px;
   margin:0 auto .8rem; border-radius:99px; background:var(--muted);
   opacity:.45; }
 @keyframes sheet-in { from{transform:translateY(60%);opacity:.4}
   to{transform:none;opacity:1} }
 @keyframes fade-in { from{opacity:0} to{opacity:1} }
-.leaving { animation:leave .28s ease both !important; }
+.leaving { animation:leave var(--fluid-quick,160ms) var(--fluid-ease,ease) both !important; }
 @keyframes leave { to{opacity:0;transform:translateY(12px) scale(.97)} }
 
 /* 4. Вічний рух — лише непрочитані */
@@ -3149,7 +3149,7 @@ body.watch-page .watch-feed{height:100dvh;min-height:0;overscroll-behavior:conta
 .confirm-sheet-row{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
 .confirm-sheet-row .btn{min-height:48px}
 @media (prefers-reduced-motion:no-preference){
-  .confirm-sheet[open]{animation:confirm-in .32s var(--ease-spring,cubic-bezier(.34,1.56,.64,1))}}
+  .confirm-sheet[open]{animation:confirm-in var(--fluid-sheet,350ms) var(--fluid-spring,cubic-bezier(.34,1.56,.64,1))}}
 @keyframes confirm-in{from{transform:translateY(24px) scale(.98);opacity:0}}
 @media (prefers-reduced-transparency:reduce){
   .confirm-sheet::backdrop{backdrop-filter:none}}
@@ -3226,8 +3226,8 @@ body { font-size: 1.0625rem; line-height: 1.47; }
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-old(root) { animation: ios-push-out .38s var(--spring-gentle) both; }
   ::view-transition-new(root) { animation: ios-push-in .38s var(--spring-gentle) both; }
-  .sheet { animation: sheet-in .55s var(--spring-sheet) both; }
-  .confirm-sheet[open] { animation: confirm-in .45s var(--spring-snappy) both; }
+  .sheet { animation: sheet-in var(--fluid-sheet,350ms) var(--fluid-spring) both; }
+  .confirm-sheet[open] { animation: confirm-in var(--fluid-sheet,350ms) var(--fluid-spring) both; }
 }
 html { --page-near: 12%; --page-far: -6%; }
 html[dir="rtl"] { --page-near: -12%; --page-far: 6%; }
@@ -5778,7 +5778,7 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
 .story-review .btn { min-height: 44px; padding: 6px; font-size: .9rem; white-space: normal; }
 .story-review :is(textarea, select) { font-size: 1rem; width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
-  .story-review[open] { animation: rise .2s ease-out; }
+  .story-review[open] { animation: rise var(--fluid-sheet,350ms) var(--fluid-ease,ease-out); }
 }
 
 .look-palette:not([hidden]) {
@@ -5869,7 +5869,7 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
 .caption-review > div { display: flex; gap: 8px; flex-wrap: wrap; }
 .caption-review .btn { flex: 1 1 auto; min-height: 44px; padding-inline: 10px; }
 @media (prefers-reduced-motion: no-preference) {
-  .caption-review[open] { animation: rise .2s ease-out; }
+  .caption-review[open] { animation: rise var(--fluid-sheet,350ms) var(--fluid-ease,ease-out); }
 }
 
 /* Studio edit controls, scoped to each post. */
@@ -6011,7 +6011,7 @@ html:has(.look-inspector[open]) { overflow: hidden; }
 .look-inspector p { grid-column: 1 / -1; margin: 3px; text-align: center; font-size: .9rem; }
 .look-expand:focus-visible, .look-inspector canvas:focus-visible { outline: 2px solid var(--focus); }
 @media (prefers-reduced-motion: no-preference) {
-  .look-inspector[open] { animation: rise .2s ease-out; }
+  .look-inspector[open] { animation: rise var(--fluid-sheet,350ms) var(--fluid-ease,ease-out); }
 }
 .look-inspector .wardrobe-camera {
   position: static; transform: none; display: flex; justify-content: center;
@@ -6904,7 +6904,7 @@ body.broadcast main.container {
   100% { transform:translateY(-31dvh) scale(.85); opacity:0; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .broadcast-sheet[open] { animation:live-sheet .22s cubic-bezier(.22,.8,.32,1); }
+  .broadcast-sheet[open] { animation:live-sheet var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.22,.8,.32,1)); }
   @keyframes live-sheet { from { transform:translateY(35%);opacity:0; } }
 }
 
@@ -7821,7 +7821,7 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 }
 .live-options .lens-tools { max-height:40dvh; overflow-y:auto; }
 @media (prefers-reduced-motion:no-preference) {
-  .live-options[open] .lens-tools, .lens-dialog[open] { animation:live-sheet .18s ease-out; }
+  .live-options[open] .lens-tools, .lens-dialog[open] { animation:live-sheet var(--fluid-sheet,350ms) var(--fluid-ease,ease-out); }
   .lens-dialog button, .live-tools button { transition:background-color .16s, opacity .16s; }
 }
 
@@ -7961,7 +7961,8 @@ dialog.call-thread[open] {
 .call-write input {flex:1;min-width:0;font-size:16px;background:transparent;border:0;color:white;padding:10px}
 @media(prefers-reduced-motion:no-preference){
   .call-card .call-actions button:active svg,.call-strip button:active,.call-write button:active {scale:.91}
-  .call-thread[open],.call-card[data-remote-video] #call-remote {animation:call-in .2s ease-out}
+  .call-thread[open] {animation:call-in var(--fluid-sheet,350ms) var(--fluid-ease,ease-out)}
+  .call-card[data-remote-video] #call-remote {animation:call-in .2s ease-out}
   .call-card .call-device[data-state=paused]::after,.call-strip .mini-mic[data-state=paused]::after {animation:call-slash .16s ease-out}
 }
 @keyframes call-in {from{opacity:0;translate:0 8px}}

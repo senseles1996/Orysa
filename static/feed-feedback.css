@@ -51,6 +51,6 @@ main .feed-undo {
 .feed-undo button:active,.feed-feedback button:active,main .post-head > .feed-options:active {background:#ab8ae22b}
 @media(min-width:640px){.feed-feedback {margin:auto}}
 @media(prefers-reduced-motion:no-preference){
-  .feed-feedback[open],.feed-undo {animation:ff-show .18s ease-out}
+  .feed-feedback[open],.feed-undo {animation:ff-show var(--fluid-sheet,350ms) var(--fluid-ease,ease-out)}
   @keyframes ff-show {from{opacity:0;transform:translateY(8px)}}
 }

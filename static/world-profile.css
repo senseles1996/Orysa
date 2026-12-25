@@ -1329,7 +1329,7 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
 @media(prefers-reduced-motion:no-preference) {
   #world-room .profile-meta .profile-picture:active {scale:.94}
   #world-room .profile-meta .profile-picture {transition:scale .16s ease}
-  .picture-dialog[open] {animation:picture-in .23s cubic-bezier(.2,.72,.32,1)}
+  .picture-dialog[open] {animation:picture-in var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.2,.72,.32,1))}
   @keyframes picture-in {from {opacity:0;transform:translateY(14px) scale(.98)}}
 }
 
@@ -1350,7 +1350,7 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
 #profile-publish .composer > summary,#profile-publish [hidden] {display:none!important}
 #profile-publish :is(input,textarea,select) {font-size:16px;max-width:100%}
 @media(prefers-reduced-motion:no-preference){
- #profile-publish[open] {animation:loft-compose-in .26s cubic-bezier(.2,.8,.3,1)}
+ #profile-publish[open] {animation:loft-compose-in var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.2,.8,.3,1))}
  @keyframes loft-compose-in {from{opacity:0;transform:translateY(16px) scale(.98)}}
 }
 

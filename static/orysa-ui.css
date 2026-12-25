@@ -268,7 +268,7 @@ body :is(.ui-dialog,.chat-picker,.confirm-sheet,.loft-dialog)::backdrop {
   }
   .clear-settings details.setting > summary::after {transition:transform var(--fluid-tab) var(--fluid-ease)}
   body:not(.watch-page) main .feed-tabs a.chip[aria-current]::after {animation:fluid-mark var(--fluid-tab) var(--fluid-ease)}
-  dialog.profile-wardrobe[open] .wc-stage {animation:fluid-focus 380ms var(--fluid-ease)}
+  dialog.profile-wardrobe[open] .wc-stage {animation:fluid-focus var(--fluid-sheet,350ms) var(--fluid-ease)}
 }
 @keyframes fluid-arrive {from{opacity:.3;translate:0 6px}}
 @keyframes fluid-mark {from{scale:.35 1;opacity:.3}}

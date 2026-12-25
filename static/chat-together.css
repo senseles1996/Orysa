@@ -186,7 +186,7 @@ body.direct-chat .together-bar.pair-cinema .together-join {color:#231c48;backgro
  body.direct-chat main .conversation-head:has(.pair-mount:not([hidden])){position:relative}
 }
 @media(prefers-reduced-motion:no-preference){
- .together-hub[open] {animation:pair-rise .24s cubic-bezier(.2,.7,.2,1)}
+ .together-hub[open] {animation:pair-rise var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.2,.7,.2,1))}
  @keyframes pair-rise {from{opacity:0;transform:translateY(18px)}}
  .pair-card .pair-art,.together-hub button {transition:scale .2s}
  .pair-card:is(:hover,:focus-visible) .pair-art {scale:1.06}

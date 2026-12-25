@@ -178,8 +178,8 @@ dialog.profile-wardrobe {
   .wc-actions h2 {position:absolute;clip-path:inset(50%)}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .profile-wardrobe[open] .wc-bottom {animation:wc-rise .54s var(--ease)}
-  .profile-wardrobe[open] .wc-head {animation:wc-rise .38s var(--ease)}
+  .profile-wardrobe[open] .wc-bottom {animation:wc-rise var(--fluid-sheet,350ms) var(--fluid-ease,var(--ease))}
+  .profile-wardrobe[open] .wc-head {animation:wc-rise var(--fluid-tab,240ms) var(--fluid-ease,var(--ease))}
 }
 @media (prefers-reduced-motion:reduce) {
   .profile-wardrobe * {animation:none!important;transition:none!important}
@@ -450,7 +450,7 @@ dialog.profile-wardrobe:has(.wc-location) {background:linear-gradient(150deg,#63
 .profile-wardrobe[data-fitting-scene]:has(.wc-location)::before {display:none}
 
 @media (prefers-reduced-motion:no-preference) {
-  .profile-wardrobe[open] .wc-location {animation:wc-room-depth .46s cubic-bezier(.23,.74,.26,1)}
+  .profile-wardrobe[open] .wc-location {animation:wc-room-depth var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.23,.74,.26,1))}
 }
 @keyframes wc-room-depth {from {scale:1.05}}
 

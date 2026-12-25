@@ -156,7 +156,7 @@ body.pm-editing #portrait-editor .pm-view header {inset:calc(9px + env(safe-area
 }
 @media(prefers-reduced-motion:no-preference) {
   .pm-switch button {transition:background .3s,box-shadow .3s}
-  body.pm-editing .pm-panel,.pm-options {animation:pm-appear .24s ease-out}
+  body.pm-editing .pm-panel,.pm-options {animation:pm-appear var(--fluid-sheet,350ms) var(--fluid-ease,ease-out)}
   @keyframes pm-appear {from {opacity:.45;translate:0 6px}}
 }
 
@@ -242,7 +242,7 @@ body.pm-own .loft-menu button[data-edit-profile] svg {width:20px;color:var(--lof
   .pm-set:not(.pm-static) .pm-haze {animation:orysa-sky 34s ease-in-out -18s infinite alternate-reverse}
   .pm-set:not(.pm-static) .pm-sheen {animation:orysa-reflect 16s ease-in-out infinite}
   .pm-scanner .scan-close img,body.pm-own .topbar a.logo:before {animation:orysa-gem 6s ease-in-out infinite}
-  .pm-scanner[open] {animation:pm-appear .24s ease-out}
+  .pm-scanner[open] {animation:pm-appear var(--fluid-sheet,350ms) var(--fluid-ease,ease-out)}
   .pm-options .pm-roster span {transition:translate .3s,box-shadow .3s}
   .pm-options .pm-roster button:hover span {translate:0 -2px}
   @keyframes orysa-sky {from{translate:-6% -1%}to{translate:24% 5%}}
@@ -1286,7 +1286,7 @@ body.loft-ready.in-loft #world-room.pm-active .pm-set .pm-badge {
   .pm-scanner .scan-arrow svg {animation:scan-nudge 1.5s ease-in-out infinite}
   @keyframes scan-nudge {0%,100% {translate:-4px 0} 50% {translate:4px 0}}
   .pm-scanner .scan-orbit {transition:box-shadow 220ms}
-  .pm-scanner .scan-review:not([hidden]) {animation:pm-appear 170ms ease-out}
+  .pm-scanner .scan-review:not([hidden]) {animation:pm-appear var(--fluid-quick,160ms) var(--fluid-ease,ease-out)}
 }
 @media(max-width:359px), (max-height:700px) {
   .pm-scanner .scan-new label {font-size:.82rem}

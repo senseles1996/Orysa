@@ -92,7 +92,7 @@ body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden
   .topbar .radio-mini:not([data-state=idle]) .radio-mini-toggle {display:none}
 }
 @media(prefers-reduced-motion:no-preference) {
-  .radio-sheet[open] {animation:radio-rise .24s var(--fluid-ease)}
+  .radio-sheet[open] {animation:radio-rise var(--fluid-sheet,350ms) var(--fluid-ease)}
   @keyframes radio-rise {from{opacity:0;transform:translateY(18px)}}
   .radio-mini[data-state=playing] .radio-launch svg {animation:radio-wave .75s ease-in-out infinite alternate}
   @keyframes radio-wave {to{transform:scaleY(.58)}}

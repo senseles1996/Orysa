@@ -59,7 +59,7 @@ body.direct-chat main .conversation .bubble:has(> p .note-disc video) .bubble-ti
   .note-studio header {margin:0}
 }
 @media (prefers-reduced-motion:no-preference) {
-  dialog.note-studio[open] {animation:note-pop .24s var(--fluid-ease)}
+  dialog.note-studio[open] {animation:note-pop var(--fluid-sheet,350ms) var(--fluid-ease)}
   .note-playback::before,.note-playback::after {transition:opacity .2s}
 }
 @keyframes note-pop {from{opacity:0;transform:translateY(10px) scale(.96)}}
