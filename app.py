@@ -9578,9 +9578,20 @@ class SocialHandler(BaseHTTPRequestHandler):
         links += tab("news", "Новини" if uk else "News")
         watch = "Відео" if uk else "Watch"
         vertical = self._t("vertical_feed", lang).lstrip("▶ ").strip()
+        hints = {
+            "foryou": ("Добірка за вашими інтересами, не просто нове.",
+                       "A mix from your interests, not just the newest."),
+            "all": ("Усе нове по черзі.", "Everything new, in order."),
+            "following": ("Лише люди й спільноти, на які ви підписані.",
+                          "Only people and communities you follow."),
+            "news": ("Новини окремо від дописів друзів.",
+                     "News, apart from friends’ posts."),
+        }
+        hint = hints.get(feed_mode, hints["all"])[0 if uk else 1]
         return (f'<nav class="feed-tabs" aria-label="{"Стрічка і відео" if uk else "Feed and video"}">'
                 + links + f'<a class="chip chip-watch" href="/watch" aria-label="{vertical}">'
-                + f'{icon("play")}<span>{watch}</span></a></nav>')
+                + f'{icon("play")}<span>{watch}</span></a></nav>'
+                + f'<p class="tab-meaning muted">{hint}</p>')
 
     def page_feed(self) -> None:
         feed_mode = self.query.get("feed", ["all"])[0]
@@ -12875,7 +12886,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             {self._follow_button(viewer, profile, bool(profile["is_following"]))}
             {f'<a class="btn btn-secondary" href="/messages/{quote(profile["username"])}">{"Написати" if uk else "Message"}</a>'
              if viewer is not None and not is_own and not profile["is_ai"] else ""}
-            {f'<a class="btn btn-secondary" href="/calls/{quote(profile["username"])}">Дзвінок</a>'
+            {f'<a class="profile-call" href="/calls/{quote(profile["username"])}">{icon("phone")} {self._p("Дзвінок")}</a>'
              if viewer is not None and not is_own and not profile["is_ai"] else ""}
             {self._profile_safety_controls(viewer, profile, is_own)}
           </div>

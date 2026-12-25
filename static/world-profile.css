@@ -251,6 +251,14 @@ body.loft-ready.in-loft .topbar .loft-menu { display:none; }
   font-size:clamp(.8rem,3.8vw,.94rem); box-shadow:none; line-height:1.2; overflow-wrap:anywhere;
 }
 .loft-ready #world-room .loft-visitor > :is([data-following="0"],[href="/login"]) { background:var(--loft-ink); color:var(--loft-bg); }
+.loft-ready #world-room .loft-visitor > a.profile-call {
+  flex:0 0 auto; background:transparent; color:var(--loft-sub); font-weight:600;
+}
+.profile-actions .profile-call {
+  display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 8px;
+  background:none; color:var(--muted); font-weight:650; text-decoration:none;
+}
+.profile-actions .profile-call .icon { width:18px; height:18px; }
 .loft-ready #world-room .loft-visitor > [href="#world-room"] .icon { width:19px; height:19px; }
 .loft-ready .loft-filters > :is(button,a) {
   width:auto; flex:1 1 auto; font-weight:560; font-size:.83rem; padding:0 3px; gap:6px;
