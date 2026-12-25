@@ -64,10 +64,21 @@ class MeetTests(unittest.TestCase):
         liked = ada.post_json("/meet", {"choice": "like", "username": "meet_bo"})
         self.assertEqual(liked[0], 200, liked[2])
         self.assertFalse(json.loads(liked[2])["match"])
+        quiet = ada.request("GET", "/meet")[2]
+        self.assertNotIn('class="meet-pair" data-user="meet_bo"', quiet)
         back = bo.post_json("/meet", {"choice": "like", "username": "meet_ada"})
         self.assertTrue(json.loads(back[2])["match"])
         self.assertEqual(json.loads(back[2])["username"], "meet_ada")
-        self.assertNotIn("meet_bo", ada.request("GET", "/meet")[2])
+        paired = ada.request("GET", "/meet")[2]
+        self.assertIn('class="meet-pair" data-user="meet_bo"', paired)
+        self.assertNotIn('class="meet-card" data-user="meet_bo"', paired)
+
+        removed = ada.post_json("/meet", {"choice": "unmatch", "username": "meet_bo"})
+        self.assertTrue(json.loads(removed[2])["removed"])
+        after_remove = ada.request("GET", "/meet")[2]
+        self.assertNotIn('class="meet-pair" data-user="meet_bo"', after_remove)
+        self.assertNotIn('class="meet-card" data-user="meet_bo"', after_remove)
+        self.assertNotIn('class="meet-pair" data-user="meet_ada"', bo.request("GET", "/meet")[2])
 
         undone = ada.post_json("/meet", {"choice": "undo"})
         self.assertTrue(json.loads(undone[2])["undone"])

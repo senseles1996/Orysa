@@ -37,6 +37,30 @@
     if (!response.ok) throw new Error(data.error || "");
     return data;
   }
+  function rememberPair(data) {
+    const name = data.username || "";
+    if (!name || document.querySelector('.meet-pair[data-user="' + CSS.escape(name) + '"]')) return;
+    let list = document.querySelector(".meet-pairs ul");
+    if (!list) {
+      const section = document.createElement("section");
+      section.className = "meet-pairs";
+      section.innerHTML = "<h2>Пари</h2><ul></ul>";
+      stage.before(section);
+      list = section.querySelector("ul");
+    }
+    const item = document.createElement("li");
+    item.className = "meet-pair";
+    item.dataset.user = name;
+    const profile = document.createElement("a");
+    profile.className = "meet-pair-name";
+    profile.href = "/profile/" + encodeURIComponent(name);
+    profile.textContent = data.name || name;
+    const write = document.createElement("a");
+    write.href = "/messages/" + encodeURIComponent(name);
+    write.textContent = "Написати";
+    item.append(profile, write);
+    list.prepend(item);
+  }
   function showMatch(data) {
     if (!dialog) return;
     const name = dialog.querySelector(".meet-match-name");
@@ -86,7 +110,8 @@
           stage.insertAdjacentHTML("beforeend",
             '<section class="card empty meet-empty"><p>Поки нікого нового.</p></section>');
         }
-        if (data.match) showMatch(data);
+    if (data.match) showMatch(data);
+    if (data.match) rememberPair(data);
       }).catch(function () {
         card.classList.remove("meet-out-like", "meet-out-pass");
       }).finally(function () { busy = false; });

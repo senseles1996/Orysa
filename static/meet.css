@@ -22,7 +22,18 @@
 }
 .meet-page .meet-caption strong {font-size:1.45rem;letter-spacing:-.03em}
 .meet-page .meet-caption span {opacity:.9;font-size:.9rem}
-.meet-page .meet-note {margin:0 0 8px}
+.meet-page .meet-pairs {margin:0 0 12px}
+.meet-page .meet-pairs h2 {margin:0 0 6px;font-size:1rem}
+.meet-page .meet-pairs ul {list-style:none;margin:0;padding:0}
+.meet-page .meet-pair {display:flex;align-items:center;gap:10px;min-height:44px}
+.meet-page .meet-pair-name {
+  flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-weight:650;text-decoration:none;color:inherit
+}
+.meet-page .meet-pair form {margin:0}
+.meet-page .meet-pair button {
+  min-height:44px;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer
+}
 .meet-page .meet-fit {margin:0;padding:0 14px 12px;color:var(--muted);font-size:.82rem}
 .meet-page .meet-fit b {color:var(--text);font-weight:680}
 .meet-page .meet-bio {

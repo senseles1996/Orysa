@@ -17,6 +17,8 @@ PHRASES_EN: dict[str, str] = {
     "Невідомий вибір.": "Unknown choice.",
     "Цю людину вже не можна обрати.": "This person can no longer be chosen.",
     "До людей": "Back to people",
+    "Пари": "Pairs",
+    "Прибрати пару": "Remove pair",
     "Вище в колоді ті, з ким збігаються місто, підписки, теми, спільноти й образ. Фото на бал не впливає.": "People who share your city, follows, topics, communities and look come first. A photo does not change the score.",
     "те саме місто": "same city",
     "спільна підписка": "a shared follow",

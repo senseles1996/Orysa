@@ -11396,10 +11396,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             adult = viewer["age_band"] == "18+"
             opted = None
             cards, first_user = "", ""
+            pairs = ""
             if adult:
                 opted = conn.execute(
                     "SELECT open FROM meet_opt_in WHERE user_id = ?",
                     (viewer["id"],)).fetchone()
+                pairs = self._meet_pairs(conn, viewer)
                 if opted and opted["open"]:
                     cards, first_user = self._meet_cards(conn, viewer)
         if not adult:
@@ -11408,7 +11410,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     + '</p><p><a class="btn" href="/people">'
                     + self._p("До людей") + '</a></p></section>')
         elif not opted or not opted["open"]:
-            body = f"""
+            body = pairs + f"""
             <section class="card meet-gate">
               <p>{self._p("Вас побачать лише люди від 18 років, які теж увімкнули знайомства. Місто береться з профілю, геолокацію не читаємо.")}</p>
               <form method="post" action="/meet">
@@ -11418,7 +11420,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               </form>
             </section>"""
         else:
-            body = f"""
+            body = pairs + f"""
             <p class="muted meet-note">{self._p("Вище в колоді ті, з ким збігаються місто, підписки, теми, спільноти й образ. Фото на бал не впливає.")}</p>
             <div class="meet-stage" aria-live="polite">{cards or
                 '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
@@ -11541,6 +11543,44 @@ class SocialHandler(BaseHTTPRequestHandler):
             found[int(row["id"])]["linked"] = True
         return found
 
+    def _meet_pairs(self, conn: sqlite3.Connection, viewer) -> str:
+        """Лише взаємний інтерес. Односторонній жест нікому не показуємо."""
+        rows = conn.execute(
+            """
+            SELECT u.username, u.display_name
+            FROM meet_swipes mine
+            JOIN meet_swipes theirs
+              ON theirs.viewer_id = mine.target_id AND theirs.target_id = mine.viewer_id
+             AND theirs.liked = 1
+            JOIN users u ON u.id = mine.target_id
+            WHERE mine.viewer_id = ? AND mine.liked = 1
+              AND u.age_band = '18+' AND u.is_ai = 0
+              AND (u.banned_until IS NULL OR u.banned_until <= ?)
+              AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                  (b.blocker_id = ? AND b.blocked_id = u.id)
+                  OR (b.blocker_id = u.id AND b.blocked_id = ?))
+            ORDER BY mine.created_at DESC, u.id DESC
+            LIMIT 30
+            """,
+            (viewer["id"], now_iso(), viewer["id"], viewer["id"]),
+        ).fetchall()
+        if not rows:
+            return ""
+        items = []
+        for person in rows:
+            items.append(
+                f'<li class="meet-pair" data-user="{esc(person["username"])}">'
+                f'<a class="meet-pair-name" href="/profile/{quote(person["username"])}">'
+                f'{esc(person["display_name"])}</a>'
+                f'<a href="/messages/{quote(person["username"])}">{self._p("Написати")}</a>'
+                f'<form method="post" action="/meet">'
+                f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+                f'<input type="hidden" name="choice" value="unmatch">'
+                f'<input type="hidden" name="username" value="{esc(person["username"])}">'
+                f'<button type="submit">{self._p("Прибрати пару")}</button></form></li>')
+        return ('<section class="meet-pairs" aria-label="' + self._p("Пари") + '">'
+                f'<h2>{self._p("Пари")}</h2><ul>{"".join(items)}</ul></section>')
+
     def _meet_target(self, conn, viewer, username: str):
         return conn.execute(
             """
@@ -11591,6 +11631,31 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             if self._wants_json():
                 self._send_json({"ok": True, "undone": bool(row)})
+            else:
+                self._redirect("/meet")
+            return
+        if choice == "unmatch":
+            target = conn.execute(
+                """
+                SELECT u.id, u.username FROM users u
+                WHERE lower(u.username) = lower(?) AND u.id <> ?
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                      (b.blocker_id = ? AND b.blocked_id = u.id)
+                      OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                """,
+                (str(data.get("username") or "")[:32], user["id"],
+                 user["id"], user["id"])).fetchone()
+            removed = False
+            if target is not None:
+                with conn:
+                    cur = conn.execute(
+                        "UPDATE meet_swipes SET liked = 0 "
+                        "WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+                        (user["id"], target["id"]))
+                    removed = cur.rowcount > 0
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "removed": removed})
             else:
                 self._redirect("/meet")
             return
