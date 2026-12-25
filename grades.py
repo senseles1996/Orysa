@@ -146,3 +146,67 @@ def grade_svg() -> str:
             f'</filter>')
     return ('<svg class="grade-defs" aria-hidden="true" focusable="false">'
             + "".join(filters) + "</svg>")
+
+
+# Первинні xy. Синій Rec. 709 і DCI-P3 збігається: 0.15, 0.06.
+REC709_PRIMARIES = {"r": (0.64, 0.33), "g": (0.30, 0.60), "b": (0.15, 0.06)}
+DISPLAY_P3_PRIMARIES = {"r": (0.680, 0.320), "g": (0.265, 0.690), "b": (0.150, 0.060)}
+D65 = (0.3127, 0.3290)
+# Кінотеатр DCI-P3: та сама гама, але біла не D65 і гама 2.6. Для телефону це не те.
+DCI_WHITE = (0.314, 0.351)
+DCI_GAMMA = 2.6
+
+
+def _xy_y(x: float, y: float) -> tuple[float, float, float]:
+    return (x / y, 1.0, (1.0 - x - y) / y)
+
+
+def _mul(a: list[list[float]], b: list[list[float]]) -> list[list[float]]:
+    return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)]
+            for i in range(3)]
+
+
+def _invert(m: list[list[float]]) -> list[list[float]]:
+    a, b, c = m[0]
+    d, e, f = m[1]
+    g, h, i = m[2]
+    det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    return [
+        [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
+        [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
+        [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det],
+    ]
+
+
+def _apply(m: list[list[float]], rgb: tuple[float, float, float]) -> tuple[float, float, float]:
+    return tuple(sum(m[row][col] * rgb[col] for col in range(3)) for row in range(3))
+
+
+def _rgb_to_xyz(primaries: dict, white: tuple[float, float]) -> list[list[float]]:
+    columns = [_xy_y(*primaries[name]) for name in ("r", "g", "b")]
+    raw = [[columns[col][row] for col in range(3)] for row in range(3)]
+    scale = _apply(_invert(raw), _xy_y(*white))
+    return [[raw[row][col] * scale[col] for col in range(3)] for row in range(3)]
+
+
+def _to_rec709(primaries: dict) -> list[list[float]]:
+    source = _rgb_to_xyz(primaries, D65)
+    rec709 = _rgb_to_xyz(REC709_PRIMARIES, D65)
+    return _mul(_invert(rec709), source)
+
+
+DISPLAY_P3_TO_REC709 = _to_rec709(DISPLAY_P3_PRIMARIES)
+
+
+def display_p3_to_rec709(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
+    """Лінійний Display P3 → лінійний Rec. 709. Канал може вийти за 0…1."""
+    return _apply(DISPLAY_P3_TO_REC709, rgb)
+
+
+def gamut_area(primaries: dict) -> float:
+    red, green, blue = (primaries[name] for name in ("r", "g", "b"))
+    return abs(
+        red[0] * (green[1] - blue[1])
+        + green[0] * (blue[1] - red[1])
+        + blue[0] * (red[1] - green[1])) / 2
+

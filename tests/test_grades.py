@@ -46,6 +46,25 @@ class GradeTest(unittest.TestCase):
         self.assertIn(f'values="{night["sat"]}"', svg)
         self.assertNotIn("<script", svg)
 
+    def test_display_p3_is_wider_and_cinema_white_is_not_d65(self):
+        white = grades.display_p3_to_rec709((1.0, 1.0, 1.0))
+        for channel in white:
+            self.assertAlmostEqual(channel, 1.0, places=4)
+        gray = grades.display_p3_to_rec709((0.4, 0.4, 0.4))
+        for channel in gray:
+            self.assertAlmostEqual(channel, 0.4, places=4)
+        red = grades.display_p3_to_rec709((1.0, 0.0, 0.0))
+        self.assertGreater(red[0], 1.0)
+        self.assertLess(red[1], 0.0)
+        blue = grades.display_p3_to_rec709((0.0, 0.0, 1.0))
+        self.assertAlmostEqual(blue[0], 0.0, places=4)
+        self.assertGreater(blue[2], 1.0)
+        ratio = grades.gamut_area(grades.DISPLAY_P3_PRIMARIES) / grades.gamut_area(grades.REC709_PRIMARIES)
+        self.assertGreater(ratio, 1.3)
+        self.assertLess(ratio, 1.4)
+        self.assertNotEqual(grades.DCI_WHITE, grades.D65)
+        self.assertEqual(grades.DCI_GAMMA, 2.6)
+
 
 if __name__ == "__main__":
     unittest.main()
