@@ -73,7 +73,7 @@ CLIENT_FILES = (
     "call-fullscreen.css", "call-fullscreen.js", "call-controls.css", "video-notes.css", "video-notes.js",
     "clear-search.css", "clear-search.js", "clear-chat.css", "clear-chat.js",
     "clear-studio.css", "clear-studio.js", "clear-settings.css", "clear-settings.js",
-    "clear-shop.css", "clear-shop.js", "orysa-ui.css", "orysa-ui.js", "sealed.css", "sealed.js",
+    "clear-shop.css", "clear-shop.js", "orysa-ui.css", "orysa-ui.js", "fluid-boot.js", "fluid-motion.js", "sealed.css", "sealed.js",
 )
 
 

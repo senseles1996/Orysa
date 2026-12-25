@@ -144,7 +144,7 @@ def static_version() -> str:
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -7454,6 +7454,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <title>{esc(title)} · {esc(APP_NAME)}</title>
 {csrf_meta}
 <meta name="orysa-version" content="{APP_VERSION}">
+<script src="/static/fluid-boot.js?v={static_version()}"></script>
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" type="image/png" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
@@ -7533,6 +7534,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 {bottom_nav}
 {before_app}<script src="/static/app.js?v={static_version()}" defer></script>
 <script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
+<script src="/static/fluid-motion.js?v={static_version()}" defer></script>
 </body>
 </html>"""
 
@@ -14329,6 +14331,33 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " FROM sessions WHERE user_id = ? AND expires_at > ?"
                 " ORDER BY last_seen_at DESC LIMIT 50",
                 (viewer["id"], now_iso())).fetchall()
+        uk_ui = self._language(viewer) == "uk"
+        motion_title = "Анімації Fluid" if uk_ui else "Fluid motion"
+        motion_hint = (
+            "Темп шторок, вкладок і натискань на цьому пристрої. "
+            "«Система» слухає телефон. «Без руху» вимикає анімації інтерфейсу, "
+            "навіть якщо телефон їх дозволяє."
+            if uk_ui else
+            "Speed of sheets, tabs and presses on this device. "
+            "System follows the phone. Off stops interface motion "
+            "even when the phone allows it.")
+        motion_choices = (
+            (("system", "Система", "Як у телефоні"),
+             ("calm", "Спокійно", "Повільніше, без пружини"),
+             ("fluid", "Плинно", "Стандарт Orysa"),
+             ("lively", "Жваво", "Коротше й пружніше"),
+             ("off", "Без руху", "Лише миттєві зміни"))
+            if uk_ui else
+            (("system", "System", "Follow this phone"),
+             ("calm", "Calm", "Slower, no spring"),
+             ("fluid", "Fluid", "Orysa default"),
+             ("lively", "Lively", "Shorter and springier"),
+             ("off", "Off", "Instant changes only")))
+        motion_options = "".join(
+            f'<label><input type="radio" name="orysa-fluid" value="{value}"'
+            f'{" checked" if value == "system" else ""}> '
+            f"<span>{esc(name)}</span><small>{esc(detail)}</small></label>"
+            for value, name, detail in motion_choices)
         current_hash = _token_hash(self._session_cookie_value() or "")
         session_items = "".join(
             f'<li>{esc(format_datetime(sess["last_seen_at"] or sess["created_at"]))}'
@@ -14595,6 +14624,15 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a class="btn btn-secondary" href="/theme/dark">{icon('moon')} {self._p('Темна')}</a>
           <a class="btn btn-secondary" href="/theme/light">{icon('sun')} {self._p('Світла')}</a>
           <a class="btn btn-secondary" href="/theme/system">{icon('monitor')} {self._p('Системна')}</a>
+        </section>
+        <section class="card" id="motion">
+          <h2>{icon('sparkles')} {esc(motion_title)}</h2>
+          <p class="muted">{esc(motion_hint)}</p>
+          <fieldset class="fluid-motion">
+            <legend class="visually-hidden">{esc(motion_title)}</legend>
+            {motion_options}
+          </fieldset>
+          <div class="fluid-preview" aria-hidden="true"><i></i></div>
         </section>
         <section class="card" id="privacy" data-private="{int(viewer['is_private'])}">
           <h2>{icon('lock')} {self._p('Приватність')}</h2>

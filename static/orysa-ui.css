@@ -35,6 +35,33 @@ body:has(.ui-dialog[open]) {overflow:hidden;}
   --fluid-edge:color-mix(in srgb,var(--text) 12%,transparent);
   --fluid-depth:0 16px 56px #09041e42,inset 0 1px #fff2;
 }
+html[data-fluid="calm"] {
+  --fluid-quick:260ms;--fluid-tab:420ms;--fluid-sheet:560ms;
+  --fluid-ease:cubic-bezier(.25,.8,.32,1);
+  --fluid-spring:cubic-bezier(.22,.8,.3,1);
+}
+html[data-fluid="fluid"] {
+  --fluid-quick:160ms;--fluid-tab:240ms;--fluid-sheet:350ms;
+  --fluid-ease:cubic-bezier(.2,.76,.22,1);
+  --fluid-spring:cubic-bezier(.18,.94,.28,1.08);
+}
+html[data-fluid="lively"] {
+  --fluid-quick:90ms;--fluid-tab:150ms;--fluid-sheet:220ms;
+  --fluid-spring:cubic-bezier(.14,1.15,.3,1.12);
+}
+html[data-fluid="off"] {
+  --fluid-quick:0ms;--fluid-tab:0ms;--fluid-sheet:0ms;
+  --fluid-ease:linear;--fluid-spring:linear;
+}
+html[data-fluid="off"] :where(*),
+html[data-fluid="off"] :where(*)::before,
+html[data-fluid="off"] :where(*)::after {
+  animation-duration:.01ms !important;animation-iteration-count:1 !important;
+  transition-duration:.01ms !important;scroll-behavior:auto !important;
+}
+html[data-fluid="off"]::view-transition-group(*),
+html[data-fluid="off"]::view-transition-old(*),
+html[data-fluid="off"]::view-transition-new(*) {animation-duration:.01ms !important}
 nav.bottom-nav .fluid-plus {
   position:relative;justify-self:center;align-self:center;display:grid;place-items:center;
   width:46px;height:46px;border-radius:50%;border:0;padding:0;background:none;

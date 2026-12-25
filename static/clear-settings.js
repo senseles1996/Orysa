@@ -7,7 +7,7 @@
   const label = (a, b) => uk ? a : b;
   const list = [
     [label("Обліковий запис", "Account"), ["username", "privacy", "close-friends", "age"]],
-    [label("Застосунок", "App"), ["install-app", "appearance", "language", "notifications", "push", "interests"]],
+    [label("Застосунок", "App"), ["install-app", "appearance", "motion", "language", "notifications", "push", "interests"]],
     [label("Вхід і безпека", "Sign-in and security"), ["security", "two-factor", "passkeys", "sessions"]],
     [label("Додаткові можливості", "More tools"), ["business", "student", "tokens"]],
     [label("Керування даними", "Manage data"), ["data", "delete"]]
@@ -16,6 +16,7 @@
     username: label("Ім’я користувача", "Username"),
     security: label("Пошта й пароль", "Email and password"),
     appearance: label("Тема", "Theme"),
+    motion: label("Анімації Fluid", "Fluid motion"),
     "two-factor": label("Двоетапний вхід", "Two-step verification"),
     passkeys: label("Ключі доступу", "Passkeys"),
     interests: label("Рекомендації у стрічці", "Feed recommendations"),

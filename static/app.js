@@ -7156,8 +7156,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
           event.shiftKey || event.altKey || active.href !== location.href) return;
       event.preventDefault();
       if (!window.scrollY) return;
-      window.scrollTo({top:0, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant" : "smooth"});
+      window.scrollTo({top:0, behavior:(window.orysaFluidStill?.() ??
+        matchMedia("(prefers-reduced-motion: reduce)").matches) ? "instant" : "smooth"});
     });
   }
 })();
@@ -7180,7 +7180,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     // A snapshot of the collapsed form can obscure the focused editor.
     const destination = e.type === "pageswap" ? e.activation?.entry?.url : location.href;
     if (destination === location.origin + "/#compose" ||
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+        (window.orysaFluidStill ? window.orysaFluidStill() :
+         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)) {
       vt.skipTransition();
       return;
     }
