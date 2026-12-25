@@ -895,7 +895,7 @@
   }
   function deny(){
     locked=true;
-    hub.close();hub.remove();playNow?.remove();
+    hub.close();hub.remove();
     stopPreview();clearTimeout(expiry);stopLocal();room=null;
     dock.remove();pendingInvite=null;
     box.removeAttribute("data-together");
