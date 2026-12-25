@@ -27396,6 +27396,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                           "SELECT experiment, variant, COUNT(*) AS c"
                           " FROM experiment_assignments"
                           " GROUP BY experiment, variant")}
+            readout = self._recommendation_readout(conn)
         rows = "".join(
             f"<tr><td>{esc(key)}</td><td>{esc(hyp)}</td><td>{esc(metric)}</td>"
             f"<td>{mde:g} п.п.</td><td>{wave}</td>"
@@ -27416,8 +27417,74 @@ class SocialHandler(BaseHTTPRequestHandler):
           <table><thead><tr><th>Ключ</th><th>Гіпотеза</th><th>Метрика</th>
           <th>MDE</th><th>Хвиля</th><th>Хто</th><th>Призначень A/B</th>
           </tr></thead><tbody>{rows}</tbody></table>
+        </section>
+        <section class="card">
+          <h2>Рекомендації</h2>
+          <p>Осмислена дія після призначення: збереження, підписка, коментар
+          або додивлення від половини. Скарга чи блок — анти-метрика.
+          A і B зараз бачать одну й ту саму стрічку, тож це ще не тест
+          алгоритму. Рішення не впроваджує варіант B.</p>
+          <table><thead><tr><th>Ключ</th><th>Дні</th><th>A</th><th>B</th>
+          <th>Ефект, п.п.</th><th>95%</th><th>Рішення</th></tr></thead>
+          <tbody>{readout}</tbody></table>
         </section>"""
         self._send_html(self._page("Експерименти", content, viewer))
+
+    def _recommendation_readout(self, conn: sqlite3.Connection) -> str:
+        """Рішення №66 для рекомендаційних ключів. Порожня вибірка — «ще рано»."""
+        labels = {"wait": "ще рано", "keep_a": "лишити A",
+                  "ship_b": "B вищий, не впроваджувати", "stop": "зупинити"}
+        action = (
+            "EXISTS(SELECT 1 FROM bookmarks b WHERE b.user_id=a.user_id"
+            " AND b.created_at>=a.assigned_at)"
+            " OR EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=a.user_id"
+            " AND f.created_at>=a.assigned_at)"
+            " OR EXISTS(SELECT 1 FROM comments c WHERE c.author_id=a.user_id"
+            " AND c.created_at>=a.assigned_at)"
+            " OR EXISTS(SELECT 1 FROM post_completions p WHERE p.user_id=a.user_id"
+            " AND p.fraction>=0.5 AND p.created_at>=a.assigned_at)")
+        anti = (
+            "EXISTS(SELECT 1 FROM reports r WHERE r.reporter_id=a.user_id"
+            " AND r.created_at>=a.assigned_at)"
+            " OR EXISTS(SELECT 1 FROM blocks k WHERE k.blocker_id=a.user_id"
+            " AND k.created_at>=a.assigned_at)")
+        now = datetime.now(timezone.utc)
+        lines = []
+        for key in experiments.FEED_KEYS:
+            buckets = {row["variant"]: row for row in conn.execute(
+                f"SELECT variant, COUNT(*) AS n, SUM({action}) AS conv,"
+                f" SUM({anti}) AS anti, MIN(assigned_at) AS started"
+                " FROM experiment_assignments a WHERE experiment=?"
+                " GROUP BY variant", (key,))}
+            started = min((row["started"] for row in buckets.values() if row["started"]),
+                          default="")
+            try:
+                days = max(0.0, (now - datetime.fromisoformat(started)).total_seconds() / 86400)
+            except ValueError:
+                days = 0.0
+            arm_a, arm_b = buckets.get("a"), buckets.get("b")
+            n_a = int(arm_a["n"]) if arm_a else 0
+            n_b = int(arm_b["n"]) if arm_b else 0
+            conv_a = int(arm_a["conv"] or 0) if arm_a else 0
+            conv_b = int(arm_b["conv"] or 0) if arm_b else 0
+            anti_a = (int(arm_a["anti"] or 0) / n_a) if n_a else 0.0
+            anti_b = (int(arm_b["anti"] or 0) / n_b) if n_b else 0.0
+            if anti_a == 0:
+                relative = 1.0 if anti_b else 0.0
+            else:
+                relative = (anti_b - anti_a) / anti_a
+            result = experiments.decide(
+                key, days, n_a, conv_a, n_b, conv_b, {"reports": relative})
+            effect = result.get("effect_pp")
+            span = result.get("ci95_pp")
+            effect_text = "—" if effect is None else f"{effect:g}"
+            span_text = "—" if not span else f"{span[0]:g}…{span[1]:g}"
+            lines.append(
+                f"<tr><td>{esc(key)}</td><td>{days:.0f}</td>"
+                f"<td>{conv_a}/{n_a}</td><td>{conv_b}/{n_b}</td>"
+                f"<td>{effect_text}</td><td>{span_text}</td>"
+                f"<td>{esc(labels.get(result['decision'], result['decision']))}</td></tr>")
+        return "".join(lines)
 
     def page_wallet(self) -> None:
         """Ledger гаманця: кожна монета має запис, баланс звіряється."""

@@ -61,6 +61,33 @@ class ExperimentsTest(unittest.TestCase):
                 self.assertIsNone(social_app.experiment_assign(
                     conn, adult, "no_such_experiment"))
 
+    def test_recommendation_readout_keeps_a_without_a_real_split(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "t.db")
+            social_app.init_db(db)
+            with social_app.connect(db) as conn:
+                ids = []
+                for name in ("arm_a", "arm_b"):
+                    ids.append(conn.execute(
+                        "INSERT INTO users(username,display_name,password_hash,"
+                        "age_band,created_at) VALUES(?,?,'x','18+',?)",
+                        (name, name, social_app.now_iso())).lastrowid)
+                started = "2020-01-01T00:00:00+00:00"
+                conn.execute(
+                    "INSERT INTO experiment_assignments"
+                    " (experiment,user_id,variant,assigned_at) VALUES(?,?,?,?)",
+                    ("why_this_post", ids[0], "a", started))
+                conn.execute(
+                    "INSERT INTO experiment_assignments"
+                    " (experiment,user_id,variant,assigned_at) VALUES(?,?,?,?)",
+                    ("why_this_post", ids[1], "b", started))
+                conn.commit()
+                page = social_app.SocialHandler.__new__(
+                    social_app.SocialHandler)._recommendation_readout(conn)
+        self.assertIn("why_this_post", page)
+        self.assertIn("лишити A", page)
+        self.assertNotIn("ship_b", page)
+
 
 if __name__ == "__main__":
     unittest.main()
