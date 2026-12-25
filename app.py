@@ -8488,6 +8488,18 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._post_pictures(conn, viewer_id, posts, comments_by_post)
         return posts, comments_by_post
 
+    @staticmethod
+    def _author_style(raw: object) -> str:
+        """Одяг автора як стиль стрічки. Базова футболка не є смаком."""
+        try:
+            parsed = json.loads(raw or "")
+        except (TypeError, ValueError):
+            return ""
+        top = parsed.get("top") if isinstance(parsed, dict) else ""
+        if not isinstance(top, str) or top == DEFAULT_AVATAR["top"]:
+            return ""
+        return top[:40]
+
     def _attach_collaborators(self, conn, posts, viewer_id):
         result = {p["id"]: [] for p in posts}
         if not posts:
@@ -8657,6 +8669,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             "SELECT following_id, COUNT(*) AS c FROM follows"
             f" WHERE following_id IN ({','.join('?' for _ in author_ids)})"
             " GROUP BY following_id", author_ids)}
+        gift_counts = {row["recipient_id"]: row["c"] for row in conn.execute(
+            "SELECT recipient_id, COUNT(*) AS c FROM gifts"
+            f" WHERE recipient_id IN ({','.join('?' for _ in author_ids)})"
+            " AND created_at >= ? GROUP BY recipient_id",
+            [*author_ids, (now - timedelta(days=30)).isoformat()])}
         by_id = {}
         reco_posts = []
         for post in posts:
@@ -8670,8 +8687,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             reco_posts.append(reco.Post(
                 id=post["id"], author_id=post["author_id"],
                 age_hours=age_hours, tags=tags_by_post[post["id"]],
+                style=self._author_style(post["avatar_config"]),
                 likes=post["like_count"], comments=post["comment_count"],
                 saves=saves.get(post["id"], 0),
+                gifts=min(40, gift_counts.get(post["author_id"], 0)),
                 impressions=impressions.get(post["id"], 0),
                 completion=completions.get(post["id"], 0.0) or 0.0,
                 author_followers=followers.get(post["author_id"], 0)))
@@ -8710,13 +8729,18 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not self._personalizes(conn, user_id):
             return
         rows = conn.execute(
-            "SELECT p.author_id, t.tag FROM posts p LEFT JOIN post_tags t ON t.post_id = p.id"
+            "SELECT p.author_id, u.avatar_config, t.tag FROM posts p"
+            " JOIN users u ON u.id = p.author_id"
+            " LEFT JOIN post_tags t ON t.post_id = p.id"
             " WHERE p.id = ? AND p.author_id != ? AND p.status = 'published' AND p.held = 0",
             (post_id, user_id)).fetchall()
         if not rows:
             return
         stamp = now_iso()
         signals = [("author", str(rows[0]["author_id"]))]
+        style = self._author_style(rows[0]["avatar_config"])
+        if style:
+            signals.append(("style", style))
         signals.extend(("tag", row["tag"]) for row in rows if row["tag"])
         conn.executemany(
             "INSERT INTO user_interests (user_id, kind, key, weight,"

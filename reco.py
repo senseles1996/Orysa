@@ -273,12 +273,17 @@ def rank(user: UserProfile, posts: list[Post], limit: int = 20,
     # Keep the best match against *any* earlier selection incrementally.
     # Each pair is compared once, even deep into a page of candidates.
     redundancy: dict[int, float] = {}
-    while scored and len(selected) < limit:
-        recent = [s[0].author_id for s in selected[-9:]]
-        previous = selected[-1][0] if selected else None
+    # Partition instead of deleting from the middle: the first maximum stays
+    # the winner, so ties keep the same post as list.remove did.
+    slots = list(range(len(scored)))
+    picked = 0
+    while picked < len(slots) and len(selected) < limit:
+        recent = [scored[slots[i]][0].author_id
+                  for i in range(max(0, picked - 9), picked)]
+        previous = scored[slots[picked - 1]][0] if picked else None
 
-        def priority(item):
-            post, total, parts = item
+        def priority(slot: int):
+            post, total, parts = scored[slot]
             overlap = redundancy.get(post.id, 0.0)
             if previous:
                 overlap = max(overlap, _similarity(post, previous))
@@ -293,9 +298,16 @@ def rank(user: UserProfile, posts: list[Post], limit: int = 20,
                 MMR_LAMBDA * total - (1 - MMR_LAMBDA) * overlap * 5,
             )
 
-        best = max(scored, key=priority)
-        scored.remove(best)
-        selected.append(best)
+        best_at = picked
+        best_key = priority(slots[picked])
+        for at in range(picked + 1, len(slots)):
+            key = priority(slots[at])
+            if key > best_key:
+                best_key = key
+                best_at = at
+        slots[picked], slots[best_at] = slots[best_at], slots[picked]
+        selected.append(scored[slots[picked]])
+        picked += 1
     return [(p, total, explain(parts)) for p, total, parts in selected]
 
 

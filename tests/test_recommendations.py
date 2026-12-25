@@ -101,3 +101,19 @@ class RecommendationTest(unittest.TestCase):
         self.assertEqual([post.id for post, _ in ranked], [1, 2, 3])
         self.assertEqual(ranked[0][1], "Близький друг")
         self.assertEqual(ranked[1][1], "Свіжий допис")
+
+    def test_gifts_nudge_a_tie_but_do_not_buy_the_top(self):
+        gifted = self.post(self.a)
+        plain = self.post(self.b)
+        self.conn.execute(
+            "INSERT INTO gifts(sender_id,recipient_id,field,value,created_at)"
+            " VALUES(?,?,?,?,?)",
+            (self.viewer, self.a, "top", "hoodie", self.stamp))
+        self.conn.commit()
+        ranked = self.feed()
+        self.assertLess(ranked.index(gifted), ranked.index(plain))
+        user = reco.UserProfile(tag_weights={"dance": 4})
+        bought = reco.Post(1, 1, 5, gifts=40, impressions=20)
+        cared = reco.Post(2, 2, 5, tags={"dance"})
+        order = [post.id for post, _, _ in reco.rank(user, [bought, cared])]
+        self.assertEqual(order[0], 2)
