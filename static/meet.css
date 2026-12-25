@@ -1,0 +1,56 @@
+/* Знайомства: одна картка, жест убік, дві круглі дії. */
+.meet-entry {margin:0 0 10px}
+.meet-entry a {font-weight:650;text-decoration:none}
+.meet-page .meet-stage {
+  position:relative;min-height:min(68dvh,560px);margin:4px 0 12px
+}
+.meet-page .meet-card {
+  position:absolute;inset:0;z-index:calc(30 - var(--i, 0));
+  display:flex;flex-direction:column;margin:0;border-radius:24px;overflow:hidden;
+  background:var(--surface);box-shadow:0 16px 40px #10091f2e;touch-action:none
+}
+.meet-page .meet-card:not(:first-of-type) {pointer-events:none}
+.meet-page .meet-frame {position:relative;flex:1;min-height:0;background:#16141e}
+.meet-page .meet-frame :is(img,canvas) {width:100%;height:100%;object-fit:cover;display:block}
+.meet-page .meet-caption {
+  position:absolute;inset:auto 0 0;margin:0;padding:48px 16px 14px;color:#fff;
+  background:linear-gradient(transparent,#05040acc);text-shadow:0 1px 6px #000
+}
+.meet-page .meet-caption strong,
+.meet-page .meet-caption span {
+  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+.meet-page .meet-caption strong {font-size:1.45rem;letter-spacing:-.03em}
+.meet-page .meet-caption span {opacity:.9;font-size:.9rem}
+.meet-page .meet-bio {
+  margin:0;padding:10px 14px 12px;display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden
+}
+.meet-page .meet-actions form {display:flex;justify-content:center;align-items:center;gap:16px}
+.meet-page :is(.meet-pass,.meet-like) {
+  width:64px;height:64px;border:0;border-radius:50%;font:750 1rem/1 system-ui;cursor:pointer
+}
+.meet-page .meet-pass {background:var(--surface-2);color:var(--text)}
+.meet-page .meet-like {background:linear-gradient(140deg,#8854f5,#6035cf);color:#fff}
+.meet-page .meet-undo {
+  min-width:44px;min-height:44px;padding:0 12px;border:0;border-radius:16px;
+  background:transparent;color:var(--muted);font:650 .9rem/1 system-ui;cursor:pointer
+}
+.meet-page .meet-hide {margin:8px 0 0;text-align:center}
+.meet-page .meet-out-like,
+.meet-page .meet-out-pass {transition:transform var(--fluid-sheet,350ms) var(--fluid-ease,ease)}
+.meet-page .meet-out-like {transform:translate(120%,-16px) rotate(12deg)}
+.meet-page .meet-out-pass {transform:translate(-120%,-16px) rotate(-12deg)}
+.meet-page dialog.meet-match {
+  border:0;border-radius:24px;padding:22px;max-width:min(360px,calc(100vw - 24px));
+  background:var(--surface);color:var(--text)
+}
+.meet-page dialog.meet-match p:first-child {font-size:1.35rem;font-weight:720;letter-spacing:-.03em;margin:0 0 6px}
+.meet-page dialog.meet-match .btn {display:flex;justify-content:center;margin-top:10px}
+@media (prefers-reduced-motion:reduce) {
+  .meet-page .meet-out-like,.meet-page .meet-out-pass {transition:none}
+}
+@media (forced-colors:active) {
+  .meet-page .meet-card {border:1px solid CanvasText}
+  .meet-page .meet-like {forced-color-adjust:auto}
+}

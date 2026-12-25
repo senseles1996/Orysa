@@ -144,7 +144,7 @@ def static_version() -> str:
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -2179,6 +2179,22 @@ CREATE TABLE IF NOT EXISTS profile_photos (
     revision TEXT NOT NULL UNIQUE,
     photo BYTEA NOT NULL CHECK (length(photo) BETWEEN 1 AND 262144)
 );
+-- Знайомства за виглядом: лише явна згода, лише 18+.
+CREATE TABLE IF NOT EXISTS meet_opt_in (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    open INTEGER NOT NULL DEFAULT 1 CHECK (open IN (0, 1)),
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meet_swipes (
+    viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    liked INTEGER NOT NULL CHECK (liked IN (0, 1)),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (viewer_id, target_id),
+    CHECK (viewer_id <> target_id)
+);
+CREATE INDEX IF NOT EXISTS idx_meet_swipes_target
+    ON meet_swipes(target_id, liked);
 CREATE TABLE IF NOT EXISTS profile_models (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     settings TEXT NOT NULL,
@@ -5998,6 +6014,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/login": self.page_login,
             "/register": self.page_register,
             "/people": self.page_people,
+            "/meet": self.page_meet,
             "/connections": self.page_connections,
             "/groups": self.page_groups,
             "/city": self.page_city,
@@ -6087,6 +6104,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         if method == "GET" and path in routes_get:
             routes_get[path]()
             return
+        if method == "POST" and path == "/meet":
+            return self.action_meet()
         if (method, path) in (("GET", "/api/v1/bot/updates"), ("POST", "/api/v1/bot/reply")):
             return self.group_bot_api(method == "POST")
         if method == "GET" and path == "/sw.js":
@@ -7317,8 +7336,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         parent_link = ""
         if current_path in {"/settings", "/groups", "/notifications", "/saved", "/wallet", "/connections",
                             "/live", "/trending", "/collections", "/missions", "/referrals",
-                            "/drafts", "/studio", "/looks", "/shop", "/marketplace"}:
-            destination = {"/drafts": "/studio", "/looks": "/me?tab=wardrobe"}.get(current_path, parent)
+                            "/drafts", "/studio", "/looks", "/shop", "/marketplace", "/meet"}:
+            destination = {"/drafts": "/studio", "/looks": "/me?tab=wardrobe",
+                           "/meet": "/people"}.get(current_path, parent)
             if destination:
                 parent_link = (f'<a class="section-back" href="{destination}" aria-label="{t("back")}">'
                                '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
@@ -7419,6 +7439,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             assets += ("chat-lock",)
             if self._chat_until:
                 csrf_meta += f'<meta name="orysa-chat-until" content="{self._chat_until}">'
+        if current_path == "/meet":
+            assets += ("meet",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         if section == "messages":
             css += f'<link rel="stylesheet" href="/static/chat-inbox.css?v={static_version()}">'
@@ -11307,6 +11329,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <div class="screen-head"><h1>{self._p('Люди')}</h1></div>
         <p class="muted screen-sub">{self._p('Люди та їхні образи — знайомтеся.')}</p>
+        {('<p class="meet-entry"><a href="/meet">' + self._p('Знайомства за виглядом') + '</a></p>')
+         if viewer is not None and viewer["age_band"] == "18+" else ""}
         <form method="get" action="/people" class="search-form" role="search">
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}" maxlength="{LIMITS["search"]}"
                  placeholder="Імʼя або @username" aria-label="Пошук людей">
@@ -11315,6 +11339,183 @@ class SocialHandler(BaseHTTPRequestHandler):
         {packs}
         <section class="discover-grid">{listing}</section>"""
         self._send_html(self._page("Люди", content, viewer))
+
+    def page_meet(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login?next=/meet")
+            adult = viewer["age_band"] == "18+"
+            opted = None
+            cards, first_user = "", ""
+            if adult:
+                opted = conn.execute(
+                    "SELECT open FROM meet_opt_in WHERE user_id = ?",
+                    (viewer["id"],)).fetchone()
+                if opted and opted["open"]:
+                    cards, first_user = self._meet_cards(conn, viewer)
+        if not adult:
+            body = ('<section class="card empty"><p>'
+                    + self._p("Знайомства за виглядом доступні з 18 років.")
+                    + '</p><p><a class="btn" href="/people">'
+                    + self._p("До людей") + '</a></p></section>')
+        elif not opted or not opted["open"]:
+            body = f"""
+            <section class="card meet-gate">
+              <p>{self._p("Вас побачать лише люди від 18 років, які теж увімкнули знайомства. Місто береться з профілю, геолокацію не читаємо.")}</p>
+              <form method="post" action="/meet">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <input type="hidden" name="choice" value="open">
+                <button type="submit" class="btn btn-primary">{self._p("Показувати мене")}</button>
+              </form>
+            </section>"""
+        else:
+            body = f"""
+            <div class="meet-stage" aria-live="polite">{cards or
+                '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
+            <div class="meet-actions">
+              <form method="post" action="/meet">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <input type="hidden" name="username" value="{esc(first_user)}">
+                <button type="submit" name="choice" value="pass" class="meet-pass"{'' if cards else ' disabled'}>{self._p("Ні")}</button>
+                <button type="submit" name="choice" value="undo" class="meet-undo">{self._p("Повернути")}</button>
+                <button type="submit" name="choice" value="like" class="meet-like"{'' if cards else ' disabled'}>{self._p("Так")}</button>
+              </form>
+            </div>
+            <form method="post" action="/meet" class="meet-hide">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <input type="hidden" name="choice" value="close">
+              <button type="submit" class="btn">{self._p("Більше не показувати мене")}</button>
+            </form>
+            <dialog class="meet-match">
+              <p>{self._p("Це взаємно")}</p>
+              <p class="meet-match-name"></p>
+              <a class="btn btn-primary" href="/messages">{self._p("Написати")}</a>
+              <button type="button" class="btn meet-next">{self._p("Далі")}</button>
+            </dialog>"""
+        content = (f'<div class="screen-head"><h1>{self._p("Знайомства")}</h1></div>'
+                   + body)
+        self._send_html(self._page("Знайомства", content, viewer, body_class="meet-page"))
+
+    def _meet_cards(self, conn: sqlite3.Connection, viewer) -> tuple[str, str]:
+        rows = conn.execute(
+            """
+            SELECT u.id, u.username, u.display_name, u.bio, u.city, u.avatar_config,
+                   CASE WHEN pic.user_id IS NULL THEN 0 ELSE 1 END AS has_photo
+            FROM users u
+            JOIN meet_opt_in m ON m.user_id = u.id AND m.open = 1
+            LEFT JOIN profile_photos pic ON pic.user_id = u.id
+            WHERE u.age_band = '18+' AND u.is_ai = 0 AND u.is_private = 0
+              AND u.id <> ?
+              AND (u.banned_until IS NULL OR u.banned_until <= ?)
+              AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                  (b.blocker_id = ? AND b.blocked_id = u.id)
+                  OR (b.blocker_id = u.id AND b.blocked_id = ?))
+              AND NOT EXISTS(SELECT 1 FROM meet_swipes s
+                  WHERE s.viewer_id = ? AND s.target_id = u.id)
+            ORDER BY has_photo DESC, u.id DESC
+            LIMIT 20
+            """,
+            (viewer["id"], now_iso(), viewer["id"], viewer["id"], viewer["id"]),
+        ).fetchall()
+        self._picture_urls(conn, viewer["id"], [row["username"] for row in rows])
+        cards = []
+        for index, person in enumerate(rows):
+            photo = self._profile_pictures.get(person["username"])
+            visual = (f'<img src="{esc(photo)}" alt="">' if photo else
+                      f'<canvas width="432" height="540" {self._picture_attrs(person["username"])}'
+                      f'data-initials="{esc(initials(person["display_name"], person["username"]))}" '
+                      f'aria-hidden="true"></canvas>')
+            city = f' · {esc(person["city"])}' if person["city"] else ""
+            bio = (f'<p class="meet-bio">{esc(person["bio"])}</p>' if person["bio"] else "")
+            cards.append(
+                f'<article class="meet-card" data-user="{esc(person["username"])}" '
+                f'data-name="{esc(person["display_name"])}" style="--i:{index}">'
+                f'<div class="meet-frame">{visual}'
+                f'<p class="meet-caption"><strong>{esc(person["display_name"])}</strong>'
+                f'<span>@{esc(person["username"])}{city}</span></p></div>{bio}</article>')
+        return "".join(cards), (rows[0]["username"] if rows else "")
+
+    def _meet_target(self, conn, viewer, username: str):
+        return conn.execute(
+            """
+            SELECT u.id, u.username, u.display_name FROM users u
+            JOIN meet_opt_in m ON m.user_id = u.id AND m.open = 1
+            WHERE lower(u.username) = lower(?) AND u.age_band = '18+'
+              AND u.is_ai = 0 AND u.is_private = 0 AND u.id <> ?
+              AND (u.banned_until IS NULL OR u.banned_until <= ?)
+              AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                  (b.blocker_id = ? AND b.blocked_id = u.id)
+                  OR (b.blocker_id = u.id AND b.blocked_id = ?))
+            """,
+            (username, viewer["id"], now_iso(), viewer["id"], viewer["id"]),
+        ).fetchone()
+
+    def action_meet(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if user["age_band"] != "18+":
+            conn.close()
+            self._error("Знайомства за виглядом доступні з 18 років.", HTTPStatus.FORBIDDEN)
+            return
+        choice = str(data.get("choice") or "")
+        if choice in ("open", "close"):
+            with conn:
+                conn.execute(
+                    "INSERT INTO meet_opt_in (user_id, open, created_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(user_id) DO UPDATE SET open = excluded.open",
+                    (user["id"], 1 if choice == "open" else 0, now_iso()))
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "open": choice == "open"})
+            else:
+                self._redirect("/meet")
+            return
+        if choice == "undo":
+            row = conn.execute(
+                "SELECT target_id FROM meet_swipes WHERE viewer_id = ? "
+                "ORDER BY created_at DESC, target_id DESC LIMIT 1",
+                (user["id"],)).fetchone()
+            if row:
+                with conn:
+                    conn.execute(
+                        "DELETE FROM meet_swipes WHERE viewer_id = ? AND target_id = ?",
+                        (user["id"], row["target_id"]))
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "undone": bool(row)})
+            else:
+                self._redirect("/meet")
+            return
+        if choice not in ("like", "pass"):
+            conn.close()
+            self._error("Невідомий вибір.", HTTPStatus.BAD_REQUEST)
+            return
+        target = self._meet_target(conn, user, str(data.get("username") or "")[:32])
+        if target is None:
+            conn.close()
+            self._error("Цю людину вже не можна обрати.", HTTPStatus.NOT_FOUND)
+            return
+        liked = 1 if choice == "like" else 0
+        with conn:
+            conn.execute(
+                "INSERT INTO meet_swipes (viewer_id, target_id, liked, created_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(viewer_id, target_id) DO UPDATE "
+                "SET liked = excluded.liked, created_at = excluded.created_at",
+                (user["id"], target["id"], liked, now_iso()))
+            mutual = liked and conn.execute(
+                "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+                (target["id"], user["id"])).fetchone()
+        conn.close()
+        if self._wants_json():
+            self._send_json({
+                "ok": True, "match": bool(mutual),
+                "username": target["username"], "name": target["display_name"],
+            })
+        else:
+            self._redirect("/meet")
 
     def _group_row(self, conn: sqlite3.Connection, slug: str,
                    viewer_id: int | None) -> sqlite3.Row | None:

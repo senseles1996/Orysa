@@ -6,6 +6,17 @@
 """
 
 PHRASES_EN: dict[str, str] = {
+    "Знайомства": "Meet",
+    "Знайомства за виглядом": "Meet by look",
+    "Знайомства за виглядом доступні з 18 років.": "Meeting by look is available from age 18.",
+    "Вас побачать лише люди від 18 років, які теж увімкнули знайомства. Місто береться з профілю, геолокацію не читаємо.": "Only people 18 or older who also turned on meeting can see you. The city comes from your profile. Location is not read.",
+    "Показувати мене": "Show me",
+    "Поки нікого нового.": "No one new right now.",
+    "Більше не показувати мене": "Stop showing me",
+    "Це взаємно": "It's mutual",
+    "Невідомий вибір.": "Unknown choice.",
+    "Цю людину вже не можна обрати.": "This person can no longer be chosen.",
+    "До людей": "Back to people",
     "Ігри наживо тимчасово недоступні.": "Live games are temporarily unavailable.",
     "Перевірте хід.": "Check your move.",
     "Почніть нову партію.": "Start a new game.",
