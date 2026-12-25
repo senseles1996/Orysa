@@ -1884,6 +1884,13 @@ CREATE TABLE IF NOT EXISTS likes (
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, post_id)
 );
+CREATE TABLE IF NOT EXISTS interest_sources (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    source TEXT NOT NULL CHECK (source IN ('like', 'save', 'watch')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, post_id, source)
+);
 CREATE TABLE IF NOT EXISTS post_reactions (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -8982,8 +8989,13 @@ class SocialHandler(BaseHTTPRequestHandler):
         return [by_id[post.id] for post, _s, _r in page]
 
     def _learn_interests(self, conn: sqlite3.Connection, user_id: int,
-                         post_id: int, weight: float) -> None:
-        """Враховуємо й дописи без хештегів. Скидання видаляє обидва типи сигналів."""
+                         post_id: int, weight: float,
+                         source: str | None = None) -> None:
+        """Враховуємо й дописи без хештегів. Скидання видаляє обидва типи сигналів.
+
+        Один допис навчає смак один раз на дію: повторний лайк або
+        збереження після зняття не накручує ту саму вагу знову.
+        """
         if not self._personalizes(conn, user_id):
             return
         rows = conn.execute(
@@ -8994,6 +9006,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             (post_id, user_id)).fetchall()
         if not rows:
             return
+        if source:
+            recorded = conn.execute(
+                "INSERT OR IGNORE INTO interest_sources"
+                " (user_id, post_id, source, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, post_id, source, now_iso()))
+            if recorded.rowcount == 0:
+                return
         stamp = now_iso()
         signals = [("author", str(rows[0]["author_id"]))]
         style = self._author_style(rows[0]["avatar_config"])
@@ -10696,10 +10715,26 @@ class SocialHandler(BaseHTTPRequestHandler):
         marks = ",".join("?" * len(aliases))
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
-            post_ids = [row["post_id"] for row in conn.execute(
-                f"SELECT DISTINCT post_id FROM post_tags"
-                f" WHERE tag IN ({marks})"
-                " ORDER BY post_id DESC LIMIT 50", aliases).fetchall()]
+            hidden = ()
+            if viewer is not None:
+                hidden = (
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    " (b.blocker_id = ? AND b.blocked_id = p.author_id)"
+                    " OR (b.blocker_id = p.author_id AND b.blocked_id = ?))",
+                    (viewer["id"], viewer["id"]))
+            block_sql, block_params = hidden or ("", ())
+            post_ids = [row["id"] for row in conn.execute(
+                f"""SELECT p.id FROM posts p
+                    JOIN users u ON u.id = p.author_id
+                    WHERE p.id IN (SELECT post_id FROM post_tags
+                                   WHERE tag IN ({marks}))
+                      AND p.status = 'published' AND p.held = 0
+                      AND p.audience = 'public' AND p.group_id IS NULL
+                      AND u.is_private = 0
+                      AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                      {block_sql}
+                    ORDER BY p.id DESC LIMIT 50""",
+                (*aliases, now_iso(), *block_params)).fetchall()]
             posts, comments = self._posts_by_ids(
                 conn, viewer["id"] if viewer else None, post_ids)
             # Споріднені теми: теги, що зустрічаються в тих самих
@@ -10716,8 +10751,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " AND p.status = 'published' AND p.held = 0"
                 " AND p.audience = 'public' AND p.group_id IS NULL"
                 " AND u.age_band = '18+' AND u.is_private = 0"
+                f"{block_sql}"
                 " GROUP BY pt.tag",
-                (*aliases, *aliases)).fetchall()
+                (*aliases, *aliases, *block_params)).fetchall()
         related: dict[str, int] = {}
         for row in related_rows:
             canon = canonical_tag(row["tag"])
@@ -11890,9 +11926,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "SELECT p.id FROM posts p JOIN users u"
                     " ON u.id = p.author_id"
                     " WHERE ulower(u.city) = ulower(?)"
-                    " AND p.status = 'published' AND p.audience = 'public'"
+                    " AND p.status = 'published' AND p.held = 0"
+                    " AND p.audience = 'public' AND p.group_id IS NULL"
                     " AND u.is_private = 0 AND u.age_band = '18+'"
-                    " ORDER BY p.id DESC LIMIT 30", (city,)).fetchall()]
+                    " AND (u.banned_until IS NULL OR u.banned_until <= ?)"
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    "  (b.blocker_id = ? AND b.blocked_id = p.author_id)"
+                    "  OR (b.blocker_id = p.author_id AND b.blocked_id = ?))"
+                    " ORDER BY p.id DESC LIMIT 30",
+                    (city, now_iso(), viewer["id"], viewer["id"])).fetchall()]
                 posts, comments = self._posts_by_ids(
                     conn, viewer["id"], ids)
                 groups = conn.execute(
@@ -11901,8 +11943,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " WHERE ulower(g.city) = ulower(?)"
                     " AND g.privacy = 'public'"
                     " AND (o.age_band = '18+') = (? = 1)"
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    "  (b.blocker_id = ? AND b.blocked_id = g.owner_id)"
+                    "  OR (b.blocker_id = g.owner_id AND b.blocked_id = ?))"
                     " ORDER BY g.id DESC LIMIT 20",
-                    (city, 1 if viewer["age_band"] == "18+" else 0)
+                    (city, 1 if viewer["age_band"] == "18+" else 0,
+                     viewer["id"], viewer["id"])
                 ).fetchall()
                 events = conn.execute(
                     "SELECT e.*, u.username AS organizer_username,"
@@ -13900,6 +13946,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn.execute(
                     "INSERT INTO blocks (blocker_id, blocked_id, created_at)"
                     " VALUES (?, ?, ?)", (user["id"], target["id"], now_iso()))
+                low, high = meet_pair_key(user["id"], target["id"])
+                conn.execute(
+                    "UPDATE meet_pairs SET ended_at = ?, ended_by = ?"
+                    " WHERE user_low = ? AND user_high = ? AND ended_at IS NULL",
+                    (now_iso(), user["id"], low, high))
                 chat_spaces.cancel_pending(conn, user["id"], target["id"])
                 pearl_duels.close_pair(conn, user["id"], target["id"])
                 chat_four.close_pair(conn, user["id"], target["id"])
@@ -13971,7 +14022,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " created_at = excluded.created_at",
                 (user["id"], post_id, fraction, now_iso()))
             if fraction >= 0.8 and (not previous or previous["fraction"] < 0.8):
-                self._learn_interests(conn, user["id"], post_id, 0.5)
+                self._learn_interests(conn, user["id"], post_id, 0.5, "watch")
                 note_meaningful(conn, user["id"], "watch", f"{user['id']}:{post_id}")
         conn.close()
         self._send_json({"ok": True})
@@ -14002,6 +14053,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn, user, _ = ctx
         with conn:
             conn.execute("DELETE FROM user_interests WHERE user_id = ?", (user["id"],))
+            conn.execute("DELETE FROM interest_sources WHERE user_id = ?", (user["id"],))
             conn.execute("DELETE FROM post_completions WHERE user_id = ?", (user["id"],))
             conn.execute("DELETE FROM post_impressions WHERE user_id = ?", (user["id"],))
         conn.close()
@@ -17276,6 +17328,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 message_id: int | None = None) -> None:
         """Сповіщення про дію; про власні дії не сповіщаємо."""
         if recipient_id == actor_id:
+            return
+        if SocialHandler._block_between(conn, actor_id, recipient_id):
             return
         if kind == "message" and chat_organization.state(conn, recipient_id, actor_id)[0]:
             return
@@ -22450,7 +22504,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " created_at) VALUES (?, ?, ?)",
                     (user["id"], post_id, now_iso()))
                 if cur.rowcount:
-                    self._learn_interests(conn, user["id"], post_id, 0.3)
+                    self._learn_interests(conn, user["id"], post_id, 0.3, "like")
                     self._notify(conn, post["author_id"], user["id"], "like",
                                  post_id=post_id)
             else:
@@ -22483,7 +22537,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " created_at) VALUES (?, ?, ?)",
                     (user["id"], post_id, now_iso()))
                 if cur.rowcount:
-                    self._learn_interests(conn, user["id"], post_id, 1.0)
+                    self._learn_interests(conn, user["id"], post_id, 1.0, "save")
                     note_meaningful(conn, user["id"], "save",
                                     f"{user['id']}:{post_id}")
             else:
@@ -27772,7 +27826,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                              (user["id"], post_id, now_iso()))
                 liked = True
                 if inserted.rowcount:
-                    self._learn_interests(conn, user["id"], post_id, 0.3)
+                    self._learn_interests(conn, user["id"], post_id, 0.3, "like")
                     self._notify(conn, post["author_id"], user["id"], "like",
                                  post_id=post_id)
         count = conn.execute("SELECT COUNT(*) AS c FROM likes WHERE post_id = ?",
@@ -28523,7 +28577,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn.execute(
                     "INSERT OR IGNORE INTO bookmarks (user_id, post_id, created_at)"
                     " VALUES (?, ?, ?)", (user["id"], post_id, now_iso()))
-                self._learn_interests(conn, user["id"], post_id, 1.0)
+                self._learn_interests(conn, user["id"], post_id, 1.0, "save")
                 record_event(conn, user["id"], "meaningful_action",
                              {"type": "save"},
                              f"meaningful:save:{user['id']}:{post_id}")

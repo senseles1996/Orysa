@@ -138,6 +138,36 @@ class TopicsTest(unittest.TestCase):
         self.assertGreaterEqual(rows["жива"]["people"], 2)
         self.assertGreater(rows["жива"]["score"], rows["тиха"]["score"])
 
+    def test_hidden_posts_do_not_crowd_out_a_public_topic(self):
+        import sqlite3
+        author = Client(self.port)
+        status, _, body = author.request(
+            "POST", "/register",
+            data={"username": "topic_public", "display_name": "Публічний",
+                  "password": "password-123", "date_of_birth": "1990-01-01",
+                  "rules_accepted": "1"})
+        self.assertEqual(status, 303, body)
+        author.post_json("/posts", {"body": "Публічне місце #місце"})
+        conn = sqlite3.connect(self.db_path)
+        user_id = conn.execute(
+            "SELECT id FROM users WHERE username = 'topic_public'").fetchone()[0]
+        stamp = "2026-12-25T00:00:00+00:00"
+        for index in range(50):
+            post_id = conn.execute(
+                "INSERT INTO posts (author_id, body, audience, created_at)"
+                " VALUES (?, ?, 'close', ?)",
+                (user_id, f"Приховане місце {index}", stamp)).lastrowid
+            conn.execute(
+                "INSERT INTO post_tags (post_id, tag) VALUES (?, 'місце')",
+                (post_id,))
+        conn.commit()
+        conn.close()
+        status, _, body = Client(self.port).request(
+            "GET", "/tags/" + quote("місце"))
+        self.assertEqual(status, 200)
+        self.assertIn("Публічне місце", body)
+        self.assertNotIn("Приховане місце", body)
+
 
     def test_related_topics_cooccurrence(self):
         client = Client(self.port)

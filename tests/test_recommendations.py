@@ -76,6 +76,31 @@ class RecommendationTest(unittest.TestCase):
         self.assertAlmostEqual(weight, reco.decay(4.0, 60) + 1.0, places=2)
         self.assertLess(weight, 4.0)
 
+    def test_one_post_teaches_each_action_once(self):
+        clip = self.post(self.a)
+        self.handler._learn_interests(self.conn, self.viewer, clip, 0.3, "like")
+        self.handler._learn_interests(self.conn, self.viewer, clip, 0.3, "like")
+        weight = self.conn.execute(
+            "SELECT weight FROM user_interests WHERE user_id = ? AND kind = 'author'",
+            (self.viewer,)).fetchone()[0]
+        self.assertAlmostEqual(weight, 0.3, places=2)
+        self.handler._learn_interests(self.conn, self.viewer, clip, 1.0, "save")
+        weight = self.conn.execute(
+            "SELECT weight FROM user_interests WHERE user_id = ? AND kind = 'author'",
+            (self.viewer,)).fetchone()[0]
+        self.assertAlmostEqual(weight, 1.3, places=2)
+
+    def test_a_block_drops_the_notification(self):
+        app.SocialHandler._notify(self.conn, self.viewer, self.a, "like")
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) FROM notifications").fetchone()[0], 1)
+        self.conn.execute(
+            "INSERT INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)",
+            (self.viewer, self.a, self.stamp))
+        app.SocialHandler._notify(self.conn, self.viewer, self.a, "comment")
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) FROM notifications").fetchone()[0], 1)
+
     def test_pages_do_not_skip_after_demotion_or_log_lookahead(self):
         clips = {self.post(a) for a in (self.a, self.b, self.c, self.viewer) * 4}
         delivered = []

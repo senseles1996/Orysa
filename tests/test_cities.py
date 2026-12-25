@@ -101,3 +101,37 @@ class CityTest(unittest.TestCase):
         # Неповнолітній не бачить список людей міста.
         _, _, body = teen.request("GET", "/city")
         self.assertNotIn("Люди міста", body)
+
+    def test_blocked_posts_do_not_crowd_the_city(self):
+        import sqlite3
+        host = self.register("city_host")
+        noise = self.register("city_noise")
+        for client in (host, noise):
+            status, _, _ = client.request(
+                "POST", "/settings/city",
+                data={"csrf_token": client.csrf(), "city": "Чернігів"})
+            self.assertEqual(status, 303)
+        host.post_json("/posts", {"body": "Видимий допис Чернігова"})
+        status, _, _ = host.request(
+            "POST", "/users/city_noise/block",
+            data={"csrf_token": host.csrf()})
+        self.assertIn(status, (200, 303))
+        conn = sqlite3.connect(str(Path(self.tmp.name) / "test.db"))
+        noise_id = conn.execute(
+            "SELECT id FROM users WHERE username = 'city_noise'").fetchone()[0]
+        stamp = "2026-12-25T00:00:00+00:00"
+        for index in range(30):
+            conn.execute(
+                "INSERT INTO posts (author_id, body, created_at) VALUES (?, ?, ?)",
+                (noise_id, f"Шум міста {index}", stamp))
+        conn.execute(
+            "INSERT INTO groups (slug, name, owner_id, city, created_at)"
+            " VALUES ('noise-group', 'Шумна спільнота', ?, 'Чернігів', ?)",
+            (noise_id, stamp))
+        conn.commit()
+        conn.close()
+        status, _, body = host.request("GET", "/city")
+        self.assertEqual(status, 200, body)
+        self.assertIn("Видимий допис Чернігова", body)
+        self.assertNotIn("Шум міста", body)
+        self.assertNotIn("Шумна спільнота", body)

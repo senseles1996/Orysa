@@ -74,7 +74,9 @@ class MeetTests(unittest.TestCase):
         self.assertNotIn('class="meet-card" data-user="meet_bo"', paired)
         with sqlite3.connect(self.db_path) as conn:
             stored = conn.execute(
-                "SELECT user_low, user_high, ended_at FROM meet_pairs").fetchall()
+                "SELECT user_low, user_high, ended_at FROM meet_pairs"
+                " WHERE user_low IN (SELECT id FROM users WHERE username IN ('meet_ada', 'meet_bo'))"
+                " AND user_high IN (SELECT id FROM users WHERE username IN ('meet_ada', 'meet_bo'))").fetchall()
             self.assertEqual(len(stored), 1)
             self.assertLess(stored[0][0], stored[0][1])
             self.assertIsNone(stored[0][2])
@@ -91,7 +93,10 @@ class MeetTests(unittest.TestCase):
         self.assertNotIn('class="meet-card" data-user="meet_bo"', after_remove)
         self.assertNotIn('class="meet-pair" data-user="meet_ada"', bo.request("GET", "/meet")[2])
         with sqlite3.connect(self.db_path) as conn:
-            ended = conn.execute("SELECT ended_at, ended_by FROM meet_pairs").fetchone()
+            ended = conn.execute(
+                "SELECT ended_at, ended_by FROM meet_pairs"
+                " WHERE user_low IN (SELECT id FROM users WHERE username IN ('meet_ada', 'meet_bo'))"
+                " AND user_high IN (SELECT id FROM users WHERE username IN ('meet_ada', 'meet_bo'))").fetchone()
             ada_id = conn.execute(
                 "SELECT id FROM users WHERE username = 'meet_ada'").fetchone()[0]
             self.assertIsNotNone(ended[0])
@@ -152,6 +157,34 @@ class MeetTests(unittest.TestCase):
         self.assertIn("те саме місто", body)
         self.assertIn("Сумісність 40", body)
         self.assertIn("Фото на бал не впливає", body)
+
+    def test_block_ends_the_pair_and_unblock_does_not_restore_it(self):
+        ada = self.register("pair_ada")
+        bo = self.register("pair_bo")
+        self.opt_in(ada)
+        self.opt_in(bo)
+        ada.post_json("/meet", {"choice": "like", "username": "pair_bo"})
+        matched = bo.post_json("/meet", {"choice": "like", "username": "pair_ada"})
+        self.assertTrue(json.loads(matched[2])["match"])
+        blocked = ada.request(
+            "POST", "/users/pair_bo/block", data={"csrf_token": ada.csrf()})
+        self.assertIn(blocked[0], (200, 303), blocked[2])
+        self.assertNotIn('class="meet-pair" data-user="pair_bo"',
+                         ada.request("GET", "/meet")[2])
+        with sqlite3.connect(self.db_path) as conn:
+            ids = [row[0] for row in conn.execute(
+                "SELECT id FROM users WHERE username IN ('pair_ada', 'pair_bo')")]
+            low, high = sorted(ids)
+            ended = conn.execute(
+                "SELECT ended_at FROM meet_pairs WHERE user_low = ? AND user_high = ?",
+                (low, high)).fetchone()
+            self.assertIsNotNone(ended[0])
+        opened = ada.request(
+            "POST", "/users/pair_bo/block", data={"csrf_token": ada.csrf()})
+        self.assertIn(opened[0], (200, 303), opened[2])
+        page = ada.request("GET", "/meet")[2]
+        self.assertNotIn('class="meet-pair" data-user="pair_bo"', page)
+        self.assertNotIn('class="meet-card" data-user="pair_bo"', page)
 
 
 if __name__ == "__main__":
