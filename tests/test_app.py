@@ -3338,6 +3338,21 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn("video-filters", editor)
         self.assertIn("url(#grade-night)", editor)
 
+    def test_hdr_video_is_rejected(self):
+        from tests.test_hdr import nclx
+        author, _ = self.register("hdr_author", "Світло")
+        status, _, body = author.post_multipart(
+            "/posts", {"body": "HDR", "image_alt": "hdr"},
+            file_field="image", filename="hdr.mp4",
+            file_bytes=nclx(16, 9), file_type="video/mp4")
+        self.assertEqual(status, 400)
+        self.assertIn("PQ", body)
+        status, _, body = author.post_multipart(
+            "/posts", {"body": "SDR", "image_alt": "sdr"},
+            file_field="image", filename="sdr.mp4",
+            file_bytes=nclx(1, 1), file_type="video/mp4")
+        self.assertIn(status, (200, 201, 302, 303))
+
     def test_public_edit_templates(self):
         author, _ = self.register("tpl_author", "Шаблонер")
         guest, _ = self.register("tpl_guest", "Гість")

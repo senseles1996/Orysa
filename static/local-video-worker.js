@@ -18,7 +18,7 @@ self.onmessage = async ({data: {file, fmt, start, end, rate, auto = false, webm 
     const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
     check(v && tracks.length === (a ? 2 : 1), "Потрібне одне відео і максимум одна аудіодоріжка.");
     const rotation = await v.getRotation();
-    check(!await v.hasHighDynamicRange(), "Для відео HDR потрібна конвертація у SDR.");
+    check(!await v.hasHighDynamicRange(), "Відео HDR (PQ або HLG) не публікується: стрічка в SDR Rec.709, без тонального стискання.");
     const w = await v.getDisplayWidth(), h = await v.getDisplayHeight();
     check(w > 0 && h > 0 && w * h <= 3840 * 2160 && Math.max(w, h) <= 3840, "Завеликий кадр.");
     const duration = await v.computeDuration();

@@ -517,6 +517,28 @@ def inspect_video(data: bytes) -> tuple[str, str] | None:
     return None
 
 
+# ITU-T H.273: 16 — PQ (ST 2084), 18 — HLG. Це HDR, не крива Rec.709.
+_HDR_TRANSFERS = {16, 18}
+HDR_VIDEO_ERROR = (
+    "Відео HDR (PQ або HLG) не публікується: стрічка в SDR Rec.709, "
+    "без тонального стискання.")
+
+
+def video_is_hdr(data: bytes) -> bool:
+    """Шукає nclx. Rec.709, sRGB і Display P3 без PQ/HLG лишаються звичайним відео."""
+    start = 0
+    while True:
+        found = data.find(b"colr", start)
+        if found < 4 or found + 12 > len(data):
+            return False
+        size = int.from_bytes(data[found - 4:found], "big")
+        if 19 <= size <= 64 and data[found + 4:found + 8] == b"nclx":
+            transfer = int.from_bytes(data[found + 10:found + 12], "big")
+            if transfer in _HDR_TRANSFERS:
+                return True
+        start = found + 4
+
+
 def _strip_jpeg(data: bytes) -> bytes:
     """Вирізає APPn (EXIF/XMP/ICC) і COM сегменти JPEG; дані зображення цілі."""
     if len(data) < 4 or data[:2] != b"\xff\xd8":
@@ -22288,6 +22310,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "Відео лише MP4/WebM за сигнатурою")
             extension, _mime = video
             width = height = 0
+            if video_is_hdr(payload):
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "media-hdr", HDR_VIDEO_ERROR)
         cleaned = strip_media_metadata(payload, extension)
         digest = hashlib.sha256(cleaned).hexdigest()
         if row["status"] == "uploaded":
@@ -24553,6 +24579,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._error("Відео завелике.",
                                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             media_kind, extension = "video", video[0]
+            if video_is_hdr(payload):
+                conn.close()
+                return self._error(HDR_VIDEO_ERROR, HTTPStatus.BAD_REQUEST)
         else:
             if len(payload) > MAX_IMAGE_BYTES:
                 conn.close()
@@ -27276,6 +27305,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                         HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
                 media_kind = "video"
                 extension = video[0]
+                if video_is_hdr(payload):
+                    conn.close()
+                    return self._error(HDR_VIDEO_ERROR, HTTPStatus.BAD_REQUEST)
             else:
                 if len(payload) > MAX_IMAGE_BYTES:
                     conn.close()
