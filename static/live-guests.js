@@ -66,12 +66,7 @@
   controls.append(sound,exit);
   tile.append(video,waiting,title,controls);
 
-  // Filter picker for live video
-  if (window.OrysaFilters && mode === "video") {
-    const bar = OrysaFilters.picker(name => OrysaFilters.apply(video, name));
-    bar.style.marginTop = ".4rem";
-    tile.append(bar);
-  }
+  let previewFilters;
   let info, timer, controller, session, busy = false, previous, capture;
   const unavailable = t("Гість зараз недоступний", "Guest unavailable");
   function audioLabel() {
@@ -209,6 +204,10 @@
     if (!s) return;
     session = null;
     cleanup(s);
+    previewFilters?.remove();
+    previewFilters = null;
+    video.style.removeProperty("filter");
+    delete video.dataset.filter;
     video.srcObject = null;
     tile.hidden = true;
     if (tell) api(s.source ? "leave" : "disconnect",s.ticket,{peer:s.peer}).catch(()=>{}).finally(refresh);
@@ -226,6 +225,12 @@
     }
     tile.hidden = false;
     video.hidden = seat.state === "audio";
+    const filters = window.OrysaFilters;
+    if (source && seat.state === "video" && filters?.picker && filters.apply) {
+      previewFilters = filters.picker(name => filters.apply(video, name));
+      previewFilters.setAttribute("aria-label", t("Фільтри попереднього перегляду", "Preview filters"));
+      tile.append(previewFilters);
+    }
     video.muted = !!source;
     video.srcObject = source || new MediaStream();
     video.play().catch(()=>{});
