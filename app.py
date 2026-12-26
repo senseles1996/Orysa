@@ -7742,10 +7742,10 @@ class SocialHandler(BaseHTTPRequestHandler):
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
 <a href="/pricing">{self._p('Як Orysa заробляє')}</a></footer>
 {bottom_nav}
+<script src="/static/fluid-motion.js?v={static_version()}" defer></script>
 {before_app}<script src="/static/filters.js?v={static_version()}" defer></script>
 <script src="/static/app.js?v={static_version()}" defer></script>
 <script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
-<script src="/static/fluid-motion.js?v={static_version()}" defer></script>
 </body>
 </html>"""
 

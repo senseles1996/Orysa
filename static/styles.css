@@ -588,7 +588,7 @@ main.container { animation: page-in .35s ease both; }
   animation: heart-burst .8s ease-out forwards; }
 .like-btn { position: relative; }
 .avatar-3d { transition: filter .3s ease; }
-.live-room { text-align: center; }
+.live-room { position: relative; text-align: center; }
 .live-chat { display: grid; gap: .35rem; max-height: 50vh; overflow-y: auto; }
 .live-gift { margin: 6px 0 0; }
 .live-gift a { font-size: .9rem; font-weight: 600; }
@@ -8040,3 +8040,13 @@ body:is(.direct-chat,.group-chat) main#main .conversation-head {
     background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none;
   }
 }
+.live-overlay-input { width:100%; margin:.3rem 0; padding:.4rem; border-radius:8px; border:1px solid var(--border); background:var(--surface); }
+.live-overlay-text { position:absolute; bottom:12%; left:50%; transform:translateX(-50%); font-weight:700; font-size:1.1rem; text-shadow:0 1px 4px #000; pointer-events:none; color:#fff; }
+.live-react-bar { display:flex; gap:.4rem; padding:.4rem 0; justify-content:center; }
+.live-floater { position:absolute; left:50%; bottom:20%; z-index:4; font-size:1.6rem; animation:live-float-up 1.2s ease-out forwards; pointer-events:none; }
+@keyframes live-float-up { to { transform:translateY(-120px); opacity:0; } }
+.live-extras > summary { display:inline-flex; align-items:center; list-style:none; cursor:pointer; min-height:44px; box-sizing:border-box; }
+.live-extras[open] { max-height:35dvh; overflow-y:auto; }
+.live-extras .live-overlay-input { box-sizing:border-box; }
+.live-options .live-filters { display:flex; flex-wrap:nowrap; gap:.4rem; overflow-x:auto; padding:.4rem 0; }
+.live-options .live-filters > * { flex:none; white-space:nowrap; }

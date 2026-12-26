@@ -10,7 +10,21 @@
   const username = host.pathname.split("/").pop();
   const form = panel.querySelector("form.comment-form");
 
-  // Quick poll
+  const report = panel.querySelector(".post-menu");
+  const main = stage.parentElement;
+  const title = main.querySelector("h1");
+  const ai = main.querySelector(".ai-label");
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  };
+  // Optional extras stay folded so they never cover the camera controls.
+  const extras = el("details", "live-extras");
+  extras.append(el("summary", "chip", uk ? "Ще" : "More"));
+  form ? form.before(extras) : panel.append(extras);
+  // Quick poll (needs el/button, so it is created after them)
   const pollBtn = button("chip", uk ? "Опитування" : "Poll", () => {
     const q = prompt(uk ? "Питання опитування:" : "Poll question:");
     if (!q) return;
@@ -25,17 +39,7 @@
     });
     chat.prepend(box);
   });
-  form && form.before(pollBtn);
-  const report = panel.querySelector(".post-menu");
-  const main = stage.parentElement;
-  const title = main.querySelector("h1");
-  const ai = main.querySelector(".ai-label");
-  const el = (tag, cls, text) => {
-    const node = document.createElement(tag);
-    node.className = cls;
-    if (text) node.textContent = text;
-    return node;
-  };
+  extras.append(pollBtn);
   const icons = {
     chat:"M21 11a9 9 0 0 1-13 8l-5 2 1.5-5A9 9 0 1 1 21 11Z",
     exit:"M6 6l12 12M6 18L18 6",
@@ -89,26 +93,23 @@
   // Floating reactions
   const reactions = ["❤️","🔥","👏","😂","😍","💯"];
   const reactBar = el("div", "live-react-bar");
-  reactBar.style.cssText = "display:flex;gap:.4rem;padding:.4rem 0;justify-content:center";
   reactions.forEach(emoji => {
     const b = button("chip", emoji, () => {
       const floater = el("span", "live-floater", emoji);
-      floater.style.cssText = "position:absolute;font-size:1.6rem;animation:floatUp 1.2s ease-out forwards;pointer-events:none";
       floater.style.left = (20 + Math.random()*60) + "%";
-      stage.style.position = "relative";
       stage.append(floater);
       setTimeout(() => floater.remove(), 1200);
     });
     reactBar.append(b);
   });
-  stage.after(reactBar);
+  extras.append(reactBar);
   // LIVE Battle with signaling
   const battleBtn = button("chip", "⚔️ Battle", async () => {
     const opp = prompt(uk ? "Username суперника:" : "Opponent username:");
     if (!opp) return;
     const box = el("div", "live-battle card");
-    box.innerHTML = `<strong>Battle vs @${opp}</strong><br><span class="muted">Надсилаємо виклик...</span>`;
-    stage.after(box);
+    box.append(el("strong", "", "Battle vs @" + opp), el("span", "muted", " Надсилаємо виклик..."));
+    chat.prepend(box);
     try {
       const csrf = document.querySelector('input[name="csrf_token"]')?.value || "";
       const res = await fetch("/live-signal-send", {
@@ -146,7 +147,6 @@
 
   // Sound effects
   const sfxBar = el("div", "live-sfx");
-  sfxBar.style.cssText = "display:flex;gap:.3rem;justify-content:center;padding:.3rem 0";
   const sounds = [
     ["👏", "applause"],
     ["😂", "laugh"],
@@ -156,8 +156,7 @@
   sounds.forEach(([emoji, name]) => {
     const b = button("chip", emoji, () => {
       // Visual + optional beep via Web Audio
-      const floater = el("span", "", emoji);
-      floater.style.cssText = "position:absolute;font-size:2rem;animation:floatUp 1s ease-out forwards;left:50%";
+      const floater = el("span", "live-floater", emoji);
       stage.append(floater);
       setTimeout(() => floater.remove(), 1000);
       try {
@@ -182,10 +181,11 @@
       const invite = p.signals.find(s => s.payload && s.payload.type === "battle-invite");
       if (invite && !document.querySelector(".live-battle-incoming")) {
         const box = el("div", "live-battle-incoming card");
-        box.innerHTML = `<strong>Battle від @${invite.payload.from}</strong><br>
+        box.innerHTML = `<strong></strong><br>
           <button type="button" class="chip" data-accept>Прийняти</button>
           <button type="button" class="chip" data-decline>Відхилити</button>`;
-        stage.after(box);
+        box.querySelector("strong").textContent = "Battle від @" + invite.payload.from;
+        chat.prepend(box);
         box.querySelector("[data-accept]").onclick = async () => {
           const csrf = document.querySelector('input[name="csrf_token"]')?.value || "";
           await fetch("/live-signal-send", {
@@ -210,13 +210,10 @@
   if (document.querySelector("[data-live-session]")) {
     const overlayInput = el("input", "live-overlay-input");
     overlayInput.placeholder = uk ? "Текст на екрані…" : "On-screen text…";
-    overlayInput.style.cssText = "width:100%;margin:.3rem 0;padding:.4rem;border-radius:8px;border:1px solid var(--border);background:var(--surface)";
     const overlayText = el("div", "live-overlay-text");
-    overlayText.style.cssText = "position:absolute;bottom:12%;left:50%;transform:translateX(-50%);font-weight:700;font-size:1.1rem;text-shadow:0 1px 4px #000;pointer-events:none;color:#fff";
     overlayInput.addEventListener("input", () => { overlayText.textContent = overlayInput.value; });
-    stage.style.position = "relative";
     stage.append(overlayText);
-    tools && tools.append(overlayInput);
+    if (!report) extras.append(overlayInput);  // host only; viewers just see the text
   }
 
   if (report) {
@@ -472,17 +469,17 @@
     control.setAttribute("aria-pressed", "false");
     const video = el("video", "live-video");
 
-    if (window.OrysaFilters) {
-      const bar = OrysaFilters.picker(name => OrysaFilters.apply(video, name));
-      bar.style.margin = ".4rem 0";
-      tools.append(bar);
-    }
+    const tools = el("div", "live-tools");
     video.muted = video.autoplay = video.playsInline = true;
     video.hidden = true;
-    const tools = el("div", "live-tools");
     const options = el("details", "live-options");
     options.append(el("summary", "", tr("Камера", "Camera")));
     options.hidden = true;
+    if (window.OrysaFilters) {
+      const bar = OrysaFilters.picker(name => OrysaFilters.apply(video, name));
+      bar.classList.add("live-filters");
+      options.append(bar);
+    }
     const audio = el("audio", "");
     let mic, failures = 0, resuming = false;
     const sound = button("live-sound", "", async () => {

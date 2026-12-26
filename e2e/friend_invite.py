@@ -51,7 +51,7 @@ def check_invited_call(base, owner, guest):
         guest.context.set_offline(False)
     expect(guest.locator(".chat-status")).to_be_empty(timeout=10000)
     expect(phone).to_have_attribute("href", "/calls/demo_owner")
-    expect(phone).to_have_accessible_name("Дзвінок")
+    expect(phone).to_have_accessible_name("Голос")
     expect(draft).to_have_value("Привіт після реєстрації")
     draft.press("Enter")
     expect(owner.locator(".bubble-row")).to_have_count(1, timeout=12000)
