@@ -20,6 +20,26 @@
     if (text) node.textContent = text;
     return node;
   };
+  // Optional extras stay folded so they never cover the camera controls.
+  const extras = el("details", "live-extras");
+  extras.append(el("summary", "chip", uk ? "Ще" : "More"));
+  form ? form.before(extras) : panel.append(extras);
+  // Quick poll (needs el/button, so it is created after them)
+  const pollBtn = button("chip", uk ? "Попередній перегляд опитування" : "Poll preview", () => {
+    const q = prompt(uk ? "Питання опитування:" : "Poll question:");
+    if (!q) return;
+    const a = prompt(uk ? "Варіант 1:" : "Option 1:");
+    const b = prompt(uk ? "Варіант 2:" : "Option 2:");
+    if (!a || !b) return;
+    const box = el("div", "live-poll card");
+    box.append(el("strong", "", q), el("br", ""), button("chip", a, () => {}), button("chip", b, () => {}));
+    box.querySelectorAll("button").forEach(btn => btn.onclick = () => {
+      btn.textContent += " ✓";
+      btn.disabled = true;
+    });
+    chat.prepend(box);
+  });
+  extras.append(pollBtn);
   const icons = {
     chat:"M21 11a9 9 0 0 1-13 8l-5 2 1.5-5A9 9 0 1 1 21 11Z",
     exit:"M6 6l12 12M6 18L18 6",
@@ -61,6 +81,58 @@
   const exit = icon(el("a", "broadcast-icon"), "exit", tr("До ефірів", "Back to live"));
   exit.href = "/live";
   head.append(badge, byline);
+  // Floating reactions
+  const reactions = ["❤️","🔥","👏","😂","😍","💯"];
+  const reactBar = el("div", "live-react-bar");
+  reactions.forEach(emoji => {
+    const b = button("chip", emoji, () => {
+      const floater = el("span", "live-floater", emoji);
+      floater.style.left = (20 + Math.random()*60) + "%";
+      stage.append(floater);
+      setTimeout(() => floater.remove(), 1200);
+    });
+    reactBar.append(b);
+  });
+  extras.append(reactBar);
+  // Sound effects
+  const sfxBar = el("div", "live-sfx");
+  const sounds = [
+    ["👏", "applause"],
+    ["😂", "laugh"],
+    ["🔔", "ding"],
+    ["🎉", "cheer"]
+  ];
+  sounds.forEach(([emoji, name]) => {
+    const b = button("chip", emoji, () => {
+      // Visual + optional beep via Web Audio
+      const floater = el("span", "live-floater", emoji);
+      stage.append(floater);
+      setTimeout(() => floater.remove(), 1000);
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.connect(g); g.connect(ctx.destination);
+        o.frequency.value = name === "ding" ? 880 : name === "laugh" ? 300 : 440;
+        g.gain.value = 0.08;
+        o.onended = () => ctx.close().catch(() => {});
+        o.start(); o.stop(ctx.currentTime + 0.15);
+      } catch {}
+    });
+    sfxBar.append(b);
+  });
+  extras.append(sfxBar);
+
+  // Host text overlay
+  if (document.querySelector("[data-live-session]")) {
+    const overlayInput = el("input", "live-overlay-input");
+    overlayInput.placeholder = uk ? "Текст на екрані…" : "On-screen text…";
+    const overlayText = el("div", "live-overlay-text");
+    overlayInput.addEventListener("input", () => { overlayText.textContent = overlayInput.value; });
+    stage.append(overlayText);
+    if (!report) extras.append(overlayInput);  // host only; viewers just see the text
+  }
+
   if (report) {
     const name = report.querySelector("summary").textContent.trim();
     const dialog = sheet(name);
@@ -314,15 +386,16 @@
     control.setAttribute("aria-pressed", "false");
     const video = el("video", "live-video");
 
+    const tools = el("div", "live-tools");
     video.muted = video.autoplay = video.playsInline = true;
     video.hidden = true;
-    const tools = el("div", "live-tools");
     const options = el("details", "live-options");
     options.append(el("summary", "", tr("Камера", "Camera")));
     options.hidden = true;
-    if (publishing && window.OrysaFilters?.picker) {
-      const filters = window.OrysaFilters;
-      options.append(filters.picker(name => filters.apply(video, name)));
+    if (window.OrysaFilters) {
+      const bar = OrysaFilters.picker(name => OrysaFilters.apply(video, name));
+      bar.classList.add("live-filters");
+      options.append(bar);
     }
     const audio = el("audio", "");
     let mic, failures = 0, resuming = false;

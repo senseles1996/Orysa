@@ -8682,7 +8682,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     sync();
     calls.append(link);
   }
-  callLink("chat-call", uk ? "Дзвінок" : "Call", callPath);
+  callLink("chat-call", uk ? "Голос" : "Voice", callPath);
   callLink("chat-video", uk ? "Відео" : "Video", callPath + "?mode=video");
   const back = document.querySelector('.back-link a[href="/messages"]');
   const search = document.querySelector(".chat-search");
