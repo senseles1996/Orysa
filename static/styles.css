@@ -8105,3 +8105,16 @@ dialog.ory-cut[open]{display:flex;flex-direction:column;gap:9px}
 .ory-cut .oc-tools input:not([type=range]){width:100%;border:1px solid #474952;background:#21232b;color:white;border-radius:10px;padding:9px;font-size:16px}
 .ory-cut small{color:#afb5c2;text-align:center;font-size:12px}
 @media(max-width:370px){.ory-cut button{padding:7px;font-size:12px}.ory-cut header strong{font-size:9px}.oc-bar output{font-size:10px}}
+
+dialog[data-testid="video-editor"] > :is(h2,.btn.oc-pro,.btn.oc-open){grid-column:1/-1;width:100%;max-width:100%}
+dialog[data-testid="video-editor"] > button.oc-pro{background:linear-gradient(112deg,#81f3ce,#98dfff);color:#072331;border:0;border-radius:15px;min-height:50px;font-weight:700}
+dialog[data-testid="video-editor"] > button.oc-open{background:var(--surface-solid);color:inherit;border:1px solid currentColor;border-radius:15px}
+.ory-cut .oc-captions{display:flex;overflow-x:auto;gap:5px;scrollbar-width:thin}
+.ory-cut .oc-captions button{font-size:12px;min-height:32px;padding:5px 9px;max-width:85%;overflow:hidden;text-overflow:ellipsis;flex:none;border-radius:8px;background:#2a2544;color:#e2dbff}
+.ory-cut .oc-captions .oc-active{border-color:#b29aff;background:#483877}
+.ory-cut.oc-enhanced .oc-tools{align-content:flex-start}
+.ory-cut.oc-enhanced .oc-tools button[data-motion]{flex:auto}
+.ory-cut.oc-enhanced nav{scrollbar-width:thin}
+.ory-cut.oc-enhanced nav button{flex:none}
+.ory-cut.oc-enhanced .oc-tools small{width:100%;text-align:start;line-height:1.4}
+@media(max-width:370px){.ory-cut.oc-enhanced header strong{font-size:8px;letter-spacing:.03em}}
