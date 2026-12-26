@@ -871,8 +871,20 @@ def verify_page_routes(port):
                 page.goto(base + path, wait_until="domcontentloaded")
                 width = page.evaluate("""async () => {
                     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-                    return document.documentElement.scrollWidth - document.documentElement.clientWidth;
+                    const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+                    const groups = new Map();
+                    for (const el of document.querySelectorAll('header.topbar a[href], nav a[href], main a[href]')) {
+                        if (!visible(el) || el.origin !== location.origin || el.closest('article,.comment,.chat,.message,dialog')) continue;
+                        const key=el.pathname+el.search+el.hash;
+                        if(!groups.has(key))groups.set(key,[]);
+                        groups.get(key).push((el.parentElement.className||el.parentElement.tagName).toString().slice(0,24)+':'+(el.getAttribute('aria-label')||el.textContent.trim()).slice(0,20));
+                    }
+                    return [document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                        [...groups].filter(([,sites])=>sites.length>1).slice(0,12)];
                 }""")
+                width, duplicates = width
+                if duplicates:
+                    print("NavAudit", member, path, duplicates, flush=True)
                 if width > 2:
                     overflow.append((path, width))
             print("Browser audit", "member" if member else "guest", "errors", js_errors, "overflow", overflow, flush=True)
