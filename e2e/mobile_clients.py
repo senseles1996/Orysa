@@ -888,7 +888,8 @@ def verify_page_routes(port):
                 width, duplicates = width
                 for target, locations, same_nav in duplicates:
                     if same_nav or (path, target) in {
-                        ("/settings","/pricing"), ("/studio","/drafts"), ("/live","/watch"),
+                        ("/calls","/messages"), ("/saved","/"), ("/stories/route_owner","/"),
+                        ("/looks","/me?tab=wardrobe"), ("/settings","/pricing"), ("/studio","/drafts"), ("/live","/watch"),
                         ("/marketplace","/shop"), ("/watch","/watch?mode=channels"),
                         ("/watch?mode=following","/watch?mode=foryou"),
                         ("/video-editor","/studio"), ("/sounds","/studio"),

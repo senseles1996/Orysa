@@ -29,6 +29,34 @@
     logo.removeAttribute("href");
     logo.setAttribute("role","img");
   }
+  // Hide only generic shortcuts while their exact destination is in the dock.
+  // Preserve the keyboard/desktop fallback when the dock disappears.
+  const shortcut = path === "/calls" ? '.personal-history > a[href="/messages"]'
+    : path === "/saved" ? '.card.empty > a[href="/"]'
+    : path.startsWith("/stories/") ? ':scope > p:last-child > a[href="/"]' : null;
+  function syncShortcut() {
+    const link = main.querySelector(shortcut);
+    if (!link) return;
+    const visible = [...document.querySelectorAll("nav.bottom-nav a[href]")].some(item =>
+      item.href === link.href && item.getClientRects().length && getComputedStyle(item).visibility === "visible");
+    link.classList.toggle("dock-redundant", visible);
+  }
+  if (shortcut) {
+    syncShortcut();
+    document.addEventListener("DOMContentLoaded",syncShortcut);
+    window.addEventListener("pageshow",syncShortcut);
+    window.addEventListener("resize",syncShortcut);
+  }
+  if (path === "/looks" && back?.getClientRects().length) {
+    const inline = main.querySelector('.muted a[href="/me?tab=wardrobe"]');
+    if (inline && inline.href === back.href) {
+      const label = uk ? "Гардероб" : "Wardrobe";
+      back.classList.add("creator-return");
+      back.setAttribute("aria-label",label);
+      back.append(document.createTextNode(label));
+      inline.replaceWith(inline.textContent);
+    }
+  }
   // A mission reward can change both the balance and the inventory.
   // Reopen a known screen with fresh data, never a user-supplied redirect.
   if (path === "/missions") {
@@ -70,6 +98,9 @@
     if (!entry?.url) return;
     const previous = new URL(entry.url);
     if (previous.origin !== location.origin) return;
+    // A different tab on the same page is not the requested destination.
+    if (back.search && back.search !== previous.search) return;
+    if (back.hash && back.hash !== previous.hash) return;
     const parents={
       "/video-editor":["/studio","/series","/profile","/"],
       "/studio":["/video-editor","/","/profile"],
