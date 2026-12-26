@@ -18,8 +18,8 @@
   let previous=document.referrer, current=new URL(location.href), pending=null, swapping=false;
   let sequence=0, index=0, scope=new AbortController();
   const positions=new Map(), timers=new Set(), frames=new Set();
-  const stable=new Set(["radio-navigation","radio-player","radio-library","together-music"]);
-  const files=new Set(["app","phone-video","clear-nav","world-profile","world-closet","model-studio",
+  const stable=new Set(["filters","radio-navigation","radio-player","radio-library","together-music"]);
+  const files=new Set(["app","fluid-motion","phone-video","clear-nav","world-profile","world-closet","model-studio",
     "clear-feed","watch-friends","feed-video","feed-feedback","clear-search","clear-chat","clear-shop","connections","clear-settings","passkeys",
     "together-video","video-notes","duel-chat","chat-gallery","chat-table","chat-four","chat-together",
     "sports-core","chat-arena","chat-tower","chat-pool","chat-rally","chat-penalty","chat-live","chat-puzzle","chat-play","chat-practice",
@@ -42,7 +42,7 @@
       scripts.push(match[1]);
       node.remove();
     }
-    if(!scripts.includes("radio-navigation")||!scripts.includes("app")||scripts.at(-1)!=="radio-room")return null;
+    if(!scripts.includes("radio-navigation")||!scripts.includes("app")||scripts.at(-2)!=="radio-room"||scripts.at(-1)!=="fluid-motion")return null;
     return scripts.filter(name=>!stable.has(name));
   }
   // Preload only assets declared by the authenticated view, without evaluating
