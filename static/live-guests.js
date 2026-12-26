@@ -65,6 +65,13 @@
   const exit = button("guest-stop", "×", () => stop());
   controls.append(sound,exit);
   tile.append(video,waiting,title,controls);
+
+  // Filter picker for live video
+  if (window.OrysaFilters && mode === "video") {
+    const bar = OrysaFilters.picker(name => OrysaFilters.apply(video, name));
+    bar.style.marginTop = ".4rem";
+    tile.append(bar);
+  }
   let info, timer, controller, session, busy = false, previous, capture;
   const unavailable = t("Гість зараз недоступний", "Guest unavailable");
   function audioLabel() {
