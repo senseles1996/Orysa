@@ -871,8 +871,30 @@ def verify_page_routes(port):
                 page.goto(base + path, wait_until="domcontentloaded")
                 width = page.evaluate("""async () => {
                     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-                    return document.documentElement.scrollWidth - document.documentElement.clientWidth;
+                    const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+                    const groups = new Map();
+                    for (const el of document.querySelectorAll('header.topbar a[href], nav a[href], main a[href]')) {
+                        if (!visible(el) || el.origin !== location.origin || el.closest('article,.comment,.chat,.message,dialog')) continue;
+                        const key=el.pathname+el.search+el.hash;
+                        if(!groups.has(key))groups.set(key,[]);
+                        groups.get(key).push(el);
+                    }
+                    return [document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                        [...groups].filter(([,sites])=>sites.length>1).map(([key,sites])=>[
+                            key,sites.map(el=>el.parentElement.className||el.parentElement.tagName),
+                            sites.some(el=>sites.some(other=>other!==el && el.closest('nav') && el.closest('nav')===other.closest('nav')))
+                        ])];
                 }""")
+                width, duplicates = width
+                for target, locations, same_nav in duplicates:
+                    if same_nav or (path, target) in {
+                        ("/settings","/pricing"), ("/studio","/drafts"), ("/live","/watch"),
+                        ("/marketplace","/shop"), ("/watch","/watch?mode=channels"),
+                        ("/watch?mode=following","/watch?mode=foryou"),
+                        ("/video-editor","/studio"), ("/sounds","/studio"),
+                        ("/profile/route_owner","/profile/route_owner#wardrobe"),
+                    }:
+                        errors.append((member, path, target, locations))
                 if width > 2:
                     overflow.append((path, width))
             print("Browser audit", "member" if member else "guest", "errors", js_errors, "overflow", overflow, flush=True)

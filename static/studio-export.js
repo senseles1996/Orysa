@@ -72,7 +72,8 @@
     create.className = "btn btn-primary";
     create.href = "/#compose";
     create.textContent = uk ? "Створити допис" : "Create post";
-    const drafts = document.createElement("a");
+    const drafts = main.querySelector('.feed-tabs a[href="/drafts"]') || document.createElement("a");
+    drafts.classList.remove("chip");
     drafts.href = "/drafts";
     drafts.textContent = uk ? "Чернетки" : "Drafts";
     actions.append(create, drafts);

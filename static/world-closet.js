@@ -37,7 +37,11 @@
   open.querySelector('svg').innerHTML = `
     <path d="M8 4l-5 3-2 5 4 2 2-3v9h10v-9l2 3 4-2-2-5-5-3c0 5-8 5-8 0Z" fill="currentColor" fill-opacity=".14"/>
     <path d="M12 9v11M9 4l3 5 3-5M14 12h1.5" />`;
-  root.querySelector('.loft-actions').append(open);
+  const choose = root.querySelector('.loft-choose[href="#wardrobe"]');
+  if (choose) {
+    choose.classList.add('loft-wardrobe');
+    choose.textContent = t('Модель і гардероб','Model & wardrobe');
+  } else root.querySelector('.loft-actions').append(open);
   const room = open.cloneNode(true);
   room.className = 'loft-room-closet';
   root.querySelector('.loft-hero').append(room);
