@@ -1,6 +1,7 @@
 """Two isolated mobile user agents, one local server. Never sign in to production."""
 from pathlib import Path
 from shutil import which
+import json
 import tempfile
 import threading
 
@@ -919,7 +920,6 @@ def verify_page_routes(port):
                         expect(dialog).to_have_count(0)
                     page.go_back()
                     expect(page).to_have_url(base + "/studio")
-                import json
                 code, _, result = owner.post_json("/posts", {"body": "Thread navigation check"})
                 assert code == 201
                 thread = "/posts/" + str(json.loads(result)["id"]) + "/comments"
@@ -1027,6 +1027,12 @@ def verify_composer_recording(port):
         url = base + player.get_attribute("src")
         part = page.request.get(url, headers={"Range":"bytes=0-15"})
         assert part.status == 206 and part.body() == bytes(sample[:16])
+        guest = pw.request.new_context()
+        try:
+            assert guest.get(url).status == 404
+        finally:
+            guest.dispose()
+        assert page.request.get(url, headers={"Range":"bytes=999999999-"}).status == 416
         assert not posts
         browser.close()
 
