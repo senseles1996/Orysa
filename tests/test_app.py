@@ -852,7 +852,12 @@ class SocialNetworkTest(unittest.TestCase):
         status, _, body = Client(self.port).request(
             "GET", "/tags/" + urllib.parse.quote("стиль"))
         self.assertIn("Мій образ сьогодні", body)
-        # Тренди рахують використання
+        # Тренди рахують використання. Агрегати — офлайн: свіжість
+        # лише за часом, тож оновлюємо їх явно (як scripts/refresh_trends.py
+        # і test_trend_aggregates_offline), а не GET-перерахунком.
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            social_app.SocialHandler.refresh_trend_aggregates(conn)
         status, _, body = Client(self.port).request("GET", "/trending")
         self.assertEqual(status, 200)
         self.assertIn("#orysa", body)
@@ -3141,6 +3146,10 @@ class SocialNetworkTest(unittest.TestCase):
         b, _ = self.register("trend_b", "Б")
         a.post_json("/posts", {"body": "#справжня тема"})
         b.post_json("/posts", {"body": "#справжня ще"})
+        # Агрегати трендів оновлює офлайн-скрипт, не GET: явний refresh.
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            social_app.SocialHandler.refresh_trend_aggregates(conn)
         _, _, body = a.request("GET", "/trending")
         self.assertIn("Як рахуються тренди", body)
         self.assertLess(body.index("#справжня"), body.index("#накрутка")
