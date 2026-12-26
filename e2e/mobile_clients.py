@@ -1033,6 +1033,17 @@ def verify_composer_recording(port):
         finally:
             guest.dispose()
         assert page.request.get(url, headers={"Range":"bytes=999999999-"}).status == 416
+        page.goto(base + "/")
+        watch = page.locator(f'article.post .comment-watch[href="{thread}#video-{url.split("/")[-2]}"]')
+        watch.tap()
+        panel = page.locator("dialog.fluid-thread[open]")
+        shown = panel.locator("video.filter-mono")
+        expect(shown).to_be_focused()
+        expect(panel.locator("details.reply-box[open]")).to_have_count(0)
+        shown.evaluate("v=>{window.testReply=v;return v.play()}")
+        panel.locator(".thread-exit").tap()
+        expect(panel).to_have_count(0)
+        page.wait_for_function("() => window.testReply.paused")
         assert not posts
         browser.close()
 
