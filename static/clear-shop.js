@@ -25,6 +25,7 @@
   }
   head.querySelector(".runway-link")?.remove();
   head.after(nav);
+  if (market) main.querySelector(".catalog-fallback")?.remove();
   const query = make("input","shop-query");
   query.type = "search";
   query.placeholder = label("Знайти річ", "Find an item");

@@ -13,6 +13,22 @@
   // A secondary screen always has a safe fixed destination. Use browser Back
   // only for the matching entry so a filtered list keeps its scroll position.
   const back = document.querySelector("a.section-back");
+  // Keep the label of the destination on the single return control.
+  const library=main.querySelector(".studio-library");
+  if (library && back?.pathname==="/studio" && back.getClientRects().length) {
+    back.classList.add("creator-return");
+    const caption=uk?"Студія автора":"Creator studio";
+    back.setAttribute("aria-label",caption);
+    back.append(document.createTextNode(caption));
+    library.remove();
+  }
+  // Keep the wordmark, without a second link to the same home screen.
+  const logo=document.querySelector('header.topbar .logo[href="/"]');
+  const home=document.querySelector('body > .bottom-nav a[href="/"]');
+  if (logo && (back?.pathname==="/" || home?.getClientRects().length)) {
+    logo.removeAttribute("href");
+    logo.setAttribute("role","img");
+  }
   // A mission reward can change both the balance and the inventory.
   // Reopen a known screen with fresh data, never a user-supplied redirect.
   if (path === "/missions") {
@@ -53,7 +69,20 @@
     const entry = nav.entries()[nav.currentEntry.index - 1];
     if (!entry?.url) return;
     const previous = new URL(entry.url);
-    if (previous.origin !== location.origin || previous.pathname !== back.pathname) return;
+    if (previous.origin !== location.origin) return;
+    const parents={
+      "/video-editor":["/studio","/series","/profile","/"],
+      "/studio":["/video-editor","/","/profile"],
+      "/drafts":["/video-editor","/studio","/profile"],
+      "/live":["/watch","/"],
+      "/marketplace":["/shop","/search"],
+      "/shop":["/marketplace","/search"],
+      "/settings":["/notifications","/profile"],
+      "/notifications":["/settings","/"]
+    };
+    const prior=/^\/profile\/[a-zA-Z0-9_]+$/.test(previous.pathname)?"/profile":previous.pathname;
+    if (previous.pathname!==back.pathname && (!parents[path]?.includes(prior)||back.classList.contains("creator-return"))) return;
+    if (previous.pathname===path) return;
     event.preventDefault();
     nav.back().finished.catch(() => location.assign(back.href));
   });
@@ -121,9 +150,9 @@
         <span class="collection-count" aria-live="polite" aria-atomic="true"></span>
         <a class="open-look">${t("На подіум","View look")}${arrow}</a>
       </div>
-      <a class="collection-model" tabindex="-1" aria-hidden="true" draggable="false">
+      <div class="collection-model" aria-hidden="true" draggable="false">
         <img alt="" draggable="false"><img alt="" draggable="false"><img alt="" draggable="false">
-      </a>
+      </div>
       <div class="collection-controls">
         <button type="button" aria-label="${t('Попередній образ','Previous look')}">${arrow}</button>
         <button type="button" aria-label="${t('Наступний образ','Next look')}">${arrow}</button>
@@ -141,7 +170,7 @@
     const {name,look} = entries[current];
     section.querySelector("h2").textContent = name;
     copy.textContent = "0" + (current+1) + " / 0" + entries.length + "   " + t("3D-подіум","3D Runway");
-    open.href = model.href = "/shop/runway?look=" + look;
+    open.href = "/shop/runway?look=" + look;
     open.setAttribute("aria-label", t("Оглянути образ ","View look ") + name);
     for (const [i,img] of [...model.children].entries()) {
       const index = (current + (i === 2 ? 0 : i ? 1 : -1) + entries.length) % entries.length;
@@ -222,7 +251,10 @@
     suppress = true;
     select(current + ((dx < 0) !== rtl ? 1 : -1));
   });
-  model.addEventListener("click", e => { if (suppress) e.preventDefault(); suppress = false; });
+  model.addEventListener("click", e => {
+    if (!suppress && !e.defaultPrevented) open.click();
+    suppress = false;
+  });
   search.after(section);
 })();
 

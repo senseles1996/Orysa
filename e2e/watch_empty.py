@@ -57,8 +57,8 @@ def check(port):
         page.context.add_cookies([{"name": k, "value": v, "url": base}
                                   for k, v in {**user.cookies, "lang": "uk"}.items()])
         page.goto(base + "/watch?mode=following")
-        expect(actions).to_have_text(["Знайти людей", "Для вас"])
-        actions.last.click()
+        expect(actions).to_have_text(["Знайти людей"])
+        page.locator('.watch-tabs a[href="/watch?mode=foryou"]').click()
         page.wait_for_url(base + "/watch?mode=foryou")
         expect(page.locator("[data-studio-film] video").first).to_be_visible()
         page.locator('.watch-tabs [href$="mode=latest"]').click()

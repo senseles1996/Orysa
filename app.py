@@ -7568,6 +7568,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             if destination:
                 parent_link = (f'<a class="section-back" href="{destination}" aria-label="{t("back")}">'
                                '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
+        if current_path == "/video-editor" and getattr(self, "query", {}).get("reply"):
+            # The verified comment link in the reply card is the sole return path.
+            parent_link = ""
         if current_path == "/notifications" and user is not None:
             nav = (f'<a href="/settings#notifications" aria-label="{t("settings")}">'
                    f'{icon("gear")}</a>')
@@ -10685,7 +10688,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                   {self._watch_controls(uk)}
                   <div class="slide-info">
                     {credit}
-                    <a class="film-more" href="/watch?mode=channels{suffix}">{"Більше відео" if uk else "More videos"} {icon("play")}</a>
                     <p class="slide-body">{title}</p>
                   </div>
                   <div class="slide-rail">
@@ -15326,8 +15328,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </label>
             <button type="submit" class="btn btn-secondary">{self._p('Зберегти')}</button>
           </form>
-          <p class="muted"><a href="/pricing">{self._p('Як Orysa заробляє')}</a> —
-             Orysa+, сезонний пропуск, 70% авторам.</p>
+          <p class="muted">Orysa+, сезонний пропуск, 70% авторам.</p>
         </section>
         <section class="card" id="install-app">
           <h2>{icon('install')} {"Встановити Orysa" if self._language(viewer) == "uk" else "Install Orysa"}</h2>
@@ -25781,7 +25782,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             '<section class="card empty empty-state">'
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
             f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p>'
-            f'<a class="btn btn-secondary" href="/watch">{"Дивитися відео" if uk else "Watch videos"}</a></section>')
+            '</section>')
         # Hash only the already filtered public-facing cards. No member controls,
         # private room details or session tokens are part of a directory refresh.
         revision = hashlib.blake2b(items.encode("utf-8"), digest_size=12).hexdigest()
@@ -31200,7 +31201,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
             '<p>Перші лімітовані речі ще в дорозі.</p>'
             '<p class="muted">Загляньте до магазину — там уже є образи.</p>'
-            '<p><a class="btn btn-primary" href="/shop">До магазину</a></p>'
+            '<p class="catalog-fallback"><a class="btn btn-primary" href="/shop">До магазину</a></p>'
             '</section>')
         offers_section = ""
         if my_offers:
@@ -32205,7 +32206,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         body = f'<ul>{items}</ul>' if items else f'<p>{"Поки немає публічних шаблонів." if uk else "No public templates yet."}</p>'
         hint = "Виберіть шаблон біля допису в студії." if uk else "Choose a template beside a post in the studio."
         self._send_html(self._page(title, f'<h1>{title}</h1>{body}<p>{hint}</p>'
-            f'<a class="btn btn-primary" href="/studio">{"До студії" if uk else "Open studio"}</a>', viewer))
+            f'<a class="btn btn-primary studio-library" href="/studio">{"До студії" if uk else "Open studio"}</a>', viewer))
 
     def page_series(self) -> None:
         page = self._page_number()

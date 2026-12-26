@@ -139,10 +139,11 @@ def check(port):
         # Guests enter from the studio reel. Ordinary Watch does not fetch any channel content.
         page.goto(base + "/watch")
         expect(page.locator(".watch-tabs a")).to_have_count(5)
-        check_layout(page, ".watch-tabs a, .slide:first-child .film-more:visible")
+        check_layout(page, ".watch-tabs a")
         assert not videos.called and not embeds and not thumbs
         page.set_viewport_size({"width": 320, "height": 568})
-        page.locator(".film-more").first.tap()
+        expect(page.locator(".film-more")).to_have_count(0)
+        page.locator('.watch-tabs a[href*="mode=channels"]').tap()
         page.wait_for_url(base + "/watch?mode=channels")
         expect(cards).to_have_count(len(clips))
         expect(frame).to_have_count(0)
@@ -159,7 +160,7 @@ def check(port):
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in member.cookies.items()])
         page.goto(base + "/watch")
         expect(page.locator(".watch-tabs a")).to_have_count(6)
-        check_layout(page, ".watch-tabs a, .slide:first-child .film-more:visible")
+        check_layout(page, ".watch-tabs a")
         page.locator('.watch-tabs a[href="/watch?mode=channels"]').tap()
         expect(cards).to_have_count(len(clips))
         check_layout(page, ".watch-tabs a, .channel-card:first-child")

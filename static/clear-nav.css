@@ -487,3 +487,8 @@ main .live-grid .empty-state .empty-ring {display:none}
 
 #about-orysa .about-links {display:flex;flex-wrap:wrap;gap:8px;margin:0}
 #about-orysa .about-links a {display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;background:color-mix(in srgb,var(--muted) 12%,transparent);font-weight:650}
+
+header.topbar a.creator-return {display:inline-flex;align-items:center;gap:2px;padding-inline:6px;font-weight:600;font-size:.92rem;text-decoration:none;white-space:nowrap}
+header.topbar:has(.creator-return) .logo{display:none}
+header.topbar .logo:not([href]){cursor:default}
+.collection-frame .collection-model{cursor:pointer}

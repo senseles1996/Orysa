@@ -2389,7 +2389,7 @@ function initFeedHome() {
     guest.after(rail);
   } else {
     const panels = [];
-    add("/studio", "Відеостудія", "Video studio", "M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5m-8 3 4 2-4 2z");
+    add("/studio", "Студія автора", "Creator studio", "M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5m-8 3 4 2-4 2z");
     panels.push(rail);
     tabs.classList.add("home-filters");
     const composer = document.querySelector("main > details.composer");
@@ -3260,8 +3260,7 @@ function setupEmptyWatch(feed) {
       label("На початок стрічки", "Back to the start"));
   } else if (!following || subscriptions) {
     action("/people", label("Знайти людей", "Find people"));
-    if (subscriptions) action("/watch?mode=foryou", label("Для вас", "For you"));
-    else action("/login", label("Увійти", "Log in"));
+    if (!subscriptions) action("/login", label("Увійти", "Log in"));
   } else {
     action("/#compose", label("Створити допис", "Create a post"));
     action("/people", label("Знайти людей", "Find people"));
