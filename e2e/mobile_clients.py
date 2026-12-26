@@ -822,6 +822,80 @@ def mobile_aura(server):
                 browser.close()
 
 
+def verify_page_routes(port):
+    """Probe all fixed HTML routes with disposable guest and member sessions."""
+    import ast
+    import inspect
+    from textwrap import dedent
+    from urllib.parse import urlsplit
+
+    tree = ast.parse(dedent(inspect.getsource(social_app.SocialHandler._route)))
+    routes = next(node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                  and any(isinstance(t, ast.Name) and t.id == "routes_get" for t in node.targets))
+    paths = [key.value for key, handler in zip(routes.keys, routes.values)
+             if isinstance(handler, ast.Attribute) and handler.attr.startswith("page_")
+             and handler.attr != "page_rss"]
+    paths.extend(["/calls", "/messages/saved/all", "/profile/route_owner", "/stories/route_owner",
+                  "/?feed=news", "/watch?mode=following", "/me?tab=world"])
+    owner = register(port, "route_owner")
+    base = f"http://127.0.0.1:{port}"
+    errors = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
+        for member in (False, True):
+            page = browser.new_page(viewport={"width": 360, "height": 780}, has_touch=True,
+                                    is_mobile=True, reduced_motion="reduce", service_workers="block")
+            if member:
+                page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
+            statuses = {}
+            for path in paths:
+                response = page.request.get(base + path, max_redirects=0)
+                statuses.setdefault(response.status, []).append(path)
+                expected_denial = (response.status == 400 and path in {"/reset-password", "/verify-email"}
+                                   or response.status == 403 and path in {"/moderation", "/brand",
+                                       "/owner/metrics", "/owner/finance", "/owner/experiments",
+                                       "/stories/route_owner"})
+                if response.status not in (200, 303) and not expected_denial:
+                    errors.append((member, path, response.status))
+                if 300 <= response.status < 400:
+                    target = urlsplit(response.headers.get("location", ""))
+                    if not target.path or target.netloc or target.scheme or target.path == path and not target.query:
+                        errors.append((member, path, "unexpected redirect"))
+                response.dispose()
+            print("Route audit", "member" if member else "guest", statuses, flush=True)
+            js_errors = []
+            overflow = []
+            page.on("pageerror", lambda exc: js_errors.append((urlsplit(page.url).path, str(exc)[:160])))
+            for path in statuses.get(200, []):
+                page.goto(base + path, wait_until="domcontentloaded")
+                width = page.evaluate("""async () => {
+                    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                    return document.documentElement.scrollWidth - document.documentElement.clientWidth;
+                }""")
+                if width > 2:
+                    overflow.append((path, width))
+            print("Browser audit", "member" if member else "guest", "errors", js_errors, "overflow", overflow, flush=True)
+            errors.extend(js_errors)
+            if member:
+                failures = []
+                page.on("pageerror", lambda exc: failures.append(str(exc)))
+                page.goto(base + "/studio")
+                for path in ["/series", "/sounds", "/highlights", "/video-editor"]:
+                    page.locator(f'main nav a[href="{path}"]').first.tap()
+                    expect(page).to_have_url(base + path)
+                    expect(page.locator("main h1").first).to_be_visible()
+                    if path == "/video-editor":
+                        expect(page.locator("main .composer-form input[name=image]")).to_have_count(1)
+                        expect(page.locator("main [data-record-video]")).to_be_visible()
+                        expect(page.locator("iframe[src*=opencut]")).to_have_count(0)
+                    page.go_back()
+                    expect(page).to_have_url(base + "/studio")
+                assert not failures, failures
+            page.context.close()
+        browser.close()
+    assert not errors, errors
+
+
 def verify_composer_recording(port):
     """Closing the composer must finish a real clip without submitting the draft."""
     base = f"http://127.0.0.1:{port}"
@@ -877,6 +951,7 @@ if __name__ == "__main__":
                 print("Round video gallery: play, restore, jump and deletion verified")
             else:
                 print("Round video media checks skipped: FFmpeg and ffprobe required")
+            verify_page_routes(server.server_port)
             verify_composer_recording(server.server_port)
             verify_capture(server.server_port)
             mobile_aura(server)
