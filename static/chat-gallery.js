@@ -124,6 +124,7 @@
   }
   function render(item) {
     if (!Number.isSafeInteger(item.id) || item.id <= 0 || removed.has(item.id)) return;
+    if (groups.querySelector('.gallery-item[data-id="' + item.id + '"]')) return;
     if (!Object.hasOwn(tabs,item.kind) || item.kind === "hidden" ||
         (item.kind !== kind && kind !== "hidden")) return;
     const date = new Date(item.created_at);
@@ -229,7 +230,7 @@
       if (current !== request) return;
       for (const item of data.items) render(item);
       pages++;
-      next = Number.isSafeInteger(data.next) && data.next > 0 ? data.next : null;
+      next = Number.isSafeInteger(data.next) && data.next > 0 && (!next || data.next < next) ? data.next : null;
       more.hidden = !next;
       more.textContent = t("Показати ще","Show more");
       status.replaceChildren();
@@ -371,6 +372,7 @@
     const disc = node("div","circle-disc");
     const video = node("video","");
     video.playsInline = true;
+    video.loop = false;
     video.disablePictureInPicture = true;
     video.disableRemotePlayback = true;
     const playLabel = t("Відтворити","Play"), pauseLabel = t("Призупинити","Pause");
@@ -451,6 +453,7 @@
       if (document.hidden || !viewer.open || confirmation) return;
       const selected = current;
       if (video.error) video.load();
+      else if (video.ended) video.currentTime = 0;
       video.play().catch(err => {
         if (selected !== current || !viewer.open || err.name === "AbortError") return;
         if (!video.error) message.textContent = t("Торкнися, щоб відтворити","Tap to play");

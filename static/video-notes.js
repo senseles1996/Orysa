@@ -98,7 +98,7 @@
     const rect=video.getBoundingClientRect();
     const top=Math.max(0,header?.getBoundingClientRect().bottom||0);
     const bottom=Math.min(innerHeight,composer?.getBoundingClientRect().top||innerHeight);
-    const outside=rect.bottom<top+12||rect.top>bottom-12;
+    const outside=rect.bottom<=top||rect.top>=bottom;
     if(active!==video)return;
     const meter=meters.get(video);
     let rms=0;
@@ -155,6 +155,8 @@
     const wrap = video.parentElement;
     wrap.classList.add("note-disc");
     video.controls = false;
+    video.loop = false;
+    video.autoplay = false;
     video.tabIndex = -1;
     video.disablePictureInPicture = true;
     video.disableRemotePlayback = true;
@@ -205,9 +207,9 @@
     const total = () => Number.isFinite(video.duration) ? video.duration : estimate;
     function sync() {
       const length = total();
-      const pos = pending || (video.ended ? 0 : video.currentTime);
+      const pos = pending || video.currentTime;
       const fraction = length > 0 ? Math.min(1, pos / length) : 0;
-      const label = failed ? t("Повторити","Retry") : !video.paused ? pauseLabel :
+      const label = failed ? t("Повторити","Retry") : video.ended ? t("Переглянути ще раз","Replay") : !video.paused ? pauseLabel :
         pos ? t("Продовжити","Resume") : playLabel;
       const caption = length ? clock(Math.floor(pos)) + " / " + clock(Math.max(1,Math.round(length))) : "–:––";
       action.setAttribute("aria-label", label + " · " + title);
@@ -254,13 +256,21 @@
     video.addEventListener("play", () => {
       if(video.paused||playbackDenied)return;
       wrap.classList.add("note-active");
-      if(active)releaseFloat(active);
+      if(active && active!==video) {
+        active.parentElement?.classList.remove("note-active");
+        releaseFloat(active);
+      }
+      if(active===video)return;
       active=video;
       raf=requestAnimationFrame(draw);
     });
     video.addEventListener("playing",()=>monitor(video));
     for(const event of ["pause","ended","error","emptied"])video.addEventListener(event,()=>releaseFloat(video));
-    video.addEventListener("ended", () => wrap.classList.remove("note-active"));
+    video.addEventListener("ended", () => {
+      pending = 0;
+      action.removeAttribute("aria-busy");
+      wrap.classList.remove("note-active");
+    });
     for (const event of ["timeupdate","durationchange","play","seeked","ended"]) video.addEventListener(event,sync);
     for (const event of ["playing","pause"]) video.addEventListener(event,() => {
       action.removeAttribute("aria-busy");
@@ -269,6 +279,7 @@
     action.onclick = () => {
       if (playbackDenied || document.hidden || !video.isConnected) return;
       if (!video.paused && !failed) return video.pause();
+      if (video.ended && !failed) video.currentTime = 0;
       pauseAll(video);
       if (failed || video.error) {
         failed = false;

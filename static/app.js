@@ -411,6 +411,40 @@ async function guarded(button, fn) {
       node.appendChild(wrap);
       const thread = form.closest(".thread-card");
       const origin = parent && form.closest(".comment");
+      if (Number.isSafeInteger(data.id) && data.id > 0) {
+        if (thread) {
+          node.id = "comment-" + data.id;
+          const details = document.createElement("details");
+          details.className = "reply-box";
+          const summary = document.createElement("summary");
+          summary.textContent = document.documentElement.lang === "uk" ? "Відповісти" : "Reply";
+          const nested = thread.querySelector("form.thread-entry").cloneNode(true);
+          nested.classList.remove("thread-entry");
+          delete nested.dataset.busy;
+          delete nested.dataset.submitting;
+          const target = document.createElement("input");
+          target.type = "hidden";
+          target.name = "parent_id";
+          target.value = data.id;
+          nested.append(target);
+          const field = nested.elements.body;
+          field.value = "";
+          field.placeholder = summary.textContent;
+          field.setAttribute("aria-label", summary.textContent + " · @" + data.username);
+          const submit = nested.querySelector("button");
+          submit.disabled = false;
+          submit.removeAttribute("aria-disabled");
+          submit.removeAttribute("aria-busy");
+          details.append(summary, nested);
+          wrap.append(details);
+        } else {
+          const link = document.createElement("a");
+          link.className = "muted";
+          link.href = form.action + "#comment-" + data.id;
+          link.textContent = document.documentElement.lang === "uk" ? "↩ Відповісти" : "↩ Reply";
+          wrap.append(link);
+        }
+      }
       if (origin && thread) {
         let tail = origin;
         while (tail.nextElementSibling?.dataset.depth === "1") tail = tail.nextElementSibling;
@@ -424,7 +458,7 @@ async function guarded(button, fn) {
     .finally(() => {
       delete form.dataset.busy;
       if (button) button.removeAttribute("aria-disabled");
-      if (input.isConnected && (!form.closest(".thread-card") || form.contains(document.activeElement))) input.focus();
+      if (input.isConnected && (form.contains(document.activeElement) || document.activeElement === document.body && !document.querySelector("dialog[open]"))) input.focus({preventScroll:true});
     });
 });
 
@@ -796,16 +830,20 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     });
     picker.after(camera);
   }
-  if (window.Worker && window.DataTransfer && window.HTMLDialogElement && window.VideoEncoder) {
+  if (window.DataTransfer && window.HTMLDialogElement) {
     const edit = document.createElement("button");
     const uk = document.documentElement.lang === "uk";
     edit.type = "button";
     edit.className = "btn btn-secondary";
     edit.dataset.testid = "video-edit";
     edit.textContent = uk ? "Монтаж відео" : "Edit video";
-    picker.after(edit);
+    if (location.pathname === "/video-editor") {
+      edit.className = "btn btn-primary cut-open";
+      form.prepend(edit);
+    } else picker.after(edit);
     edit.addEventListener("click", async () => {
       edit.disabled = true;
+      form.querySelector("video.composer-preview")?.pause();
       try {
         const {editVideo} = await import(versioned("/static/local-video.js"));
         editVideo(input, uk, versioned("/static/local-video-worker.js"));
@@ -846,8 +884,10 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
   }
-  function update() {
+  function update(event) {
     release();
+    const grade = form.querySelector('input[name="video_filter"]');
+    if (grade && !event?.detail?.edited && event?.type === "change") grade.remove();
     input.setCustomValidity("");
     const file = input.files?.[0];
     box.hidden = !file;
@@ -869,6 +909,8 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
       preview.controls = true;
       preview.playsInline = true;
       preview.preload = "metadata";
+      const applied = form.querySelector('input[name="video_filter"]')?.value;
+      if (applied && /^[a-z]+$/.test(applied)) preview.classList.add("filter-" + applied);
       preview.setAttribute("aria-label", T.videoPreview);
     } else {
       preview.alt = T.photoPreview;
@@ -887,7 +929,10 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     input.focus({preventScroll: true});
   });
   input.addEventListener("change", update);
-  form.addEventListener("reset", () => queueMicrotask(update));
+  form.addEventListener("reset", () => queueMicrotask(() => {
+    form.querySelector('input[name="video_filter"]')?.remove();
+    update();
+  }));
   form.closest("details.composer")?.addEventListener("toggle", event => {
     if (!event.target.open) preview?.pause?.();
   });
@@ -9940,6 +9985,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     link.addEventListener("click", event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
       event.preventDefault();
+      original = messageRow(Number(link.hash.slice(5)));
+      if (!original) return;
       original.tabIndex = -1;
       original.focus({preventScroll: true});
       original.scrollIntoView({block: "center", behavior: reduced?.matches ? "instant" : "smooth"});

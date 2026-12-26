@@ -7929,7 +7929,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 report_form = self._report_form(
                     viewer, "comment", r["id"], "Поскаржитися на коментар")
             return (
-                f'<div class="comment" data-depth="{depth}">{self._mini_avatar(r, "avatar-mini-sm")}'
+                f'<div class="comment" id="comment-{r["id"]}" data-depth="{depth}">{self._mini_avatar(r, "avatar-mini-sm")}'
                 f'<div class="comment-body">'
                 f'<a class="author-name" href="/profile/{quote(r["username"])}">'
                 f'{esc(r["display_name"])}</a> '
@@ -7937,7 +7937,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'{esc(format_datetime(r["created_at"]))}</span>'
                 f'<p dir="auto">{linkify_hashtags(r["body"])}</p>'
                 f'{reply_form}{report_form}</div></div>')
-        roots = [r for r in rows if not r["parent_id"]]
+        visible_ids = {r["id"] for r in rows}
+        roots = [r for r in rows if r["parent_id"] not in visible_ids]
         replies: dict[int, list] = {}
         for r in rows:
             if r["parent_id"]:
@@ -8077,8 +8078,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <a class="author-name" href="/profile/{quote(comment["username"])}">{esc(comment["display_name"])}</a>{self._ai_badge(comment)}
                 <span class="muted">@{esc(comment["username"])} · {esc(relative_time(comment["created_at"], lang))}</span>
                 <p>{linkify_hashtags(comment["body"])}</p>
-                {f'<a class="muted" href="/posts/{post["id"]}/comments">{self._p("↩ Відповісти")}</a>' if viewer is not None else ""}
-                {f'<a class="muted" href="/?reply_video={comment["id"]}">{icon("play")} {self._p("Відео-відповідь")}</a>' if viewer is not None else ""}
+                {f'<a class="muted" href="/posts/{post["id"]}/comments#comment-{comment["id"]}">{self._p("↩ Відповісти")}</a>' if viewer is not None else ""}
               </div>{delete_comment}
             </div>""")
 
@@ -32147,8 +32147,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         lang = self._language(viewer)
         uk = lang == "uk"
         title = "Відеостудія" if uk else "Video studio"
-        hint = ("Запишіть або виберіть відео. Щоб зберегти його без публікації, виберіть «Чернетка» в додаткових параметрах."
-                if uk else "Record or select a video. To save without publishing, choose Draft under more options.")
+        hint = ("Натисніть «Монтаж відео», щоб вибрати файл і фільтр. Для збереження без публікації виберіть «Чернетка» в додаткових параметрах."
+                if uk else "Choose Edit video to select a file and a filter. To save without publishing, choose Draft under more options.")
         content = (f'<h1>{title}</h1><p class="muted">{hint}</p>'
                    + self._post_composer(viewer, lang, editing=True)
                    + f'<p><a href="/drafts">{"Мої чернетки" if uk else "My drafts"}</a></p>')
