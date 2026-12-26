@@ -1522,6 +1522,13 @@ function paintPosterImage(canvas, img) {
 const assetV = (() => {
   const tag = document.querySelector('script[src*="/static/app.js?v="]');
   return tag ? tag.src.split("?v=")[1] : "";
+document.querySelectorAll("[data-open-video-editor]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const frame = document.querySelector("#editor");
+    if (frame) frame.src = "https://opencut.app";
+  });
+});
+
 })();
 const versioned = (path) => assetV ? `${path}?v=${assetV}` : path;
 // Спільний запит для постерів і профілю, щоб обидва показували те саме обличчя.

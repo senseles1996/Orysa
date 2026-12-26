@@ -614,4 +614,12 @@ PHRASES_EN: dict[str, str] = {
     'Файл не схожий на фото PNG/JPEG/GIF/WebP.': 'The file does not look like a PNG/JPEG/GIF/WebP photo.',
     'Підтримуються фото PNG/JPEG/GIF/WebP і документи: ': 'Supported: photos PNG/JPEG/GIF/WebP and documents: ',
     'Приватне спілкування дорослого з дитиною 13–15 років': 'Private messaging between an adult and a child aged 13-15',
+    'Ще для тебе': 'More for you',
+    'Це все на зараз': 'That is all for now',
+    'До людей': 'To people',
+    'Ні': 'No',
+    'Повернути': 'Undo',
+    'Так': 'Yes',
+    'Далі': 'Next',
+    'Відео-відповідь': 'Video reply',
 }
