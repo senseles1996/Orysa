@@ -41,13 +41,11 @@ export function editVideo(input, uk, workerUrl) {
   let filterId = "none";
   const filters = make("div");
   filters.className = "video-filters";
-  filters.style.cssText = "display:flex;gap:8px;overflow-x:auto;padding:8px 0;scrollbar-width:none";
   filters.setAttribute("role", "group");
   filters.setAttribute("aria-label", t("Фільтр", "Filter"));
   const filterButtons = FILTERS.map(([id, ukLabel, enLabel, css]) => {
     const chip = button(t(ukLabel, enLabel));
     chip.className = "video-filter";
-    chip.style.cssText = "flex:0 0 auto;padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600";
     chip.setAttribute("aria-pressed", id === "none" ? "true" : "false");
     chip.onclick = () => {
       filterId = id;
