@@ -35,7 +35,7 @@ def check(port):
             })"""), width
         page.set_viewport_size({"width": 320, "height": 600})
         trigger.click()
-        expect(sheet.locator("[data-create]")).to_have_count(6)
+        expect(sheet.locator("[data-create]")).to_have_count(5)
         page.keyboard.press("Escape")
         expect(trigger).to_be_focused()
 
@@ -49,13 +49,15 @@ def check(port):
         expect(page.locator("dialog.story-review")).to_be_visible()
         page.keyboard.press("Escape")
         choose("video")
+        expect(page).to_have_url(base + "/video-editor")
         with page.expect_file_chooser() as picker:
-            page.locator(".fluid-video").click()
+            page.locator(".studio-compose .file-btn").click()
         accepts = "video/mp4,video/webm"
         if picker.value.element.get_attribute("data-local-mov"):
             accepts += ",video/quicktime,.mov"
         assert picker.value.element.get_attribute("accept") == accepts
         picker.value.set_files([])
+        choose("post")
         body = page.locator("details.composer textarea[name=body]")
         body.fill("Тест чернетки")
         choose("post")

@@ -377,7 +377,7 @@ main .collection-look {
 #profile-publish .composer,#profile-publish .composer-row {
   display:block;box-shadow:none;border:0;padding:0;margin:0;background:none;border-radius:0;outline:none;
 }
-#profile-publish .composer-hint,#profile-publish .composer-row>:not(form),#profile-publish .composer-more label:has([name=duets_allowed],[name=captions]){display:none}
+#profile-publish .composer-hint,#profile-publish .composer-row>:not(form),#profile-publish .composer-form:not(.post-has-video) .composer-more label:has([name=duets_allowed],[name=captions]){display:none}
 #profile-publish .composer-form{gap:10px}
 #profile-publish textarea[name=body]{width:100%;min-height:124px;padding:14px;resize:vertical;border-radius:17px;line-height:1.45;background:var(--fluid-tint);border:1px solid var(--fluid-edge);color:inherit}
 #profile-publish .composer-media {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -393,4 +393,8 @@ main .collection-look {
 #profile-publish .composer-actions .muted{font-size:.82rem}
 @media(max-width:360px){#profile-publish{padding:12px}#profile-publish>header{gap:6px}#profile-publish>header strong{font-size:1rem}#profile-publish .composer-actions button{font-size:.9rem;padding-inline:12px}}
 
-#fluid-title:focus{outline:none}
+#fluid-create #fluid-title:focus{outline:none;box-shadow:none}
+#fluid-create [data-create=model]{border-top:0;position:relative}
+#fluid-create [data-create=model]::before{content:"";position:absolute;top:-3px;left:9px;right:9px;height:1px;background:var(--fluid-edge)}
+
+#profile-publish .composer-media [data-testid="video-edit"]{grid-column:1/-1;order:2}

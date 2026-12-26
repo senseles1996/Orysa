@@ -11,7 +11,6 @@
   workerUrl.search = new URL(document.currentScript.src).search;
 
   for (const input of document.querySelectorAll('.composer-form input[type="file"][name="image"]')) {
-    if (input.closest("#profile-publish")) continue;
     const form = input.form;
     const box = form.querySelector(".attachment-preview");
     if (!box) continue;

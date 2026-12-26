@@ -837,7 +837,7 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     });
     picker.after(camera);
   }
-  if (!profilePost && window.DataTransfer && window.HTMLDialogElement) {
+  if (window.DataTransfer && window.HTMLDialogElement) {
     const edit = document.createElement("button");
     const uk = document.documentElement.lang === "uk";
     edit.type = "button";
@@ -939,6 +939,11 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     name.textContent = file?.name || "";
     const video = !!file && (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name));
     if (alt) alt.hidden = alt.disabled = video || !file;
+    if (profilePost) {
+      const edit=form.querySelector('[data-testid="video-edit"]');
+      if(edit) edit.hidden=!video;
+      form.classList.toggle("post-has-video",video);
+    }
     if (!file) return;
     const limit = video ? 25 : 5;
     if (file.size > limit * 1024 * 1024 || !file.size) {

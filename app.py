@@ -10005,8 +10005,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                             placeholder="{t("whats_new")}, {esc(viewer["display_name"])}?"
                             aria-label="{t("post_text")}" data-counter="post-counter"></textarea>
                   <div class="composer-media">
-                    <label class="btn btn-secondary file-btn">{(icon("camera") + ("Фото" if lang=="uk" else "Photo")) if profile_post else t("photo_video")}
-                      <input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp{"" if profile_post else ",video/mp4,video/webm"}"
+                    <label class="btn btn-secondary file-btn">{(icon("camera") + ("Галерея" if lang=="uk" else "Gallery")) if profile_post else ("З галереї" if lang=="uk" else "Gallery") if editing else t("photo_video")}
+                      <input type="file" name="image" accept="{'video/mp4,video/webm' if editing else 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm'}"
                              data-image-preview="composer-preview">
                     </label>
                     {"" if profile_post else '<button type="button" class="btn btn-secondary" data-record-video>Записати відео</button>'}
