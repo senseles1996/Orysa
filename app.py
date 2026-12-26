@@ -3944,6 +3944,12 @@ def cleanup_expired(db_path: str, upload_dir: str) -> dict:
             counts["signals"] = conn.execute(
                 "DELETE FROM webrtc_signals WHERE delivered_at IS NOT NULL"
                 " AND delivered_at < ?", (signal_cutoff,)).rowcount
+            # Недоставлені сигнали старші за добу — мертві (аудит
+            # msg-calls P1-8): дзвінок/ефір давно завершено, а раніше
+            # такі рядки жили вічно й таблиця росла без меж.
+            counts["signals"] += conn.execute(
+                "DELETE FROM webrtc_signals WHERE delivered_at IS NULL"
+                " AND created_at < ?", (signal_cutoff,)).rowcount
             # Ретеншн показів: reco дивиться 7 днів, 30 — із запасом.
             impression_cutoff = (datetime.now(timezone.utc)
                                  - timedelta(days=30)).isoformat(
@@ -26401,12 +26407,36 @@ class SocialHandler(BaseHTTPRequestHandler):
         self.server.wakeups.notify(other_id, b"c")
         self._send_json({"ok": True, "id": call_id, "status": status})
 
+    def _claim_webrtc_signals(self, conn, query, params):
+        """Атомарний claim WebRTC-сигналів (аудит msg-calls P1-6).
+
+        Раніше полінги робили SELECT, а позначку delivered_at ставили
+        окремою транзакцією без предиката: два паралельні полінги одного
+        акаунта (дві вкладки, телефон+десктоп) отримували той самий
+        набір сигналів і клієнт застосовував SDP/ICE двічі. Тепер вибірка
+        й claim — в одній BEGIN IMMEDIATE транзакції, а UPDATE має
+        предикат delivered_at IS NULL; віддаємо лише реально
+        заклеймлені рядки."""
+        claimed = []
+        with immediate(conn):
+            rows = conn.execute(query, params).fetchall()
+            stamp = now_iso()
+            for row in rows:
+                cur = conn.execute(
+                    "UPDATE webrtc_signals SET delivered_at = ?"
+                    " WHERE id = ? AND delivered_at IS NULL",
+                    (stamp, row["id"]))
+                if cur.rowcount == 1:
+                    claimed.append(row)
+        return claimed
+
     def api_call_signal_poll(self) -> None:
         with connect(self.db_path) as conn:
             user = self._require_user(conn)
             if user is None:
                 return
-            rows = conn.execute(
+            rows = self._claim_webrtc_signals(
+                conn,
                 "SELECT s.*, u.username AS sender_username"
                 " FROM webrtc_signals s JOIN users u ON u.id = s.sender_id"
                 " WHERE s.recipient_id = ? AND s.delivered_at IS NULL"
@@ -26415,13 +26445,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "  (b.blocker_id = ? AND b.blocked_id = s.sender_id)"
                 "  OR (b.blocker_id = s.sender_id AND b.blocked_id = ?))"
                 " ORDER BY s.id ASC LIMIT 50",
-                (user["id"], user["id"], user["id"])).fetchall()
-            if rows:
-                with conn:
-                    conn.executemany(
-                        "UPDATE webrtc_signals SET delivered_at = ?"
-                        " WHERE id = ?",
-                        [(now_iso(), row["id"]) for row in rows])
+                (user["id"], user["id"], user["id"]))
         self._send_json({"signals": [
             {"id": row["id"], "call_id": row["call_id"],
              "from": row["sender_username"], "kind": row["kind"],
@@ -27086,7 +27110,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             if participant is None or room["status"] != "active":
                 return self._error("Ви не у цьому дзвінку.",
                                    HTTPStatus.FORBIDDEN)
-            rows = conn.execute(
+            rows = self._claim_webrtc_signals(
+                conn,
                 "SELECT s.*, u.username AS sender_username"
                 " FROM webrtc_signals s JOIN users u ON u.id = s.sender_id"
                 " WHERE s.recipient_id = ? AND s.delivered_at IS NULL"
@@ -27095,13 +27120,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "  (b.blocker_id = ? AND b.blocked_id = s.sender_id)"
                 "  OR (b.blocker_id = s.sender_id AND b.blocked_id = ?))"
                 " ORDER BY s.id ASC LIMIT 100",
-                (user["id"], room_id, user["id"], user["id"])).fetchall()
-            if rows:
-                with conn:
-                    conn.executemany(
-                        "UPDATE webrtc_signals SET delivered_at = ?"
-                        " WHERE id = ?",
-                        [(now_iso(), row["id"]) for row in rows])
+                (user["id"], room_id, user["id"], user["id"]))
         self._send_json({"signals": [{
             "id": row["id"], "group_call_id": row["group_call_id"],
             "from": row["sender_username"], "from_id": row["sender_id"],
@@ -27171,7 +27190,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             user = self._require_user(conn)
             if user is None:
                 return
-            rows = conn.execute(
+            rows = self._claim_webrtc_signals(
+                conn,
                 """
                 SELECT s.*, u.username AS sender_username
                 FROM webrtc_signals s JOIN users u ON u.id = s.sender_id
@@ -27181,13 +27201,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                       (b.blocker_id = ? AND b.blocked_id = s.sender_id)
                       OR (b.blocker_id = s.sender_id AND b.blocked_id = ?))
                 ORDER BY s.id ASC LIMIT 50
-                """, (user["id"], user["id"], user["id"])).fetchall()
-            if rows:
-                with conn:
-                    conn.executemany(
-                        "UPDATE webrtc_signals SET delivered_at = ?"
-                        " WHERE id = ?",
-                        [(now_iso(), row["id"]) for row in rows])
+                """, (user["id"], user["id"], user["id"]))
         self._send_json({"signals": [
             {"id": row["id"], "from": row["sender_username"],
              "kind": row["kind"], "payload": json.loads(row["payload"])}
