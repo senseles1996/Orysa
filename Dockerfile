@@ -1,3 +1,14 @@
+FROM docker.io/library/node:24-bookworm AS opencut
+WORKDIR /build
+COPY opencut/package*.json ./
+RUN npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+RUN curl --fail --silent --show-error --location --retry 3 https://codeload.github.com/OpenCut-app/opencut-classic/tar.gz/cf5e79e919144200294fb9fed22a222592a0aeea -o /tmp/classic.tar.gz \
+    && echo "d08e7e11b21142be4bdf88b8dc8e61524f43304b5c8c21c3abbad1bc1fcd2533  /tmp/classic.tar.gz" | sha256sum -c - \
+    && mkdir /upstream && tar xzf /tmp/classic.tar.gz -C /upstream --strip-components=1 \
+    && cd /upstream/apps/web && cp -r src public tsconfig.json postcss.config.mjs /build/
+COPY opencut/ ./
+RUN node adapt.mjs && node_modules/.bin/vite build && cp /upstream/LICENSE dist/LICENSE.txt
+
 # Use the official Python image directly to avoid the public mirror quota.
 FROM docker.io/library/python:3.12-slim
 LABEL org.opencontainers.image.source=https://github.com/senseles1996/Orysa
@@ -8,6 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 RUN python3 -m pip install --no-cache-dir websockets==16.0 boto3==1.45.7
 COPY *.py README.md ./
 COPY static ./static
+COPY --from=opencut /build/dist ./opencut-dist
 COPY scripts ./scripts
 COPY assets-b64 ./assets-b64
 RUN python3 scripts/decode_assets.py && rm -rf assets-b64

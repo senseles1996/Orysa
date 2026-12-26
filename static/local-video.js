@@ -19,6 +19,26 @@ export function editVideo(input, uk, workerUrl) {
   };
   const title=make("h2",t("Монтаж","Edit video"));
   dialog.setAttribute("aria-label",title.textContent);
+  if(location.pathname==="/video-editor"){
+    const full=button(t("OpenCut Classic · повний редактор","OpenCut Classic · full editor"),true);
+    full.classList.add("oc-full");
+    const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+    const key=profile&&"orysa.oc:"+profile+":"+location.search;
+    let last="";
+    try{if(key)last=sessionStorage.getItem(key)||""}catch{}
+    const resume=button(t("Продовжити монтаж","Resume editing"));
+    resume.classList.add("oc-resume");
+    resume.hidden=!last;
+    const launch=id=>{
+      video.pause();
+      openClassic(input,id?null:result||original,id,t,close,value=>{
+        last=value;resume.hidden=!key||!last;
+        try{if(key)sessionStorage.setItem(key,value)}catch{}
+      });
+    };
+    full.onclick=()=>launch("");
+    resume.onclick=()=>launch(last);
+  }
   if(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream){
     const pro=button(t("Студія з OpenCut · рух і субтитри","Studio with OpenCut · motion & captions"),true);
     pro.classList.add("oc-pro");
@@ -578,4 +598,56 @@ function timelineStudio(input, source, t, finish, core=null) {
     d.remove();
   };
   d.showModal();render();if(source)load([source]);
+}
+
+function openClassic(input,source,id,t,finish,remember){
+  const panel=document.createElement("dialog");
+  panel.className="classic-host";
+  panel.setAttribute("aria-label","OpenCut Classic");
+  const frame=document.createElement("iframe");
+  frame.title="OpenCut Classic";
+  const status=document.createElement("div");
+  status.setAttribute("role","status");
+  const hint=document.createElement("span");
+  hint.textContent=t("Відкриваємо OpenCut…","Loading OpenCut…");
+  const exit=document.createElement("button");
+  exit.type="button";exit.textContent=t("Закрити","Close");
+  status.append(hint,exit);panel.append(status,frame);
+  document.body.append(panel);
+  const leave=()=>panel.close();
+  exit.onclick=leave;
+  const timeout=setTimeout(()=>{hint.textContent=t("Якщо редактор не відкриється, поверніться до мобільного монтажу.","If unavailable, return to the mobile editor.")},18000);
+  const receive=e=>{
+    if(e.origin!==location.origin||e.source!==frame.contentWindow||!panel.open)return;
+    const data=e.data;
+    if(data?.type==="oc-ready"){
+      clearTimeout(timeout);
+      if(/^[a-zA-Z0-9_-]{6,80}$/.test(data.id))remember(data.id);
+      status.hidden=true;
+      if(source)frame.contentWindow.postMessage({type:"oc-file",file:source},location.origin);
+      source=null;
+    }else if(data?.type==="oc-close")leave();
+    else if(data?.type==="oc-large"){
+      status.hidden=false;
+      hint.textContent=t("Понад 25 МБ. Зменште якість або тривалість.","Over 25 MB. Lower quality or shorten the video.");
+    }else if(data?.type==="oc-export"){
+      const file=data.file;
+      if(!(file instanceof File)||!["video/mp4","video/webm"].includes(file.type)||!file.size||file.size>25*1048576)return;
+      const dt=new DataTransfer();dt.items.add(file);
+      input.files=dt.files;
+      input.form.querySelector('[name="video_filter"]')?.remove();
+      input.dispatchEvent(new CustomEvent("change",{bubbles:true,detail:{orysaVideoReady:true,edited:true}}));
+      leave();finish();
+    }
+  };
+  window.addEventListener("message",receive);
+  window.addEventListener("pagehide",leave);
+  panel.onclose=()=>{
+    clearTimeout(timeout);
+    window.removeEventListener("message",receive);
+    window.removeEventListener("pagehide",leave);
+    panel.remove();
+  };
+  panel.showModal();
+  frame.src="/opencut/"+(id?"#"+encodeURIComponent(id):"");
 }
