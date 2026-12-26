@@ -25676,7 +25676,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             for live in lives) or (
             '<section class="card empty empty-state">'
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
-            f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p></section>')
+            f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p>'
+            f'<p><a class="btn btn-primary" href="/watch">{"Дивитися відео" if uk else "Watch videos"}</a></p></section>')
         # Hash only the already filtered public-facing cards. No member controls,
         # private room details or session tokens are part of a directory refresh.
         revision = hashlib.blake2b(items.encode("utf-8"), digest_size=12).hexdigest()

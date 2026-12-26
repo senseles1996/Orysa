@@ -3203,6 +3203,19 @@ if (watchFeed) {
     }, true);
   })();
 
+  // First visit: gentle swipe hint, then never again
+  try {
+    if (!localStorage.getItem("orysa-swipe-hint")) {
+      const hint = document.createElement("div");
+      hint.textContent = document.documentElement.lang === "uk" ? "Гортай вгору" : "Swipe up";
+      hint.style.cssText = "position:fixed;bottom:120px;left:50%;transform:translateX(-50%);z-index:40;background:rgba(0,0,0,.55);color:#fff;padding:8px 14px;border-radius:999px;font-size:13px;pointer-events:none";
+      document.body.append(hint);
+      setTimeout(() => hint.remove(), 2200);
+      localStorage.setItem("orysa-swipe-hint", "1");
+    }
+  } catch {}
+
+
   setupEmptyWatch(watchFeed);
   bindWatchFraming(watchFeed);
   let framed;
