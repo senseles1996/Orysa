@@ -10,7 +10,17 @@
   const username = host.pathname.split("/").pop();
   const form = panel.querySelector("form.comment-form");
 
-  // Quick poll
+  const report = panel.querySelector(".post-menu");
+  const main = stage.parentElement;
+  const title = main.querySelector("h1");
+  const ai = main.querySelector(".ai-label");
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  };
+  // Quick poll (needs el/button, so it is created after them)
   const pollBtn = button("chip", uk ? "Опитування" : "Poll", () => {
     const q = prompt(uk ? "Питання опитування:" : "Poll question:");
     if (!q) return;
@@ -26,16 +36,6 @@
     chat.prepend(box);
   });
   form && form.before(pollBtn);
-  const report = panel.querySelector(".post-menu");
-  const main = stage.parentElement;
-  const title = main.querySelector("h1");
-  const ai = main.querySelector(".ai-label");
-  const el = (tag, cls, text) => {
-    const node = document.createElement(tag);
-    node.className = cls;
-    if (text) node.textContent = text;
-    return node;
-  };
   const icons = {
     chat:"M21 11a9 9 0 0 1-13 8l-5 2 1.5-5A9 9 0 1 1 21 11Z",
     exit:"M6 6l12 12M6 18L18 6",
@@ -210,13 +210,11 @@
   if (document.querySelector("[data-live-session]")) {
     const overlayInput = el("input", "live-overlay-input");
     overlayInput.placeholder = uk ? "Текст на екрані…" : "On-screen text…";
-    overlayInput.style.cssText = "width:100%;margin:.3rem 0;padding:.4rem;border-radius:8px;border:1px solid var(--border);background:var(--surface)";
     const overlayText = el("div", "live-overlay-text");
-    overlayText.style.cssText = "position:absolute;bottom:12%;left:50%;transform:translateX(-50%);font-weight:700;font-size:1.1rem;text-shadow:0 1px 4px #000;pointer-events:none;color:#fff";
     overlayInput.addEventListener("input", () => { overlayText.textContent = overlayInput.value; });
     stage.style.position = "relative";
     stage.append(overlayText);
-    tools && tools.append(overlayInput);
+    if (!report) stage.append(overlayInput);  // host only; viewers just see the text
   }
 
   if (report) {
@@ -488,6 +486,7 @@
     control.setAttribute("aria-pressed", "false");
     const video = el("video", "live-video");
 
+    const tools = el("div", "live-tools");
     if (window.OrysaFilters) {
       const bar = OrysaFilters.picker(name => OrysaFilters.apply(video, name));
       bar.style.margin = ".4rem 0";
@@ -495,7 +494,6 @@
     }
     video.muted = video.autoplay = video.playsInline = true;
     video.hidden = true;
-    const tools = el("div", "live-tools");
     const options = el("details", "live-options");
     options.append(el("summary", "", tr("Камера", "Camera")));
     options.hidden = true;
