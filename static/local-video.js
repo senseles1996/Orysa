@@ -20,6 +20,18 @@ export function editVideo(input, uk, workerUrl) {
   const title=make("h2",t("Монтаж","Edit video"));
   dialog.setAttribute("aria-label",title.textContent);
   if(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream){
+    const pro=button(t("Студія з OpenCut · рух і субтитри","Studio with OpenCut · motion & captions"),true);
+    pro.classList.add("oc-pro");
+    pro.onclick=async()=>{
+      video.pause();pro.disabled=true;
+      try{
+        const url=new URL("./opencut-classic.js",import.meta.url);
+        url.search=new URL(import.meta.url).search;
+        const core=await import(url.href);
+        if(dialog.open)timelineStudio(input,result||original,t,close,core);
+      }catch{pro.textContent=t("Повторити запуск OpenCut","Retry OpenCut tools");}
+      finally{pro.disabled=false;}
+    };
     const multi=button(t("✦ Студія · кілька кліпів","✦ Studio · multiple clips"),true);
     multi.classList.add("oc-open");
     multi.onclick=()=>{video.pause();timelineStudio(input,result||original,t,close)};
@@ -234,9 +246,9 @@ export function editVideo(input, uk, workerUrl) {
   if(input.files[0] && /\.(mov|mp4|webm)$/i.test(input.files[0].name))choose(input.files[0]);
 }
 
-function timelineStudio(input, source, t, finish) {
+function timelineStudio(input, source, t, finish, core=null) {
   const d=document.createElement("dialog");
-  d.className="ory-cut";
+  d.className=core?"ory-cut oc-enhanced":"ory-cut";
   d.setAttribute("aria-label",t("Монтажна студія","Timeline studio"));
   document.body.append(d);
   const el=(tag,parent,cls="",text="")=>{
@@ -248,7 +260,7 @@ function timelineStudio(input, source, t, finish) {
   };
   const head=el("header",d);
   const back=btn(head,"‹ "+t("Назад","Back"),()=>d.close());
-  el("strong",head,"","ORYSA / CUT");
+  el("strong",head,"",core?"ORYSA / OpenCut":"ORYSA / CUT");
   const save=btn(head,t("Експорт","Export"),()=>run(true),"oc-accent");
   const stage=el("div",d,"oc-stage");
   const canvas=el("canvas",stage);
@@ -263,6 +275,8 @@ function timelineStudio(input, source, t, finish) {
   const add=btn(bar,"＋ "+t("Кліп","Clip"),()=>picker.click());
   const picker=el("input",d);picker.type="file";picker.accept="video/*";picker.multiple=true;picker.hidden=true;
   const tracks=el("div",d,"oc-track");
+  const lane=el("div",d,"oc-captions");
+  lane.hidden=true;
   const scrub=el("input",d,"oc-scrub");scrub.type="range";scrub.step=".01";scrub.min="0";
   scrub.setAttribute("aria-label",t("Позиція","Playhead"));
   const tabs=el("nav",d);
@@ -270,7 +284,7 @@ function timelineStudio(input, source, t, finish) {
   const msg=el("small",d);msg.setAttribute("role","status");
   const model={items:[],index:0,ratio:"9:16"};
   const history=[],assets=[];
-  let tab=0,playing=false,busy=false,epoch=0,frame,rec,ac,mix,out,discard=false;
+  let tab=core?5:0,playing=false,busy=false,epoch=0,frame,rec,ac,mix,out,discard=false;
   const current=()=>model.items[model.index];
   const media=c=>assets[c.id].v;
   const length=c=>(c.end-c.start)/c.speed;
@@ -282,15 +296,48 @@ function timelineStudio(input, source, t, finish) {
     if(!c)return;
     const v=media(c),w=canvas.width,h=canvas.height;
     if(v.readyState<2)return;
-    const s=Math.max(w/v.videoWidth,h/v.videoHeight)*c.zoom;
+    const p=Math.min(1,Math.max(0,(v.currentTime-c.start)/(c.end-c.start)));
+    const motion=core&&c.motion?core.ease(p):0;
+    const zoom=c.motion==="in"?1+motion*.32:c.motion==="out"?1.32-motion*.32:c.motion==="pan"?1.25:1;
+    const s=Math.max(w/v.videoWidth,h/v.videoHeight)*c.zoom*zoom;
+    const x=c.motion==="pan"?motion:.5;
     ctx.fillStyle="#090a0e";ctx.fillRect(0,0,w,h);
     ctx.save();ctx.filter=colors[c.filter];
-    ctx.drawImage(v,(w-v.videoWidth*s)/2,(h-v.videoHeight*s)/2,v.videoWidth*s,v.videoHeight*s);
+    if(c.motion==="fade")ctx.globalAlpha=core.ease(Math.min(1,p*5,(1-p)*5));
+    ctx.drawImage(v,(w-v.videoWidth*s)*x,(h-v.videoHeight*s)/2,v.videoWidth*s,v.videoHeight*s);
     ctx.restore();
     if(c.text){
       ctx.font="bold "+Math.round(w*.065)+"px sans-serif";ctx.textAlign="center";
       ctx.lineWidth=w*.009;ctx.strokeStyle="#000b";ctx.fillStyle="white";
       ctx.strokeText(c.text,w/2,h*c.y,w*.92);ctx.fillText(c.text,w/2,h*c.y,w*.92);
+    }
+    if(core&&c.cues?.length){
+      const cue=c.cues.find(q=>q.start<=v.currentTime&&v.currentTime<q.end);
+      if(cue){
+        const font=Math.min(w*.053,h*.075);
+        ctx.font="600 "+font+"px system-ui";ctx.textAlign="center";
+        const lines=[];
+        for(const part of cue.text.split("\n")){
+          let text="";
+          for(const word of part.split(/\s+/)){
+            if(text&&ctx.measureText(text+" "+word).width>w*.87){lines.push(text);text="";}
+            text+=(text?" ":"")+word;
+          }
+          if(text)lines.push(text);
+        }
+        const shown=lines.slice(0,4);
+        const bottom=c.text&&c.y>.62?h*.27:h*.89;
+        shown.forEach((line,i)=>{
+          const y=Math.max(font*1.2*shown.length,bottom)-(shown.length-1-i)*font*1.22;
+          const width=Math.min(w*.88,ctx.measureText(line).width)+font*.58;
+          ctx.fillStyle="#050609ce";ctx.fillRect((w-width)/2,y-font,width,font*1.24);
+          ctx.fillStyle="#fff";ctx.fillText(line,w/2,y,w*.88);
+        });
+      }
+      if(lane.dataset.active!==(cue?.start.toString()||"")){
+        lane.dataset.active=cue?.start.toString()||"";
+        for(const chip of lane.children)chip.classList.toggle("oc-active",chip.dataset.start===lane.dataset.active);
+      }
     }
     scrub.value=v.currentTime;
     const pos=model.items.slice(0,model.index).reduce((n,item)=>n+length(item),0)+Math.max(0,v.currentTime-c.start)/c.speed;
@@ -342,12 +389,48 @@ function timelineStudio(input, source, t, finish) {
     }else if(tab===3){
       slider(t("Гучність","Volume"),"volume",0,1,.05);
       slider(t("Швидкість","Speed"),"speed",.5,2,.05);
+    }else if(core&&tab===5){
+      for(const [id,label] of [["",t("Без руху","Still")],["in",t("Наближення","Push in")],
+        ["out",t("Віддалення","Pull out")],["pan",t("Панорама","Pan")],["fade",t("Затемнення","Fade")]]){
+        const b=btn(tools,label,()=>{snap();c.motion=id;render(false);seek((c.start+c.end)/2);},(c.motion||"")===id?"oc-active":"");
+        b.dataset.motion=id;
+      }
+    }else if(core&&tab===6){
+      const file=el("input",tools);file.type="file";file.hidden=true;file.accept=".srt,.ass";file.dataset.captions="1";
+      btn(tools,t("Імпорт SRT / ASS","Import SRT / ASS"),()=>file.click(),"oc-accent");
+      file.onchange=async()=>{
+        const f=file.files[0];if(!f)return;
+        try{
+          if(f.size>524288)throw Error();
+          const cues=core.captions(await f.text(),/\.ass$/i.test(f.name));
+          if(!d.open||current()!==c||playing||busy)return;
+          if(!cues.length||cues.length>2000||!cues.some(q=>q.start<c.end&&q.end>c.start))throw Error();
+          edit(()=>{c.cues=cues;});
+          seek(Math.max(c.start,cues.find(q=>q.start<c.end&&q.end>c.start).start));
+        }catch{msg.textContent=t("Перевірте час, формат і розмір (до 512 КБ)","Check timing, format and size (512 KB max)");}
+        file.value="";
+      };
+      if(c.cues?.length)btn(tools,t("Прибрати","Clear"),()=>edit(()=>delete c.cues));
+      el("small",tools,"",t("Час від початку вихідного кліпу. Текст збережеться у відео.","Timed from source clip start. Captions are burned into the export."));
     }else{
       ["9:16","1:1","16:9",t("Оригінал","Original")].forEach(r=>btn(tools,r,()=>edit(()=>model.ratio=r),model.ratio===r?"oc-active":""));
       slider(t("Масштаб","Zoom"),"zoom",1,2,.01);
     }
   }
-  [t("Монтаж","Cut"),t("Текст","Text"),t("Фільтри","Filters"),t("Звук і темп","Audio & speed"),t("Кадр","Frame")].forEach((name,i)=>btn(tabs,name,()=>{tab=i;render(false)}));
+  const labels=[t("Монтаж","Cut"),t("Текст","Text"),t("Фільтри","Filters"),t("Звук і темп","Audio & speed"),t("Кадр","Frame"),t("Рух","Motion"),t("Субтитри","Captions")];
+  for(const i of (core?[5,6,0,1,2,3,4]:[0,1,2,3,4])){
+    const b=btn(tabs,labels[i],()=>{tab=i;render(false);b.scrollIntoView({inline:"nearest",block:"nearest"})});
+    b.dataset.tool=i;
+  }
+  function captionLane(c){
+    lane.replaceChildren();lane.dataset.active="";
+    const visible=c?.cues?.filter(q=>q.start<c.end&&q.end>c.start)||[];
+    lane.hidden=!visible.length;
+    for(const q of visible){
+      const chip=btn(lane,q.text.slice(0,42),()=>{if(!playing&&!busy)seek(Math.max(q.start,c.start))});
+      chip.dataset.start=q.start;
+    }
+  }
   function render(reset=true){
     const c=current();blank.hidden=!!c;canvas.hidden=!c;
     save.disabled=play.disabled=scrub.disabled=!c;undo.disabled=!history.length;
@@ -357,7 +440,8 @@ function timelineStudio(input, source, t, finish) {
       b.style.flexGrow=length(item);
       if(assets[item.id].thumb)b.prepend(assets[item.id].thumb.cloneNode());
     });
-    [...tabs.children].forEach((b,i)=>b.classList.toggle("oc-active",tab===i));
+    [...tabs.children].forEach((b,i)=>b.classList.toggle("oc-active",tab===+b.dataset.tool));
+    captionLane(c);
     panel();
     if(!c){time.textContent="0:00";return;}
     const first=media(model.items[0]);
@@ -456,6 +540,7 @@ function timelineStudio(input, source, t, finish) {
         if(token!==epoch)return;
         model.index=i;
         const c=current(),v=media(c);
+        captionLane(c);
         assets[c.id].gain.gain.value=c.volume;
         v.playbackRate=c.speed;scrub.min=c.start;scrub.max=c.end;
         [...tracks.children].forEach((b,j)=>b.classList.toggle("oc-active",i===j));

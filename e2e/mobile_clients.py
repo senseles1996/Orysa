@@ -1065,6 +1065,28 @@ def verify_composer_recording(port):
         assert page.locator(".composer-form input[name=image]").evaluate(
             "el=>el.files[0].name.startsWith('orysa-cut.') && el.files[0].size>0")
         expect(page.locator("video.composer-preview")).to_be_visible()
+        # OpenCut Classic modules run in the same reply flow as the fallback.
+        page.goto(base + "/video-editor?reply=" + str(target_id))
+        page.locator(".video-reply-form input[name=image]").set_input_files(
+            {"name":"source.webm","mimeType":"video/webm","buffer":bytes(sample)})
+        page.locator('[data-testid="video-edit"]').tap()
+        page.locator(".oc-pro").tap()
+        expect(studio.locator(".oc-track button")).to_have_count(1)
+        studio.locator('[data-motion="in"]').tap()
+        expect(studio.locator('[data-motion="in"]')).to_have_class("oc-active")
+        studio.locator('[data-tool="6"]').tap()
+        studio.locator("input[data-captions]").set_input_files(
+            {"name":"sample.srt","mimeType":"text/plain",
+             "buffer":"1\n00:00:00,000 --> 00:00:09,000\nВітаю".encode()})
+        expect(studio.locator(".oc-captions button")).to_have_text("Вітаю")
+        for width in (320,390,430):
+            page.set_viewport_size({"width":width,"height":740})
+            assert studio.evaluate("d=>d.scrollWidth<=d.clientWidth+1")
+        studio.locator("header .oc-accent").tap()
+        expect(studio).to_have_count(0, timeout=15000)
+        expect(page.locator(".video-reply-form input[name=parent_id]")).to_have_value(str(target_id))
+        assert page.locator(".video-reply-form input[name=image]").evaluate(
+            "el=>el.files[0].name.startsWith('orysa-cut.') && el.files[0].size>0")
         assert not posts
         browser.close()
 
