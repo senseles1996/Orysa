@@ -412,6 +412,11 @@ async function guarded(button, fn) {
       const thread = form.closest(".thread-card");
       const origin = parent && form.closest(".comment");
       if (Number.isSafeInteger(data.id) && data.id > 0) {
+        const videoReply = document.createElement("a");
+        videoReply.className = "video-answer";
+        videoReply.href = "/video-editor?reply=" + data.id;
+        videoReply.textContent = document.documentElement.lang === "uk" ? "▷ Відеовідповідь" : "▷ Video reply";
+        wrap.append(videoReply, " ");
         if (thread) {
           node.id = "comment-" + data.id;
           const details = document.createElement("details");
@@ -815,7 +820,8 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
   const form = input.form;
   const picker = input.closest("label");
   if (!form || !picker) return;
-  if (navigator.mediaDevices?.getUserMedia && window.DataTransfer) {
+  const answering = form.classList.contains("video-reply-form");
+  if (!answering && navigator.mediaDevices?.getUserMedia && window.DataTransfer) {
     const camera = document.createElement("button");
     camera.type = "button";
     camera.className = "btn btn-secondary composer-camera";
@@ -839,7 +845,8 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     edit.textContent = uk ? "Монтаж відео" : "Edit video";
     if (location.pathname === "/video-editor") {
       edit.className = "btn btn-primary cut-open";
-      form.prepend(edit);
+      if (answering) picker.after(edit);
+      else form.prepend(edit);
     } else picker.after(edit);
     edit.addEventListener("click", async () => {
       edit.disabled = true;
@@ -890,6 +897,7 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     if (grade && !event?.detail?.edited && event?.type === "change") grade.remove();
     input.setCustomValidity("");
     const file = input.files?.[0];
+    if (answering) form.querySelector('button[type="submit"]').disabled = !file;
     box.hidden = !file;
     feedback.textContent = "";
     name.textContent = file?.name || "";

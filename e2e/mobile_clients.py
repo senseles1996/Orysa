@@ -1,6 +1,7 @@
 """Two isolated mobile user agents, one local server. Never sign in to production."""
 from pathlib import Path
 from shutil import which
+import json
 import tempfile
 import threading
 
@@ -919,7 +920,6 @@ def verify_page_routes(port):
                         expect(dialog).to_have_count(0)
                     page.go_back()
                     expect(page).to_have_url(base + "/studio")
-                import json
                 code, _, result = owner.post_json("/posts", {"body": "Thread navigation check"})
                 assert code == 201
                 thread = "/posts/" + str(json.loads(result)["id"]) + "/comments"
@@ -992,6 +992,47 @@ def verify_composer_recording(port):
         dialog.locator(".cut-actions button").last.tap()
         expect(dialog).to_have_count(0)
         expect(page.locator('.composer-form input[name=video_filter]').first).to_have_value("mono")
+        assert not posts
+        sample = page.locator('.composer-form input[name=image]').first.evaluate(
+            "async el=>Array.from(new Uint8Array(await el.files[0].arrayBuffer()))")
+        code, _, result = owner.post_json("/posts", {"body":"Video answer test"})
+        assert code == 201
+        thread = "/posts/" + str(json.loads(result)["id"]) + "/comments"
+        code, _, result = owner.post_json(thread, {"body":"Original"})
+        assert code == 201
+        root_id = json.loads(result)["id"]
+        code, _, result = owner.post_json(thread, {"body":"Nested", "parent_id":str(root_id)})
+        assert code == 201
+        target_id = json.loads(result)["id"]
+        page.goto(base + thread)
+        page.locator(f'#comment-{target_id} .video-answer').tap()
+        expect(page.locator("main blockquote")).to_contain_text("Nested")
+        record.tap()
+        expect(record).to_have_attribute("data-recording", "1")
+        page.wait_for_function("() => document.querySelector('.video-reply-form video')?.currentTime > 0.4")
+        record.tap()
+        field = page.locator('.video-reply-form input[name=image]')
+        page.wait_for_function("() => document.querySelector('.video-reply-form input[name=image]').files.length===1")
+        field.set_input_files({"name":"gallery.webm","mimeType":"video/webm","buffer":bytes(sample)})
+        page.evaluate("Object.defineProperty(window, 'VideoEncoder', {value: undefined, configurable:true})")
+        page.locator('[data-testid="video-edit"]').tap()
+        dialog.locator(".video-filter").nth(4).tap()
+        dialog.locator(".cut-actions button").last.tap()
+        page.locator(".video-reply-form textarea").fill("My clip")
+        page.locator('.video-reply-form button[type=submit]').tap()
+        page.wait_for_url(base + thread + "#video-*")
+        player = page.locator(".thread-card video.filter-mono")
+        expect(player).to_be_visible()
+        expect(player.locator("..").locator(f'a[href="#comment-{target_id}"]')).to_have_count(1)
+        url = base + player.get_attribute("src")
+        part = page.request.get(url, headers={"Range":"bytes=0-15"})
+        assert part.status == 206 and part.body() == bytes(sample[:16])
+        guest = pw.request.new_context()
+        try:
+            assert guest.get(url).status == 404
+        finally:
+            guest.dispose()
+        assert page.request.get(url, headers={"Range":"bytes=999999999-"}).status == 416
         assert not posts
         browser.close()
 

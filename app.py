@@ -1910,6 +1910,14 @@ CREATE TABLE IF NOT EXISTS comments (
     body TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS comment_videos (
+    comment_id INTEGER PRIMARY KEY REFERENCES comments(id) ON DELETE CASCADE,
+    target_id INTEGER REFERENCES comments(id) ON DELETE SET NULL,
+    mime TEXT NOT NULL,
+    grade TEXT NOT NULL,
+    payload BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS comment_video_target ON comment_videos(target_id);
 CREATE TABLE IF NOT EXISTS follows (
     follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     following_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -6432,6 +6440,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if method == "GET" and m:
             self.action_stitch(int(m.group(1)))
             return
+        m = re.fullmatch(r"/comments/(\d{1,18})/video", path)
+        if method == "GET" and m:
+            return self.comment_video(int(m.group(1)))
         m = re.fullmatch(r"/posts/(\d+)/comments", path)
         if method == "GET" and m:
             self.page_post_comments(int(m.group(1)))
@@ -7878,6 +7889,28 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<details class="transcript"><summary>{self._p('Транскрипт')}</summary>'
                 f'<p dir="auto">{esc(captions)}</p></details>')
 
+    def comment_video(self, comment_id: int) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if not conn.in_transaction:
+                conn.execute("BEGIN")
+            row = conn.execute(
+                "SELECT c.post_id,c.author_id,v.mime FROM comments c "
+                "JOIN comment_videos v ON v.comment_id=c.id WHERE c.id=?",
+                (comment_id,)).fetchone()
+            if (not viewer or not row
+                    or not self._post_visible(conn, viewer["id"], row["post_id"])
+                    or self._block_between(conn, viewer["id"], row["author_id"])):
+                return self._error("Відео недоступне.", HTTPStatus.NOT_FOUND)
+            with conn.blobopen("comment_videos", "payload", comment_id, readonly=True) as stream:
+                self._serve_range(stream, row["mime"], "private, no-store")
+
+    def _video_reply_link(self, comment_id, viewer):
+        if viewer is None:
+            return ""
+        label = "Відеовідповідь" if self._language(viewer) == "uk" else "Video reply"
+        return f' <a class="video-answer" href="/video-editor?reply={comment_id}">▷ {label}</a>'
+
     def page_post_comments(self, post_id: int) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -7895,8 +7928,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 """
                 SELECT * FROM (
                     SELECT c.*, u.username, u.display_name,
-                           u.avatar_config, u.is_ai
+                           u.avatar_config, u.is_ai, cv.grade, cv.target_id
                     FROM comments c JOIN users u ON u.id = c.author_id
+                    LEFT JOIN comment_videos cv ON cv.comment_id=c.id
                     WHERE c.post_id = ?
                       AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
                           (b.blocker_id = ? AND b.blocked_id = c.author_id)
@@ -7906,7 +7940,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ) ORDER BY id ASC
                 """, (post_id, viewer_id, viewer_id)).fetchall()
             self._picture_urls(conn, viewer_id, [r["username"] for r in rows])
+        authors = {r["id"]: r["username"] for r in rows}
+
         def comment_html(r, depth=0):
+            media = ""
+            if viewer and r["grade"] is not None:
+                media = (f'<video id="video-{r["id"]}" controls playsinline preload="none" '
+                         f'style="display:block;width:100%;max-width:360px;max-height:55vh;border-radius:16px;background:#111" '
+                         f'class="filter-{esc(r["grade"])}" src="/comments/{r["id"]}/video"></video>')
+                target = r["target_id"]
+                if target in authors:
+                    media += f'<a href="#comment-{target}">↩ @{esc(authors[target])}</a> '
             reply_form = ""
             if viewer is not None:
                 reply_form = f"""
@@ -7936,7 +7980,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'<span class="muted">@{esc(r["username"])} · '
                 f'{esc(format_datetime(r["created_at"]))}</span>'
                 f'<p dir="auto">{linkify_hashtags(r["body"])}</p>'
-                f'{reply_form}{report_form}</div></div>')
+                f'{media}{self._video_reply_link(r["id"], viewer)}{reply_form}{report_form}</div></div>')
         visible_ids = {r["id"] for r in rows}
         roots = [r for r in rows if r["parent_id"] not in visible_ids]
         replies: dict[int, list] = {}
@@ -8078,6 +8122,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <a class="author-name" href="/profile/{quote(comment["username"])}">{esc(comment["display_name"])}</a>{self._ai_badge(comment)}
                 <span class="muted">@{esc(comment["username"])} · {esc(relative_time(comment["created_at"], lang))}</span>
                 <p>{linkify_hashtags(comment["body"])}</p>
+                {self._video_reply_link(comment["id"], viewer)}
                 {f'<a class="muted" href="/posts/{post["id"]}/comments#comment-{comment["id"]}">{self._p("↩ Відповісти")}</a>' if viewer is not None else ""}
               </div>{delete_comment}
             </div>""")
@@ -9570,9 +9615,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._serve_range(stored, content_type, "private, no-store")
         return self._serve_range(target, content_type, media_cache)
 
-    def _serve_range(self, target: Path | media_bucket.StoredVideo, content_type: str,
+    def _serve_range(self, target: Path | media_bucket.StoredVideo | sqlite3.Blob, content_type: str,
                      media_cache: str) -> None:
-        if isinstance(target, media_bucket.StoredVideo):
+        if isinstance(target, sqlite3.Blob):
+            size = len(target)
+        elif isinstance(target, media_bucket.StoredVideo):
             size = target.size
         else:
             try:
@@ -9609,14 +9656,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_file_slice(target, 0, size, content_type,
                               HTTPStatus.OK, headers)
 
-    def _send_file_slice(self, target: Path | media_bucket.StoredVideo, start: int,
+    def _send_file_slice(self, target: Path | media_bucket.StoredVideo | sqlite3.Blob, start: int,
                          length: int, content_type: str, status: int,
                          headers: list[tuple[str, str]]) -> None:
         remote = isinstance(target, media_bucket.StoredVideo)
         stream = None
         if self.command != "HEAD":
             try:
-                stream = target.open_slice(start, length) if remote else target.open("rb")
+                stream = (target if isinstance(target, sqlite3.Blob) else
+                          target.open_slice(start, length) if remote else target.open("rb"))
             except Exception:
                 if remote:
                     return self._error("Відео тимчасово недоступне.", HTTPStatus.SERVICE_UNAVAILABLE)
@@ -9652,7 +9700,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not remote:
                 raise
         finally:
-            if stream is not None:
+            if stream is not None and not isinstance(target, sqlite3.Blob):
                 stream.close()
 
     def page_offline(self) -> None:
@@ -28772,7 +28820,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._back("/")
 
     def action_create_comment(self, post_id: int) -> None:
-        ctx = self._authed_write()
+        clip = None
+        if (self.headers.get("Content-Type") or "").startswith("multipart/form-data"):
+            try:
+                data, files = self._read_multipart()
+            except ValueError:
+                return self._error("Перевірте розмір відео.", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            clip = files.get("image")
+            ctx = self._authed_write_data(data)
+        else:
+            ctx = self._authed_write()
         if ctx is None:
             return
         conn, user, data = ctx
@@ -28782,6 +28839,22 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "Ваш акаунт тимчасово обмежено за порушення правил.",
                 HTTPStatus.FORBIDDEN)
         body = str(data.get("body") or "").strip()
+        if clip or data.get("video_reply"):
+            payload = clip[2] if clip else b""
+            video = inspect_video(payload)
+            if not video or len(payload) > MAX_VIDEO_BYTES or not re.fullmatch(
+                    r"[1-9][0-9]{0,17}", str(data.get("parent_id") or "")):
+                conn.close()
+                return self._error("Виберіть MP4 або WebM до 25 МБ і коментар.", HTTPStatus.BAD_REQUEST)
+            if video_is_hdr(payload):
+                conn.close()
+                return self._error(HDR_VIDEO_ERROR, HTTPStatus.BAD_REQUEST)
+            grade = data.get("video_filter", "none")
+            if grade not in self.EDIT_FILTERS:
+                grade = "none"
+            body = body or ("Відеовідповідь" if self._language(user) == "uk" else "Video reply")
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
         if not body or len(body) > LIMITS["comment"]:
             conn.close()
             return self._error(f"Коментар має містити від 1 до {LIMITS['comment']} символів.",
@@ -28824,6 +28897,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "INSERT INTO comments (post_id, author_id, parent_id, body,"
                 " created_at) VALUES (?, ?, ?, ?, ?)",
                 (post_id, user["id"], parent_id, body, now_iso()))
+            if clip:
+                conn.execute("INSERT INTO comment_videos(comment_id,target_id,mime,grade,payload) "
+                             "VALUES(?,?,?,?,?)", (cursor.lastrowid, requested_parent, video[1], grade, payload))
             if (parent_author_id is not None
                     and parent_author_id not in (user["id"],
                                                  post["author_id"])):
@@ -28855,6 +28931,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                              "username": user["username"],
                              "display_name": user["display_name"]},
                             HTTPStatus.CREATED)
+        elif clip:
+            self._redirect(f"/posts/{post_id}/comments#video-{comment_id}")
         else:
             self._back("/")
 
@@ -32146,6 +32224,41 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._redirect("/login")
         lang = self._language(viewer)
         uk = lang == "uk"
+        replies = parse_qs(urlparse(self.path).query, keep_blank_values=True).get("reply")
+        if replies:
+            key = replies[0] if len(replies) == 1 else ""
+            with connect(self.db_path) as conn:
+                target = conn.execute(
+                    "SELECT c.*,u.username FROM comments c JOIN users u ON u.id=c.author_id WHERE c.id=?",
+                    (int(key) if re.fullmatch(r"[1-9][0-9]{0,17}", key) else 0,)).fetchone()
+                if (not target or not self._post_visible(conn, viewer["id"], target["post_id"])
+                        or self._block_between(conn, viewer["id"], target["author_id"])):
+                    return self._error("Коментар недоступний.", HTTPStatus.NOT_FOUND)
+            title = "Відеовідповідь" if uk else "Video reply"
+            thread = f'/posts/{target["post_id"]}/comments'
+            content = f"""
+            <section class="card" style="max-width:560px;margin:auto;overflow-wrap:anywhere">
+              <a href="{thread}#comment-{key}">← {"До коментаря" if uk else "Back to comment"}</a>
+              <h1>{title}</h1>
+              <blockquote style="margin:0 0 1rem;padding:.75rem;border-inline-start:3px solid currentColor">
+                <strong>@{esc(target["username"])}</strong>
+                <div dir="auto">{esc(target["body"][:180])}{"…" if len(target["body"]) > 180 else ""}</div>
+              </blockquote>
+              <form class="composer-form video-reply-form" action="{thread}" method="post" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+                <input type="hidden" name="parent_id" value="{key}">
+                <input type="hidden" name="video_reply" value="1">
+                <button type="button" class="btn btn-secondary" data-record-video>{"Записати відео" if uk else "Record video"}</button>
+                <label class="btn btn-secondary file-btn">{"Вибрати з галереї" if uk else "Choose from gallery"}
+                  <input type="file" name="image" accept="video/mp4,video/webm" required>
+                </label>
+                <img class="composer-preview" alt="" hidden>
+                <small class="muted">{"Фільтри й монтаж перед публікацією · MP4 або WebM до 25 МБ" if uk else "Filters and editing before posting · MP4 or WebM up to 25 MB"}</small>
+                <textarea name="body" rows="2" maxlength="{LIMITS['comment']}" placeholder="{"Підпис (необов’язково)" if uk else "Optional caption"}"></textarea>
+                <div class="composer-actions"><button class="btn btn-primary" type="submit">{"Опублікувати відповідь" if uk else "Post reply"}</button></div>
+              </form>
+            </section>"""
+            return self._send_html(self._page(title, content, viewer))
         title = "Відеостудія" if uk else "Video studio"
         hint = ("Натисніть «Монтаж відео», щоб вибрати файл і фільтр. Для збереження без публікації виберіть «Чернетка» в додаткових параметрах."
                 if uk else "Choose Edit video to select a file and a filter. To save without publishing, choose Draft under more options.")
