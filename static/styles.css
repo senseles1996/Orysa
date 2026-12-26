@@ -7853,6 +7853,8 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 .friend-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .friend-actions .btn { min-height:44px; min-width:0; }
 
+.live-ban { margin-inline-start:6px; min-width:28px; min-height:28px; border:0; border-radius:50%; background:transparent; color:inherit; opacity:.6; cursor:pointer; }
+.live-ban:hover, .live-ban:focus-visible { opacity:1; }
 /* Optional peer-to-peer look review, below the existing call controls. */
 .shared-runway:not([hidden]) {
   display:grid; grid-template-columns:44px 1fr 44px; align-items:center;

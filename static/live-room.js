@@ -244,6 +244,22 @@
     return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
   }
   chat.addEventListener("scroll", () => { if (nearBottom()) jump.hidden = true; });
+  // Host moderation: the × next to a viewer's message removes and bans them.
+  chat.addEventListener("click", async event => {
+    const ban = event.target.closest(".live-ban");
+    if (!ban || ban.disabled) return;
+    const name = ban.dataset.user;
+    if (!confirm(tr("Видалити з ефіру й заблокувати @", "Remove from live and ban @") + name + "?")) return;
+    ban.disabled = true;
+    try {
+      const id = location.pathname && form?.getAttribute("action").match(/\/live\/(\d+)\//)[1];
+      await postJson("/live/" + id + "/moderate", {action:"ban", username:name});
+      notify(tr("Глядача видалено", "Viewer removed"));
+    } catch (error) {
+      ban.disabled = false;
+      notify(error.message);
+    }
+  });
   latest();
   function notify(text) {
     status.textContent = text;
