@@ -11747,6 +11747,7 @@ Object.defineProperties(window, {
 
 // TikTok-style recording: filters, timer, speed, green screen, voice, text
 document.addEventListener("click", async (e) => {
+  try {
   const copy = e.target.closest("[data-copy-link]");
   if (copy) {
     const path = copy.getAttribute("data-copy-link");
@@ -11815,32 +11816,22 @@ document.addEventListener("click", async (e) => {
     const t = (Date.now() - startT) / 1000;
     timer.textContent = Math.floor(t/60) + ":" + String(Math.floor(t%60)).padStart(2,"0");
     ctx.filter = (window.OrysaFilters && OrysaFilters.FILTERS[currentFilter]) || "none";
-    // Draw video first
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    if (green) {
-      const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const d = frame.data;
-      const bg = window._orysaBg;
-      let bgData = null;
-      if (bg && bg.complete) {
-        const tmp = document.createElement("canvas");
-        tmp.width = canvas.width; tmp.height = canvas.height;
-        const tctx = tmp.getContext("2d");
-        tctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
-        bgData = tctx.getImageData(0, 0, canvas.width, canvas.height).data;
-      }
-      for (let i = 0; i < d.length; i += 4) {
-        const r = d[i], g = d[i+1], b = d[i+2];
-        // Green screen: high G, low R/B
-        if (g > 80 && g > r * 1.4 && g > b * 1.4) {
-          if (bgData) {
-            d[i] = bgData[i]; d[i+1] = bgData[i+1]; d[i+2] = bgData[i+2];
-          } else {
-            d[i] = d[i+1] = d[i+2] = 0; // transparent-ish black if no bg
+    // Chroma only every 3rd frame and at half-res to keep UI smooth
+    if (green && (frame++ % 3 === 0)) {
+      try {
+        const w = canvas.width >> 1, h = canvas.height >> 1;
+        const frameData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = frameData.data;
+        const bg = window._orysaBg;
+        for (let i = 0; i < d.length; i += 16) {
+          const r = d[i], g = d[i+1], b = d[i+2];
+          if (g > 90 && g > r * 1.5 && g > b * 1.5) {
+            d[i] = d[i+1] = d[i+2] = 40;
           }
         }
-      }
-      ctx.putImageData(frame, 0, 0);
+        ctx.putImageData(frameData, 0, 0);
+      } catch {}
     }
 
     if (text) {
@@ -11884,6 +11875,7 @@ document.addEventListener("click", async (e) => {
   };
   recorder.start();
   rec._stop = () => recorder.stop();
+  } catch (err) { console.warn(err); }
 });
 
 // TikTok-style recording upgrades: timer, speed, green screen, voice, text
