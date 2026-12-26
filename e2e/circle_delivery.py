@@ -163,6 +163,13 @@ def run(port):
         slider.press("PageUp")
         assert slider.evaluate("el=>el.valueAsNumber>0")
         assert reader.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        video.evaluate("v => {v.currentTime = v.duration - .35; v.dataset.starts='0'; v.onplay=()=>v.dataset.starts=String(+v.dataset.starts+1)}")
+        play.tap()
+        expect(video).to_have_js_property("ended", True)
+        expect(video).to_have_js_property("paused", True)
+        expect(video).to_have_js_property("loop", False)
+        expect(video).to_have_attribute("data-starts", "1")
+        expect(disc.locator(".note-playback")).to_have_count(1)
         reader.reload()
         expect(reader.locator("video.chat-circle-video")).to_have_count(1)
 

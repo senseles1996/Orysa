@@ -888,8 +888,55 @@ def verify_page_routes(port):
                         expect(page.locator("main .composer-form input[name=image]")).to_have_count(1)
                         expect(page.locator("main [data-record-video]")).to_be_visible()
                         expect(page.locator("iframe[src*=opencut]")).to_have_count(0)
+                        page.locator('[data-testid="video-edit"]').tap()
+                        dialog = page.locator('[data-testid="video-editor"]')
+                        expect(dialog).to_be_visible()
+                        expect(dialog.locator(".video-filters > button")).to_have_count(9)
+                        expect(dialog.locator(".video-filters")).to_be_hidden()
+                        if which("ffmpeg") and page.evaluate("!!window.VideoEncoder && !!window.VideoDecoder"):
+                            import subprocess
+                            clip = subprocess.check_output([
+                                "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                                "testsrc2=size=320x240:rate=24", "-t", "2", "-c:v", "libvpx-vp9",
+                                "-deadline", "realtime", "-f", "webm", "pipe:1"])
+                            dialog.locator("input[type=file]").set_input_files(
+                                {"name":"sample.webm","mimeType":"video/webm","buffer":clip})
+                            expect(dialog.locator(".cut-times")).to_be_visible()
+                            dialog.locator("select").select_option("webm")
+                            dialog.locator("input[type=number]").first.fill("0.25")
+                            dialog.locator("input[type=number]").last.fill("1.5")
+                            dialog.locator(".cut-preview").tap()
+                            page.wait_for_function("() => document.querySelector('.cut-stage video').currentTime > .35")
+                            submit = dialog.locator(".cut-actions button").last
+                            submit.tap()
+                            expect(submit).to_be_enabled(timeout=30000)
+                            expect(dialog.locator("small[role=status]")).to_contain_text("320 × 240")
+                            submit.tap()
+                            assert page.locator(".composer-form input[name=image]").evaluate(
+                                "el=>el.files[0].name==='orysa.webm' && el.files[0].size>0")
+                        else:
+                            dialog.locator(".cut-actions button").first.tap()
+                        expect(dialog).to_have_count(0)
                     page.go_back()
                     expect(page).to_have_url(base + "/studio")
+                import json
+                code, _, result = owner.post_json("/posts", {"body": "Thread navigation check"})
+                assert code == 201
+                thread = "/posts/" + str(json.loads(result)["id"]) + "/comments"
+                page.goto(base + thread)
+                entry = page.locator("form.thread-entry input[name=body]")
+                entry.fill("First comment")
+                entry.press("Enter")
+                root = page.locator(".thread-card .comment").first
+                root.locator("summary").first.tap()
+                nested = root.locator(".reply-box input[name=body]")
+                nested.fill("Second comment")
+                nested.press("Enter")
+                expect(page.locator('.comment[data-depth="1"]')).to_have_count(1)
+                target = root.get_attribute("id")
+                page.goto(base + "/studio")
+                page.goto(base + thread + "#" + target)
+                expect(page.locator("#" + target + " details.reply-box")).to_have_attribute("open", "")
                 assert not failures, failures
             page.context.close()
         browser.close()
@@ -932,6 +979,19 @@ def verify_composer_recording(port):
           const f = b.form.querySelector('input[name="image"]').files[0];
           return f?.size > 0 && ['video/webm','video/mp4'].includes(f.type);
         }""")
+        record.evaluate("b => b.closest('details').open = true")
+        page.evaluate("Object.defineProperty(window, 'VideoEncoder', {value: undefined, configurable:true})")
+        page.locator('[data-testid="video-edit"]').first.tap()
+        dialog = page.locator('[data-testid="video-editor"]')
+        expect(dialog.locator("video")).to_be_visible()
+        expect(dialog.locator(".cut-times")).to_be_hidden()
+        for width in [320,390,430]:
+            page.set_viewport_size({"width":width,"height":740})
+            assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth+1")
+        dialog.locator(".video-filter").nth(4).tap()
+        dialog.locator(".cut-actions button").last.tap()
+        expect(dialog).to_have_count(0)
+        expect(page.locator('.composer-form input[name=video_filter]').first).to_have_value("mono")
         assert not posts
         browser.close()
 

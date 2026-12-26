@@ -271,6 +271,10 @@
   const uk=document.documentElement.lang==='uk';
   const t=(ua,en)=>uk?ua:en;
   const drafts=new Map();
+  if(/^#comment-\d+$/.test(location.hash)){
+    const reply=document.querySelector('.thread-card '+location.hash+' .reply-box');
+    if(reply){reply.open=true;reply.scrollIntoView({block:'center'});}
+  }
   document.addEventListener('click',async event=>{
     const link=event.target.closest('.post-actions a[href],.slide-rail a[href],article.post > .comments a[href]');
     if(!link||event.defaultPrevented||event.button||event.metaKey||event.ctrlKey||event.shiftKey||
@@ -386,7 +390,14 @@
       });
       panel.querySelector('[role=status]').replaceWith(card);
       const list=card.querySelector('.comments');
-      list.scrollTop=list.scrollHeight;
+      const target=/^#comment-\d+$/.test(link.hash) && card.querySelector(link.hash);
+      const reply=target && target.querySelector('details.reply-box');
+      if(reply){
+        reply.open=true;
+        resize(2);
+        reply.querySelector('input[name=body]')?.focus({preventScroll:true});
+        target.scrollIntoView({block:'center',behavior:'instant'});
+      }else list.scrollTop=list.scrollHeight;
       card.addEventListener('focusin',e=>{
         if(e.target.matches('input,textarea')&&size<2)resize(2);
       });
@@ -394,7 +405,7 @@
       if(!panel.open)return;
       const fallback=document.createElement('a');
       fallback.textContent=t('Відкрити коментарі на сторінці допису','Open comments on the post page');
-      fallback.href=link.pathname;
+      fallback.href=link.pathname+link.hash;
       panel.querySelector('[role=status]').replaceChildren(fallback);
     }
   });

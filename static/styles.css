@@ -8052,3 +8052,28 @@ body:is(.direct-chat,.group-chat) main#main .conversation-head {
 .live-extras .live-overlay-input { box-sizing:border-box; }
 .live-options .live-filters { display:flex; flex-wrap:nowrap; gap:.4rem; overflow-x:auto; padding:.4rem 0; }
 .live-options .live-filters > * { flex:none; white-space:nowrap; }
+
+/* The editor shares the composer attachment while keeping its own controls. */
+.composer-form .cut-open {width:100%;min-height:48px;border-radius:16px;font-weight:700}
+dialog.story-review[data-testid="video-editor"][open] {
+  width:min(460px,calc(100vw - 20px));max-height:calc(100dvh - 24px);
+  box-sizing:border-box;overflow:auto;padding:16px;gap:12px;
+  grid-template-columns:minmax(0,1fr) auto;
+  background:var(--surface-solid);box-shadow:0 24px 70px #09051e55;
+}
+dialog[data-testid="video-editor"] [hidden] {display:none!important}
+dialog[data-testid="video-editor"] > h2 {overflow-wrap:anywhere}
+dialog[data-testid="video-editor"] > .btn {padding-inline:14px;max-width:49vw}
+dialog[data-testid="video-editor"] .cut-stage video {height:min(32dvh,340px);background:#090914}
+dialog[data-testid="video-editor"] .video-filters {scroll-snap-type:x proximity;scrollbar-width:thin;max-width:100%;padding:0 0 4px}
+dialog[data-testid="video-editor"] .video-filter {scroll-snap-align:start;flex:none;font-size:.86rem}
+dialog[data-testid="video-editor"] .video-filter[aria-pressed=true] {background:var(--accent);color:white;border-color:transparent}
+dialog[data-testid="video-editor"] :is(.cut-times,.cut-actions) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+dialog[data-testid="video-editor"] .cut-times label {font-size:.82rem;min-width:0}
+dialog[data-testid="video-editor"] :is(.cut-times input,select) {width:100%;box-sizing:border-box;min-width:0;min-height:44px;font-size:16px}
+dialog[data-testid="video-editor"] .cut-preview {grid-column:1/-1;max-width:none}
+dialog[data-testid="video-editor"] .cut-actions {position:sticky;bottom:-16px;background:var(--surface-solid);padding:8px 0 14px;z-index:1}
+dialog[data-testid="video-editor"] .cut-credits {font-size:.7rem;text-align:center;overflow-wrap:anywhere}
+dialog[data-testid="video-editor"] small:empty {display:none}
+.thread-card .comment:target,.thread-card .comment:has(> .comment-body > .reply-box[open]) {background:color-mix(in srgb,var(--accent) 8%,transparent);border-radius:14px}
+.thread-card .comment {scroll-margin-block:80px}

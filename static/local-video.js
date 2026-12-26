@@ -1,6 +1,7 @@
 // The original file picker lives outside the post form. Only a verified copy can be attached.
 export function editVideo(input, uk, workerUrl) {
   const t = (a,b) => uk ? a : b;
+  const encode = !!(window.Worker && window.VideoEncoder && window.VideoDecoder);
   const dialog = document.createElement("dialog");
   dialog.className = "story-review";
   dialog.dataset.testid = "video-editor";
@@ -27,6 +28,7 @@ export function editVideo(input, uk, workerUrl) {
   pick.onclick=()=>file.click();
   const stage=make("div");
   const video=document.createElement("video");
+  stage.className="cut-stage";
   const FILTERS = [
     ["none", "Без фільтра", "None", "none"],
     ["dawn", "Світанок", "Dawn", "url(#grade-dawn)"],
@@ -52,11 +54,12 @@ export function editVideo(input, uk, workerUrl) {
       video.style.filter = css;
       for (const other of filterButtons) other.setAttribute("aria-pressed", String(other === chip));
     };
+    filters.append(chip);
     return chip;
   });
-  stage.before(filters);
+  filters.hidden=true;
   video.playsInline=video.controls=true;
-  make("small",t("Локально · до 1 ГБ · фрагмент до 60 с · результат до 25 МіБ","On device · up to 1 GB · 60 s clip · 25 MiB output"));
+  const info=make("small",t("Локально · до 1 ГБ · фрагмент до 60 с · результат до 25 МіБ","On device · up to 1 GB · 60 s clip · 25 MiB output"));
   const time=label=>{
     const el=make("input","",make("label",label));
     el.type="number"; el.min="0"; el.step="any"; el.inputMode="decimal";
@@ -69,11 +72,48 @@ export function editVideo(input, uk, workerUrl) {
   format.setAttribute("aria-label",t("Формат","Format"));
   format.add(new Option("MP4 · H.264","mp4"));
   format.add(new Option("WebM · VP9","webm"));
+  const times=make("div");
+  times.className="cut-times";
+  times.append(start.parentElement,end.parentElement);
+  format.before(times);
+  const preview=button(t("Переглянути фрагмент","Preview clip"));
+  preview.classList.add("cut-preview");
+  let previewing=false;
+  preview.onclick=()=>{
+    if(!video.paused){video.pause();return;}
+    if(!result && (+start.value>=video.duration || end.value && +end.value<=+start.value)){
+      status.textContent=t("Перевірте час початку й кінця","Check start and end");return;
+    }
+    video.currentTime=result?0:+start.value;
+    previewing=true;
+    video.play().catch(()=>{status.textContent=t("Не вдалося відтворити відео","Cannot play video");});
+  };
+  video.ontimeupdate=()=>{
+    if(previewing&&!result&&end.value&&video.currentTime>=+end.value)video.pause();
+  };
+  video.onplay=()=>{preview.textContent=t("Пауза","Pause");};
+  video.onpause=()=>{previewing=false;preview.textContent=t("Переглянути фрагмент","Preview clip");};
   const status=make("small");
   status.setAttribute("role","status");
   const cancel=button(t("Скасувати","Cancel"));
   const run=button(t("Стиснути","Compress"),true);
+  const actions=make("div");
+  actions.className="cut-actions";
+  actions.append(cancel,run);
   const credits=make("small");
+  credits.className="cut-credits";
+  function layout(ready){
+    filters.hidden=!ready;
+    times.hidden=format.hidden=preview.hidden=!ready||!encode;
+    run.hidden=!ready;
+    pick.textContent=ready?t("Замінити відео","Change video"):t("Вибрати відео","Select video");
+    if(!encode){
+      file.accept="video/mp4,video/webm";
+      info.textContent=t("MP4 або WebM до 25 МіБ. Доступні фільтри без обрізання та стиснення.","MP4 or WebM up to 25 MiB. Filters only. Trimming and compression unavailable.");
+      run.textContent=t("Додати до допису","Attach to post");
+    }
+  }
+  layout(false);
   const license=make("a","Mediabunny 1.66.8 · MPL 2.0",credits);
   license.href="/static/mediabunny-license.txt"; license.target="_blank"; license.rel="noopener";
   credits.append(" · ");
@@ -85,7 +125,7 @@ export function editVideo(input, uk, workerUrl) {
   function stop(){
     clearTimeout(timer);
     worker?.terminate(); worker=null;
-    for(const el of [pick,start,end,format,run, ...filterButtons]) el.disabled=false;
+    for(const el of [pick,start,end,format,run,preview, ...filterButtons]) el.disabled=false;
   }
   function release(){
     video.pause(); video.removeAttribute("src"); video.load(); video.remove();
@@ -104,11 +144,16 @@ export function editVideo(input, uk, workerUrl) {
   }
   function choose(f){
     if(!f)return;
-    reset(); release(); original=null; run.disabled=true;
+    reset(); release(); original=null; run.disabled=true;layout(false);
     if(!f.size || f.size>1e9 || !/\.(mov|webm|mp4)$/i.test(f.name)){
       status.textContent=t("Обери MP4, MOV або WebM до 1 ГБ","Choose MP4, MOV or WebM up to 1 GB");return;
     }
-    original=f; run.disabled=false;
+    if(!encode && (f.size>25*1048576 || /\.mov$/i.test(f.name))){
+      status.textContent=t("Виберіть MP4 або WebM до 25 МіБ","Select MP4 or WebM up to 25 MiB");return;
+    }
+    original=f; run.disabled=false;layout(true);
+    const saved=f===input.files[0]?input.form?.querySelector('[name="video_filter"]')?.value:null;
+    filterButtons[Math.max(0,FILTERS.findIndex(([id])=>id===saved))].click();
     start.value="0"; end.value="";
     status.textContent=size(f)+t(" МіБ"," MiB");
     show(f);
@@ -127,13 +172,14 @@ export function editVideo(input, uk, workerUrl) {
   };
   window.addEventListener("pagehide",close);
   run.onclick=()=>{
+    if(!encode&&original)result=original;
     if(result){
       try{
         const dt=new DataTransfer();
         dt.items.add(result);
         input.files=dt.files;
         if(input.files[0]?.size!==result.size)throw Error();
-        input.dispatchEvent(new CustomEvent("change",{bubbles:true,detail:{orysaVideoReady:true}}));
+
         const form = input.form;
         if (form) {
           let hidden = form.querySelector('input[name="video_filter"]');
@@ -145,12 +191,13 @@ export function editVideo(input, uk, workerUrl) {
           }
           hidden.value = filterId;
         }
+        input.dispatchEvent(new CustomEvent("change",{bubbles:true,detail:{orysaVideoReady:true,edited:true}}));
         close();
       }catch{status.textContent=t("Не вдалося прикріпити відео","Could not attach video")}
       return;
     }
     if(!original)return;
-    if(!start.value || !start.checkValidity() || !end.checkValidity() ||
+    if((Number.isFinite(video.duration)&&+start.value>=video.duration) || !start.value || !start.checkValidity() || !end.checkValidity() ||
       (end.value && (+end.value<=+start.value || +end.value-start.value>60))){
       status.textContent=t("Перевір межі фрагмента до 60 с","Check clip range (up to 60 s)");return;
     }
@@ -159,7 +206,7 @@ export function editVideo(input, uk, workerUrl) {
     const fail=msg=>{stop();status.textContent=msg};
     const retry=t("Спробуй інший формат або коротший фрагмент","Try a different format or shorter clip");
     try{
-      for(const el of [pick,start,end,format,run, ...filterButtons])el.disabled=true;
+      for(const el of [pick,start,end,format,run,preview, ...filterButtons])el.disabled=true;
       status.textContent=t("Підготовка…","Preparing…");
       worker=new Worker(workerUrl,{type:"module"});
       timer=setTimeout(()=>fail(retry),300000);

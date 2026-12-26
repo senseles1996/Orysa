@@ -2982,8 +2982,8 @@ function chatMusicCard(content, link, t) {
     const row = quote?.closest(".bubble-row");
     const target = quote?.hash && document.getElementById(quote.hash.slice(1));
     if (!row || !target || !historyBox.contains(target) || !target.matches(".bubble-row")) return;
-    if (trail.at(-1)?.row !== row) {
-      trail.push({row,offset:row.getBoundingClientRect().top});
+    if (trail.at(-1)?.id !== row.id) {
+      trail.push({id:row.id,offset:row.getBoundingClientRect().top});
       if (trail.length > 8) trail.shift();
     }
     highlight(target);
@@ -2991,10 +2991,15 @@ function chatMusicCard(content, link, t) {
   }, true);
   back.onclick = () => {
     let item;
-    while (trail.length && !(item = trail.pop()).row.isConnected) item = null;
+    let row;
+    while (trail.length) {
+      item = trail.pop();
+      row = document.getElementById(item.id);
+      if (row && historyBox.contains(row)) break;
+      item = null;
+    }
     back.hidden = !trail.length;
     if (!item) return;
-    const row = item.row;
     const head = document.querySelector(".conversation-head")?.getBoundingClientRect().bottom || 0;
     const bottom = Math.min(innerHeight, composer.getBoundingClientRect().top);
     const top = Math.max(head + 8, Math.min(item.offset, bottom - Math.min(110, row.offsetHeight) - 14));
@@ -3011,6 +3016,6 @@ function chatMusicCard(content, link, t) {
   composer.addEventListener("click", e => {if (e.target.closest(".chat-jump")) clear();});
   composer.addEventListener("submit", clear);
   historyBox.addEventListener("messagechange", () => {
-    if (!trail.some(item => item.row.isConnected)) clear();
+    if (!trail.some(item => historyBox.contains(document.getElementById(item.id)))) clear();
   });
 })();
