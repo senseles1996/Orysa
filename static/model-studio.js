@@ -173,16 +173,18 @@
     patch=source;
     fittedPatch=fitted;
   }
-  const restorePatch=!cover && canScan && saved.features ? (async()=>{
+  async function restoreLocalFace() {
     try{
       const api=await import(versioned('/static/portrait-scan.js'));
       const record=await api.loadFace(ownerKey,Number((editor||profile).dataset.revision));
       const restored=await api.openPatch(record);
       if(disposed){restored?.image.close();return;}
+      restoreFailed=false;
       initialPatch=patch=restored;
       remember=!!record;
     } catch { restoreFailed=true; }
-  })():null;
+  }
+  let restorePatch=!cover && canScan && saved.features ? restoreLocalFace():null;
   let privateMode=!!cover, previous=null, shelf=null, rendererType='';
   let draft={...(cover||saved)}, viewer, epoch=0, busy=false, loaded=false, paused=false, tab='cast';
   const auth=!!document.querySelector('meta[name="csrf-token"]');
@@ -663,7 +665,7 @@
           // The base look is usable offline. Keep the source for retry,
           // local storage and removal instead of discarding the whole viewer.
           if(token!==epoch)return;
-          guestView=true;
+          // A failed fit should not change the owner's chosen preview.
         } finally {
           clearTimeout(timeout);
           if(fitting===job)fitting=null;
@@ -754,21 +756,36 @@
     editor.dataset.localFace=String(local);
     const audience=editor.querySelector('.pm-audience');
     if(audience) {
-      audience.hidden=!patch||posterOnly;
-      editor.querySelector('.pm-title').hidden=!!patch&&!posterOnly;
+      const retryRestore=restoreFailed&&!patch&&!!draft.features;
+      audience.hidden=(!patch&&!retryRestore)||posterOnly;
+      editor.querySelector('.pm-title').hidden=!audience.hidden;
       const note=editor.querySelector('.pm-refit-note');
       note.hidden=!loaded||privateMode||!draft.features;
       if(!note.hidden){
         if(posterOnly)note.textContent=t('Щоб побачити обличчя в 3D, відкрийте сторінку в браузері з WebGL 2.','Open this page in a browser with WebGL 2 to see the face in 3D.');
+        else if(retryRestore)note.textContent=t('Не вдалося прочитати фото на пристрої. Натисніть «Бачу я», щоб повторити.','Could not read the local photo. Select My view to retry.');
         else if(patch&&!local)note.textContent=t('Фото не завантажилося. Натисніть «Бачу я», щоб повторити.','Photo unavailable. Select My view to retry.');
         else if(guestView||!patch)note.textContent=t('Видно риси обличчя без фото.','Facial proportions only. No photo is shown.');
-        else if(!remember)note.textContent=t('Фото накладено до виходу. Щоб залишити його, відкрийте «Моє обличчя».','Photo applied for this preview. Open My face to keep it.');
-        else if(patch===initialPatch)note.textContent=t('Фото накладено лише в цьому браузері.','Photo applied only in this browser.');
-        else note.textContent=t('Фото накладено. Збережіть профіль, щоб залишити його в цьому браузері.','Photo applied. Save your profile to keep it in this browser.');
+        else if(patch!==initialPatch) {
+          if(!note.querySelector('.pm-keep-scan')) {
+            const label=document.createElement('label');
+            const keep=document.createElement('input');
+            keep.type='checkbox';
+            keep.className='pm-keep-scan';
+            keep.onchange=()=>{remember=keep.checked;};
+            label.append(keep,' ',t('Залишити фото на аватарі лише в цьому браузері після збереження','Keep the photo on my avatar in this browser only after saving'));
+            note.replaceChildren(label);
+          }
+          const keep=note.querySelector('.pm-keep-scan');
+          keep.checked=remember;
+          keep.disabled=!!capture||busy;
+        }
+        else if(!remember)note.textContent=t('Після збереження локальне фото буде видалено.','Saving will remove the local photo.');
+        else note.textContent=t('Фото накладено лише в цьому браузері.','Photo applied only in this browser.');
       }
       for(const b of audience.children) {
         b.disabled=!loaded||busy||!!capture;
-        b.setAttribute('aria-pressed',String(guestView===(b.dataset.view==='guest')));
+        b.setAttribute('aria-pressed',String((guestView||!local)===(b.dataset.view==='guest')));
       }
     }
     if(patch)editor.querySelector('h2').textContent=t('Мій аватар','My avatar');
@@ -1781,7 +1798,15 @@
       compose();syncButtons();return;
     }
     if(b.dataset.view) {
-      if(!loaded||!patch)return;
+      if(!loaded)return;
+      if(!patch){
+        if(restoreFailed&&draft.features&&b.dataset.view==='local'){
+          guestView=false;
+          restorePatch=restoreLocalFace();
+          return load();
+        }
+        return;
+      }
       // Preview only. Never change the saved draft or the local consent choice.
       guestView=b.dataset.view==='guest';
       if(!guestView&&!fittedPatch)return load();
