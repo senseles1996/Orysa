@@ -8077,3 +8077,31 @@ dialog[data-testid="video-editor"] .cut-credits {font-size:.7rem;text-align:cent
 dialog[data-testid="video-editor"] small:empty {display:none}
 .thread-card .comment:target,.thread-card .comment:has(> .comment-body > .reply-box[open]) {background:color-mix(in srgb,var(--accent) 8%,transparent);border-radius:14px}
 .thread-card .comment {scroll-margin-block:80px}
+
+/* Timeline studio */
+.thread-card video[id^="video-"]{display:block;width:100%;max-width:360px;max-height:55dvh;border-radius:16px;background:#111}
+.thread-card video[id^="video-"]:focus{outline:2px solid #7aafe8;outline-offset:2px}
+dialog.ory-cut{margin:auto;border:0;width:min(100%,700px);max-width:100vw;height:100dvh;max-height:100dvh;box-sizing:border-box;background:#101116;color:#f5f6fa;padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));color-scheme:dark;--mint:#79f0ce;overflow:auto;font:14px system-ui,sans-serif}
+.ory-cut::backdrop{background:#050609ec}
+dialog.ory-cut[open]{display:flex;flex-direction:column;gap:9px}
+.ory-cut>*{min-width:0;flex:none}
+.ory-cut header,.ory-cut nav,.ory-cut .oc-bar,.oc-track,.oc-tools{display:flex;align-items:center;gap:6px;justify-content:space-between;position:static;background:none;padding:0;border:0}
+.ory-cut header strong{font-size:11px;letter-spacing:.12em;color:#e5e8f0}
+.ory-cut button{border:1px solid transparent;border-radius:12px;padding:9px 11px;color:#eceff7;background:#252730;min-height:39px;font:600 13px system-ui;white-space:nowrap;cursor:pointer}
+.ory-cut button:disabled{opacity:.4}
+.ory-cut .oc-accent,.ory-cut button:active{background:var(--mint);color:#06211e}
+.ory-cut .oc-active{border-color:var(--mint);background:#143834;color:var(--mint)}
+.ory-cut .oc-stage{background:radial-gradient(ellipse at 50% 40%,#242832,#07080b);flex:1 0 150px;display:grid;place-items:center;border-radius:16px;overflow:hidden;position:relative}
+.oc-stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.ory-cut [hidden]{display:none!important}
+.oc-bar output{flex:1;font:12px ui-monospace,monospace;color:#d3d7de;white-space:nowrap}
+.ory-cut .oc-track,.ory-cut nav{overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
+.oc-track button{display:flex;gap:6px;align-items:center;padding:5px;min-height:46px;flex-shrink:0}
+.oc-track img{width:38px;height:34px;object-fit:cover;border-radius:7px}
+.ory-cut input[type=range]{width:100%;min-width:0;margin:0;padding:0;accent-color:var(--mint);height:24px}
+.ory-cut nav button{font-size:12px;background:transparent;flex:1;padding:8px}
+.ory-cut .oc-tools{flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;min-height:100px}
+.oc-tools label{display:block;flex:1 1 45%;min-width:0;color:#ccd1dc;font-size:12px}
+.ory-cut .oc-tools input:not([type=range]){width:100%;border:1px solid #474952;background:#21232b;color:white;border-radius:10px;padding:9px;font-size:16px}
+.ory-cut small{color:#afb5c2;text-align:center;font-size:12px}
+@media(max-width:370px){.ory-cut button{padding:7px;font-size:12px}.ory-cut header strong{font-size:9px}.oc-bar output{font-size:10px}}

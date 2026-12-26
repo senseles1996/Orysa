@@ -1034,6 +1034,7 @@ def verify_composer_recording(port):
             guest.dispose()
         assert page.request.get(url, headers={"Range":"bytes=999999999-"}).status == 416
         page.goto(base + "/")
+        page.set_default_timeout(7000)
         watch = page.locator(f'article.post .comment-watch[href="{thread}#video-{url.split("/")[-2]}"]')
         watch.tap()
         panel = page.locator("dialog.fluid-thread[open]")
@@ -1044,6 +1045,26 @@ def verify_composer_recording(port):
         panel.locator(".thread-exit").tap()
         expect(panel).to_have_count(0)
         page.wait_for_function("() => window.testReply.paused")
+        page.goto(base + "/video-editor")
+        page.locator(".composer-form input[name=image]").set_input_files(
+            {"name":"first.webm","mimeType":"video/webm","buffer":bytes(sample)})
+        page.locator('[data-testid="video-edit"]').tap()
+        page.locator(".oc-open").tap()
+        studio = page.locator("dialog.ory-cut")
+        expect(studio.locator(".oc-track button")).to_have_count(1)
+        studio.locator("input[type=file]").set_input_files(
+            {"name":"second.webm","mimeType":"video/webm","buffer":bytes(sample)})
+        expect(studio.locator(".oc-track button")).to_have_count(2)
+        studio.locator("nav button").nth(1).tap()
+        studio.locator("input[placeholder]").fill("Orysa")
+        for width in (320,390,430):
+            page.set_viewport_size({"width":width,"height":740})
+            assert studio.evaluate("d=>d.scrollWidth<=d.clientWidth+1")
+        studio.locator(".oc-accent").tap()
+        expect(studio).to_have_count(0, timeout=15000)
+        assert page.locator(".composer-form input[name=image]").evaluate(
+            "el=>el.files[0].name.startsWith('orysa-cut.') && el.files[0].size>0")
+        expect(page.locator("video.composer-preview")).to_be_visible()
         assert not posts
         browser.close()
 
