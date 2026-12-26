@@ -106,8 +106,20 @@ def run(port):
         expect(start).to_be_disabled()
         assert not p.evaluate("cameras.length")
         scan.locator(".scan-own").check()
+        expect(start).to_be_enabled()
         start.tap()
-        expect(scan.locator("output")).to_contain_text("Доступ до камери")
+        try:
+            expect(scan.locator("output")).to_contain_text("Доступ до камери")
+        except AssertionError:
+            print("Camera permission diagnostics", errors, scan.evaluate("""el=>({
+                open: el.open, visible: !document.hidden, mode: window.mode,
+                checked: el.querySelector('.scan-own').checked,
+                disabled: el.querySelector('.scan-start').disabled,
+                active: document.activeElement.className,
+                phase: el.querySelector('.scan-live').dataset.step,
+                streams: window.cameras.length
+            })"""))
+            raise
         p.evaluate("mode='wait'")
         start.tap()
         scan.locator('.scan-stop').tap()
