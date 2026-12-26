@@ -11815,14 +11815,33 @@ document.addEventListener("click", async (e) => {
     const t = (Date.now() - startT) / 1000;
     timer.textContent = Math.floor(t/60) + ":" + String(Math.floor(t%60)).padStart(2,"0");
     ctx.filter = (window.OrysaFilters && OrysaFilters.FILTERS[currentFilter]) || "none";
-    if (green && window._orysaBg) {
-      ctx.drawImage(window._orysaBg, 0, 0, canvas.width, canvas.height);
-    } else if (green) {
-      ctx.fillStyle = "#00ff00";
-      ctx.fillRect(0,0,canvas.width,canvas.height);
-    }
+    // Draw video first
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    // Simple chroma: if green screen mode and bg set, we already drew bg first
+    if (green) {
+      const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const d = frame.data;
+      const bg = window._orysaBg;
+      let bgData = null;
+      if (bg && bg.complete) {
+        const tmp = document.createElement("canvas");
+        tmp.width = canvas.width; tmp.height = canvas.height;
+        const tctx = tmp.getContext("2d");
+        tctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
+        bgData = tctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      }
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i+1], b = d[i+2];
+        // Green screen: high G, low R/B
+        if (g > 80 && g > r * 1.4 && g > b * 1.4) {
+          if (bgData) {
+            d[i] = bgData[i]; d[i+1] = bgData[i+1]; d[i+2] = bgData[i+2];
+          } else {
+            d[i] = d[i+1] = d[i+2] = 0; // transparent-ish black if no bg
+          }
+        }
+      }
+      ctx.putImageData(frame, 0, 0);
+    }
 
     if (text) {
       ctx.filter = "none";

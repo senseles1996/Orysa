@@ -144,6 +144,36 @@
   });
   reactBar.after(battleBtn);
 
+  // Sound effects
+  const sfxBar = el("div", "live-sfx");
+  sfxBar.style.cssText = "display:flex;gap:.3rem;justify-content:center;padding:.3rem 0";
+  const sounds = [
+    ["👏", "applause"],
+    ["😂", "laugh"],
+    ["🔔", "ding"],
+    ["🎉", "cheer"]
+  ];
+  sounds.forEach(([emoji, name]) => {
+    const b = button("chip", emoji, () => {
+      // Visual + optional beep via Web Audio
+      const floater = el("span", "", emoji);
+      floater.style.cssText = "position:absolute;font-size:2rem;animation:floatUp 1s ease-out forwards;left:50%";
+      stage.append(floater);
+      setTimeout(() => floater.remove(), 1000);
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.connect(g); g.connect(ctx.destination);
+        o.frequency.value = name === "ding" ? 880 : name === "laugh" ? 300 : 440;
+        g.gain.value = 0.08;
+        o.start(); o.stop(ctx.currentTime + 0.15);
+      } catch {}
+    });
+    sfxBar.append(b);
+  });
+  battleBtn.after(sfxBar);
+
   // Listen for incoming battle invites
   setInterval(async () => {
     try {

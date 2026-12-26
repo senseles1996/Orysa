@@ -954,7 +954,7 @@ class PagesMixin:
         content = ("<h1>Студія автора</h1>"
                    "<p class='muted'>Базовий монтаж, підписи й обкладинка безкоштовні назавжди. "
                    "ШІ-контент позначається чесно.</p>"
-                   '<p><a class="btn btn-primary" href="/video-editor">Відкрити повну відеостудію</a></p>'
+                   '<p><a class="btn btn-primary" href="/video-editor">Відеостудія</a> <a class="btn btn-secondary" href="/sounds">Звуки</a> <a class="btn btn-secondary" href="/series">Серії</a> <a class="btn btn-secondary" href="/highlights">Хайлайти</a></p>'
                    + public_block
                    + ("".join(cards) or "<p>Створіть перший допис.</p>")
                    + '<script src="/static/studio-export.js" defer></script>')
