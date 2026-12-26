@@ -82,11 +82,35 @@ export function interior(root, hero, url, t) {
     dialog.classList.toggle('aura-lit',lit);
     display?.draw(yaw,lit);
   }
-  power.onclick = toggle.onclick = () => {
+  function switchLight() {
     lit = !lit;
     save(':light',lit ? '1' : '0');
     light();
-  };
+  }
+  // A touch immediately after an orbit gesture may not produce a click.
+  // Commit on release inside the control, ignoring its follow-up mouse event.
+  for (const button of [power,toggle]) {
+    button.style.touchAction = 'manipulation';
+    let press, released = -Infinity;
+    button.onpointerdown = e => {
+      if (!e.isPrimary) return;
+      released = -Infinity;
+      press = e.pointerType === 'touch' ? e : null;
+    };
+    button.onpointercancel = () => { press = null; };
+    button.onpointerup = e => {
+      if (press?.pointerId !== e.pointerId) return;
+      const start = press;
+      press = null;
+      released = performance.now();
+      if (Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY) <= 12 &&
+          button.contains(document.elementFromPoint(e.clientX,e.clientY))) switchLight();
+    };
+    button.onclick = e => {
+      if (e.detail && performance.now()-released < 800) return;
+      switchLight();
+    };
+  }
   const turn = delta => {
     yaw = (yaw + delta) % (2*Math.PI);
     display?.draw(yaw,lit);
@@ -200,7 +224,14 @@ export function interior(root, hero, url, t) {
   const observer = new MutationObserver(update);
   observer.observe(hero,{subtree:true,childList:true,attributes:true,attributeFilter:['data-frame','data-scene','data-preview']});
   window.addEventListener('hashchange',update);
-  window.addEventListener('pageshow',update);
+  function restoreLight() {
+    const saved = read(':light',lit ? '1' : '0') === '1';
+    if (saved !== lit) { lit = saved; light(); }
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === key + ':light') restoreLight();
+  });
+  window.addEventListener('pageshow',() => { restoreLight(); update(); });
   window.addEventListener('pagehide',() => { if (dialog.open) dialog.close(); dispose(); });
   update();
 }
@@ -211,7 +242,6 @@ function renderer(api, model, host, fallback) {
   const glow = model.getObjectByName('Aura_glow');
   const bulb = model.getObjectByName('Aura_light');
   if (!glow || !bulb?.isPointLight) throw Error();
-  bulb.intensity = 2.25;
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'});
   if (!context) throw Error();
@@ -253,7 +283,8 @@ function renderer(api, model, host, fallback) {
   return {
     draw(angle,lit) {
       model.rotation.y = angle;
-      glow.visible = lit;
+      glow.visible = bulb.visible = lit;
+      bulb.intensity = lit ? 2.25 : 0;
       schedule();
     },
     dispose() {
