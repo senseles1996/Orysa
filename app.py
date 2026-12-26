@@ -10425,11 +10425,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             # Gate the avatar and gift action separately for shared group posts.
             authors = sorted({row["author_id"] for row in posts[:per_page]})
             visible_profiles = set()
+            public_authors = set()
             if authors:
                 marks = ",".join("?" for _ in authors)
                 profiles = conn.execute(
                     f"SELECT id, is_private, age_band FROM users WHERE id IN ({marks})",
                     authors).fetchall()
+                public_authors = {row["id"] for row in profiles if not row["is_private"]}
                 visible_profiles = {row["id"] for row in profiles
                          if self._profile_full_visible(conn, viewer, row)}
         has_next = len(posts) > per_page
@@ -10518,7 +10520,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "inspired": "Натхнення" if uk else "Inspiration",
                 }[mood]
                 mood_line = f'<p class="watch-mood">{esc(mood_label)}</p>'
+            follow_action = ""
             if post["author_id"] in visible_profiles:
+                if (viewer and post["author_id"] != viewer["id"]
+                        and post["author_id"] in public_authors and not post["author_followed"]):
+                    follow_action = (
+                        f'<button type="button" class="chip watch-follow" '
+                        f'data-follow="{esc(post["username"])}" data-following="0" '
+                        f'aria-label="{"Підписатися на" if uk else "Follow"} @{esc(post["username"])}">'
+                        f'{"Підписатися" if uk else "Follow"}</button>')
                 gift = (f'<a class="watch-gift" href="{profile}#gifts" '
                         f'aria-label="{"Подарувати" if uk else "Send a gift"}">{icon("gift")}</a>')
                 portrait = self._mini_avatar(post)
@@ -10541,7 +10551,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                   <a class="author-name" href="{profile}">{portrait}
                     <span class="watch-identity"><bdi>{name}</bdi>
                     <span class="slide-meta"><bdi>@{esc(post["username"])}</bdi> · {esc(relative_time(post["created_at"], lang))}</span></span></a>
-                  {gift}
+                  {follow_action}{gift}
                 </div>
                 {source}
                 {mood_line}
@@ -25664,7 +25674,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             for live in lives) or (
             '<section class="card empty empty-state">'
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
-            f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p></section>')
+            f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p>'
+            f'<a class="btn btn-secondary" href="/watch">{"Дивитися відео" if uk else "Watch videos"}</a></section>')
         # Hash only the already filtered public-facing cards. No member controls,
         # private room details or session tokens are part of a directory refresh.
         revision = hashlib.blake2b(items.encode("utf-8"), digest_size=12).hexdigest()

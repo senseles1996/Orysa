@@ -25,14 +25,14 @@
   extras.append(el("summary", "chip", uk ? "Ще" : "More"));
   form ? form.before(extras) : panel.append(extras);
   // Quick poll (needs el/button, so it is created after them)
-  const pollBtn = button("chip", uk ? "Опитування" : "Poll", () => {
+  const pollBtn = button("chip", uk ? "Попередній перегляд опитування" : "Poll preview", () => {
     const q = prompt(uk ? "Питання опитування:" : "Poll question:");
     if (!q) return;
     const a = prompt(uk ? "Варіант 1:" : "Option 1:");
     const b = prompt(uk ? "Варіант 2:" : "Option 2:");
     if (!a || !b) return;
     const box = el("div", "live-poll card");
-    box.innerHTML = `<strong>${q}</strong><br><button type="button" class="chip">${a}</button> <button type="button" class="chip">${b}</button>`;
+    box.append(el("strong", "", q), el("br", ""), button("chip", a, () => {}), button("chip", b, () => {}));
     box.querySelectorAll("button").forEach(btn => btn.onclick = () => {
       btn.textContent += " ✓";
       btn.disabled = true;
@@ -81,15 +81,6 @@
   const exit = icon(el("a", "broadcast-icon"), "exit", tr("До ефірів", "Back to live"));
   exit.href = "/live";
   head.append(badge, byline);
-  // Viewer count
-  const viewers = el("span", "live-viewers", "0");
-  viewers.style.cssText = "font-size:.8rem;opacity:.8;margin-left:.5rem";
-  head.append(viewers);
-  setInterval(() => {
-    const n = document.querySelectorAll(".live-chat-item").length;
-    viewers.textContent = n + (uk ? " у чаті" : " in chat");
-  }, 3000);
-
   // Floating reactions
   const reactions = ["❤️","🔥","👏","😂","😍","💯"];
   const reactBar = el("div", "live-react-bar");
@@ -103,48 +94,6 @@
     reactBar.append(b);
   });
   extras.append(reactBar);
-  // LIVE Battle with signaling
-  const battleBtn = button("chip", "⚔️ Battle", async () => {
-    const opp = prompt(uk ? "Username суперника:" : "Opponent username:");
-    if (!opp) return;
-    const box = el("div", "live-battle card");
-    box.append(el("strong", "", "Battle vs @" + opp), el("span", "muted", " Надсилаємо виклик..."));
-    chat.prepend(box);
-    try {
-      const csrf = document.querySelector('input[name="csrf_token"]')?.value || "";
-      const res = await fetch("/live-signal-send", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          csrf_token: csrf,
-          kind: "offer",
-          to: opp,
-          payload: JSON.stringify({ type: "battle-invite", from: username })
-        })
-      });
-      if (res.ok) {
-        box.querySelector("span").textContent = "Виклик надіслано. Очікуємо відповіді...";
-        // Poll for answer
-        const poll = setInterval(async () => {
-          const p = await fetch("/api/live-signal-poll").then(r => r.json()).catch(() => null);
-          if (p && p.signals) {
-            const ans = p.signals.find(s => s.kind === "answer" && s.payload && s.payload.type === "battle-accept");
-            if (ans) {
-              clearInterval(poll);
-              box.querySelector("span").textContent = "Битва прийнята!";
-            }
-          }
-        }, 2000);
-        setTimeout(() => clearInterval(poll), 30000);
-      } else {
-        box.querySelector("span").textContent = "Не вдалося надіслати";
-      }
-    } catch {
-      box.querySelector("span").textContent = "Помилка мережі";
-    }
-  });
-  reactBar.after(battleBtn);
-
   // Sound effects
   const sfxBar = el("div", "live-sfx");
   const sounds = [
@@ -166,45 +115,13 @@
         o.connect(g); g.connect(ctx.destination);
         o.frequency.value = name === "ding" ? 880 : name === "laugh" ? 300 : 440;
         g.gain.value = 0.08;
+        o.onended = () => ctx.close().catch(() => {});
         o.start(); o.stop(ctx.currentTime + 0.15);
       } catch {}
     });
     sfxBar.append(b);
   });
-  battleBtn.after(sfxBar);
-
-  // Listen for incoming battle invites
-  setInterval(async () => {
-    try {
-      const p = await fetch("/api/live-signal-poll").then(r => r.json());
-      if (!p || !p.signals) return;
-      const invite = p.signals.find(s => s.payload && s.payload.type === "battle-invite");
-      if (invite && !document.querySelector(".live-battle-incoming")) {
-        const box = el("div", "live-battle-incoming card");
-        box.innerHTML = `<strong></strong><br>
-          <button type="button" class="chip" data-accept>Прийняти</button>
-          <button type="button" class="chip" data-decline>Відхилити</button>`;
-        box.querySelector("strong").textContent = "Battle від @" + invite.payload.from;
-        chat.prepend(box);
-        box.querySelector("[data-accept]").onclick = async () => {
-          const csrf = document.querySelector('input[name="csrf_token"]')?.value || "";
-          await fetch("/live-signal-send", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-              csrf_token: csrf,
-              kind: "answer",
-              to: invite.payload.from,
-              payload: JSON.stringify({ type: "battle-accept" })
-            })
-          });
-          box.remove();
-        };
-        box.querySelector("[data-decline]").onclick = () => box.remove();
-      }
-    } catch {}
-  }, 3000);
-
+  extras.append(sfxBar);
 
   // Host text overlay
   if (document.querySelector("[data-live-session]")) {
