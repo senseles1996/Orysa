@@ -2315,9 +2315,9 @@ CREATE TABLE IF NOT EXISTS meet_pairs (
     CHECK (user_low < user_high)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_low
-    ON meet_pairs(user_low, created_at DESC) WHERE ended_at IS NULL;
+    ON meet_pairs(user_low, ended_at, created_at DESC) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_high
-    ON meet_pairs(user_high, created_at DESC) WHERE ended_at IS NULL;
+    ON meet_pairs(user_high, ended_at, created_at DESC) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_meet_opt_in_open
     ON meet_opt_in(user_id DESC) WHERE open = 1;
 CREATE TABLE IF NOT EXISTS profile_models (
@@ -3163,9 +3163,9 @@ def _cluster_meet_tables(conn: sqlite3.Connection) -> None:
             DROP TABLE meet_pairs;
             ALTER TABLE meet_pairs_v2 RENAME TO meet_pairs;
             CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_low
-                ON meet_pairs(user_low, created_at DESC) WHERE ended_at IS NULL;
+                ON meet_pairs(user_low, ended_at, created_at DESC) WHERE ended_at IS NULL;
             CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_high
-                ON meet_pairs(user_high, created_at DESC) WHERE ended_at IS NULL;
+                ON meet_pairs(user_high, ended_at, created_at DESC) WHERE ended_at IS NULL;
         """)
     conn.commit()
 
@@ -8075,7 +8075,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <span class="muted">@{esc(comment["username"])} · {esc(relative_time(comment["created_at"], lang))}</span>
                 <p>{linkify_hashtags(comment["body"])}</p>
                 {f'<a class="muted" href="/posts/{post["id"]}/comments">{self._p("↩ Відповісти")}</a>' if viewer is not None else ""}
-                {f'<a class="muted" href="/?reply_video={comment["id"]}">🎬 Відео-відповідь</a>' if viewer is not None else ""}
+                {f'<a class="muted" href="/?reply_video={comment["id"]}">{icon("play")} {self._p("Відео-відповідь")}</a>' if viewer is not None else ""}
               </div>{delete_comment}
             </div>""")
 
@@ -8976,7 +8976,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             reco_posts.append(reco.Post(
                 id=post["id"], author_id=post["author_id"],
                 age_hours=age_hours, tags=tags_by_post[post["id"]],
-                style=self._author_style(post["avatar_config"]),
                 likes=post["like_count"], comments=post["comment_count"],
                 saves=saves.get(post["id"], 0),
                 gifts=min(40, gift_counts.get(post["author_id"], 0)),
@@ -10519,7 +10518,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     original["id"] = post["repost_of_id"]
                     media = self._post_image(original, autoplay=True)
                 caption = caption or post["orig_body"]
-            if "<video " not in media:
+            if re.search(r"<\s*video\b", media, re.I) is None:
                 continue
             mood_line = ""
             if mood and reco.mood_match(mood, caption or ""):
@@ -11725,7 +11724,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             bio = (f'<p class="meet-bio">{esc(person["bio"])}</p>' if person["bio"] else "")
             cards.append(
                 f'<article class="meet-card" data-user="{esc(person["username"])}" '
-                f'data-name="{esc(person["display_name"])}" data-score="{score}" style="--i:{index}">'
+                f'data-name="{esc(person["display_name"])}" data-score="{score}" data-index="{index}">'
                 f'<div class="meet-frame">{visual}'
                 f'<p class="meet-caption"><strong>{esc(person["display_name"])}</strong>'
                 f'<span>@{esc(person["username"])}{city}</span></p></div>{bio}{fit}</article>')
@@ -17832,9 +17831,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not self._chat_allowed(conn, user, "direct", pid):
                 return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
             floor = chat_organization.state(conn, uid, pid)[1]
-            if (kind == "board" and action in ("invite", "solo")
-                    and data.get("game") in chat_solo.SPORTS and not self.server.wakeups.enabled):
-                return self._error("Ігри наживо тимчасово недоступні.", HTTPStatus.CONFLICT)
             if solo:
                 state = self.server.practice.action(conn, uid, pid, floor, data)
                 conn.commit()
@@ -18241,8 +18237,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                     or user["is_ai"] or not isinstance(data.get("options", {}), dict)
                     or data.get("options", {}).get("image") == "photo"):
                 raise ValueError
-            if data.get("game") in chat_solo.SPORTS and not self.server.wakeups.enabled:
-                return self._error("Ігри наживо тимчасово недоступні.", HTTPStatus.CONFLICT)
             state = self.server.practice.action(conn, user["id"], 0, 0, data)
             self._send_json({"ok": True, "board": state, "id": state["id"]})
         except ValueError:
@@ -32177,7 +32171,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <div class="ve-toolbar">
   <a href="/">← {back}</a>
   <h1>{title}</h1>
-  <button type="button" onclick="document.getElementById('editor').src='https://opencut.app'">{open_btn}</button>
+  <button type="button" data-open-video-editor>{open_btn}</button>
 </div>
 <div class="ve-note">{note}</div>
 <iframe id="editor" src="https://opencut.app" allow="clipboard-write; camera; microphone"></iframe>

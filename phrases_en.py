@@ -622,4 +622,12 @@ PHRASES_EN: dict[str, str] = {
     "Цього користувача не можна запросити.": "This user cannot be invited.",
     "Гостей уже забагато.": "There are too many guests already.",
     "Запрошення недійсне.": "The invitation is no longer valid.",
+    'Ще для тебе': 'More for you',
+    'Це все на зараз': 'That is all for now',
+    'До людей': 'To people',
+    'Ні': 'No',
+    'Повернути': 'Undo',
+    'Так': 'Yes',
+    'Далі': 'Next',
+    'Відео-відповідь': 'Video reply',
 }
