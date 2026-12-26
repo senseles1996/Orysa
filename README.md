@@ -70,6 +70,29 @@ MVP власної соціальної мережі для всіх, де в к
   (чуже редагувати/видаляти не можна, гості не можуть писати), обмеження
   довжини полів і розміру запиту, заголовки безпеки (CSP тощо).
 
+
+
+## Architecture
+
+The HTTP handler is split into domain mixins under `mixins/`:
+
+- `auth.py` — login, register, password recovery
+- `feed.py` — feed, watch, posts
+- `avatar.py` — 3D avatar, model studio
+- `messages.py` — direct messages
+- `moderation.py` — reports, appeals
+- `live.py` — live rooms, gifts
+- `settings.py` — user settings
+- `groups.py` — groups, city, channels
+- `helpers.py` — shared private methods
+- `api.py` — API endpoints
+- `pages.py` — remaining pages
+- `misc.py` — uncategorized actions
+
+`SocialHandler` inherits from all mixins. Method resolution follows Python MRO (left to right). Run `python3 scripts/verify_mixins.py` to check for name conflicts.
+
+Routes are registered in the `Router` (see `routes.py`) and dispatched before the legacy if-chain.
+
 ## Як запустити локально
 
 Потрібен лише **Python 3.12** (жодних пакетів встановлювати не треба —
@@ -190,3 +213,8 @@ social-network/
 
 Проєкт поки приватний. Файл бази `social.db` містить дані користувачів —
 не комітьте його в git (він уже в `.gitignore`) і не публікуйте.
+
+
+## Відеоредактор
+
+Сторінка `/video-editor` відкриває OpenCut у iframe. Користувач може відредагувати відео локально і потім опублікувати результат через звичайний пост.

@@ -6252,6 +6252,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/photo3d": self.page_photo3d,
             "/games": self.page_games,
             "/studio": self.page_studio,
+            "/sounds": self.page_sounds,
+            "/series": self.page_series,
+            "/highlights": self.page_highlights,
+            "/video-editor": self.page_video_editor,
             "/looks": self.page_looks,
             "/ai": self.page_ai_characters,
             "/migrate": self.page_migrate,
@@ -6414,6 +6418,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/tags/([^/]+)", path)
         if method == "GET" and m:
             self.page_tag(unquote(m.group(1)).lower())
+            return
+        
+        m = re.fullmatch(r"/post/(\d+)/stitch", path)
+        if method == "GET" and m:
+            self.action_stitch(int(m.group(1)))
             return
         m = re.fullmatch(r"/posts/(\d+)/comments", path)
         if method == "GET" and m:
@@ -7733,7 +7742,8 @@ class SocialHandler(BaseHTTPRequestHandler):
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
 <a href="/pricing">{self._p('Як Orysa заробляє')}</a></footer>
 {bottom_nav}
-{before_app}<script src="/static/app.js?v={static_version()}" defer></script>
+{before_app}<script src="/static/filters.js?v={static_version()}" defer></script>
+<script src="/static/app.js?v={static_version()}" defer></script>
 <script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
 <script src="/static/fluid-motion.js?v={static_version()}" defer></script>
 </body>
@@ -8054,6 +8064,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <span class="muted">@{esc(comment["username"])} · {esc(relative_time(comment["created_at"], lang))}</span>
                 <p>{linkify_hashtags(comment["body"])}</p>
                 {f'<a class="muted" href="/posts/{post["id"]}/comments">{self._p("↩ Відповісти")}</a>' if viewer is not None else ""}
+                {f'<a class="muted" href="/?reply_video={comment["id"]}">🎬 Відео-відповідь</a>' if viewer is not None else ""}
               </div>{delete_comment}
             </div>""")
 
@@ -8087,6 +8098,8 @@ class SocialHandler(BaseHTTPRequestHandler):
               <div class="share-menu-body">
               {self._repost_form(viewer, post)}
               {self._duet_form(viewer, post)}
+              <button type="button" class="like-btn" data-copy-link="/posts/{post["id"]}">Копіювати посилання</button>
+              <a href="/post/{post["id"]}/stitch">Stitch</a>
               <a href="https://t.me/share/url?url={quote('/profile/' + post["username"], safe='')}&text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">{self._p('Поділитися в Telegram')}</a>
               <a href="https://twitter.com/intent/tweet?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">{self._p('Поділитися в X')}</a>
               <a href="https://wa.me/?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">{self._p('Поділитися у WhatsApp')}</a>
@@ -9896,6 +9909,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                       <input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
                              data-image-preview="composer-preview">
                     </label>
+                    <a class="btn btn-secondary" href="/video-editor">{self._p('Відеостудія')}</a>
+                    <button type="button" class="btn btn-secondary" data-record-video>Записати відео</button>
                     <input type="text" name="image_alt" maxlength="{LIMITS["image_alt"]}"
                            placeholder="{t("image_alt_placeholder")}"
                            aria-label="{t("image_alt_label")}">
@@ -31932,6 +31947,136 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
         else:
             self._redirect(f"/profile/{quote(user['username'])}")
+
+
+    def page_sounds(self) -> None:
+        """Simple sounds library for video posts."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            sounds = conn.execute(
+                "SELECT id, name, uses FROM edit_templates WHERE is_public = 1 "
+                "ORDER BY uses DESC LIMIT 20").fetchall()
+        lang = self._language(viewer)
+        uk = lang == "uk"
+        title = "Звуки" if uk else "Sounds"
+        items = "".join(
+            f'<li class="card"><strong>{esc(s["name"])}</strong> · {s["uses"]} використань</li>'
+            for s in sounds) or "<p>Поки що немає публічних звуків.</p>"
+        content = f"""
+        <h1>{title}</h1>
+        <p class="muted">Бібліотека звуків і шаблонів монтажу. Виберіть звук у студії або завантажте власний.</p>
+        <ul>{items}</ul>
+        <p><a class="btn btn-primary" href="/video-editor">Відкрити відеостудію</a></p>
+        """
+        self._send_html(self._page(title, content, viewer))
+
+
+    def page_series(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            rows = conn.execute(
+                "SELECT id, name FROM collections WHERE user_id = ? ORDER BY id DESC LIMIT 20",
+                (viewer["id"],)).fetchall()
+        items = "".join(f'<li class="card">{esc(r["name"])}</li>' for r in rows) or "<p>Немає серій.</p>"
+        content = f"<h1>Серії</h1><p class='muted'>Плейлисти відео.</p><ul>{items}</ul><p><a class='btn btn-primary' href='/studio'>Студія</a></p>"
+        self._send_html(self._page("Серії", content, viewer))
+
+
+    def page_highlights(self) -> None:
+        """Story Highlights — pinned stories on profile."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            # Reuse stories table; highlights are stories with a flag or separate query
+            stories = conn.execute(
+                "SELECT id, body, image_name, media_kind, created_at FROM stories "
+                "WHERE user_id = ? ORDER BY id DESC LIMIT 30",
+                (viewer["id"],)).fetchall()
+        items = "".join(
+            f'<li class="card"><strong>#{s["id"]}</strong> {esc(s["body"][:60])}</li>'
+            for s in stories) or "<p>Немає історій для хайлайтів.</p>"
+        content = f"""
+        <h1>Хайлайти</h1>
+        <p class="muted">Закріпіть історії на профілі.</p>
+        <ul>{items}</ul>
+        <p><a class="btn btn-primary" href="/me">Профіль</a></p>
+        """
+        self._send_html(self._page("Хайлайти", content, viewer))
+
+
+    def page_video_editor(self) -> None:
+        """In-browser video editor (OpenCut) styled to Orysa."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+        lang = self._language(viewer)
+        uk = lang == "uk"
+        title = "Відеостудія" if uk else "Video Studio"
+        back = "Стрічка" if uk else "Feed"
+        note = ("Редагування повністю у вашому браузері. Відео не завантажується, поки ви самі не опублікуєте."
+                if uk else "Editing happens entirely in your browser. Video is not uploaded until you publish.")
+        open_btn = "Відкрити редактор" if uk else "Open editor"
+        html = f"""<!DOCTYPE html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} · Orysa</title>
+<link rel="stylesheet" href="/static/styles.css">
+<style>
+  body {{ margin:0; background:var(--bg); color:var(--text); }}
+  .ve-toolbar {{
+    position:sticky; top:0; z-index:30;
+    display:flex; align-items:center; gap:0.8rem;
+    padding:0.7rem 1.2rem;
+    background:color-mix(in srgb, var(--bg) 80%, transparent);
+    backdrop-filter:blur(16px) saturate(1.4);
+    border-bottom:1px solid var(--border);
+  }}
+  .ve-toolbar h1 {{ margin:0; font-size:1.1rem; font-weight:700; }}
+  .ve-toolbar a, .ve-toolbar button {{
+    background:var(--accent); color:#fff; border:none;
+    padding:0.45rem 0.9rem; border-radius:var(--r-s);
+    text-decoration:none; font-size:0.9rem; cursor:pointer;
+  }}
+  .ve-toolbar a:hover, .ve-toolbar button:hover {{ filter:brightness(1.1); }}
+  .ve-note {{
+    padding:0.5rem 1.2rem; font-size:0.85rem; color:var(--muted);
+    background:var(--surface); border-bottom:1px solid var(--border);
+  }}
+  iframe {{ width:100%; height:calc(100vh - 96px); border:none; background:var(--surface); }}
+</style>
+</head>
+<body>
+<div class="ve-toolbar">
+  <a href="/">← {back}</a>
+  <h1>{title}</h1>
+  <button type="button" onclick="document.getElementById('editor').src='https://opencut.app'">{open_btn}</button>
+</div>
+<div class="ve-note">{note}</div>
+<iframe id="editor" src="https://opencut.app" allow="clipboard-write; camera; microphone"></iframe>
+</body>
+</html>"""
+        self._send_html(html)
+
+
+    def action_stitch(self, post_id: int) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            post = conn.execute(
+                "SELECT id, media_kind FROM posts WHERE id = ?", (post_id,)).fetchone()
+            if not post or post["media_kind"] != "video":
+                return self._redirect("/")
+        self._redirect(f"/?stitch={post_id}")
+
 
 
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):

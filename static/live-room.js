@@ -9,6 +9,23 @@
   const tr = (a, b) => uk ? a : b;
   const username = host.pathname.split("/").pop();
   const form = panel.querySelector("form.comment-form");
+
+  // Quick poll
+  const pollBtn = button("chip", uk ? "Опитування" : "Poll", () => {
+    const q = prompt(uk ? "Питання опитування:" : "Poll question:");
+    if (!q) return;
+    const a = prompt(uk ? "Варіант 1:" : "Option 1:");
+    const b = prompt(uk ? "Варіант 2:" : "Option 2:");
+    if (!a || !b) return;
+    const box = el("div", "live-poll card");
+    box.innerHTML = `<strong>${q}</strong><br><button type="button" class="chip">${a}</button> <button type="button" class="chip">${b}</button>`;
+    box.querySelectorAll("button").forEach(btn => btn.onclick = () => {
+      btn.textContent += " ✓";
+      btn.disabled = true;
+    });
+    chat.prepend(box);
+  });
+  form && form.before(pollBtn);
   const report = panel.querySelector(".post-menu");
   const main = stage.parentElement;
   const title = main.querySelector("h1");
@@ -60,6 +77,118 @@
   const exit = icon(el("a", "broadcast-icon"), "exit", tr("До ефірів", "Back to live"));
   exit.href = "/live";
   head.append(badge, byline);
+  // Viewer count
+  const viewers = el("span", "live-viewers", "0");
+  viewers.style.cssText = "font-size:.8rem;opacity:.8;margin-left:.5rem";
+  head.append(viewers);
+  setInterval(() => {
+    const n = document.querySelectorAll(".live-chat-item").length;
+    viewers.textContent = n + (uk ? " у чаті" : " in chat");
+  }, 3000);
+
+  // Floating reactions
+  const reactions = ["❤️","🔥","👏","😂","😍","💯"];
+  const reactBar = el("div", "live-react-bar");
+  reactBar.style.cssText = "display:flex;gap:.4rem;padding:.4rem 0;justify-content:center";
+  reactions.forEach(emoji => {
+    const b = button("chip", emoji, () => {
+      const floater = el("span", "live-floater", emoji);
+      floater.style.cssText = "position:absolute;font-size:1.6rem;animation:floatUp 1.2s ease-out forwards;pointer-events:none";
+      floater.style.left = (20 + Math.random()*60) + "%";
+      stage.style.position = "relative";
+      stage.append(floater);
+      setTimeout(() => floater.remove(), 1200);
+    });
+    reactBar.append(b);
+  });
+  stage.after(reactBar);
+  // LIVE Battle with signaling
+  const battleBtn = button("chip", "⚔️ Battle", async () => {
+    const opp = prompt(uk ? "Username суперника:" : "Opponent username:");
+    if (!opp) return;
+    const box = el("div", "live-battle card");
+    box.innerHTML = `<strong>Battle vs @${opp}</strong><br><span class="muted">Надсилаємо виклик...</span>`;
+    stage.after(box);
+    try {
+      const csrf = document.querySelector('input[name="csrf_token"]')?.value || "";
+      const res = await fetch("/live-signal-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          csrf_token: csrf,
+          kind: "offer",
+          to: opp,
+          payload: JSON.stringify({ type: "battle-invite", from: username })
+        })
+      });
+      if (res.ok) {
+        box.querySelector("span").textContent = "Виклик надіслано. Очікуємо відповіді...";
+        // Poll for answer
+        const poll = setInterval(async () => {
+          const p = await fetch("/api/live-signal-poll").then(r => r.json()).catch(() => null);
+          if (p && p.signals) {
+            const ans = p.signals.find(s => s.kind === "answer" && s.payload && s.payload.type === "battle-accept");
+            if (ans) {
+              clearInterval(poll);
+              box.querySelector("span").textContent = "Битва прийнята!";
+            }
+          }
+        }, 2000);
+        setTimeout(() => clearInterval(poll), 30000);
+      } else {
+        box.querySelector("span").textContent = "Не вдалося надіслати";
+      }
+    } catch {
+      box.querySelector("span").textContent = "Помилка мережі";
+    }
+  });
+  reactBar.after(battleBtn);
+
+  // Listen for incoming battle invites
+  setInterval(async () => {
+    try {
+      const p = await fetch("/api/live-signal-poll").then(r => r.json());
+      if (!p || !p.signals) return;
+      const invite = p.signals.find(s => s.payload && s.payload.type === "battle-invite");
+      if (invite && !document.querySelector(".live-battle-incoming")) {
+        const box = el("div", "live-battle-incoming card");
+        box.innerHTML = `<strong>Battle від @${invite.payload.from}</strong><br>
+          <button type="button" class="chip" data-accept>Прийняти</button>
+          <button type="button" class="chip" data-decline>Відхилити</button>`;
+        stage.after(box);
+        box.querySelector("[data-accept]").onclick = async () => {
+          const csrf = document.querySelector('input[name="csrf_token"]')?.value || "";
+          await fetch("/live-signal-send", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              csrf_token: csrf,
+              kind: "answer",
+              to: invite.payload.from,
+              payload: JSON.stringify({ type: "battle-accept" })
+            })
+          });
+          box.remove();
+        };
+        box.querySelector("[data-decline]").onclick = () => box.remove();
+      }
+    } catch {}
+  }, 3000);
+
+
+  // Host text overlay
+  if (document.querySelector("[data-live-session]")) {
+    const overlayInput = el("input", "live-overlay-input");
+    overlayInput.placeholder = uk ? "Текст на екрані…" : "On-screen text…";
+    overlayInput.style.cssText = "width:100%;margin:.3rem 0;padding:.4rem;border-radius:8px;border:1px solid var(--border);background:var(--surface)";
+    const overlayText = el("div", "live-overlay-text");
+    overlayText.style.cssText = "position:absolute;bottom:12%;left:50%;transform:translateX(-50%);font-weight:700;font-size:1.1rem;text-shadow:0 1px 4px #000;pointer-events:none;color:#fff";
+    overlayInput.addEventListener("input", () => { overlayText.textContent = overlayInput.value; });
+    stage.style.position = "relative";
+    stage.append(overlayText);
+    tools && tools.append(overlayInput);
+  }
+
   if (report) {
     const name = report.querySelector("summary").textContent.trim();
     const dialog = sheet(name);
@@ -312,6 +441,12 @@
     const control = button("live-camera", start, () => active ? finish() : prompt.showModal());
     control.setAttribute("aria-pressed", "false");
     const video = el("video", "live-video");
+
+    if (window.OrysaFilters) {
+      const bar = OrysaFilters.picker(name => OrysaFilters.apply(video, name));
+      bar.style.margin = ".4rem 0";
+      tools.append(bar);
+    }
     video.muted = video.autoplay = video.playsInline = true;
     video.hidden = true;
     const tools = el("div", "live-tools");
@@ -849,3 +984,7 @@
     }
   }
 })();
+
+const style = document.createElement("style");
+style.textContent = "@keyframes floatUp{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-80px)}}";
+document.head.append(style);
