@@ -11783,7 +11783,7 @@ Object.defineProperties(window, {
 });
 })();
 
-// TikTok-style recording: filters, timer, speed, green screen, voice, text
+// TikTok-style recording: filters, timer, green screen and captions
 document.addEventListener("click", async (e) => {
   const copy = e.target.closest("[data-copy-link]");
   if (copy) {
@@ -11800,17 +11800,57 @@ document.addEventListener("click", async (e) => {
   e.preventDefault();
   if (rec.dataset.recording) { rec._stop?.(); return; }
   const input = rec.form?.querySelector('input[type="file"][name="image"]');
-  if (!input) return;
+  if (!input || document.hidden) return;
+  const form = rec.form;
+  const original = input.files?.[0];
+  const composer = form.closest("details.composer");
   const label = rec.textContent;
   const uk = document.documentElement.lang === "uk";
   let stream, canvasStream, recorder, wrap, video, frameId, done = false;
+  let stopping = false, timerId, tracksStopped = false;
+  function stopTracks() {
+    if (tracksStopped) return;
+    tracksStopped = true;
+    if (frameId) cancelAnimationFrame(frameId);
+    stream?.getTracks().forEach(track => {
+      track.removeEventListener("ended", finish);
+      track.stop();
+    });
+    canvasStream?.getVideoTracks().forEach(track => track.stop());
+  }
+  function finish() {
+    if (done || stopping) return;
+    if (!recorder) return release();
+    stopping = true;
+    rec.disabled = true;
+    rec.textContent = uk ? "Завершення…" : "Finishing…";
+    timerId = setTimeout(fail, 15000);
+    try {
+      if (recorder.state !== "inactive") recorder.stop();
+      stopTracks();
+    } catch { fail(); }
+  }
+  function background() {
+    if (document.hidden) finish();
+  }
+  function panelChanged() {
+    if (!composer.open) finish();
+  }
+  function holdPost(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    showToast(uk ? "Спочатку завершіть запис відео." : "Finish recording before posting.");
+  }
   function release() {
     if (done) return;
     done = true;
     window.removeEventListener("pagehide", release);
-    if (frameId) cancelAnimationFrame(frameId);
-    stream?.getTracks().forEach(track => track.stop());
-    canvasStream?.getVideoTracks().forEach(track => track.stop());
+    document.removeEventListener("visibilitychange", background);
+    form.removeEventListener("submit", holdPost, true);
+    form.removeEventListener("reset", release);
+    composer?.removeEventListener("toggle", panelChanged);
+    clearTimeout(timerId);
+    stopTracks();
     if (video) video.srcObject = null;
     wrap?.remove();
     delete rec.dataset.recording;
@@ -11827,12 +11867,20 @@ document.addEventListener("click", async (e) => {
   rec.dataset.recording = "pending";
   rec.disabled = true;
   window.addEventListener("pagehide", release);
+  document.addEventListener("visibilitychange", background);
+  form.addEventListener("submit", holdPost, true);
+  form.addEventListener("reset", release);
+  composer?.addEventListener("toggle", panelChanged);
   try {
     stream = await navigator.mediaDevices.getUserMedia({video:true, audio:true});
-    if (done || !rec.isConnected) {
+    if (done || !rec.isConnected || document.hidden) {
       stream.getTracks().forEach(track => track.stop());
       release();
       return;
+    }
+    for (const track of stream.getTracks()) {
+      if (track.readyState === "ended") return fail();
+      track.addEventListener("ended", finish);
     }
     video = document.createElement("video");
     video.autoplay = video.muted = video.playsInline = true;
@@ -11899,7 +11947,7 @@ document.addEventListener("click", async (e) => {
     canvas.height = video.videoHeight || 480;
     const startT = Date.now();
     const draw = () => {
-      if (done) return;
+      if (done || stopping) return;
       const t = (Date.now() - startT) / 1000;
       timer.textContent = Math.floor(t/60) + ":" + String(Math.floor(t%60)).padStart(2,"0");
       ctx.filter = (window.OrysaFilters && OrysaFilters.FILTERS[currentFilter]) || "none";
@@ -11945,6 +11993,11 @@ document.addEventListener("click", async (e) => {
       if (done) return;
       try {
         if (!chunks.length || !input.isConnected) return fail();
+        if (input.files?.[0] !== original) {
+          release();
+          showToast(uk ? "Залишено вибраний файл замість запису." : "Kept your selected file instead of the recording.");
+          return;
+        }
         const type = (chunks[0].type || recorder.mimeType).split(";")[0];
         if (!["video/mp4", "video/webm"].includes(type)) return fail();
         const dt = new DataTransfer();
@@ -11956,10 +12009,6 @@ document.addEventListener("click", async (e) => {
     };
     recorder.start();
     rec.disabled = false;
-    rec._stop = () => {
-      if (recorder.state === "inactive") return;
-      rec.disabled = true;
-      try { recorder.stop(); } catch { fail(); }
-    };
+    rec._stop = finish;
   } catch { fail(); }
 });

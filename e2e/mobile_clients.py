@@ -822,6 +822,46 @@ def mobile_aura(server):
                 browser.close()
 
 
+def verify_composer_recording(port):
+    """Closing the composer must finish a real clip without submitting the draft."""
+    base = f"http://127.0.0.1:{port}"
+    owner = register(port, "clip_owner")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
+        page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
+        page.add_init_script("""navigator.mediaDevices.getUserMedia = async () => {
+          const c = document.createElement('canvas');
+          c.width = 320; c.height = 240;
+          const ctx = c.getContext('2d');
+          const stream = window.testClipStream = c.captureStream(20);
+          function draw() {
+            ctx.fillStyle = 'hsl(' + performance.now()%360 + ',65%,55%)';
+            ctx.fillRect(0,0,320,240);
+            if (stream.active) requestAnimationFrame(draw);
+          }
+          draw();
+          return stream;
+        };""")
+        posts = []
+        page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url == base + "/posts" else None)
+        page.goto(base + "/#compose")
+        record = page.locator("[data-record-video]").first
+        record.evaluate("b => b.closest('details').open = true")
+        record.evaluate("b => b.click()")
+        expect(record).to_have_attribute("data-recording", "1")
+        expect(record).to_be_enabled()
+        page.wait_for_function("() => document.querySelector('.composer-form video')?.currentTime > 0.4")
+        record.evaluate("b => b.closest('details').open = false")
+        page.wait_for_function("() => !testClipStream.active && !document.querySelector('[data-record-video][data-recording]')")
+        assert record.evaluate("""b => {
+          const f = b.form.querySelector('input[name="image"]').files[0];
+          return f?.size > 0 && ['video/webm','video/mp4'].includes(f.type);
+        }""")
+        assert not posts
+        browser.close()
+
+
 if __name__ == "__main__":
     # Use a separate temporary database and two local synthetic devices.
     # Require real media flow before checking the other mobile surfaces.
@@ -837,6 +877,7 @@ if __name__ == "__main__":
                 print("Round video gallery: play, restore, jump and deletion verified")
             else:
                 print("Round video media checks skipped: FFmpeg and ffprobe required")
+            verify_composer_recording(server.server_port)
             verify_capture(server.server_port)
             mobile_aura(server)
             verify(server)
