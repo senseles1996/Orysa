@@ -10459,9 +10459,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 + tab("channels", "Канали" if uk else "Channels")
                 + f'<a class="watch-live" href="/live" aria-label="{"Ефіри" if uk else "Live"}">'
                 + '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" '
-                  'stroke-width="1.8"><circle cx="12" cy="12" r="2" fill="currentColor"/>'
-                  '<path d="M7.8 7.8a6 6 0 0 0 0 8.4m8.4 0a6 6 0 0 0 0-8.4M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14"/></svg>'
-                + f'<span>{"Ефіри" if uk else "Live"}</span></a></nav>')
+                  'stroke-width="1.8" width="18" height="18"><circle cx="12" cy="12" r="2" fill="currentColor"/>'
+                  '<path d="M7.8 7.8a6 6 0 0 0 0 8.4m8.4 0a6 6 0 0 0 0-8.4"/></svg>'
+                + '</a></nav>')
         if mode == "channels":
             self._channel_thumbs = True
             title = "Відеоканали" if uk else "Video channels"
