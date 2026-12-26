@@ -42,6 +42,8 @@ def container_for(payload):
 
 def encode(payload, container, limit):
     """Return only a newly encoded MP4 with one video and one audio track."""
+    if len(payload) < 1024:
+        return None
     if not _slots.acquire(blocking=False):
         raise BlockingIOError("Video encoders busy")
     try:

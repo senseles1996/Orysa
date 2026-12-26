@@ -859,6 +859,9 @@ def localize_text_nodes(html: str, code: str) -> str:
         from collection_labels import localize_controls
         html = localize_controls(html)
 
+    protected_studio = "protected-studio-label"
+    html = html.replace("<p>Студія</p>", f"<p>{protected_studio}</p>")
+
     if _TEXT_NODE_MAP is None:
         from phrases_desc_en import DESCRIPTIONS_EN
         from phrases_labels_en import LABELS_EN
@@ -901,7 +904,8 @@ def localize_text_nodes(html: str, code: str) -> str:
         trail = raw[len(raw.rstrip()):]
         return f">{lead}{_html.escape(translated)}{trail}<"
 
-    return _re.sub(r">([^<>]+)<", repl, html)
+    html = _re.sub(r">([^<>]+)<", repl, html)
+    return html.replace(f"<p>{protected_studio}</p>", "<p>Студія</p>")
 
 
 def negotiate(accept_language: str | None) -> str:
