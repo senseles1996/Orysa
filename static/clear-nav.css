@@ -492,3 +492,5 @@ header.topbar a.creator-return {display:inline-flex;align-items:center;gap:2px;p
 header.topbar:has(.creator-return) .logo{display:none}
 header.topbar .logo:not([href]){cursor:default}
 .collection-frame .collection-model{cursor:pointer}
+
+main.container a.dock-redundant {display:none!important}
