@@ -182,6 +182,14 @@ def test_video_gallery(port):
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
+        def overlapping_page(route):
+            result = route.fetch()
+            payload = result.json()
+            if payload["items"]:
+                payload["items"].append(payload["items"][0])
+            route.fulfill(response=result, json=payload)
+
+        page.route("**/messages/*/media?kind=video*", overlapping_page)
         page.goto(base + thread)
         page.locator("#reply-box").fill("Чернетка")
         page.locator(".chat-more").tap()

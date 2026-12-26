@@ -893,7 +893,29 @@ def verify_page_routes(port):
                         expect(dialog).to_be_visible()
                         expect(dialog.locator(".video-filters > button")).to_have_count(9)
                         expect(dialog.locator(".video-filters")).to_be_hidden()
-                        dialog.locator(".cut-actions button").first.tap()
+                        if which("ffmpeg") and page.evaluate("!!window.VideoEncoder && !!window.VideoDecoder"):
+                            import subprocess
+                            clip = subprocess.check_output([
+                                "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                                "testsrc2=size=320x240:rate=24", "-t", "2", "-c:v", "libvpx-vp9",
+                                "-deadline", "realtime", "-f", "webm", "pipe:1"])
+                            dialog.locator("input[type=file]").set_input_files(
+                                {"name":"sample.webm","mimeType":"video/webm","buffer":clip})
+                            expect(dialog.locator(".cut-times")).to_be_visible()
+                            dialog.locator("select").select_option("webm")
+                            dialog.locator("input[type=number]").first.fill("0.25")
+                            dialog.locator("input[type=number]").last.fill("1.5")
+                            dialog.locator(".cut-preview").tap()
+                            page.wait_for_function("() => document.querySelector('.cut-stage video').currentTime > .35")
+                            submit = dialog.locator(".cut-actions button").last
+                            submit.tap()
+                            expect(submit).to_be_enabled(timeout=30000)
+                            expect(dialog.locator("small[role=status]")).to_contain_text("320 × 240")
+                            submit.tap()
+                            assert page.locator(".composer-form input[name=image]").evaluate(
+                                "el=>el.files[0].name==='orysa.webm' && el.files[0].size>0")
+                        else:
+                            dialog.locator(".cut-actions button").first.tap()
                         expect(dialog).to_have_count(0)
                     page.go_back()
                     expect(page).to_have_url(base + "/studio")
