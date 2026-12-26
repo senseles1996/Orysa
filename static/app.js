@@ -559,6 +559,16 @@ function watchTapPair(root, targetFor, action) {
       button.textContent = requested ? T.cancelFollowRequest : data.following ? T.following : T.follow;
       button.classList.toggle("btn-secondary", requested || data.following);
       button.classList.toggle("btn-primary", !requested && !data.following);
+      if (button.matches(".watch-follow")) {
+        for (const peer of document.querySelectorAll(".watch-follow")) {
+          if (peer.dataset.follow !== button.dataset.follow) continue;
+          peer.hidden = data.following;
+          peer.dataset.requested = button.dataset.requested;
+          peer.dataset.following = button.dataset.following;
+          peer.textContent = button.textContent;
+          peer.removeAttribute("aria-label");
+        }
+      }
       if (requested && intent === "follow") showToast(T.joinRequested);
       const profile = button.closest(".profile-head");
       if (profile && ((data.private && profile.id === "world-room") ||
@@ -3174,6 +3184,27 @@ function setupEmptyWatch(feed) {
 const watchFeed = document.querySelector(".watch-feed");
 if (watchFeed) {
   setupEmptyWatch(watchFeed);
+  // Scope the return position to this history entry. Leave shared links,
+  // browser scroll restoration and the existing autoplay controller alone.
+  const resumeId = history.state?.watchReturn;
+  if (resumeId && !location.hash && !watchFeed.scrollTop) {
+    const target = document.getElementById(resumeId);
+    if (target?.parentElement === watchFeed && target.matches(".slide")) {
+      watchFeed.scrollTo({top: target.getBoundingClientRect().top -
+        watchFeed.getBoundingClientRect().top, behavior: "instant"});
+    }
+  }
+  function rememberWatchSlide() {
+    if (!watchFeed.isConnected || !watchFeed.clientHeight) return;
+    const rect = watchFeed.getBoundingClientRect();
+    const slide = document.elementFromPoint(rect.left + rect.width / 2,
+      rect.top + rect.height / 2)?.closest(".slide[id]");
+    if (slide?.parentElement !== watchFeed || history.state?.watchReturn === slide.id) return;
+    try { history.replaceState({...history.state, watchReturn: slide.id}, ""); }
+    catch { /* Native restoration still works. */ }
+  }
+  watchFeed.addEventListener("scrollend", rememberWatchSlide);
+  window.addEventListener("pagehide", rememberWatchSlide);
   bindWatchFraming(watchFeed);
   let framed;
   function clearFrame() {
