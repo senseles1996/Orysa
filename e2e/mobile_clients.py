@@ -247,7 +247,19 @@ def verify_aura(browser, server, account, name, device, gpu):
         expect(dialog.locator('[role=status]')).to_contain_text("зображення",timeout=18000)
         expect(dialog.locator(".aura-orbit img")).to_be_visible()
     assert models
-    dialog.locator(".aura-lamp").tap()
+    toggle = dialog.locator(".aura-lamp")
+    for state in ("true", "false", "true"):
+        toggle.tap()
+        expect(toggle).to_have_attribute("aria-pressed", state)
+        expect(lamp).to_have_attribute("aria-pressed", state)
+        assert page.evaluate("localStorage.getItem('orysa:aura:v1:' + location.pathname + ':light')") == ("1" if state == "true" else "0")
+    if gpu:
+        lit_frame = canvas.screenshot()
+        toggle.tap()
+        expect(lamp).to_have_attribute("aria-pressed","false")
+        assert lit_frame != canvas.screenshot(), "Switching the lamp off did not repaint the model"
+        toggle.tap()
+        expect(toggle).to_have_attribute("aria-pressed","true")
     dialog.locator(".aura-close").tap()
     expect(dialog.locator("canvas")).to_have_count(0)
     expect(lamp).to_have_attribute("aria-pressed","true")
@@ -837,7 +849,8 @@ def verify_page_routes(port):
              if isinstance(handler, ast.Attribute) and handler.attr.startswith("page_")
              and handler.attr != "page_rss"]
     paths.extend(["/calls", "/messages/saved/all", "/profile/route_owner", "/stories/route_owner",
-                  "/?feed=news", "/watch?mode=following", "/me?tab=world"])
+                  "/?feed=news", "/?feed=all", "/watch?mode=channels", "/watch?mode=foryou",
+                  "/search?q=route_owner", "/watch?mode=following", "/me?tab=world", "/me?tab=wardrobe"])
     owner = register(port, "route_owner")
     base = f"http://127.0.0.1:{port}"
     errors = []
@@ -887,6 +900,7 @@ def verify_page_routes(port):
                 }""")
                 width, duplicates = width
                 for target, locations, same_nav in duplicates:
+                    print("Repeated route", member, path, target, locations[:4], flush=True)
                     if same_nav or (path, target) in {
                         ("/calls","/messages"), ("/saved","/"), ("/stories/route_owner","/"),
                         ("/looks","/me?tab=wardrobe"), ("/settings","/pricing"), ("/studio","/drafts"), ("/live","/watch"),
