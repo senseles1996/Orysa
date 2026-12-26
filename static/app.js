@@ -12022,3 +12022,39 @@ document.addEventListener("click", async (e) => {
     });
   });
 })();
+
+// Sound sticks, next page prefetches, return hint — keeps the session going
+(function sessionGlue() {
+  const soundKey = "orysa-sound-on";
+  document.addEventListener("volumechange", (e) => {
+    const v = e.target;
+    if (v && v.tagName === "VIDEO") {
+      try { localStorage.setItem(soundKey, v.muted ? "0" : "1"); } catch {}
+    }
+  }, true);
+  document.addEventListener("play", (e) => {
+    const v = e.target;
+    if (!v || v.tagName !== "VIDEO") return;
+    try {
+      if (localStorage.getItem(soundKey) === "1") v.muted = false;
+    } catch {}
+  }, true);
+
+  const next = document.querySelector("[data-infinite-next]");
+  if (next && next.href) {
+    const link = document.createElement("link");
+    link.rel = "prefetch";
+    link.href = next.href;
+    document.head.append(link);
+  }
+
+  if (location.pathname === "/" && sessionStorage.getItem("orysa-watch-last")) {
+    const bar = document.createElement("a");
+    bar.href = "/watch";
+    bar.className = "chip";
+    bar.style.cssText = "display:inline-flex;margin:.4rem 0;position:sticky;top:64px;z-index:5";
+    bar.textContent = document.documentElement.lang === "uk" ? "Продовжити відео" : "Continue videos";
+    const main = document.querySelector("main");
+    if (main) main.prepend(bar);
+  }
+})();
