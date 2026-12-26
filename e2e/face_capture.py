@@ -71,7 +71,8 @@ window.OrysaFaceLandmarker = {
 
 VIEWER = """
 export function viewer(){
-  return {async select(){},pose(){},frame(){},light(){},gaze(){},turn(){},dispose(){},suspend(){},
+  // Match the interactive viewer's readiness marker for the preview controls.
+  return {async select(fig){fig.classList.add("live");},pose(){},frame(){},light(){},gaze(){},turn(){},dispose(){},suspend(){},
     portrait(config,patch){window.shape=structuredClone(config);window.hasPatch=!!patch?.image;}};
 }
 """
