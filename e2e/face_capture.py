@@ -71,7 +71,8 @@ window.OrysaFaceLandmarker = {
 
 VIEWER = """
 export function viewer(){
-  return {async select(){},pose(){},frame(){},light(){},gaze(){},turn(){},dispose(){},suspend(){},
+  // Match the interactive viewer's readiness marker for the preview controls.
+  return {async select(fig){fig.classList.add("live");},pose(){},frame(){},light(){},gaze(){},turn(){},dispose(){},suspend(){},
     portrait(config,patch){window.shape=structuredClone(config);window.hasPatch=!!patch?.image;}};
 }
 """
@@ -191,6 +192,16 @@ def run(port):
         expect(scan).to_have_count(0)
         assert p.evaluate("urls.size===0 && hasPatch && shape.features.length===8 && shape.features[1]===3")
         assert p.evaluate("shape.contour.length===6 && shape.contour.every(n=>Number.isInteger(n)&&Math.abs(n)<=10)")
+        keep = p.locator(".pm-keep-scan")
+        expect(keep).to_be_visible()
+        expect(keep).not_to_be_checked()
+        keep.check()
+        p.locator('.pm-audience [data-view="guest"]').tap()
+        assert p.evaluate("!hasPatch")
+        p.locator('.pm-audience [data-view="local"]').tap()
+        assert p.evaluate("hasPatch")
+        expect(keep).to_be_checked()
+        keep.uncheck()
         previous = p.evaluate("JSON.stringify(shape)")
         p.locator(".pm-scan").tap()
         scan.locator(".pm-replace").tap()
