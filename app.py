@@ -28762,9 +28762,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         except (KeyError, IndexError):
             pass
         with connect(self.db_path) as conn:
+            # Скасування не спалює оплачений період: підписка чинна
+            # до renews_at і в статусі 'cancelled'.
             plus = conn.execute(
                 "SELECT 1 FROM subscriptions WHERE user_id = ?"
-                " AND status = 'active' AND renews_at > ?",
+                " AND status IN ('active', 'cancelled') AND renews_at > ?",
                 (profile["id"], now_iso())).fetchone()
         if plus:
             badges.append(f'<span class="badge">{icon("sparkles")} Orysa+</span>')
@@ -28803,18 +28805,34 @@ class SocialHandler(BaseHTTPRequestHandler):
                         " AND status = 'active' AND renews_at > ?",
                         (user["id"], now_iso())).fetchone():
                     raise _RaceLost
-                if not self._spend_coins(conn, user["id"],
-                                         PLUS_PRICE_COINS, "orysa_plus"):
+                # Скасована, але ще оплачена підписка поновлюється без
+                # повторного списання: період уже оплачено до renews_at.
+                cancelled = conn.execute(
+                    "SELECT id FROM subscriptions WHERE user_id = ?"
+                    " AND status = 'cancelled' AND renews_at > ?"
+                    " ORDER BY renews_at DESC LIMIT 1",
+                    (user["id"], now_iso())).fetchone()
+                if cancelled:
+                    conn.execute(
+                        "UPDATE subscriptions SET status = 'active',"
+                        " cancelled_at = NULL WHERE id = ?",
+                        (cancelled["id"],))
+                    record_event(conn, user["id"], "subscription_resumed",
+                                 {"plan": "orysa_plus"})
+                elif not self._spend_coins(conn, user["id"],
+                                            PLUS_PRICE_COINS, "orysa_plus"):
                     raise _RaceLost
-                renews = (datetime.now(timezone.utc)
-                          + timedelta(days=30)).isoformat(timespec="seconds")
-                conn.execute(
-                    "INSERT INTO subscriptions (user_id, plan, status,"
-                    " price_coins, started_at, renews_at)"
-                    " VALUES (?, 'orysa_plus', 'active', ?, ?, ?)",
-                    (user["id"], PLUS_PRICE_COINS, now_iso(), renews))
-                record_event(conn, user["id"], "subscription_started",
-                             {"plan": "orysa_plus"})
+                else:
+                    renews = (datetime.now(timezone.utc)
+                              + timedelta(days=30)).isoformat(
+                                  timespec="seconds")
+                    conn.execute(
+                        "INSERT INTO subscriptions (user_id, plan, status,"
+                        " price_coins, started_at, renews_at)"
+                        " VALUES (?, 'orysa_plus', 'active', ?, ?, ?)",
+                        (user["id"], PLUS_PRICE_COINS, now_iso(), renews))
+                    record_event(conn, user["id"], "subscription_started",
+                                 {"plan": "orysa_plus"})
         except _RaceLost:
             conn.close()
             return self._error(
@@ -31081,12 +31099,23 @@ class SocialHandler(BaseHTTPRequestHandler):
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             plus_active = False
+            plus_cancelled = False
+            plus_until = ""
             balance = 0
             if viewer is not None:
-                plus_active = conn.execute(
-                    "SELECT 1 FROM subscriptions WHERE user_id = ?"
-                    " AND status = 'active' AND renews_at > ?",
-                    (viewer["id"], now_iso())).fetchone() is not None
+                # Чинна = оплачений період не минув; скасована підписка
+                # лишається чинною до renews_at.
+                plus_row = conn.execute(
+                    "SELECT status, renews_at FROM subscriptions"
+                    " WHERE user_id = ?"
+                    " AND status IN ('active', 'cancelled')"
+                    " AND renews_at > ?"
+                    " ORDER BY renews_at DESC LIMIT 1",
+                    (viewer["id"], now_iso())).fetchone()
+                plus_active = plus_row is not None
+                if plus_active:
+                    plus_cancelled = plus_row["status"] == "cancelled"
+                    plus_until = (plus_row["renews_at"] or "")[:10]
                 balance = coin_balance(conn, viewer["id"])
             variant = experiment_assign(conn, viewer, "pricing_layout") or "a"
         ladder_rows = "".join(
@@ -31103,6 +31132,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                      value="{esc(viewer["csrf_token"])}">
               <button type="submit" class="btn btn-primary">
                 Спробувати Orysa+ за {PLUS_PRICE_COINS} монет (тест)</button>
+            </form>"""
+        elif viewer is not None and plus_cancelled:
+            plus_action = f"""
+            <p>{icon('sparkles')} Orysa+ скасовано — доступ збережено
+               до {esc(plus_until)} (оплачений період не згорає).</p>
+            <form method="post" action="/plus/subscribe">
+              <input type="hidden" name="csrf_token"
+                     value="{esc(viewer["csrf_token"])}">
+              <button type="submit" class="btn btn-primary">
+                Поновити Orysa+ без повторної оплати</button>
             </form>"""
         elif viewer is not None:
             plus_action = f"""

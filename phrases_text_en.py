@@ -279,6 +279,8 @@ TEXT_EN: dict[str, str] = {
     "Тираж вичерпано": "Edition sold out",
     "Активних лістингів немає.": "No active listings.",
     "✨ Orysa+ активна.": "✨ Orysa+ is active.",
+    "Поновити Orysa+ без повторної оплати":
+        "Renew Orysa+ without paying again",
     "🏢 Тарифи бізнес-сторінок": "🏢 Business page plans",
     "🔌 Тарифи API": "🔌 API plans",
     "Orysa+/рік": "Orysa+/yr",
