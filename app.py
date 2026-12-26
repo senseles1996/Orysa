@@ -3914,12 +3914,58 @@ def erase_media_family(upload_dir: str, image_name: str | None) -> None:
         shutil.rmtree(hls_dir, ignore_errors=True)
 
 
+def credit_coins(conn: sqlite3.Connection, user_id: int, amount: int,
+                 reason: str, ref_id: int | None = None) -> None:
+    """Нарахування монет: гаманець + запис у coin_transactions."""
+    if amount <= 0:
+        return
+    conn.execute(
+        "INSERT INTO wallets (user_id, balance) VALUES (?, ?)"
+        " ON CONFLICT(user_id) DO UPDATE SET"
+        " balance = balance + excluded.balance", (user_id, amount))
+    conn.execute(
+        "INSERT INTO coin_transactions (user_id, amount, reason,"
+        " ref_id, created_at) VALUES (?, ?, ?, ?, ?)",
+        (user_id, amount, reason, ref_id, now_iso()))
+
+
+def expire_marketplace_offers(conn) -> int:
+    """Прострочені пропозиції: ескроу повертається покупцеві (CAS).
+
+    Спільне ядро для лінивого свіпу на сторінках (Handler._expire_offers)
+    і фонового свіпу в cleanup_expired (аудит shop-media F3): без
+    фонового виклику монети покупця, який пішов із платформи, лишались
+    замороженими безстроково після expires_at. Повертає кількість
+    пропозицій, які саме цей виклик перевів у expired."""
+    rows = conn.execute(
+        "SELECT id, buyer_id, price_coins FROM marketplace_offers"
+        " WHERE status IN ('pending', 'countered')"
+        " AND expires_at <= ?", (now_iso(),)).fetchall()
+    expired = 0
+    for row in rows:
+        with immediate(conn):
+            cursor = conn.execute(
+                "UPDATE marketplace_offers SET status = 'expired',"
+                " updated_at = ? WHERE id = ?"
+                " AND status IN ('pending', 'countered')",
+                (now_iso(), row["id"]))
+            if cursor.rowcount == 1:
+                credit_coins(conn, row["buyer_id"], row["price_coins"],
+                             "offer_refund", row["id"])
+                expired += 1
+    return expired
+
+
 def cleanup_expired(db_path: str, upload_dir: str) -> dict:
     """Прибирає прострочене: історії (+файли), сесії, токени, сигнали."""
     counts = {"stories": 0, "sessions": 0, "auth_tokens": 0,
-              "signals": 0, "impressions": 0, "quarantine": 0}
+              "signals": 0, "impressions": 0, "quarantine": 0,
+              "offers": 0}
     now = now_iso()
     with connect(db_path) as conn:
+        # Фоновий свіп ескроу (F3): до відкриття основної транзакції,
+        # бо свіпер працює власними immediate-транзакціями по рядках.
+        counts["offers"] = expire_marketplace_offers(conn)
         expired = conn.execute(
             "SELECT id, image_name FROM stories WHERE expires_at <= ?",
             (now,)).fetchall()
@@ -29032,16 +29078,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _credit_coins(self, conn: sqlite3.Connection, user_id: int,
                       amount: int, reason: str,
                       ref_id: int | None = None) -> None:
-        if amount <= 0:
-            return
-        conn.execute(
-            "INSERT INTO wallets (user_id, balance) VALUES (?, ?)"
-            " ON CONFLICT(user_id) DO UPDATE SET"
-            " balance = balance + excluded.balance", (user_id, amount))
-        conn.execute(
-            "INSERT INTO coin_transactions (user_id, amount, reason,"
-            " ref_id, created_at) VALUES (?, ?, ?, ?, ?)",
-            (user_id, amount, reason, ref_id, now_iso()))
+        credit_coins(conn, user_id, amount, reason, ref_id)
 
     def action_create_edition(self) -> None:
         ctx = self._authed_write()
@@ -29504,20 +29541,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     # -- Пропозиції ціни (offer/counteroffer) з ескроу монет ---------------
     def _expire_offers(self, conn) -> None:
         """Прострочені пропозиції: ескроу повертається покупцеві."""
-        rows = conn.execute(
-            "SELECT id, buyer_id, price_coins FROM marketplace_offers"
-            " WHERE status IN ('pending', 'countered')"
-            " AND expires_at <= ?", (now_iso(),)).fetchall()
-        for row in rows:
-            with immediate(conn):
-                cursor = conn.execute(
-                    "UPDATE marketplace_offers SET status = 'expired',"
-                    " updated_at = ? WHERE id = ?"
-                    " AND status IN ('pending', 'countered')",
-                    (now_iso(), row["id"]))
-                if cursor.rowcount == 1:
-                    self._credit_coins(conn, row["buyer_id"],
-                                       row["price_coins"], "offer_refund", row["id"])
+        expire_marketplace_offers(conn)
 
     def action_make_offer(self, listing_id: int) -> None:
         ctx = self._authed_write()
