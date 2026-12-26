@@ -435,6 +435,30 @@ TEXT_EN: dict[str, str] = {
         "Save the key now — it will not be shown again:",
     "Ключ бачить лише каталог і аналітику вашого бренду в межах обраних скоупів. Доступу до повідомлень, підписників і даних неповнолітніх ключі не дають. Секрет показується один раз при створенні; у базі — лише хеш.":
         "A key sees only your brand catalog and analytics within the chosen scopes. Keys give no access to messages, followers or data of minors. The secret is shown once at creation; only its hash is stored.",
+    "Студія": "Studio",
+    "Копіювати посилання": "Copy link",
+    "Записати відео": "Record video",
+    "Рекомендації": "Recommendations",
+    "Дні": "Days",
+    "Ефект, п.п.": "Effect, bp",
+    "Поки що немає публічних звуків.": "There are no public sounds yet.",
+    "Бібліотека звуків і шаблонів монтажу. Виберіть звук у студії або завантажте власний.": "Sound and editing-template library. Choose a sound in the studio or upload your own.",
+    "Відкрити відеостудію": "Open video studio",
+    "Немає серій.": "No series.",
+    "Серії": "Series",
+    "Плейлисти відео.": "Video playlists.",
+    "Немає історій для хайлайтів.": "No stories for highlights.",
+    "Хайлайти": "Highlights",
+    "Закріпіть історії на профілі.": "Pin stories to your profile.",
+    "' + self._p('Знайомства за виглядом') + '": "Meet by look",
+    "' + self._p(\"Поки нікого нового.\") + '": "No one new right now.",
+    "' + icon(\"sparkles\") + ' Ефір ШІ-персонажа, не реальної людини. ' + esc(host[\"ai_disclosure\"]) + '": "AI-character live, not a real person.",
+    "Осмислена дія після призначення — та сама, що в WMEU: створити, зберегти, прокоментувати чужий допис, підписатися або додивитися від 80%. Лайк не входить. Неповнолітніх у метрику не пишемо. Скарга чи блок — анти-метрика. Живий розкол лише":
+        "Meaningful action after assignment is the same as in WMEU: create, save, comment on someone else's post, follow or watch at least 80%. Likes do not count. Minors are excluded from the metric. Reports and blocks are anti-metrics. Live split only",
+    ": B піднімає близьких у підписках, A лишає найновіші зверху. Обидва показують лише своїх. Інші ключі стрічки ще не змінюють порядок, тож їхній B не впроваджується.":
+        ": B raises close follows to the top, while A keeps newest posts first. Both show only followed people. Other feed keys do not change order yet, so their B is not shipped.",
+    "«Усі» йдуть від найновішого. «Підписки» теж лише свої люди. Зараз порівнюємо два порядки: у частини людей спершу близькі, у частини — просто найновіші. «Для вас» бере вікно свіжих дописів і добірку за збереженнями, коментарями й додивляннями: інтереси, автор, стиль образу, якість, свіжість і шанс новому автору. Подарунки мають стелю і не купують місце. Один автор — не більше двох дописів на кожні десять. Уже бачене опускається, але не зникає. На дописі видно головну причину й «Чому я це бачу?». Приватні повідомлення, вразливості й емоційний стан не враховуються; неповнолітніх не профайлимо. Ціль — задоволення, не час у застосунку.":
+        "All posts run from newest. Following also shows only followed people. We compare two orders: for some people close connections come first, for others newest comes first. For You uses a fresh post window and ranking by saves, comments and watch-through, including interests, author, look style, quality, freshness and a chance for new authors. Gifts are capped and do not buy placement. One author gets no more than two posts in every ten. Seen posts are lowered but not removed. Each post shows its main reason and Why am I seeing this? Private messages, vulnerabilities and emotional state are excluded; minors are not profiled. The goal is satisfaction, not time in app.",
 }
 
 # Шаблони вузлів із підстановками (числа, імена): {} — захоплення.
