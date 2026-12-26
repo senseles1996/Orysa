@@ -1532,12 +1532,6 @@ function paintPosterImage(canvas, img) {
 const assetV = (() => {
   const tag = document.querySelector('script[src*="/static/app.js?v="]');
   return tag ? tag.src.split("?v=")[1] : "";
-document.querySelectorAll("[data-open-video-editor]").forEach((button) => {
-  button.addEventListener("click", () => {
-    const frame = document.querySelector("#editor");
-    if (frame) frame.src = "https://opencut.app";
-  });
-});
 
 })();
 const versioned = (path) => assetV ? `${path}?v=${assetV}` : path;
@@ -11597,8 +11591,14 @@ bindPostPhotos(document);
     go(targets[event.key]);
   });
   rail.addEventListener("scroll", update, {passive: true});
+  function openStory() {
+    const target = cards.findIndex(card => card.id && "#" + card.id === location.hash);
+    if (target >= 0) rail.scrollTo({left: (rtl ? -1 : 1) * target * rail.clientWidth, behavior:"instant"});
+    update();
+  }
+  window.addEventListener("hashchange", openStory);
   window.addEventListener("resize", update);
-  update();
+  openStory();
 })();
 
 // Leave server-rendered controls usable if the live room module fails to load.

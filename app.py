@@ -7504,7 +7504,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         elif section in {"model", "avatar", "photo3d", "tryon", "looks", "settings", "wallet", "saved", "connections",
                          "collections", "missions", "referrals", "analytics", "season", "brand"}:
             parent = profile_url if user is not None else ""
-        elif section in {"watch", "posts", "tags", "live", "studio", "drafts", "notifications"}:
+        elif section in {"watch", "posts", "tags", "live", "studio", "drafts", "notifications",
+                         "series", "sounds", "highlights", "video-editor"}:
             parent = "/"
         else:
             parent = ""
@@ -7534,9 +7535,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         parent_link = ""
         if current_path in {"/settings", "/groups", "/notifications", "/saved", "/wallet", "/connections",
                             "/live", "/trending", "/collections", "/missions", "/referrals",
-                            "/drafts", "/studio", "/looks", "/shop", "/marketplace", "/meet"}:
+                            "/drafts", "/studio", "/looks", "/shop", "/marketplace", "/meet",
+                            "/sounds", "/series", "/highlights", "/video-editor"}:
             destination = {"/drafts": "/studio", "/looks": "/me?tab=wardrobe",
-                           "/meet": "/people"}.get(current_path, parent)
+                           "/meet": "/people", "/series": "/studio", "/sounds": "/studio",
+                           "/highlights": "/studio", "/video-editor": "/studio"}.get(current_path, parent)
             if destination:
                 parent_link = (f'<a class="section-back" href="{destination}" aria-label="{t("back")}">'
                                '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
@@ -9897,10 +9900,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<fieldset class="starter-looks"><legend>{esc(i18n.phrase("Обери 3D-аватар", lang))}</legend>'
                 f'{"".join(options)}</fieldset>')
 
-    def _post_composer(self, viewer, lang):
+    def _post_composer(self, viewer, lang, *, editing=False):
         t = lambda key: self._t(key, lang)
         return f"""
-            <details class="card composer composer-collapsed">
+            <details class="card composer composer-collapsed"{" open" if editing else ""}>
               <summary class="composer-open">{self._mini_avatar(viewer, "avatar-mini-sm")}
                 <span class="composer-prompt">{t("whats_new")}?</span>
                 {icon("camera", "icon composer-cam")}</summary>
@@ -9919,7 +9922,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                       <input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
                              data-image-preview="composer-preview">
                     </label>
-                    <a class="btn btn-secondary" href="/video-editor">{self._p('Відеостудія')}</a>
+                    {"" if editing else f'<a class="btn btn-secondary" href="/video-editor">{self._p("Відеостудія")}</a>'}
                     <button type="button" class="btn btn-secondary" data-record-video>Записати відео</button>
                     <input type="text" name="image_alt" maxlength="{LIMITS["image_alt"]}"
                            placeholder="{t("image_alt_placeholder")}"
@@ -16451,9 +16454,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p class="muted">Публічні шаблони зʼявляться у списку
             «Застосувати шаблон» біля кожного вашого допису.</p>
             </section>""" if templates or public_templates else "")
+        uk = self._language(viewer) == "uk"
+        tools = (("/video-editor", "Монтаж", "Edit video"), ("/series", "Мої відео", "My videos"),
+                 ("/sounds", "Шаблони", "Templates"), ("/highlights", "Історії", "Stories"),
+                 ("/drafts", "Чернетки", "Drafts"))
+        links = '<nav class="feed-tabs" aria-label="' + ("Інструменти автора" if uk else "Creator tools") + '">' + "".join(
+            f'<a class="chip" href="{url}">{ua if uk else en}</a>' for url, ua, en in tools) + '</nav>'
         content = ("<h1>Студія автора</h1><p class='muted'>Базовий монтаж, "
                    "підписи й обкладинка безкоштовні назавжди. ШІ-контент "
-                   "позначається чесно.</p>" + public_block
+                   "позначається чесно.</p>" + links + public_block
                    + ("".join(cards) or "<p>Створіть перший допис.</p>")
                    + '<script src="/static/studio-export.js?v=' + static_version() + '" defer></script>')
         self._send_html(self._page("Студія автора", content, viewer))
@@ -24634,7 +24643,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                   <button type="submit" class="btn btn-secondary">{self._p('Видалити')}</button>
                 </form>"""
             items.append(f"""
-            <article class="card story-card">
+            <article class="card story-card" id="story-{story["id"]}">
               {media}
               {f'<p class="post-body">{linkify_hashtags(story["body"])}</p>' if story["body"] else ""}
               <p class="muted">{esc(format_datetime(story["created_at"]))}</p>
@@ -32063,121 +32072,87 @@ class SocialHandler(BaseHTTPRequestHandler):
 
 
     def page_sounds(self) -> None:
-        """Simple sounds library for video posts."""
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
-            sounds = conn.execute(
-                "SELECT id, name, uses FROM edit_templates WHERE is_public = 1 "
-                "ORDER BY uses DESC LIMIT 20").fetchall()
-        lang = self._language(viewer)
-        uk = lang == "uk"
-        title = "Звуки" if uk else "Sounds"
+            templates = conn.execute(
+                "SELECT t.name, t.uses, u.username FROM edit_templates t"
+                " JOIN users u ON u.id = t.user_id WHERE t.is_public = 1"
+                " AND u.is_private = 0 AND u.age_band = '18+'"
+                " ORDER BY t.uses DESC, t.id DESC LIMIT 20").fetchall()
+        uk = self._language(viewer) == "uk"
+        title = "Шаблони монтажу" if uk else "Editing templates"
         items = "".join(
-            f'<li class="card"><strong>{esc(s["name"])}</strong> · {s["uses"]} використань</li>'
-            for s in sounds) or "<p>Поки що немає публічних звуків.</p>"
-        content = f"""
-        <h1>{title}</h1>
-        <p class="muted">Бібліотека звуків і шаблонів монтажу. Виберіть звук у студії або завантажте власний.</p>
-        <ul>{items}</ul>
-        <p><a class="btn btn-primary" href="/video-editor">Відкрити відеостудію</a></p>
-        """
-        self._send_html(self._page(title, content, viewer))
-
+            f'<li class="card"><strong>{esc(row["name"])}</strong> · @{esc(row["username"])}'
+            f' · {"Використань" if uk else "Uses"} {row["uses"]}</li>' for row in templates)
+        body = f'<ul>{items}</ul>' if items else f'<p>{"Поки немає публічних шаблонів." if uk else "No public templates yet."}</p>'
+        hint = "Виберіть шаблон біля допису в студії." if uk else "Choose a template beside a post in the studio."
+        self._send_html(self._page(title, f'<h1>{title}</h1>{body}<p>{hint}</p>'
+            f'<a class="btn btn-primary" href="/studio">{"До студії" if uk else "Open studio"}</a>', viewer))
 
     def page_series(self) -> None:
+        page = self._page_number()
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
             rows = conn.execute(
-                "SELECT id, name FROM collections WHERE user_id = ? ORDER BY id DESC LIMIT 20",
-                (viewer["id"],)).fetchall()
-        items = "".join(f'<li class="card">{esc(r["name"])}</li>' for r in rows) or "<p>Немає серій.</p>"
-        content = f"<h1>Серії</h1><p class='muted'>Плейлисти відео.</p><ul>{items}</ul><p><a class='btn btn-primary' href='/studio'>Студія</a></p>"
-        self._send_html(self._page("Серії", content, viewer))
-
+                "SELECT id, body, created_at FROM posts WHERE author_id = ?"
+                " AND media_kind = 'video' AND image_name IS NOT NULL"
+                " AND status = 'published' AND held = 0 AND group_id IS NULL"
+                " ORDER BY created_at DESC, id DESC LIMIT 21 OFFSET ?",
+                (viewer["id"], (page - 1) * 20)).fetchall()
+        uk = self._language(viewer) == "uk"
+        title = "Мої відео" if uk else "My videos"
+        parts = [f'<h1>{title}</h1>']
+        month = None
+        for row in rows[:20]:
+            if row["created_at"][:7] != month:
+                month = row["created_at"][:7]
+                parts.append(f'<h2>{esc(month)}</h2>')
+            label = row["body"].strip()[:90] or ("Відео" if uk else "Video") + f' #{row["id"]}'
+            parts.append(f'<p class="card"><a href="/posts/{row["id"]}/comments">{icon("play")} {esc(label)}</a></p>')
+        if not rows:
+            parts.append('<p>' + ("Тут немає відео." if uk else "No videos here.") + '</p>')
+        if page > 1:
+            parts.append(f'<a class="btn btn-secondary" href="/series?page={page-1}">{"Новіші" if uk else "Newer"}</a>')
+        if len(rows) > 20 and page < 1000:
+            parts.append(f'<a class="btn btn-secondary" href="/series?page={page+1}">{"Старіші" if uk else "Older"}</a>')
+        parts.append(f'<a class="btn btn-primary" href="/video-editor">{"Створити відео" if uk else "Create video"}</a>')
+        self._send_html(self._page(title, "".join(parts), viewer))
 
     def page_highlights(self) -> None:
-        """Story Highlights — pinned stories on profile."""
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
-            # Reuse stories table; highlights are stories with a flag or separate query
             stories = conn.execute(
-                "SELECT id, body, image_name, media_kind, created_at FROM stories "
-                "WHERE user_id = ? ORDER BY id DESC LIMIT 30",
-                (viewer["id"],)).fetchall()
+                "SELECT id, body FROM stories WHERE user_id = ? AND expires_at > ?"
+                " ORDER BY id DESC LIMIT 30", (viewer["id"], now_iso())).fetchall()
+        uk = self._language(viewer) == "uk"
+        title = "Активні історії" if uk else "Active stories"
         items = "".join(
-            f'<li class="card"><strong>#{s["id"]}</strong> {esc(s["body"][:60])}</li>'
-            for s in stories) or "<p>Немає історій для хайлайтів.</p>"
-        content = f"""
-        <h1>Хайлайти</h1>
-        <p class="muted">Закріпіть історії на профілі.</p>
-        <ul>{items}</ul>
-        <p><a class="btn btn-primary" href="/me">Профіль</a></p>
-        """
-        self._send_html(self._page("Хайлайти", content, viewer))
-
+            f'<li class="card"><a href="/stories/{quote(viewer["username"])}#story-{row["id"]}">'
+            f'#{row["id"]} {esc(row["body"][:60])}</a></li>' for row in stories)
+        body = f'<ul>{items}</ul>' if items else f'<p>{"Немає активних історій." if uk else "No active stories."}</p>'
+        self._send_html(self._page(title, f'<h1>{title}</h1>{body}'
+            f'<a class="btn btn-primary" href="/me">{"Профіль" if uk else "Profile"}</a>', viewer))
 
     def page_video_editor(self) -> None:
-        """In-browser video editor (OpenCut) styled to Orysa."""
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
         lang = self._language(viewer)
         uk = lang == "uk"
-        title = "Відеостудія" if uk else "Video Studio"
-        back = "Стрічка" if uk else "Feed"
-        note = ("Редагування повністю у вашому браузері. Відео не завантажується, поки ви самі не опублікуєте."
-                if uk else "Editing happens entirely in your browser. Video is not uploaded until you publish.")
-        open_btn = "Відкрити редактор" if uk else "Open editor"
-        html = f"""<!DOCTYPE html>
-<html lang="{lang}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} · Orysa</title>
-<link rel="stylesheet" href="/static/styles.css">
-<style>
-  body {{ margin:0; background:var(--bg); color:var(--text); }}
-  .ve-toolbar {{
-    position:sticky; top:0; z-index:30;
-    display:flex; align-items:center; gap:0.8rem;
-    padding:0.7rem 1.2rem;
-    background:color-mix(in srgb, var(--bg) 80%, transparent);
-    backdrop-filter:blur(16px) saturate(1.4);
-    border-bottom:1px solid var(--border);
-  }}
-  .ve-toolbar h1 {{ margin:0; font-size:1.1rem; font-weight:700; }}
-  .ve-toolbar a, .ve-toolbar button {{
-    background:var(--accent); color:#fff; border:none;
-    padding:0.45rem 0.9rem; border-radius:var(--r-s);
-    text-decoration:none; font-size:0.9rem; cursor:pointer;
-  }}
-  .ve-toolbar a:hover, .ve-toolbar button:hover {{ filter:brightness(1.1); }}
-  .ve-note {{
-    padding:0.5rem 1.2rem; font-size:0.85rem; color:var(--muted);
-    background:var(--surface); border-bottom:1px solid var(--border);
-  }}
-  iframe {{ width:100%; height:calc(100vh - 96px); border:none; background:var(--surface); }}
-</style>
-</head>
-<body>
-<div class="ve-toolbar">
-  <a href="/">← {back}</a>
-  <h1>{title}</h1>
-  <button type="button" data-open-video-editor>{open_btn}</button>
-</div>
-<div class="ve-note">{note}</div>
-<iframe id="editor" src="https://opencut.app" allow="clipboard-write; camera; microphone"></iframe>
-</body>
-</html>"""
-        self._send_html(html)
-
+        title = "Відеостудія" if uk else "Video studio"
+        hint = ("Запишіть або виберіть відео. Щоб зберегти його без публікації, виберіть «Чернетка» в додаткових параметрах."
+                if uk else "Record or select a video. To save without publishing, choose Draft under more options.")
+        content = (f'<h1>{title}</h1><p class="muted">{hint}</p>'
+                   + self._post_composer(viewer, lang, editing=True)
+                   + f'<p><a href="/drafts">{"Мої чернетки" if uk else "My drafts"}</a></p>')
+        self._send_html(self._page(title, content, viewer))
 
     def action_stitch(self, post_id: int) -> None:
         with connect(self.db_path) as conn:
