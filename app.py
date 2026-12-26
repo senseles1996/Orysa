@@ -6309,6 +6309,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/sw.js":
             self.serve_static("sw.js")
             return
+        if method == "GET" and (path == "/opencut" or path.startswith("/opencut/")):
+            return self.serve_opencut(path)
         if method == "GET" and path.startswith("/static/"):
             self.serve_static(path[len("/static/"):])
             return
@@ -7057,7 +7059,8 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _security_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
+        cut_page = urlparse(self.path).path.rstrip("/") == "/opencut"
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if cut_page else "DENY")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Permissions-Policy",
             "camera=(self), microphone=(self), geolocation=()")
@@ -7070,6 +7073,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             self.send_header(
                 "Strict-Transport-Security",
                 "max-age=31536000; includeSubDomains")
+        if cut_page:
+            self.send_header("Content-Security-Policy",
+                "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                "font-src 'self' data: https://fonts.gstatic.com; "
+                "img-src 'self' data: blob:; media-src 'self' blob: data:; "
+                "worker-src 'self' blob:; connect-src 'self' blob: data: https://fonts.googleapis.com https://fonts.gstatic.com; "
+                "frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+            return
         if picker:
             # The optional SDK runs only on the dedicated catalog page, never in a conversation.
             self.send_header("Content-Security-Policy",
@@ -7085,6 +7097,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct or view else "'none'"
         if (not view and getattr(self, "_news_embeds", False)) or page == "/play":
             frames = "https://www.youtube-nocookie.com"
+        if page == "/video-editor":
+            frames = "'self'"
         thumbs = " https://i.ytimg.com" if getattr(self, "_channel_thumbs", False) else ""
         if view:
             self.send_header("X-Orysa-View", static_version())
@@ -9419,6 +9433,29 @@ class SocialHandler(BaseHTTPRequestHandler):
             "author_name": author, "author_url": author_url,
             "provider_name": APP_NAME, "provider_url": "/",
             "cache_age": 3600})
+
+    def serve_opencut(self, path: str) -> None:
+        root = BASE_DIR / "opencut-dist"
+        name = "index.html" if path == "/opencut" else path[len("/opencut/"):]
+        types = {".html": "text/html; charset=utf-8", ".js": "text/javascript",
+                 ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json",
+                 ".avif": "image/avif", ".svg": "image/svg+xml", ".png": "image/png",
+                 ".jpg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain"}
+        target = root / name
+        if (not re.fullmatch(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*[.][a-zA-Z0-9_.-]+", name)
+                or target.suffix not in types or not target.is_file()):
+            return self._error("Редактор недоступний.", HTTPStatus.NOT_FOUND)
+        if name == "index.html":
+            with connect(self.db_path) as conn:
+                if not self.current_user(conn):
+                    return self._error("Увійдіть в Orysa.", HTTPStatus.UNAUTHORIZED)
+        cache = "public, max-age=31536000, immutable" if name.startswith("assets/") else "no-cache"
+        if name == "index.html":
+            cache = "private, no-store"
+        if target.suffix == ".wasm":
+            return self._serve_range(target, types[target.suffix], cache)
+        self._send_bytes(target.read_bytes(), types[target.suffix],
+                         extra_headers=[("Cache-Control", cache)])
 
     def serve_static(self, name: str) -> None:
         if ((name.endswith(".mp4") and name[:-4] in studio_films.FILMS)

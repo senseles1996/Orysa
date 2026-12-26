@@ -1,0 +1,1 @@
+export default function Image({fill,unoptimized,priority,loader,src,...props}){return <img {...props} src={src?.startsWith('/')?'/opencut'+src:src} style={{...props.style,...(fill?{position:'absolute',inset:0,width:'100%',height:'100%'}:{})}}/>}
