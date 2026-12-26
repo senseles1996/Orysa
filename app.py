@@ -9987,7 +9987,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<fieldset class="starter-looks"><legend>{esc(i18n.phrase("Обери 3D-аватар", lang))}</legend>'
                 f'{"".join(options)}</fieldset>')
 
-    def _post_composer(self, viewer, lang, *, editing=False):
+    def _post_composer(self, viewer, lang, *, editing=False, profile_post=False):
         t = lambda key: self._t(key, lang)
         return f"""
             <details class="card composer composer-collapsed{' studio-compose' if editing else ''}"{" open" if editing else ""}>
@@ -10005,19 +10005,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                             placeholder="{t("whats_new")}, {esc(viewer["display_name"])}?"
                             aria-label="{t("post_text")}" data-counter="post-counter"></textarea>
                   <div class="composer-media">
-                    <label class="btn btn-secondary file-btn">{t("photo_video")}
-                      <input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
+                    <label class="btn btn-secondary file-btn">{(icon("camera") + ("Галерея" if lang=="uk" else "Gallery")) if profile_post else ("З галереї" if lang=="uk" else "Gallery") if editing else t("photo_video")}
+                      <input type="file" name="image" accept="{'video/mp4,video/webm' if editing else 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm'}"
                              data-image-preview="composer-preview">
                     </label>
-                    {"" if editing else f'<a class="btn btn-secondary" href="/video-editor">{self._p("Відеостудія")}</a>'}
-                    <button type="button" class="btn btn-secondary" data-record-video>Записати відео</button>
+                    {"" if profile_post else '<button type="button" class="btn btn-secondary" data-record-video>Записати відео</button>'}
                     <input type="text" name="image_alt" maxlength="{LIMITS["image_alt"]}"
-                           placeholder="{t("image_alt_placeholder")}"
+                           placeholder="{("Опис фото" if lang=="uk" else "Photo description") if profile_post else t("image_alt_placeholder")}"
                            aria-label="{t("image_alt_label")}">
                   </div>
                   <img id="composer-preview" class="composer-preview" alt="" hidden>
                   <details class="poll-composer">
-                    <summary>{t("add_poll")}</summary>
+                    <summary>{("Опитування" if lang=="uk" else "Poll") if profile_post else t("add_poll")}</summary>
                     <input type="text" name="poll_question" maxlength="200"
                            placeholder="{t("poll_question")}" aria-label="{t("poll_question")}">
                     <input type="text" name="poll_option_1" maxlength="80"
@@ -10030,7 +10029,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                            placeholder="{t("poll_option")} 4 ({t("optional")})" aria-label="{t("poll_option")} 4">
                   </details>
                   <details class="composer-more">
-                    <summary>{self._p('Ще можливості')}</summary>
+                    <summary>{("Аудиторія й час" if lang=="uk" else "Audience and timing") if profile_post else self._p('Ще можливості')}</summary>
                   <label class="checkbox-row">
                     <input type="checkbox" name="duets_allowed" value="1" checked>
                     Дозволити дуети з моїм відео
@@ -13865,11 +13864,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         if is_own and not profile["is_ai"]:
             publish_panel = f"""
             <dialog id="profile-publish" aria-labelledby="publish-title">
-              <header><strong id="publish-title">{self._p('Новий допис')}</strong>
-              <button type="button" aria-label="{self._p('Закрити')}" autofocus>×</button></header>
-              {self._post_composer(viewer, self._language(viewer))}
-              <a class="btn btn-secondary" href="/drafts">{self._p('Чернетки')}</a>
-              <a class="btn btn-secondary" href="/studio">{self._p('Відеостудія')}</a>
+              <header><strong id="publish-title" tabindex="-1" autofocus>{self._p('Новий допис')}</strong>
+              <a href="/drafts">{self._p('Чернетки')}</a>
+              <button type="button" aria-label="{self._p('Закрити')}">×</button></header>
+              {self._post_composer(viewer, self._language(viewer), profile_post=True)}
             </dialog>
             <form id="profile-story" method="post" action="/stories" enctype="multipart/form-data">
               <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
@@ -32303,7 +32301,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         hint = ("Виберіть відео або запишіть нове. Після монтажу поверніться сюди, додайте підпис і опублікуйте."
                 if uk else "Choose or record a video. After editing, return here to add a caption and publish.")
         content = (f'<div class="studio-heading"><h1>{title}</h1><a href="/drafts">{"Чернетки" if uk else "Drafts"}</a></div><p class="studio-help">{hint}</p>'
-                   + self._post_composer(viewer, lang, editing=True))
+                   + self._post_composer(viewer, lang, editing=True)
+                   + f'<p class="studio-library"><a href="/studio">{"Мої відео й шаблони" if uk else "My videos and templates"} →</a></p>')
         self._send_html(self._page(title, content, viewer))
 
     def action_stitch(self, post_id: int) -> None:

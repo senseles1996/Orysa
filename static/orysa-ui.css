@@ -349,3 +349,52 @@ main .collection-look {
   object-fit:cover;object-position:center;background:var(--surface-2)
 }
 
+
+#fluid-create,#profile-publish {
+  --compose-base:color-mix(in srgb,var(--surface-solid) 95%,#8865ee);
+  box-sizing:border-box;background:radial-gradient(ellipse at 8% 0%,#9467ff17,transparent 50%),var(--compose-base);
+  color:var(--text);border:1px solid var(--fluid-edge);box-shadow:var(--fluid-depth);
+  border-radius:26px;padding:12px;overscroll-behavior:contain;
+}
+#fluid-create header,#profile-publish>header {
+  display:flex;align-items:center;gap:10px;min-height:48px;padding:0 2px 8px 8px;background:transparent;
+}
+#fluid-create header button,#profile-publish>header button {
+  display:grid;place-items:center;flex:none;background:var(--fluid-tint);color:inherit;
+  width:42px;height:42px;line-height:1;padding:0;border-radius:50%;box-shadow:none;
+}
+#fluid-create header button:focus:not(:focus-visible),#profile-publish header button:focus:not(:focus-visible),#publish-title:focus{outline:none;box-shadow:none}
+#fluid-create [data-create]{min-height:62px;gap:12px;padding:8px;border-radius:17px}
+#fluid-create [data-create] i{width:42px;height:42px;border-radius:14px}
+#fluid-create [data-create] span{min-width:0;overflow-wrap:anywhere}
+#fluid-create [data-create=video]{background:color-mix(in srgb,var(--tone) 8%,transparent)}
+#fluid-create [data-create=model]{margin-top:6px;border-top:1px solid var(--fluid-edge)}
+.studio-library{text-align:center;padding:10px}
+#profile-publish{width:min(94vw,490px);max-height:calc(94dvh - env(safe-area-inset-bottom));overflow:auto;padding:14px 16px}
+#profile-publish>header{padding-inline:0;position:static}
+#profile-publish>header strong{font-size:1.15rem;line-height:1.2;letter-spacing:-.03em}
+#profile-publish>header a{margin-inline-start:auto;font-size:.84rem;color:var(--link);padding:10px 0;font-weight:600}
+#profile-publish .composer,#profile-publish .composer-row {
+  display:block;box-shadow:none;border:0;padding:0;margin:0;background:none;border-radius:0;outline:none;
+}
+#profile-publish .composer-hint,#profile-publish .composer-row>:not(form),#profile-publish .composer-form:not(.post-has-video) .composer-more label:has([name=duets_allowed],[name=captions]){display:none}
+#profile-publish .composer-form{gap:10px}
+#profile-publish textarea[name=body]{width:100%;min-height:124px;padding:14px;resize:vertical;border-radius:17px;line-height:1.45;background:var(--fluid-tint);border:1px solid var(--fluid-edge);color:inherit}
+#profile-publish .composer-media {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#profile-publish .composer-media .btn{display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;padding:8px;min-width:0;border-radius:14px;background:var(--fluid-tint);border:1px solid var(--fluid-edge);color:inherit;font-size:.94rem;box-shadow:none}
+#profile-publish .file-btn svg{width:19px;height:19px}
+#profile-publish .composer-media>:not(.btn),#profile-publish .file-btn:only-of-type:not(:has(~button)){grid-column:1/-1;width:100%;min-width:0}
+#profile-publish .composer-form details{border-top:1px solid var(--fluid-edge);padding:0;margin:0}
+#profile-publish .composer-form summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;cursor:pointer;font-weight:550;font-size:.95rem;padding:0 4px;list-style:none;color:inherit}
+#profile-publish .composer-form summary::after{content:"+";font-size:1.25rem;color:var(--link)}
+#profile-publish .composer-form details[open]>summary::after{content:"−"}
+#profile-publish .composer-actions{position:sticky;bottom:0;background:var(--compose-base);padding:9px 0 1px;z-index:2}
+#profile-publish .composer-actions button{border-radius:15px;min-height:46px;padding-inline:19px}
+#profile-publish .composer-actions .muted{font-size:.82rem}
+@media(max-width:360px){#profile-publish{padding:12px}#profile-publish>header{gap:6px}#profile-publish>header strong{font-size:1rem}#profile-publish .composer-actions button{font-size:.9rem;padding-inline:12px}}
+
+#fluid-create #fluid-title:focus{outline:none;box-shadow:none}
+#fluid-create [data-create=model]{border-top:0;position:relative}
+#fluid-create [data-create=model]::before{content:"";position:absolute;top:-3px;left:9px;right:9px;height:1px;background:var(--fluid-edge)}
+
+#profile-publish .composer-media [data-testid="video-edit"]{grid-column:1/-1;order:2}

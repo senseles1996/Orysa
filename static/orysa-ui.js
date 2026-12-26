@@ -166,29 +166,22 @@
   const sheet=document.createElement('dialog');
   sheet.id='fluid-create';
   sheet.setAttribute('aria-labelledby','fluid-title');
-  sheet.innerHTML='<header><h2 id="fluid-title">'+t('Створити','Create')+'</h2><button type="button" aria-label="'+
+  sheet.innerHTML='<header><h2 id="fluid-title" tabindex="-1" autofocus>'+t('Створити','Create')+'</h2><button type="button" aria-label="'+
     t('Закрити','Close')+'">'+svg('M6 6l12 12M6 18 18 6')+'</button></header>';
   const close=()=>sheet.close();
   sheet.querySelector('button').onclick=close;
-  const composer=document.querySelector('details.composer');
-  function compose(video){
-    if(!composer){
-      location.assign(video?'/#new-video':'/#compose');
-      return;
-    }
+  const composer=document.querySelector('details.composer:not(.studio-compose)');
+  function compose(){
+    if(!composer){location.assign('/#compose');return;}
     const modal=composer.closest('#profile-publish');
-    if(modal&&!modal.open)modal.showModal();
     composer.open=true;
-    composer.scrollIntoView({block:'start',behavior:'instant'});
-    const input=composer.querySelector('input[type=file][name=image]');
-    if(video&&input&&!input.files.length){
-      const original=input.accept;
-      const restore=()=>{input.accept=original;input.removeEventListener('cancel',restore);input.removeEventListener('change',restore);};
-      input.addEventListener('change',restore);
-      input.addEventListener('cancel',restore);
-      input.accept=input.dataset.localMov ? 'video/mp4,video/webm,video/quicktime,.mov' : 'video/mp4,video/webm';
-      input.click();
-    } else composer.querySelector('textarea[name=body]')?.focus({preventScroll:true});
+    if(modal){
+      if(!modal.open)modal.showModal();
+      modal.scrollTop=0;
+    }else{
+      composer.scrollIntoView({block:'start',behavior:'instant'});
+      composer.querySelector('textarea[name=body]')?.focus({preventScroll:true});
+    }
   }
   function story(){
     let input=document.querySelector('form[action="/stories"] input[data-autosubmit-form]');
@@ -211,29 +204,18 @@
     } else location.assign('/live#new-live');
   }
   const actions=[
-    ['post',t('Допис','Post'),t('Текст, фото або опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',()=>compose(false)],
+    ['post',t('Допис','Post'),t('Текст, фото або опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',compose],
     ['story',t('Історія','Story'),t('Фото чи відео на 24 години','Photo or video for 24 hours'),'M12 3a9 9 0 1 1-9 9M4 7l.2-.3M7 4l.3-.2M8 12h8m-4-4v8',story],
-    ['video',t('Відео','Video'),t('Завантажити відео у стрічку','Add a video to your feed'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>compose(true)],
+    ['video',t('Відео','Video'),t('Запис, монтаж і публікація','Record, edit and publish'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>location.assign('/video-editor')],
     ['live',t('Прямий ефір','Live'),t('Налаштувати трансляцію','Set up a broadcast'),'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8m-2-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',live],
-    ['studio',t('Відеостудія','Video studio'),t('Монтаж відео','Edit video'),'M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5',()=>location.assign('/studio')],
     ['model',t('3D-студія','3D studio'),t('Створити образ персонажа','Style your avatar'),'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',()=>location.assign('/model')]
   ];
-  const groups = [
-    [t('Опублікувати','Publish'), actions.slice(0, 4)],
-    [t('Майстерня','Workshop'), actions.slice(4)]
-  ];
-  for (const [heading, items] of groups) {
-    const group = document.createElement('p');
-    group.className = 'create-group';
-    group.textContent = heading;
-    sheet.append(group);
-    for (const [key,title,sub,path,run] of items) {
+  for (const [key,title,sub,path,run] of actions) {
       const item=document.createElement('button');
       item.type='button';item.dataset.create=key;
       item.innerHTML='<i>'+svg(path)+'</i><span>'+title+'<small>'+sub+'</small></span>'+svg('M9 6l6 6-6 6');
       item.onclick=()=>{close();run();};
       sheet.append(item);
-    }
   }
   dock.querySelector('a[href="/search"]').after(trigger);
   document.querySelector(".feed-actions")?.closest("main")?.classList.add("quiet-feed");
@@ -246,20 +228,7 @@
     if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();
   };
   window.addEventListener('pagehide',()=>{if(sheet.open)close();});
-  if(composer&&location.hash==='#new-video'){
-    history.replaceState(history.state,'',location.pathname+location.search);
-    composer.open=true;
-    const label=composer.querySelector('.composer-media .file-btn');
-    const choose=document.createElement('button');
-    choose.type='button';choose.className='btn btn-primary fluid-video';
-    choose.textContent=t('Вибрати відео','Choose video');
-    choose.onclick=()=>compose(true);
-    label?.before(choose);
-    composer.querySelector('input[name=image]')?.addEventListener('change',()=>choose.remove(),{once:true});
-    composer.addEventListener('toggle',()=>{if(!composer.open)choose.remove();});
-    composer.scrollIntoView({block:'start',behavior:'instant'});
-    choose.focus({preventScroll:true});
-  }
+  if(location.hash==='#new-video')location.replace('/video-editor');
 })();
 
 // Keep the current post or video mounted. Reuse the same permissions,

@@ -45,8 +45,10 @@ def check(port, tmp):
         expect(upload).to_have_attribute("data-local-mov", "1")
         draft = form.locator("textarea[name=body]")
         page.locator(".fluid-plus").click()
+        page.locator('#fluid-create [data-create="video"]').click()
+        expect(page).to_have_url(base + "/video-editor")
         with page.expect_file_chooser() as picker:
-            page.locator('#fluid-create [data-create="video"]').click()
+            page.locator(".studio-compose .file-btn").click()
         picker.value.set_files(source)
         draft.fill("Готово до публікації")
         expect(status).to_contain_text("540 × 960", timeout=60000)
