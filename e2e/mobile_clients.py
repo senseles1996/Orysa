@@ -851,7 +851,11 @@ def verify_page_routes(port):
             for path in paths:
                 response = page.request.get(base + path, max_redirects=0)
                 statuses.setdefault(response.status, []).append(path)
-                if response.status >= 500:
+                expected_denial = (response.status == 400 and path in {"/reset-password", "/verify-email"}
+                                   or response.status == 403 and path in {"/moderation", "/brand",
+                                       "/owner/metrics", "/owner/finance", "/owner/experiments",
+                                       "/stories/route_owner"})
+                if response.status not in (200, 303) and not expected_denial:
                     errors.append((member, path, response.status))
                 if 300 <= response.status < 400:
                     target = urlsplit(response.headers.get("location", ""))
@@ -859,6 +863,19 @@ def verify_page_routes(port):
                         errors.append((member, path, "unexpected redirect"))
                 response.dispose()
             print("Route audit", "member" if member else "guest", statuses, flush=True)
+            js_errors = []
+            overflow = []
+            page.on("pageerror", lambda exc: js_errors.append((urlsplit(page.url).path, str(exc)[:160])))
+            for path in statuses.get(200, []):
+                page.goto(base + path, wait_until="domcontentloaded")
+                width = page.evaluate("""async () => {
+                    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                    return document.documentElement.scrollWidth - document.documentElement.clientWidth;
+                }""")
+                if width > 2:
+                    overflow.append((path, width))
+            print("Browser audit", "member" if member else "guest", "errors", js_errors, "overflow", overflow, flush=True)
+            errors.extend(js_errors)
             if member:
                 failures = []
                 page.on("pageerror", lambda exc: failures.append(str(exc)))
