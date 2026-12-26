@@ -149,6 +149,18 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         #endif
     }
 
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard navigationResponse.isForMainFrame,
+              let response = navigationResponse.response as? HTTPURLResponse,
+              routes.trusted(response.url), response.statusCode >= 500 else {
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(.cancel)
+        recover(activeNavigation, URLError(.badServerResponse))
+    }
+
     private func recover(_ navigation: WKNavigation?, _ error: Error) {
         guard navigation === activeNavigation, (error as NSError).code != NSURLErrorCancelled else { return }
         radioGlow.stop()
