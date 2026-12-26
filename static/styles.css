@@ -8056,3 +8056,19 @@ body:is(.direct-chat,.group-chat) main#main .conversation-head {
 body.watch-page .bottom-nav a span:last-child { font-size: 0; }
 body.watch-page .bottom-nav a { gap: 0; padding: 8px 0; }
 body.watch-page .bottom-nav { padding: 6px 8px; }
+
+/* Watch: follow in flow, clearer progress */
+.watch-page .watch-follow {
+  margin-inline-start: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: var(--accent, #fff);
+  color: #111;
+  border: 0;
+}
+.watch-page .watch-follow[aria-pressed="true"] { opacity: .6; }
+.watch-page .watch-progress, .watch-page .watch-seek {
+  height: 3px;
+  accent-color: #fff;
+}

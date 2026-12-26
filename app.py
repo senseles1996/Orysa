@@ -10534,6 +10534,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 bookmark = (f'<a class="rail-btn watch-save" href="/login" '
                             f'aria-label="{t("save_post")}">{icon("bookmark")}</a>')
             signal = ' data-learn-watch' if learn and post["author_id"] != viewer["id"] else ''
+            following = bool(post["author_followed"]) if viewer and post["author_id"] != viewer["id"] else True
+            follow_chip = ""
+            if viewer and post["author_id"] != viewer["id"] and not following:
+                follow_chip = (f'<button type="button" class="chip watch-follow" data-follow="{esc(post["username"])}" '
+                               f'aria-pressed="false">{"Підписатись" if uk else "Follow"}</button>')
             slides.append(f"""
             <section class="slide" data-hue="{hue}" id="slide-{post["id"]}"{signal}>
               {media}{playback}
@@ -10542,7 +10547,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                   <a class="author-name" href="{profile}">{portrait}
                     <span class="watch-identity"><bdi>{name}</bdi>
                     <span class="slide-meta"><bdi>@{esc(post["username"])}</bdi> · {esc(relative_time(post["created_at"], lang))}</span></span></a>
-                  {gift}
+                  {follow_chip}{gift}
                 </div>
                 {source}
                 {mood_line}
