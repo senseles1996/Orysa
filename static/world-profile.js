@@ -176,14 +176,18 @@
     option(label("Новий допис","New post"), () => {
       editor.open = true;
       publish.showModal();
-      if (!fields.image.files.length && !fields.body.value && !fields.poll_question.value) fields.image.click();
+      publish.scrollTop=0;
     });
+    option(label("Відео","Video"), () => location.assign("/video-editor"));
     option(label("Додати історію","Add story"), () => document.querySelector("#profile-story input[type=file]").click());
     option(label("Скасувати","Cancel"), () => {});
     chooser.onclick = event => { if (event.target === chooser) chooser.close(); };
     publish.after(chooser);
     publish.querySelector("header button").onclick = () => publish.close();
-    const add = plus("loft-story-add", label("Додати допис або історію","Create post or story"), () => chooser.showModal());
+    const add = plus("loft-story-add", label("Створити","Create"), () => {
+      const shared=document.querySelector(".bottom-nav .fluid-plus");
+      if(shared)shared.click();else chooser.showModal();
+    });
     add.setAttribute("aria-haspopup","dialog");
     const frame = make("div", "loft-story-frame");
     if (portrait) portrait.replaceWith(frame);
