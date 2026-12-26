@@ -17,10 +17,10 @@ export function editVideo(input, uk, workerUrl) {
     b.className="btn "+(primary?"btn-primary":"btn-secondary");
     return b;
   };
-  const title=make("h2",t("Монтаж","Edit video"));
+  const title=make("h2",t("Інструменти монтажу","Editing tools"));
   dialog.setAttribute("aria-label",title.textContent);
   if(location.pathname==="/video-editor"){
-    const full=button(t("OpenCut Classic · повний редактор","OpenCut Classic · full editor"),true);
+    const full=button(t("Повний монтаж в OpenCut","OpenCut Classic · full editor"),true);
     full.classList.add("oc-full");
     const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
     const key=profile&&"orysa.oc:"+profile+":"+location.search;
@@ -40,7 +40,7 @@ export function editVideo(input, uk, workerUrl) {
     resume.onclick=()=>launch(last);
   }
   if(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream){
-    const pro=button(t("Студія з OpenCut · рух і субтитри","Studio with OpenCut · motion & captions"),true);
+    const pro=button(t("Рух і субтитри","Studio with OpenCut · motion & captions"),true);
     pro.classList.add("oc-pro");
     pro.onclick=async()=>{
       video.pause();pro.disabled=true;
@@ -52,7 +52,7 @@ export function editVideo(input, uk, workerUrl) {
       }catch{pro.textContent=t("Повторити запуск OpenCut","Retry OpenCut tools");}
       finally{pro.disabled=false;}
     };
-    const multi=button(t("✦ Студія · кілька кліпів","✦ Studio · multiple clips"),true);
+    const multi=button(t("З’єднати кліпи","✦ Studio · multiple clips"),true);
     multi.classList.add("oc-open");
     multi.onclick=()=>{video.pause();timelineStudio(input,result||original,t,close)};
   }
@@ -62,6 +62,7 @@ export function editVideo(input, uk, workerUrl) {
   file.accept=".mp4,.mov,.webm,video/mp4,video/webm,video/quicktime";
   file.hidden=true;
   dialog.append(file);
+  pick.classList.add("quick-pick");
   pick.onclick=()=>file.click();
   const stage=make("div");
   const video=document.createElement("video");
@@ -143,11 +144,11 @@ export function editVideo(input, uk, workerUrl) {
     filters.hidden=!ready;
     times.hidden=format.hidden=preview.hidden=!ready||!encode;
     run.hidden=!ready;
-    pick.textContent=ready?t("Замінити відео","Change video"):t("Вибрати відео","Select video");
+    pick.textContent=ready?t("Замінити відео","Change video"):t("Вибрати відео для фільтрів","Choose video for filters");
     if(!encode){
       file.accept="video/mp4,video/webm";
       info.textContent=t("MP4 або WebM до 25 МіБ. Доступні фільтри без обрізання та стиснення.","MP4 or WebM up to 25 MiB. Filters only. Trimming and compression unavailable.");
-      run.textContent=t("Додати до допису","Attach to post");
+      run.textContent=t("Готово · прикріпити","Done · attach");
     }
   }
   layout(false);
@@ -254,7 +255,7 @@ export function editVideo(input, uk, workerUrl) {
         stop();
         result=new File([d.blob],"orysa."+fmt,{type:d.blob.type});
         show(result);
-        run.textContent=input.files.length?t("Замінити вкладення","Replace attachment"):t("Додати до допису","Attach to post");
+        run.textContent=input.files.length?t("Замінити вкладення","Replace attachment"):t("Готово · прикріпити","Done · attach");
         status.textContent=size(original)+" → "+size(result)+t(" МіБ · "," MiB · ")+d.metrics.width+" × "+d.metrics.height;
       };
       worker.postMessage({file:original,fmt,start:+start.value,end:end.value?+end.value:null,rate:0});
@@ -600,6 +601,14 @@ function timelineStudio(input, source, t, finish, core=null) {
   d.showModal();render();if(source)load([source]);
 }
 
+export function startClassic(input,uk,finish,draft=null,refresh=()=>{}){
+  const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  const key=profile&&"orysa.oc:"+profile+":"+location.search;
+  openClassic(input,draft?null:input.files[0],draft,(a,b)=>uk?a:b,finish,id=>{
+    try{if(key)sessionStorage.setItem(key,id)}catch{}
+    refresh();
+  });
+}
 function openClassic(input,source,id,t,finish,remember){
   const panel=document.createElement("dialog");
   panel.className="classic-host";

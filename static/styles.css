@@ -8125,3 +8125,27 @@ dialog.classic-host[open]{display:flex;flex-direction:column;background:#101116;
 .classic-host iframe{flex:1;width:100%;min-height:0;border:0}
 .classic-host [role=status]:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px}
 .classic-host button{background:#83edd3;color:#142328;border:none;border-radius:12px;padding:11px}
+
+.studio-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.studio-heading h1{margin:0;font-size:clamp(22px,6vw,30px)}
+.studio-heading a{font-size:14px;padding:10px 0}
+.studio-help{font-size:14px;line-height:1.5;margin:6px 0 16px;color:var(--muted)}
+.studio-compose .composer-hint,.studio-compose .composer-open,.studio-compose .composer-row>.avatar,.studio-compose .composer-camera{display:none!important}
+.studio-compose .composer-row{display:block}
+.studio-launch{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0;padding:4px 0}
+.studio-launch .btn{font-size:14px;min-width:0;white-space:normal;line-height:1.2;padding:11px 6px;min-height:48px;border-radius:14px}
+.studio-launch .studio-start{background:#83edd3;color:#08281f;font-weight:700;border:1px solid #60ceb4}
+.studio-launch small{grid-column:1/-1;font-size:13px;line-height:1.45;color:var(--muted)}
+dialog[data-testid="video-editor"] > button:is(.quick-pick,.oc-pro,.oc-open,.oc-full,.oc-resume){grid-column:1/-1;max-width:100%;border-radius:13px;min-height:44px}
+dialog[data-testid="video-editor"] > button.quick-pick{background:#83edd3;color:#092923}
+dialog[data-testid="video-editor"] > button.oc-pro{background:var(--surface-solid);color:inherit;border:1px solid currentColor}
+dialog[data-testid="video-editor"] .cut-preview{grid-column:1/-1;max-width:100%}
+dialog[data-testid="video-editor"] .cut-actions{position:sticky;bottom:0;background:var(--surface-solid);padding-block:6px;z-index:1}
+.video-reply-form .file-btn,.video-reply-form [data-record-video]{min-height:44px;border-radius:14px}
+
+.studio-launch .studio-resume{grid-column:1/-1;background:transparent;color:var(--accent);min-height:40px}
+.studio-launch .studio-resume[hidden]{display:none!important}
+dialog[data-testid="video-editor"] > .btn:is(.oc-pro,.oc-open,.quick-pick,.oc-full,.oc-resume){box-shadow:none}
+dialog[data-testid="video-editor"] > .btn:is(.oc-open,.oc-pro){grid-column:auto;font-size:13px;padding:7px;border-color:var(--muted)}
+dialog[data-testid="video-editor"][open]{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+dialog[data-testid="video-editor"] > .btn.cut-preview{grid-column:1/-1;max-width:none}
