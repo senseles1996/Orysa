@@ -583,7 +583,9 @@ if (typeof document !== "undefined") {
       });
       try {
         return await Promise.race([detect(), fallback]);
-      } catch {
+      } catch (error) {
+        // A positive multi-face result must not become a pixel estimate.
+        if (error?.message === "many") throw error;
         return null;
       } finally {
         clearTimeout(timer);
@@ -606,10 +608,22 @@ if (typeof document !== "undefined") {
           ]);
           await detectorLoad;
         }
-        if (valid() && window.OrysaFaceLandmarker) {
-          return await detectWithin(() => window.OrysaFaceLandmarker.detect(bitmap), 24000);
+        const api = window.OrysaFaceLandmarker;
+        if (valid() && api) {
+          const controller = new AbortController();
+          const detector = api.session?.(controller.signal) ?? api;
+          try {
+            return await detectWithin(() => detector.detect(bitmap), 5000);
+          } finally {
+            controller.abort();
+            detector.close?.();
+          }
         }
-      } catch (e) { /* чанка немає — власна оцінка */ }
+      } catch (error) {
+        if (error?.message === "many") throw error;
+        // Allow a future file selection to retry a failed script load.
+        detectorLoad = null;
+      }
       return null;
     };
 
@@ -677,8 +691,8 @@ if (typeof document !== "undefined") {
         status.textContent = estimate.face_found ? T.done : T.notFound;
         stage.scrollIntoView({block: "start", behavior:
           matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
-      } catch {
-        if (valid()) status.textContent = T.readFailed;
+      } catch (error) {
+        if (valid()) status.textContent = error?.message === "many" ? T.multiple : T.readFailed;
       } finally {
         if (id === request) {
           releasePhoto?.();

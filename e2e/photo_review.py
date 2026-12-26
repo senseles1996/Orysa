@@ -1,6 +1,7 @@
 """Local image review on a temporary Orysa instance with synthetic pixels."""
 from pathlib import Path
 from shutil import which
+import os
 import sys
 import tempfile
 import threading
@@ -52,10 +53,14 @@ def check_photo(port):
         notice.locator("summary").click()
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width": width, "height": 844})
+            page.wait_for_function("w => innerWidth === w", arg=width)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert angles.evaluate_all("""buttons => buttons.every(b =>
                 b.clientWidth >= 44 && b.clientHeight >= 44 && b.scrollWidth <= b.clientWidth)""")
+            if os.getenv("PHOTO_SHOTS"):
+                page.screenshot(path=str(Path(os.environ["PHOTO_SHOTS"]) / f"photo-{width}.png"))
             if width == 1280:
+                page.wait_for_function("() => document.querySelector('#photo3d-preview').getBoundingClientRect().width > 380", timeout=3000)
                 assert canvas.bounding_box()["width"] > 380
                 assert consent.bounding_box()["x"] > canvas.bounding_box()["x"] + canvas.bounding_box()["width"]
         page.set_viewport_size({"width": 390, "height": 844})
@@ -169,6 +174,7 @@ def check_photo(port):
         expect(submit).to_be_enabled()
         for width in (390, 320):
             page.set_viewport_size({"width": width, "height": 844})
+            page.wait_for_function("w => innerWidth === w", arg=width)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert form.locator("[data-photo3d-variant]").evaluate_all("""buttons =>
                 buttons.every(b => b.scrollWidth <= b.clientWidth && b.offsetHeight >= 44)""")
@@ -218,6 +224,19 @@ def check_photo(port):
         expect(form).to_be_hidden()
         expect(choose).to_have_text("Вибрати фото")
         assert not posts
+        # A multi-face result from the primary detector must not fall
+        # through to native detection or a synthetic one-person estimate.
+        page.evaluate("""() => {
+          window.FaceDetector=undefined;
+          window.OrysaFaceLandmarker.detect=()=>{throw Error("many")};
+        }""")
+        upload.set_input_files(photo)
+        expect(page.locator("#photo3d-status")).to_contain_text("кілька облич")
+        expect(form).to_be_hidden()
+        expect(cancel).to_be_hidden()
+        assert not posts
+        if os.getenv("PHOTO_SHOTS"):
+            page.screenshot(path=str(Path(os.environ["PHOTO_SHOTS"]) / "multiple.png"))
         page.evaluate("""() => {
           window.OrysaFaceLandmarker.detect=()=>null;
           window.FaceDetector=class { detect() {return [{},{}]} };
