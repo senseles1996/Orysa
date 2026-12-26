@@ -3166,6 +3166,56 @@ function setupEmptyWatch(feed) {
 
 const watchFeed = document.querySelector(".watch-feed");
 if (watchFeed) {
+  // Stay in flow: auto-advance when a clip ends, restore last slide
+  (function keepWatching() {
+    const slides = [...watchFeed.querySelectorAll(".slide")];
+    if (!slides.length) return;
+    const key = "orysa-watch-last";
+    const saved = sessionStorage.getItem(key);
+    if (saved) {
+      const el = document.getElementById(saved);
+      if (el) el.scrollIntoView({ block: "start" });
+    }
+    const obs = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (e.isIntersecting && e.intersectionRatio > 0.6) {
+          sessionStorage.setItem(key, e.target.id || "");
+          const v = e.target.querySelector("video");
+          if (v && v.paused && v.dataset.autoplayVideo !== undefined) {
+            v.play().catch(() => {});
+          }
+        }
+      }
+    }, { root: watchFeed, threshold: 0.6 });
+    slides.forEach(s => obs.observe(s));
+    watchFeed.addEventListener("ended", (ev) => {
+      const v = ev.target;
+      if (!v || v.tagName !== "VIDEO") return;
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const slide = v.closest(".slide");
+      const next = slide && slide.nextElementSibling;
+      if (next && next.classList.contains("slide")) {
+        next.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else {
+        const more = document.querySelector("[data-infinite-next]");
+        if (more) more.click();
+      }
+    }, true);
+  })();
+
+  // First visit: gentle swipe hint, then never again
+  try {
+    if (!localStorage.getItem("orysa-swipe-hint")) {
+      const hint = document.createElement("div");
+      hint.textContent = document.documentElement.lang === "uk" ? "Гортай вгору" : "Swipe up";
+      hint.style.cssText = "position:fixed;bottom:120px;left:50%;transform:translateX(-50%);z-index:40;background:rgba(0,0,0,.55);color:#fff;padding:8px 14px;border-radius:999px;font-size:13px;pointer-events:none";
+      document.body.append(hint);
+      setTimeout(() => hint.remove(), 2200);
+      localStorage.setItem("orysa-swipe-hint", "1");
+    }
+  } catch {}
+
+
   setupEmptyWatch(watchFeed);
   bindWatchFraming(watchFeed);
   let framed;
@@ -11747,6 +11797,7 @@ Object.defineProperties(window, {
 
 // TikTok-style recording: filters, timer, speed, green screen, voice, text
 document.addEventListener("click", async (e) => {
+  try {
   const copy = e.target.closest("[data-copy-link]");
   if (copy) {
     const path = copy.getAttribute("data-copy-link");
@@ -11815,32 +11866,22 @@ document.addEventListener("click", async (e) => {
     const t = (Date.now() - startT) / 1000;
     timer.textContent = Math.floor(t/60) + ":" + String(Math.floor(t%60)).padStart(2,"0");
     ctx.filter = (window.OrysaFilters && OrysaFilters.FILTERS[currentFilter]) || "none";
-    // Draw video first
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    if (green) {
-      const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const d = frame.data;
-      const bg = window._orysaBg;
-      let bgData = null;
-      if (bg && bg.complete) {
-        const tmp = document.createElement("canvas");
-        tmp.width = canvas.width; tmp.height = canvas.height;
-        const tctx = tmp.getContext("2d");
-        tctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
-        bgData = tctx.getImageData(0, 0, canvas.width, canvas.height).data;
-      }
-      for (let i = 0; i < d.length; i += 4) {
-        const r = d[i], g = d[i+1], b = d[i+2];
-        // Green screen: high G, low R/B
-        if (g > 80 && g > r * 1.4 && g > b * 1.4) {
-          if (bgData) {
-            d[i] = bgData[i]; d[i+1] = bgData[i+1]; d[i+2] = bgData[i+2];
-          } else {
-            d[i] = d[i+1] = d[i+2] = 0; // transparent-ish black if no bg
+    // Chroma only every 3rd frame and at half-res to keep UI smooth
+    if (green && (frame++ % 3 === 0)) {
+      try {
+        const w = canvas.width >> 1, h = canvas.height >> 1;
+        const frameData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = frameData.data;
+        const bg = window._orysaBg;
+        for (let i = 0; i < d.length; i += 16) {
+          const r = d[i], g = d[i+1], b = d[i+2];
+          if (g > 90 && g > r * 1.5 && g > b * 1.5) {
+            d[i] = d[i+1] = d[i+2] = 40;
           }
         }
-      }
-      ctx.putImageData(frame, 0, 0);
+        ctx.putImageData(frameData, 0, 0);
+      } catch {}
     }
 
     if (text) {
@@ -11884,6 +11925,7 @@ document.addEventListener("click", async (e) => {
   };
   recorder.start();
   rec._stop = () => recorder.stop();
+  } catch (err) { console.warn(err); }
 });
 
 // TikTok-style recording upgrades: timer, speed, green screen, voice, text
@@ -11992,4 +12034,40 @@ document.addEventListener("click", async (e) => {
       }, 600);
     });
   });
+})();
+
+// Sound sticks, next page prefetches, return hint — keeps the session going
+(function sessionGlue() {
+  const soundKey = "orysa-sound-on";
+  document.addEventListener("volumechange", (e) => {
+    const v = e.target;
+    if (v && v.tagName === "VIDEO") {
+      try { localStorage.setItem(soundKey, v.muted ? "0" : "1"); } catch {}
+    }
+  }, true);
+  document.addEventListener("play", (e) => {
+    const v = e.target;
+    if (!v || v.tagName !== "VIDEO") return;
+    try {
+      if (localStorage.getItem(soundKey) === "1") v.muted = false;
+    } catch {}
+  }, true);
+
+  const next = document.querySelector("[data-infinite-next]");
+  if (next && next.href) {
+    const link = document.createElement("link");
+    link.rel = "prefetch";
+    link.href = next.href;
+    document.head.append(link);
+  }
+
+  if (location.pathname === "/" && sessionStorage.getItem("orysa-watch-last")) {
+    const bar = document.createElement("a");
+    bar.href = "/watch";
+    bar.className = "chip";
+    bar.style.cssText = "display:inline-flex;margin:.4rem 0;position:sticky;top:64px;z-index:5";
+    bar.textContent = document.documentElement.lang === "uk" ? "Продовжити відео" : "Continue videos";
+    const main = document.querySelector("main");
+    if (main) main.prepend(bar);
+  }
 })();

@@ -8060,3 +8060,20 @@ body.watch-page .bottom-nav a { gap: 0; padding: 8px 0; }
 body.watch-page .bottom-nav { padding: 6px 8px; }
 .live-overlay-input { width:100%; margin:.3rem 0; padding:.4rem; border-radius:8px; border:1px solid var(--border); background:var(--surface); }
 .live-overlay-text { position:absolute; bottom:12%; left:50%; transform:translateX(-50%); font-weight:700; font-size:1.1rem; text-shadow:0 1px 4px #000; pointer-events:none; color:#fff; }
+
+
+/* Watch: follow in flow, clearer progress */
+.watch-page .watch-follow {
+  margin-inline-start: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: var(--accent, #fff);
+  color: #111;
+  border: 0;
+}
+.watch-page .watch-follow[aria-pressed="true"] { opacity: .6; }
+.watch-page .watch-progress, .watch-page .watch-seek {
+  height: 3px;
+  accent-color: #fff;
+}

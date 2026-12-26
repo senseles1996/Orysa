@@ -7753,9 +7753,9 @@ class SocialHandler(BaseHTTPRequestHandler):
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
 <a href="/pricing">{self._p('Як Orysa заробляє')}</a></footer>
 {bottom_nav}
-{before_app}<script src="/static/filters.js?v={static_version()}" defer></script>
+{before_app}{"" if current_path not in ("/", "/watch", "/studio", "/live") and not current_path.startswith("/live/") else f'<script src="/static/filters.js?v={static_version()}" defer></script>'}
 <script src="/static/app.js?v={static_version()}" defer></script>
-<script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
+{"" if current_path not in ("/", "/watch", "/studio") else f'<script src="/static/phone-video.js?v={static_version()}" defer></script>'}{js}
 <script src="/static/fluid-motion.js?v={static_version()}" defer></script>
 </body>
 </html>"""
@@ -10545,6 +10545,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 bookmark = (f'<a class="rail-btn watch-save" href="/login" '
                             f'aria-label="{t("save_post")}">{icon("bookmark")}</a>')
             signal = ' data-learn-watch' if learn and post["author_id"] != viewer["id"] else ''
+            following = bool(post["author_followed"]) if viewer and post["author_id"] != viewer["id"] else True
+            follow_chip = ""
+            if viewer and post["author_id"] != viewer["id"] and not following:
+                follow_chip = (f'<button type="button" class="chip watch-follow" data-follow="{esc(post["username"])}" '
+                               f'aria-pressed="false">{"Підписатись" if uk else "Follow"}</button>')
             slides.append(f"""
             <section class="slide" data-hue="{hue}" id="slide-{post["id"]}"{signal}>
               {media}{playback}
@@ -10553,7 +10558,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                   <a class="author-name" href="{profile}">{portrait}
                     <span class="watch-identity"><bdi>{name}</bdi>
                     <span class="slide-meta"><bdi>@{esc(post["username"])}</bdi> · {esc(relative_time(post["created_at"], lang))}</span></span></a>
-                  {gift}
+                  {follow_chip}{gift}
                 </div>
                 {source}
                 {mood_line}
@@ -10600,6 +10605,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not slides:
             slides.append('<section class="slide"><div class="slide-info">'
                           f'<p class="slide-body">{t("watch_empty")}</p>'
+                          f'<p><a class="btn btn-primary" href="/watch?mode=foryou">{self._p("Ще для тебе")}</a></p>'
+                          '</div></section>')
+        else:
+            slides.append('<section class="slide watch-more"><div class="slide-info">'
+                          f'<p class="slide-body">{self._p("Це все на зараз")}</p>'
+                          f'<p><a class="btn btn-primary" data-infinite-next href="/watch?mode={mode}&page={page + 1}{suffix}">{self._p("Ще для тебе")}</a></p>'
                           '</div></section>')
         pager = '<nav class="pager" aria-label="Сторінки">'
         if page > 1:
@@ -25681,7 +25692,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             for live in lives) or (
             '<section class="card empty empty-state">'
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
-            f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p></section>')
+            f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p>'
+            f'<p><a class="btn btn-primary" href="/watch">{"Дивитися відео" if uk else "Watch videos"}</a></p></section>')
         # Hash only the already filtered public-facing cards. No member controls,
         # private room details or session tokens are part of a directory refresh.
         revision = hashlib.blake2b(items.encode("utf-8"), digest_size=12).hexdigest()
