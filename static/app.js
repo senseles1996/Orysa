@@ -3166,6 +3166,43 @@ function setupEmptyWatch(feed) {
 
 const watchFeed = document.querySelector(".watch-feed");
 if (watchFeed) {
+  // Stay in flow: auto-advance when a clip ends, restore last slide
+  (function keepWatching() {
+    const slides = [...watchFeed.querySelectorAll(".slide")];
+    if (!slides.length) return;
+    const key = "orysa-watch-last";
+    const saved = sessionStorage.getItem(key);
+    if (saved) {
+      const el = document.getElementById(saved);
+      if (el) el.scrollIntoView({ block: "start" });
+    }
+    const obs = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (e.isIntersecting && e.intersectionRatio > 0.6) {
+          sessionStorage.setItem(key, e.target.id || "");
+          const v = e.target.querySelector("video");
+          if (v && v.paused && v.dataset.autoplayVideo !== undefined) {
+            v.play().catch(() => {});
+          }
+        }
+      }
+    }, { root: watchFeed, threshold: 0.6 });
+    slides.forEach(s => obs.observe(s));
+    watchFeed.addEventListener("ended", (ev) => {
+      const v = ev.target;
+      if (!v || v.tagName !== "VIDEO") return;
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const slide = v.closest(".slide");
+      const next = slide && slide.nextElementSibling;
+      if (next && next.classList.contains("slide")) {
+        next.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else {
+        const more = document.querySelector("[data-infinite-next]");
+        if (more) more.click();
+      }
+    }, true);
+  })();
+
   setupEmptyWatch(watchFeed);
   bindWatchFraming(watchFeed);
   let framed;

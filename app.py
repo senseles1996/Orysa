@@ -10589,6 +10589,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not slides:
             slides.append('<section class="slide"><div class="slide-info">'
                           f'<p class="slide-body">{t("watch_empty")}</p>'
+                          f'<p><a class="btn btn-primary" href="/watch?mode=foryou">{self._p("Ще для тебе")}</a></p>'
+                          '</div></section>')
+        else:
+            slides.append('<section class="slide watch-more"><div class="slide-info">'
+                          f'<p class="slide-body">{self._p("Це все на зараз")}</p>'
+                          f'<p><a class="btn btn-primary" data-infinite-next href="/watch?mode={mode}&page={page + 1}{suffix}">{self._p("Ще для тебе")}</a></p>'
                           '</div></section>')
         pager = '<nav class="pager" aria-label="Сторінки">'
         if page > 1:
