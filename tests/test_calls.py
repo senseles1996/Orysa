@@ -67,8 +67,14 @@ class CallsTest(unittest.TestCase):
         self.mutual(anna, boris, "call_anna", "call_boris")
         status, _, body = anna.request("GET", "/calls/call_boris")
         self.assertEqual(status, 200)
-        self.assertIn("Аватар-режим", body)
+        # Проміжної сторінки режимів немає: автостарт у calls.js, а
+        # аватар-режим лишається режимом точки входу (?mode=avatar).
+        self.assertNotIn("data-call-mode=", body)
         self.assertIn("calls.js", body)
+        status, _, body = anna.request(
+            "GET", "/calls/call_boris?mode=avatar")
+        self.assertEqual(status, 200)
+        self.assertIn('data-mode="avatar"', body)
 
         status, _, body = anna.post_json(
             "/calls", {"to": "call_boris", "mode": "avatar"})

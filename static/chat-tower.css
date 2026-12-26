@@ -1,0 +1,53 @@
+.tw-game {display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:0 5px;max-width:680px}
+.tw-frame {min-height:0;position:relative;overflow:hidden;border-radius:24px;background:#262b4a;cursor:pointer;touch-action:none;user-select:none}
+.tw-frame canvas {display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.tw-stamp {position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;font-size:13px}
+.tw-stamp span,.tw-result:not(:empty) {background:#171c39cc;border-radius:18px;padding:7px 12px;box-shadow:inset 0 1px #ffffff29}
+.tw-result {position:absolute;bottom:14px;left:50%;transform:translateX(-50%);white-space:nowrap;color:#fff6d9}
+.tw-controls {align-items:center;justify-content:center;display:flex;flex-wrap:wrap;gap:9px 6px;position:relative;padding:0 7px 4px}
+.tw-hint {flex:0 0 100%;font-size:13px;font-variant-numeric:tabular-nums;text-align:center;color:#ebedef}
+.tw-meter {width:100%;margin:0 5px 4px;position:relative;height:9px;border-radius:8px;
+background:linear-gradient(to right,#da696c 0 21%,#a9898e 21% 38%,#f5b96c 38% 48%,#fffbd7 48% 52%,#f5b96c 52% 62%,#a9898e 62% 79%,#da696c 79% 100%)}
+.tw-needle {position:absolute;top:-5px;width:6px;height:19px;background:#fff;border:1px solid #3c334f;border-radius:6px;transform:translateX(-50%);box-shadow:0 0 9px #fff8}
+.tw-controls button {min-height:48px;border-radius:18px;font:700 16px system-ui}
+.tw-controls .tw-drop {background:linear-gradient(120deg,#ffdd99,#ff9a7b);color:#311d36;flex:auto}
+.tw-controls .tw-replay {background:#252c49;color:white;padding:0 11px;font-size:14px}
+.tw-controls button:disabled {opacity:.6}
+.tw-controls .tw-push {
+  flex:0 0 44px;background:#e2ecff14;color:#f6faff;
+  font-size:21px;touch-action:manipulation;
+}
+.tw-controls .tw-push:active:not(:disabled) {background:#e2ecff33}
+.tw-force {
+  position:absolute;top:0;right:6px;
+  font:700 12px/1.5 system-ui;font-variant-numeric:tabular-nums;color:#ffdd99;
+}
+@media(max-width:365px){
+  .tw-controls {padding-inline:1px}
+  .tw-hint {font-size:12px}
+  .tw-controls .tw-drop {font-size:14px}
+}
+/* When video shares the landscape viewport keep both arrows together and
+   reserve the middle cell for the nudge; its value never moves the drop key. */
+@media (orientation:landscape) and (max-height:530px){
+  .tw-game {max-width:100%;grid-template-columns:minmax(0,1fr) 34%;grid-template-rows:minmax(0,1fr)}
+  .tw-stamp {top:5px;left:6px;right:6px;font-size:11px}
+  .tw-result {bottom:4px;font-size:12px}
+  .tw-controls {align-content:center;gap:10px 4px;padding:0;min-height:0;overflow-y:auto}
+  .tw-controls button {width:100%;min-width:0}
+  .tw-controls .tw-drop {font-size:13px}
+  .tw-force {position:static;text-align:center}
+  .tw-controls:has(.tw-push:not([hidden])) {
+    display:grid;grid-template-columns:minmax(36px,1fr) minmax(48px,1fr) minmax(36px,1fr);
+    grid-template-rows:auto 9px 42px 44px auto;gap:7px 2px
+  }
+  .tw-hint,.tw-meter,.tw-drop,.tw-replay {grid-column:1/-1}
+  .tw-hint {grid-row:1;min-height:30px;align-content:center;font-size:12px}
+  .tw-meter {grid-row:2;justify-self:center;width:calc(100% - 12px);margin:0}
+  .tw-controls button.tw-push {grid-row:3;min-height:42px}
+  .tw-push:first-of-type {grid-column:1}
+  .tw-drop + .tw-push {grid-column:3}
+  .tw-controls .tw-force {grid-row:3;grid-column:2;font-size:11px;white-space:nowrap}
+  .tw-controls button.tw-drop {grid-row:4;min-height:44px}
+  .tw-controls button.tw-replay {grid-row:5;min-height:40px}
+}

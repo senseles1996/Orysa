@@ -1,0 +1,128 @@
+.ob-body .ob-cards {
+  --oc-accent:#96ffdc;--oc-felt:#126454;--oc-night:#062e2b;
+  display:grid;gap:6px;min-width:0;padding:8px 7px 1px;border-radius:17px;
+  grid-template-columns:minmax(0,1fr);font:580 13px/1.3 system-ui;white-space:normal;
+  background:linear-gradient(155deg,var(--oc-night),#0e1624 78%);
+  box-shadow:inset 0 0 0 1px #ffffff17;color:#fbf9f4;text-align:start;font-variant-numeric:tabular-nums;
+}
+.ob-body .ob-cards[data-deck=deberts] {
+  --oc-accent:#badaff;--oc-felt:#193d76;--oc-night:#112854;
+}
+.ob-cards .oc-stats,.ob-cards .oc-actions {
+  display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;
+}
+.ob-cards .oc-stats {font-size:12px;padding:0 2px 2px}
+.ob-cards .oc-trump {font-weight:730;color:#ffda98}
+.ob-cards .oc-felt {
+  position:relative;isolation:isolate;border-radius:12px;padding:10px 23%;
+  display:flex;align-items:center;justify-content:center;gap:5px;
+  flex-wrap:wrap;min-width:0;min-height:94px;color:#e0fff2;
+  background:radial-gradient(ellipse at top,var(--oc-felt),var(--oc-night));
+  box-shadow:inset 0 1px 4px #08242f4f,0 3px 6px #03040f70;box-sizing:border-box;overflow:hidden;
+}
+.ob-cards .oc-felt .oc-board {
+  display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-2;
+}
+.ob-cards .oc-felt::before {
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:radial-gradient(ellipse at 48% 33%,#ffffff0b 12%,#020f2099 135%),
+    repeating-linear-gradient(33deg,#ffffff06 0 1px,transparent 1px 3px);
+  box-shadow:inset 0 0 0 1px #ffffff35,inset 0 0 10px #04172c73;
+}
+.ob-cards .oc-pair {display:flex;align-items:start;justify-content:center}
+.ob-cards .oc-last {display:grid;font-size:12px;gap:2px;text-align:center;min-width:0}
+.ob-cards .oc-last span:last-child {font-weight:740;white-space:pre-wrap}
+.ob-cards .oc-empty,.ob-cards .oc-last {
+  color:#fff;text-shadow:0 1px 3px #061420b8;text-align:center;font-size:12px;font-weight:650
+}
+.ob-cards .oc-actions {min-height:31px;padding-inline:3px;color:var(--oc-accent)}
+.ob-cards .oc-hand {
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px 4px;
+  justify-items:center;padding:6px 2px 11px;max-height:153px;overflow-y:auto;
+  box-sizing:border-box;scroll-padding:8px;overscroll-behavior-y:contain;
+}
+.ob-cards .oc-deberts {grid-template-columns:repeat(5,minmax(0,1fr))}
+.ob-body .ob-cards .oc-card {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;border:0;
+  width:31px;min-width:0;min-height:0;height:43px;box-sizing:border-box;color:#162537;
+  background:linear-gradient(130deg,#fff,#fffdf6 55%,#ede6d9);font:760 15px/1 system-ui;
+  border-radius:5px;box-shadow:inset 0 0 0 1px #5c453122,0 1px #e0d5c3,0 2px #b7ac98,0 4px 6px #06102075;
+  padding:0;margin:0;opacity:1;flex:none;position:relative;
+}
+.ob-body .ob-cards button.oc-card:not(.oc-red) {color:#162537}
+.ob-body .ob-cards .oc-card.oc-red {color:#bd213e}
+.ob-cards .oc-suit {font:700 19px/1 system-ui}
+.ob-body .ob-cards .oc-pair .oc-card + .oc-card {margin:12px 0 0 -9px;transform:rotate(5deg)}
+.ob-body .ob-cards button.oc-card {
+  height:54px;width:100%;max-width:44px;cursor:pointer;touch-action:manipulation;
+  font-size:17px;gap:2px;transform:perspective(260px) translateY(var(--oc-rise)) rotateX(7deg) rotate(var(--oc-tilt));
+}
+.ob-body .ob-cards button.oc-card::before {
+  content:"";position:absolute;inset:3px;border:1px solid #ad7e4336;border-radius:3px;pointer-events:none;
+}
+.ob-cards button.oc-card .oc-suit {font-size:21px}
+.ob-body .ob-cards button.oc-card:disabled {cursor:default}
+.ob-body .ob-cards {position:relative}
+.ob-body .ob-cards button.oc-card:enabled {
+  touch-action:none;user-select:none;-webkit-touch-callout:none;cursor:grab
+}
+/* After picking up a large pile, scroll across the hand and play upwards.
+   In a sideways arena the felt is to the left, so scrolling is vertical. */
+.ob-body .ob-cards .oc-hand:has(> :nth-child(13)) {
+  grid-template-columns:none;grid-template-rows:repeat(2,max-content);
+  grid-auto-flow:column;grid-auto-columns:minmax(42px,1fr);
+  overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin
+}
+.ob-body .ob-cards .oc-hand:has(> :nth-child(13)) button.oc-card:enabled {touch-action:pan-x}
+@media(orientation:landscape) and (max-height:530px) {
+  .arena-classic .ob-body .ob-cards .oc-hand:has(> :nth-child(13)) {
+    grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:none;
+    grid-auto-flow:row;overflow-y:auto;
+  }
+  .arena-classic .ob-body .ob-cards .oc-hand button.oc-card:enabled {touch-action:pan-y}
+}
+.ob-body .ob-cards button.oc-card.oc-held {opacity:.26}
+.ob-body .ob-cards span.oc-card.oc-fly {
+  position:absolute;pointer-events:none;z-index:4;font-size:18px;
+  box-shadow:0 2px #dccbb1,0 10px 19px #02091380;
+}
+.ob-cards .oc-felt.oc-ready {
+  outline:2px solid var(--oc-accent);outline-offset:-3px;
+  box-shadow:inset 0 0 27px #8bffe088,0 0 10px #8bffe047
+}
+.ob-body .ob-cards button.oc-unavailable {opacity:.55}
+.ob-body .ob-cards button.oc-card:enabled:active {
+  transform:perspective(260px) translateY(-3px) rotateX(-7deg);background:#d9ffef;
+}
+.ob-body .ob-cards button.oc-option,.ob-body .ob-cards button.oc-about {
+  color:inherit;min-height:38px;background:transparent;padding:0;border:0;
+  border-radius:16px;font:inherit;cursor:pointer;
+}
+body.direct-chat .ob-body .ob-cards button.oc-option {
+  background:var(--oc-accent);color:#11223c;font-weight:760;padding:0 13px;
+}
+.ob-body .ob-cards button.oc-about {font-size:12px;justify-self:center;opacity:.9}
+.ob-body .ob-cards button:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+.ob-cards .oc-help {font-size:12px;line-height:1.45;padding:0 4px 9px}
+@media(prefers-reduced-motion:no-preference) {
+  .ob-cards .oc-hand .oc-deal {animation:oc-deal .22s ease-out var(--oc-delay) backwards}
+  .ob-cards .oc-felt .oc-card {animation:oc-land .22s ease-out}
+  @keyframes oc-deal {
+    from {opacity:.2;transform:perspective(230px) translate(-8px,-11px) rotateX(55deg) rotate(-11deg)}
+  }
+  @keyframes oc-land {from {opacity:.6;translate:0 10px;rotate:-9deg}}
+}
+
+.ob-body .ob-cards .oc-actions span {flex:1 1 90px;min-width:0}
+.ob-body .ob-cards .oc-actions button.oc-option {min-height:41px;padding-inline:9px;touch-action:manipulation}
+.ob-body .ob-cards .oc-actions .oc-confirm[hidden] {display:none}
+.ob-body .ob-cards .oc-actions .oc-study[aria-pressed="false"] {background:#ffffff14;color:var(--oc-accent)}
+.ob-body .ob-cards .oc-hand .oc-picked:enabled {outline:3px solid #ffcc67;outline-offset:-2px;transform:translateY(-4px);background:#fff2cd}
+
+.ob-body .ob-cards .oc-pair .oc-target {
+  outline:2px solid #ffd379;outline-offset:1px;box-shadow:0 0 13px #ffc244b3
+}
+.ob-body .ob-cards .oc-hand button.oc-picked:enabled {
+  transform:perspective(280px) translateY(-4px) rotateX(-9deg) rotate(calc(var(--oc-tilt) * .5));
+  box-shadow:0 3px 0 #c9b58a,0 7px 9px #03091880
+}

@@ -1,0 +1,503 @@
+/* Radio stays in existing navigation. The conversation gets a compact row
+   only after the listener has chosen a sound. */
+.radio-sheet [hidden],.radio-mini[hidden],.radio-mini [hidden] {display:none!important}
+.radio-sheet svg,.radio-mini svg {height:21px;width:21px;flex:none}
+:is(.radio-sheet,.radio-mini) button {
+  display:flex;align-items:center;justify-content:center;color:inherit;font:inherit;
+  padding:0;background:none;border:0;cursor:pointer;min-width:44px;min-height:44px;border-radius:16px;
+}
+.radio-mini {display:flex;align-items:center;border-radius:24px;color:inherit;margin:0;padding:0}
+.radio-mini:not([data-state=idle]) {background:var(--fluid-tint)}
+.radio-mini .radio-launch svg {stroke-width:2.35}
+.radio-mini[data-state=playing] .radio-launch svg {color:var(--dm-accent,var(--link))}
+.radio-mini .radio-mini-toggle {position:relative;isolation:isolate;color:#241731}
+.radio-mini .radio-mini-toggle:before {content:"";position:absolute;z-index:-1;inset:5px;background:var(--fluid-orbit);border-radius:50%}
+.radio-mini .radio-mini-toggle svg {height:16px;width:16px}
+body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden])) {flex-wrap:wrap}
+.conversation-head .radio-mini {flex:1 0 100%;order:101;box-sizing:border-box;min-width:0;background:var(--fluid-tint);margin-top:4px}
+.conversation-head .radio-mini .radio-launch {
+  flex:1;min-width:0;justify-content:flex-start;padding-inline-start:14px;gap:9px;text-align:start;font:600 13px/1.3 system-ui;
+}
+.radio-launch span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radio-mini .radio-remove {color:var(--muted)}
+.radio-sheet {
+  width:min(414px,calc(100vw - 20px));max-width:none;box-sizing:border-box;margin:auto auto max(10px,env(safe-area-inset-bottom));
+  max-height:min(90dvh,726px);padding:14px;border-radius:29px;overflow:auto;overscroll-behavior:contain;
+  color:var(--text);background:var(--surface-solid);border:1px solid var(--fluid-edge);
+  box-shadow:var(--fluid-depth);text-align:start;
+}
+.radio-sheet::backdrop {background:#09071f80;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.radio-sheet .radio-titlebar {display:flex;gap:5px;align-items:center;margin:0 0 14px}
+.radio-sheet h2 {font:720 23px/1.2 system-ui;letter-spacing:-.035em;margin:0;flex:1;padding-inline-start:6px}
+.radio-sheet h3 {font:640 15px/1.3 system-ui;margin:19px 8px 6px}
+.radio-sheet .radio-icon {border-radius:50%;background:var(--fluid-tint)}
+.radio-feature {
+  position:relative;isolation:isolate;overflow:hidden;overflow:clip;color:white;border-radius:21px;min-height:138px;
+  padding:17px;display:flex;align-items:center;gap:10px;background:
+  radial-gradient(circle at 80% 15%,#967bff77,transparent 50%),
+  linear-gradient(125deg,#191537,#392459 65%,#52409a)
+}
+.radio-feature::before,.radio-feature::after {
+  content:"";position:absolute;inset-inline-end:-21%;bottom:-57%;height:165%;aspect-ratio:1;
+  background:repeating-radial-gradient(circle,#c6deff44 0 1px,transparent 2px 9px);z-index:-1;
+  mask-image:linear-gradient(90deg,transparent,#000 50%);transform:scaleX(1.45) rotate(24deg)
+}
+.radio-feature::after {bottom:-76%;inset-inline-end:-26%;opacity:.58}
+.radio-sheet .radio-toggle {border-radius:50%;background:#fff;color:#281a49;width:54px;height:54px;flex:none;box-shadow:0 6px 17px #05071d42}
+.radio-toggle svg {width:23px;height:23px}
+.radio-copy {display:grid;min-width:0;gap:3px;flex:1}
+.radio-live {display:flex;align-items:center;gap:7px;color:#f5dcfc;text-transform:uppercase;font:680 10.5px/1.3 system-ui;letter-spacing:.09em}
+.radio-live::before {content:"";width:7px;height:7px;border-radius:50%;background:#ffa5bd;box-shadow:0 0 11px #f1488f}
+.radio-feature .radio-source {color:white;display:inline-flex;align-items:center;gap:4px;text-decoration:none;font:700 23px/1.2 system-ui;letter-spacing:-.035em;min-height:44px;width:fit-content}
+.radio-source svg {width:16px;height:16px;opacity:.8}
+.radio-track {font:490 13px/1.42 system-ui;color:#eadffd;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.radio-sheet .radio-row {
+  display:flex;align-items:center;justify-content:flex-start;width:100%;box-sizing:border-box;padding:7px;
+  min-height:56px;gap:13px;color:inherit;text-align:start;text-decoration:none;border-radius:17px
+}
+.radio-sheet .radio-row:is(:hover,[aria-pressed=true]) {background:var(--fluid-tint)}
+.radio-row strong,.radio-row small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.radio-row strong {font:650 15px/1.25 system-ui}
+.radio-row small {font:470 13px/1.4 system-ui;color:var(--muted)}
+.radio-row .radio-art {display:block;width:43px;height:43px;flex:none;border-radius:14px;background:
+  radial-gradient(circle at 54% 59%,#ffe3a4 0 19%,transparent 20%),
+  linear-gradient(150deg,transparent 66%,#51326f 67%),linear-gradient(35deg,#31254c 35%,transparent 36%),linear-gradient(#7252be,#ffac86)}
+.radio-row[data-sound=bloom] .radio-art {background:repeating-radial-gradient(ellipse at 0 100%,#dc5589 0 8%,#ffbd98 9% 14%,#8b377a 15% 22%)}
+.radio-row[data-sound=tide] .radio-art {background:radial-gradient(ellipse 85% 57% at 32% 96%,#173f97 49%,transparent 50%),radial-gradient(ellipse 115% 80% at 78% 100%,#0b80a0 59%,transparent 60%),linear-gradient(#6574dd,#66f5ed)}
+.radio-row .radio-action {display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:50%;background:var(--fluid-tint)}
+.radio-row[aria-pressed=true] .radio-action {background:var(--fluid-orbit);color:#241731}
+.radio-action svg {height:17px;width:17px}
+.radio-sheet .radio-browse {background:var(--fluid-tint);padding:12px 14px;margin-top:12px}
+.radio-sheet .radio-browse small {white-space:normal}
+.radio-note,.radio-message {font:470 13px/1.42 system-ui;margin:11px 6px 3px;color:var(--muted)}
+.radio-message {color:inherit}
+.radio-message:empty {display:none}
+.radio-sheet .radio-dismiss {width:100%;color:var(--link);font:590 14px/1.3 system-ui;margin-top:4px}
+.radio-fields {display:flex;gap:8px}
+.radio-sheet .radio-fields :is(input,select),.radio-sheet .radio-retry {
+  border-radius:14px;background:var(--fluid-tint);border:1px solid var(--fluid-edge);margin:0;
+  min-width:0;min-height:45px;padding:9px;color:inherit;font:480 16px/1.3 system-ui;
+}
+.radio-sheet .radio-country {flex:0 0 42%}
+.radio-sheet .radio-search {flex:1}
+.radio-sheet .radio-retry {margin-top:14px;width:100%}
+.radio-results {margin-top:6px}
+.radio-results svg {color:var(--muted);width:17px}
+.radio-sheet :focus-visible,.radio-mini :focus-visible {outline:2px solid var(--link);outline-offset:2px}
+@media(min-width:680px){.radio-sheet {margin:auto}}
+@media(max-width:359px) {
+  .radio-feature {padding:13px}
+  .radio-feature .radio-source {font-size:20px}
+  .radio-sheet {padding:12px}
+  .topbar .radio-mini:not([data-state=idle]) .radio-mini-toggle {display:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .radio-sheet[open] {animation:radio-rise var(--fluid-sheet,350ms) var(--fluid-ease)}
+  @keyframes radio-rise {from{opacity:0;transform:translateY(18px)}}
+  .radio-mini[data-state=playing] .radio-launch svg {animation:radio-wave .75s ease-in-out infinite alternate}
+  @keyframes radio-wave {to{transform:scaleY(.58)}}
+  .radio-sheet button:active,.radio-mini button:active {scale:.96}
+}
+.radio-sheet .radio-invite {
+  width:100%;min-height:48px;gap:9px;margin:10px 0 0;
+  color:#241731;background:var(--fluid-orbit,linear-gradient(105deg,#aeeedc,#d6baff,#ffbad6));font:700 14px/1.3 system-ui
+}
+.radio-mini .radio-share {font:650 13px system-ui;color:var(--dm-accent);padding-inline:8px}
+.radio-shortcut small {font-size:12px;color:var(--dm-muted);margin-inline-start:auto}
+.radio-credit {margin:10px 2px;font:500 12px/1.4 system-ui;color:var(--muted);text-align:center}
+.radio-credit a {color:inherit;text-decoration:underline}
+
+/* A single dial, with the same palette on the sheet, mini player and chat. */
+.radio-sheet,.radio-mini,.radio-sky {--radio-color:#b694ff;--radio-accent:#fda0d1}
+.radio-feature,.radio-mini,.pair-broadcast .pair-line {touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.radio-feature {
+  display:grid;grid-template-columns:minmax(0,1fr);padding:16px;gap:10px;
+  background:radial-gradient(ellipse at 22% 115%,color-mix(in srgb,var(--radio-accent) 45%,transparent),transparent 71%),
+    linear-gradient(140deg,#101122,color-mix(in srgb,var(--radio-color) 37%,#121021));
+}
+.radio-feature::before,.radio-feature::after {
+  bottom:12%;inset-inline-end:-35%;height:106%;
+  background:repeating-radial-gradient(circle,color-mix(in srgb,var(--radio-color) 48%,transparent) 0 1px,transparent 2px 10px);
+  transform:scaleX(1.45) rotate(22deg);mask-image:linear-gradient(75deg,transparent,#000);
+}
+.radio-feature::after {bottom:1%;opacity:.6;transform:scaleX(1.6) rotate(-50deg)}
+.radio-dial,.radio-deck {display:flex;align-items:center;justify-content:space-between}
+.radio-dial .radio-live {color:#fff;letter-spacing:.1em}
+.radio-dial .radio-live::before {background:var(--radio-color);box-shadow:0 0 10px var(--radio-color)}
+.radio-index {font:620 12px/1.3 ui-monospace,monospace;letter-spacing:.05em;color:#f9f7ff}
+.radio-feature .radio-source {font-size:clamp(20px,5.9vw,25px);min-height:34px}
+.radio-genre {font:550 13px system-ui;color:var(--radio-accent)}
+.radio-track {font-size:13px;line-height:1.4;min-height:2.8em;margin-top:5px;color:white}
+.radio-deck {max-width:296px;width:100%;margin:1px auto 0;gap:8px}
+.radio-deck button {touch-action:manipulation}
+.radio-deck :is(.radio-prev,.radio-next) {background:#ffffff1c;border-radius:50%;width:44px;height:44px}
+.radio-capsule,.radio-mini:not([data-state=idle]),body.direct-chat .together-bar.pair-broadcast {
+  --radio-blend:linear-gradient(115deg,var(--radio-color),var(--radio-accent));
+  color:#fff;background:#0c0c16;position:relative;isolation:isolate;
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--radio-color) 50%,transparent) inset,
+             0 3px 16px color-mix(in srgb,var(--radio-color) 19%,transparent);
+  transition:box-shadow .35s;
+}
+.radio-capsule {display:flex;align-items:center;justify-content:space-evenly;flex:0 1 156px;gap:8px;padding:6px 12px;border-radius:40px}
+.radio-sheet .radio-toggle {width:44px;height:44px;color:#0f0b19;background:var(--radio-blend)}
+.radio-capsule .radio-toggle svg {width:19px;height:19px}
+.radio-bars {display:flex;gap:3px;align-items:center;height:26px;opacity:.65}
+.radio-bars i {display:block;width:3px;background:var(--radio-color);border-radius:4px;height:9px;transform:scaleY(.6)}
+.radio-bars i:nth-child(2) {height:18px;animation-delay:-.26s}
+.radio-bars i:nth-child(3) {height:24px;animation-delay:-.61s}
+.radio-bars i:nth-child(4) {height:14px;animation-delay:-.38s}
+.radio-bars i:last-child {animation-delay:-.14s}
+.radio-bars:last-child {transform:scaleX(-1)}
+.radio-bars:last-child i {background:var(--radio-accent)}
+.is-playing .radio-bars {opacity:1}
+.radio-sheet .radio-invite,.radio-mini .radio-mini-toggle::before,.together-bar.pair-broadcast :is(.together-play,.together-join) {
+  background:linear-gradient(110deg,var(--radio-color),var(--radio-accent));color:#100e1b
+}
+.radio-mini:not([data-state=idle]) :is(.radio-share,.radio-launch svg),.pair-broadcast .pair-info small:first-of-type {color:var(--radio-color)}
+.radio-mini:not([data-state=idle]) .radio-remove,.pair-broadcast .pair-info .pair-live-song {color:#e4e1f5}
+.radio-mini:not([data-state=idle]) .radio-launch {gap:7px}
+.topbar .radio-mini:not([data-state=idle]) .radio-launch {padding-inline:11px 5px}
+.radio-mini:not([data-state=idle]) .radio-launch span {font:640 12px system-ui;min-width:0}
+.topbar .radio-mini .radio-launch span {max-width:clamp(0px,calc(100vw - 316px),120px)}
+@media(max-width:360px){.topbar .radio-mini .radio-launch span {display:none}}
+@media(max-width:359px){.topbar .radio-mini:not([data-state=idle]) .radio-mini-toggle {display:flex}}
+.radio-mini[data-state=playing]::after,.radio-feature.is-playing .radio-capsule::after,
+.pair-broadcast:has(.pair-playing)::after {
+  content:"";position:absolute;inset:-1px;pointer-events:none;border-radius:inherit;
+  box-shadow:0 0 0 1px var(--radio-color),0 0 10px var(--radio-color);
+  opacity:.55;
+}
+/* Paint only the app surface. In a browser without a top inset the
+   light starts at the chat header. No simulated system cutout. */
+@property --radio-color {syntax:"<color>";inherits:true;initial-value:#80ddff}
+@property --radio-accent {syntax:"<color>";inherits:true;initial-value:#75efca}
+.radio-sky,.radio-sky * {pointer-events:none}
+.radio-sky[hidden] {display:none!important}
+.radio-sky {
+  --sky-edge:env(safe-area-inset-top,0px);
+  position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:1050;
+  width:min(100%,640px);height:calc(var(--sky-edge) + 72px);overflow:hidden;
+  mask-image:linear-gradient(black 0%,black 32%,transparent 100%);
+  -webkit-mask-image:linear-gradient(black 0%,black 32%,transparent 100%);
+}
+.radio-sky i,.radio-sky::before,.radio-sky::after {
+  content:"";position:absolute;left:13%;width:74%;height:78px;
+  top:calc(var(--sky-edge)*.56 - 39px);border-radius:50%;
+  background:radial-gradient(ellipse 38% 66% at 35% 45%,var(--radio-color),transparent 98%),
+    radial-gradient(ellipse 36% 60% at 68% 52%,var(--radio-accent),transparent 98%);
+  filter:blur(10px);opacity:.48;transform-origin:center;
+}
+.radio-sky i {height:55px;top:calc(var(--sky-edge)*.56 - 28px);opacity:.55;transform:scaleX(.73)}
+.radio-sky::after {opacity:0}
+@media(prefers-reduced-motion:no-preference) {
+  .radio-sky {transition:--radio-color 1.8s ease,--radio-accent 1.8s ease}
+  .radio-sky::before,.radio-sky::after {animation:sky-spread 6s ease-out infinite}
+  .radio-sky::after {animation-delay:-3s}
+  @keyframes sky-spread {
+    0% {opacity:0;transform:scale(.55,.5)}
+    24% {opacity:.6}
+    100% {opacity:0;transform:translateY(14px) scale(1.55,1.8)}
+  }
+}
+@media(forced-colors:active){.radio-sky{display:none}}
+@media(prefers-reduced-motion:no-preference) {
+  .is-playing .radio-bars i {animation-name:radio-meter;animation-duration:.72s;animation-iteration-count:infinite;animation-direction:alternate}
+  @keyframes radio-meter {0%{transform:scaleY(.24)}45%{transform:scaleY(1)}68%{transform:scaleY(.45)}100%{transform:scaleY(.86)}}
+  .radio-feature.is-playing::before {animation:radio-orbit 5.5s ease-in-out infinite alternate}
+  @keyframes radio-orbit {to {transform:translate(-12px,8px) scaleX(1.28) rotate(38deg)}}
+  .radio-mini[data-state=playing]::after,
+  .radio-feature.is-playing .radio-capsule::after,.pair-broadcast:has(.pair-playing)::after {
+    animation:radio-ripple 1.95s cubic-bezier(.3,.07,.4,.9) infinite;
+  }
+  @keyframes radio-ripple {0%{opacity:0}22%{opacity:.69}100%{opacity:0;transform:scale(1.07,1.31)}}
+}
+@media(prefers-reduced-motion:reduce){.radio-capsule,.radio-mini,.together-bar.pair-broadcast{transition:none!important}}
+
+/* The dial stays in place as saved stations and mixes change below it. */
+.radio-sheet button {touch-action:manipulation}
+.radio-sheet .radio-titlebar {margin-bottom:10px;gap:8px}
+.radio-sheet .radio-add {background:var(--radio-color);color:#120e20}
+.radio-sheet .radio-feature {gap:6px;padding:12px 16px 16px}
+.radio-sheet .radio-index {margin-inline-start:auto}
+.radio-sheet .radio-favorite {margin:-7px -8px -7px 2px;color:white}
+.radio-favorite[aria-pressed=true] svg {fill:var(--radio-accent);stroke:var(--radio-accent)}
+.radio-sheet .radio-source {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.radio-sheet .radio-deck button:disabled {opacity:.33}
+.radio-sheet .radio-invite-note {font-size:12px;margin-block:6px}
+.radio-sheet .radio-library {margin-top:14px}
+.radio-tabs {display:grid;grid-template-columns:.8fr 1.22fr .8fr;border-radius:22px;padding:3px;background:var(--fluid-tint);gap:3px}
+.radio-sheet .radio-tab {min-height:38px;border-radius:20px;color:var(--muted);font:630 14px/1.2 system-ui}
+.radio-sheet .radio-tab[aria-pressed=true] {color:var(--text);background:var(--surface-solid);box-shadow:0 2px 6px #0002}
+.radio-lib-list {margin-block:6px 10px}
+.radio-sheet :is(.radio-pick,.radio-choice,.radio-mix-play),.radio-mix,.radio-speed {
+  display:flex;gap:11px;align-items:center;justify-content:flex-start;width:100%;
+  text-align:start;padding:8px;box-sizing:border-box;min-width:0;border-radius:17px;
+}
+.radio-sheet .radio-mix-play {flex:1;padding-inline:0;gap:8px}
+.radio-signal {display:grid;place-items:center;width:39px;height:39px;flex:none;
+  background:linear-gradient(145deg,var(--radio-color),var(--radio-accent));border-radius:14px;color:#17152a}
+.radio-signal svg {height:22px;width:22px;stroke-width:2.2}
+.radio-sheet :is(.radio-pick,.radio-choice,.radio-mix-play,.radio-mix,.radio-speed) strong {font:660 15px/1.26 system-ui;letter-spacing:-.02em}
+.radio-sheet :is(.radio-pick,.radio-choice,.radio-mix,.radio-speed) small {font:470 12.5px/1.37 system-ui;color:var(--muted)}
+.radio-sheet :is(.radio-pick,.radio-choice,.radio-mix) :is(strong,small) {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.radio-sheet :is(.radio-pick,.radio-choice)[aria-pressed=true],.radio-mix.is-current {
+  background:color-mix(in srgb,var(--radio-color) 14%,transparent);
+}
+.radio-country-tag {font:750 10px/1.6 system-ui;letter-spacing:.04em;padding-inline:6px;border-radius:7px;background:var(--fluid-tint)}
+.radio-play-symbol,.radio-choice-index {display:grid;place-items:center;width:26px;height:26px;flex:none}
+.radio-play-symbol svg {width:14px;height:14px}
+.radio-mix {padding:0 4px;gap:0}
+.radio-mix>.radio-copy {padding:10px}
+.radio-mix-edit svg,.radio-mix-delete svg {height:19px;width:19px}
+.radio-sheet .radio-mix-delete,.radio-sheet .radio-withdraw {color:var(--muted)}
+.radio-sheet .radio-withdraw {font-size:13px;padding:6px}
+.radio-sheet .radio-mix-delete.confirm {background:#e94854;color:white}
+.radio-sheet :is(.radio-lib-new,.radio-suggest-open) {color:var(--link);font:650 14px system-ui;gap:7px;width:100%;margin-block:6px}
+.radio-sheet .radio-lib-new {background:var(--fluid-tint)}
+.radio-sheet .radio-lib-status:not(:empty) {margin:9px 6px;font:550 13px/1.5 system-ui;overflow-wrap:anywhere}
+.radio-sheet :is(.radio-editor,.radio-suggestion) {margin:0;display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.radio-sheet :is(.radio-editor,.radio-suggestion) input {border:1px solid var(--fluid-edge);border-radius:15px;width:100%;min-width:0;
+  color:inherit;background:var(--fluid-tint);font:530 16px system-ui;min-height:48px;padding:10px 12px;box-sizing:border-box}
+.radio-presets {display:flex;gap:6px}
+.radio-sheet .radio-presets button {flex:auto;font:620 13px system-ui;min-width:0;padding-inline:5px;background:var(--fluid-tint)}
+.radio-sheet .radio-presets button:disabled {opacity:.45}
+.radio-sheet .radio-editor .radio-note {margin:3px 6px}
+.radio-sheet .radio-choice {min-height:52px}
+.radio-choice-index {border-radius:50%;background:var(--fluid-tint);font:650 14px/1 system-ui}
+.radio-choice[aria-pressed=true] .radio-choice-index {background:var(--radio-color);color:#131026}
+.radio-sheet .radio-lib-footer {position:sticky;bottom:-14px;background:var(--surface-solid);padding-block:9px 14px;z-index:2}
+.radio-sheet :is(.radio-save,.radio-submit-url) {width:100%;min-height:48px;
+  background:linear-gradient(105deg,var(--radio-color),var(--radio-accent));color:#171024;font:700 15px system-ui}
+.radio-sheet :is(.radio-save,.radio-submit-url):disabled {opacity:.5}
+.radio-sheet .radio-speed {padding:9px 5px 0;cursor:pointer;gap:8px}
+.radio-sheet .radio-speed+.radio-library {margin-top:10px}
+.radio-sheet .radio-speed input {appearance:none;-webkit-appearance:none;background:var(--fluid-tint);
+  width:42px;height:25px;flex:none;border:0;box-shadow:inset 0 0 0 1px var(--fluid-edge);padding:3px;
+  border-radius:20px;cursor:pointer;margin:0;box-sizing:border-box}
+.radio-speed input::before {content:"";display:block;width:19px;height:19px;border-radius:50%;background:var(--muted)}
+.radio-sheet .radio-speed input:checked {background:var(--radio-color)}
+.radio-speed input:checked::before {transform:translateX(17px);background:#141127}
+.radio-sheet .radio-speed strong {font-size:14px}
+.radio-sheet .radio-speed small {font-size:11.8px;white-space:normal}
+@media(prefers-reduced-motion:no-preference){.radio-speed input::before{transition:transform .16s}}
+.radio-sheet .radio-speed svg {color:var(--radio-color)}
+@media(max-width:365px){
+  .radio-sheet .radio-pick {gap:7px}
+  .radio-sheet .radio-country-tag {display:none}
+  .radio-sheet .radio-presets {gap:4px}
+  .radio-sheet .radio-presets button {font-size:12px}
+  .radio-sheet .radio-titlebar h2 {font-size:20px}
+}
+@media(hover:hover){.radio-sheet :is(.radio-choice,.radio-pick,.radio-mix):hover{background:var(--fluid-tint)}}
+
+/* The waveform opens the full player. Keep the avatar clear even when
+   a track title or a two-person session is active. */
+.radio-mini.radio-with-friend .radio-launch svg {width:23px;stroke-width:1.85}
+body.world-profile .topbar .radio-mini {
+  position:relative;display:grid;width:44px;height:44px;place-items:center;
+  flex:0 0 44px;margin:0;background:none;box-shadow:none;color:white
+}
+body.world-profile .topbar .radio-mini :is(.radio-launch span,.radio-mini-toggle) {display:none}
+body.world-profile .topbar .radio-mini .radio-launch {
+  width:44px;height:44px;padding:0;gap:0;display:grid;place-items:center;
+  color:inherit;border-radius:50%;filter:drop-shadow(0 1px 3px #17111d7d)
+}
+body.world-profile .topbar .radio-mini .radio-launch svg {width:22px;height:22px}
+body.world-profile .topbar .radio-mini:not([data-state=idle])::before {
+  content:"";position:absolute;inset:4px;z-index:-1;border-radius:50%;
+  background:linear-gradient(140deg,#130f1de3,#150f20b8);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--radio-color) 58%,transparent)
+}
+body.world-profile .topbar .radio-mini[data-state=playing]::after {inset:4px;border-radius:50%}
+body.world-profile.in-loft .topbar .radio-mini {display:none}
+body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch {
+  inset-inline-start:calc(50% - 42px);top:calc(7px + env(safe-area-inset-top));
+}
+[dir=rtl] body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch {
+  left:auto;right:calc(50% - 42px);transform:translateX(50%)
+}
+@media(max-width:380px){
+  body.loft-ready.pm-own:not(.in-loft,.pm-editing):has(#world-room) header.topbar {padding-inline:6px}
+  body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch button {
+    padding-inline:clamp(3px,calc(15vw - 45px),11px);font-size:clamp(11.5px,3.55vw,13px)
+  }
+}
+
+/* Extend color through the standalone status inset, keeping controls in
+   their existing safe area. The central cutout remains system-owned. */
+@media (max-width:760px) and (forced-colors:none),
+       (display-mode:standalone) and (forced-colors:none) {
+  body .radio-sky:not([hidden]) {
+    /* Anchor the layer to both viewport edges without a half-pixel shift.
+       Fade only below the status area, even with a tall sensor housing. */
+    inset:0 0 auto;transform:none;width:auto;
+    height:calc(var(--sky-edge) + 96px);
+    -webkit-mask-image:linear-gradient(black calc(var(--sky-edge) + 12px),transparent);
+    mask-image:linear-gradient(black calc(var(--sky-edge) + 12px),transparent);
+    background:linear-gradient(110deg,#8768eb66,#ec82bd66);
+    background:
+      radial-gradient(ellipse 64% 84% at 18% 12%,color-mix(in srgb,var(--radio-color) 48%,transparent),transparent),
+      radial-gradient(ellipse 64% 84% at 82% 12%,color-mix(in srgb,var(--radio-accent) 48%,transparent),transparent),
+      linear-gradient(110deg,color-mix(in srgb,var(--radio-color) 32%,transparent),color-mix(in srgb,var(--radio-accent) 32%,transparent));
+  }
+  body .radio-sky::before,body .radio-sky::after {
+    width:92%;left:4%;top:calc(var(--sky-edge)*.64 - 38px)
+  }
+}
+body.direct-chat .conversation-head .radio-mini:not([data-state=idle]){
+  background:transparent;box-shadow:none;color:var(--dm-ink);margin-top:1px
+}
+body.direct-chat .conversation-head .radio-mini[data-state=playing]::after {content:none}
+body.direct-chat .conversation-head .radio-mini .radio-remove {color:var(--dm-muted)}
+body.direct-chat .conversation-head .radio-mini .radio-mini-toggle {
+  color:var(--dm-ink)
+}
+body.direct-chat .conversation-head .radio-mini .radio-mini-toggle::before {
+  background:color-mix(in srgb,var(--radio-color) 22%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--radio-color) 55%,transparent),0 0 12px color-mix(in srgb,var(--radio-color) 30%,transparent)
+}
+
+/* Paint the standalone canvas too, including transparent WebKit overscroll. */
+@media (display-mode:standalone) and (forced-colors:none) {
+  html:has(.radio-sky:not([hidden])) {
+    background-image:linear-gradient(110deg,var(--air-left,#b694ff),var(--air-right,#fda0d1));
+    background-size:100% calc(env(safe-area-inset-top,0px) + 2px);
+    background-repeat:no-repeat;
+  }
+}
+body:has(dialog.radio-sheet[open]) .conversation-head .radio-mini {visibility:hidden}
+body.direct-chat .conversation-head:has(.together-bar.pair-broadcast:not([hidden])) .radio-mini.radio-with-friend {
+  display:none;
+}
+
+/* Shared live radio uses the same visual row as solo playback. */
+body.direct-chat .conversation-head .together-bar.pair-broadcast {
+  padding:0;margin:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none
+}
+body.direct-chat .conversation-head .together-bar.pair-broadcast::before,
+body.direct-chat .conversation-head .together-bar.pair-broadcast::after,
+.pair-broadcast .pair-about .pair-album,
+.together-bar .pair-listeners,
+.pair-broadcast.on-air .pair-info .pair-live-song,
+.together-bar.pair-broadcast.on-air.duet .pair-info small:first-of-type::before {display:none}
+.pair-broadcast .pair-line {gap:0;min-width:0}
+.pair-broadcast .pair-about {gap:5px;padding:0 4px;min-height:44px;overflow:hidden}
+.pair-broadcast.on-air .pair-info {display:flex;align-items:center;gap:6px}
+.pair-broadcast.on-air .pair-info strong {font:640 12px/1.3 system-ui;min-width:0;flex:1}
+.pair-broadcast.on-air .pair-info small:first-of-type {flex:none;color:var(--dm-accent);font-size:12px}
+.pair-broadcast.on-air.duet .pair-listeners:has(b+b) {display:flex;flex:none;padding-left:5px}
+.pair-listeners b {display:grid;place-items:center;width:18px;height:18px;margin-left:-5px;border:1px solid #22213a;border-radius:50%;font:700 10px system-ui;color:white;background:#7055b8}
+.pair-listeners b+b {background:#157b88}
+body.direct-chat .pair-broadcast .pair-icon.together-play {background:radial-gradient(circle,#61ebfd42 0 41%,#8fefff99 44%,transparent 48%);box-shadow:none;color:var(--dm-ink)}
+@media(max-width:374px){
+  .pair-broadcast.on-air.duet .pair-listeners:has(b+b){display:none}
+}
+@media(forced-colors:none){
+  body.direct-chat .radio-sky:not([hidden]) i::before,
+  body.direct-chat .radio-sky:not([hidden]) i::after {
+    top:calc(var(--sky-edge) * .74);height:36px;
+    background:linear-gradient(90deg,var(--radio-color),#74ffff 32%,white 53%,#bb9eff 72%,var(--radio-accent))
+  }
+  body.direct-chat .radio-sky:not([hidden]) i {opacity:calc(.87 + var(--beat,0)*.13);filter:drop-shadow(0 0 4px #64ecff)}
+  body.direct-chat .radio-sky:not([hidden])::before {
+    background:radial-gradient(ellipse at 32% 55%,#22e7ffab,transparent 48%),radial-gradient(ellipse at 68% 60%,var(--radio-accent),transparent 52%)
+  }
+}
+
+.pair-listeners b,.pair-listeners b+b {
+  width:21px;height:21px;overflow:hidden;margin-left:-6px;box-sizing:border-box;
+  background:radial-gradient(circle at 50% 34%,#fff 0 19%,transparent 21%),
+    radial-gradient(ellipse 40% 43% at 50% 97%,#fff 0 94%,transparent 99%),#7251ac
+}
+.pair-listeners b+b {background-color:#14798a}
+.pair-listeners b img {width:100%;height:100%;object-fit:cover;display:block}
+@media(max-width:374px){
+  .pair-broadcast.on-air.duet .pair-listeners:has(b+b){display:flex}
+  .pair-broadcast.on-air.duet .pair-info small:first-of-type {position:absolute;clip-path:inset(50%);width:1px;height:1px}
+}
+@media(forced-colors:none){
+  body.direct-chat:has(.together-bar:not([hidden]) .pair-album[data-track=live]) .radio-sky:not([hidden]),
+  body.direct-chat:has(.conversation-head) .radio-sky:not([hidden]) {
+    background:
+      radial-gradient(ellipse 31% 51% at var(--air-x,42%) 29%,#68fff6a6,transparent),
+      radial-gradient(ellipse 51% 73% at 82% 13%,color-mix(in srgb,var(--air-edge,#a087ff) 65%,transparent),transparent),
+      radial-gradient(ellipse 58% 76% at 12% 19%,color-mix(in srgb,var(--air-base,#4edcf7) 58%,transparent),transparent),
+      linear-gradient(115deg,color-mix(in srgb,var(--radio-color) 24%,transparent),#15326c55,color-mix(in srgb,var(--radio-accent) 28%,transparent));
+    -webkit-mask-image:linear-gradient(black calc(var(--sky-edge) + 6px),transparent calc(var(--sky-edge) + 76px));
+    mask-image:linear-gradient(black calc(var(--sky-edge) + 6px),transparent calc(var(--sky-edge) + 76px))
+  }
+  body.direct-chat .radio-sky:not([hidden]) i::before,
+  body.direct-chat .radio-sky:not([hidden]) i::after {
+    height:42px;top:calc(var(--sky-edge)*.78 - 3px);
+    background:linear-gradient(100deg,var(--radio-color),#70ffff 23%,white 44%,#89fffe 60%,#dabaff 81%,var(--radio-accent))
+  }
+}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+  body.direct-chat .radio-sky:not([hidden])::after {
+    animation:orysa-ribbon var(--air-cycle,5s) ease-in-out infinite alternate;
+    background:linear-gradient(113deg,transparent 15%,var(--air-base) 34%,#49fff6 48%,var(--air-edge) 63%,transparent 85%);
+    height:70px;filter:blur(17px)
+  }
+  @keyframes orysa-ribbon {
+    from {transform:translate(-16%,5%) skewX(-24deg);opacity:.27}
+    to {transform:translate(18%,21%) skewX(23deg);opacity:.54}
+  }
+}
+
+/* A transparent canvas replaces the fixed SVG paths when available. */
+.radio-sky canvas {position:absolute;inset:0;width:100%;height:calc(var(--sky-edge) + 44px);pointer-events:none}
+body .radio-sky.wave-live i,body .radio-sky.wave-live::before,body .radio-sky.wave-live::after {display:none}
+body.direct-chat:has(.conversation-head) .radio-sky.wave-live:not([hidden]),
+body.direct-chat:has(.together-bar:not([hidden]) .pair-album[data-track=live]) .radio-sky.wave-live:not([hidden]),
+body .radio-sky.wave-live:not([hidden]) {
+ background:linear-gradient(180deg,#14386c50,#26205426 56%,transparent);filter:none
+}
+
+/* One live tuner, with the same cyan and violet light as the chat. */
+dialog.radio-sheet .radio-titlebar {margin-bottom:9px}
+dialog.radio-sheet .radio-titlebar h2 {font-size:20px}
+dialog.radio-sheet .radio-feature {
+  border-radius:24px;padding:14px 16px;gap:7px;
+  background:radial-gradient(ellipse at 72% -12%,color-mix(in srgb,var(--radio-accent) 52%,transparent),transparent 59%),
+    radial-gradient(ellipse at 8% 105%,color-mix(in srgb,var(--radio-color) 45%,transparent),transparent 68%),
+    linear-gradient(130deg,#101c37,#191632 68%,color-mix(in srgb,var(--radio-color) 30%,#141229));
+  box-shadow:inset 0 0 0 1px #ffffff1c
+}
+dialog.radio-sheet .radio-feature::before,dialog.radio-sheet .radio-feature::after {
+  inset:auto -14% 30% -14%;height:52%;aspect-ratio:auto;
+  background:none;border-top:1px solid var(--radio-color);border-radius:50%;
+  transform:rotate(-9deg);animation:none;filter:drop-shadow(0 0 5px var(--radio-accent));
+  mask-image:linear-gradient(90deg,transparent 25%,#000 75%);pointer-events:none
+}
+dialog.radio-sheet .radio-feature::after {transform:rotate(9deg);border-color:var(--radio-accent);bottom:24%}
+dialog.radio-sheet .radio-capsule {background:#10173177;box-shadow:inset 0 0 0 1px #ffffff26}
+dialog.radio-sheet .radio-invite {border-radius:17px;background:linear-gradient(105deg,var(--radio-color),var(--radio-accent));color:#111832}
+dialog.radio-sheet .radio-send-link {width:100%;min-height:44px;color:var(--link);font:600 14px system-ui;background:transparent}
+dialog.radio-sheet .radio-invite-note {margin:6px 0 0;text-align:center;font-size:12px}
+dialog.radio-sheet .radio-browse {border-radius:17px;margin-top:8px}
+
+@media (forced-colors:none){
+  body.direct-chat:has(.radio-sky:not([hidden])) main#main .conversation-head .chat-portrait {
+    --ring-a:var(--air-left,#7fe4ff);--ring-b:var(--air-right,#bb9eff);
+    border-radius:50%;animation:none;
+    box-shadow:-1.5px 0 0 var(--ring-a),1.5px 0 0 var(--ring-b),
+      -3px 0 10px color-mix(in srgb,var(--ring-a) 44%,transparent),
+      3px 0 10px color-mix(in srgb,var(--ring-b) 44%,transparent)
+  }
+}
+@media(prefers-reduced-motion:no-preference){
+  dialog.radio-sheet {transition:--radio-color 1.45s ease,--radio-accent 1.45s ease}
+  body.direct-chat main#main .conversation-head .chat-portrait {transition:box-shadow 1.45s ease}
+}
+
+/* Reserve one logo and three independent touch targets, including safe areas. */
+body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch {
+  inset-inline:calc(54px + env(safe-area-inset-left)) calc(142px + env(safe-area-inset-right));
+  transform:none;width:fit-content;max-width:calc(100% - 196px - env(safe-area-inset-left) - env(safe-area-inset-right));margin-inline:auto;
+}
+body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch button {
+  min-width:0;padding-inline:clamp(2px,calc(11vw - 33px),14px);
+  font-size:clamp(11px,3.43vw,14px);overflow:hidden;text-overflow:ellipsis;display:block
+}
+.radio-moods {display:flex;gap:6px;margin-block:8px}
+.radio-moods button {flex:1;min-width:0;min-height:44px;background:#9c8cca22;border-radius:16px;color:inherit}

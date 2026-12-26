@@ -56,7 +56,61 @@
   reset.href = "/search";
   reset.className = "find-reset";
   reset.textContent = uk ? "До пошуку" : "Back to search";
-  if (tabs) matches.after(reset);
+  if (tabs) {
+    matches.after(reset);
+    const selected = tabs.querySelector('[aria-current]');
+    const links = Array.from(tabs.querySelectorAll('a'));
+    function reveal(link) {
+      if (!link || !tabs.clientWidth) return;
+      const row = tabs.getBoundingClientRect(), item = link.getBoundingClientRect();
+      if (item.left < row.left || item.right > row.right) {
+        tabs.scrollBy({left:item.left + item.width / 2 - row.left - row.width / 2, behavior:'instant'});
+      }
+    }
+    const align = () => requestAnimationFrame(() => reveal(tabs.contains(document.activeElement) ? document.activeElement : selected));
+    window.addEventListener('pageshow', align);
+    window.addEventListener('resize', align);
+    document.fonts?.ready.then(align);
+    tabs.addEventListener('keydown', event => {
+      if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const index = links.indexOf(event.target);
+      const step = getComputedStyle(tabs).direction === 'rtl' ? -1 : 1;
+      const next = {ArrowLeft:index-step, ArrowRight:index+step, Home:0, End:links.length-1}[event.key];
+      if (index < 0 || !Number.isInteger(next)) return;
+      event.preventDefault();
+      const target = links[(next + links.length) % links.length];
+      target.focus({preventScroll:true});
+      reveal(target);
+    });
+    const all = links.find(a => new URL(a.href).searchParams.get('tab') === 'all');
+    const empty = main.querySelector(':scope > section.card.empty');
+    if (empty && all && selected && selected !== all) {
+      const retry = document.createElement('a');
+      retry.className = 'find-everywhere';
+      retry.href = all.href;
+      retry.textContent = uk ? 'Шукати в усіх категоріях' : 'Search all categories';
+      empty.prepend(retry);
+      empty.querySelector('p').textContent = uk ? 'У цій категорії збігів немає' : 'No matches in this category';
+    }
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.className = 'find-undo';
+    undo.textContent = uk ? 'Повернути результати' : 'Restore results';
+    undo.addEventListener('click', () => {
+      field.value = initial;
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+      field.blur();
+      requestAnimationFrame(() => {
+        selected?.focus({preventScroll:true});
+        reveal(selected);
+      });
+    });
+    reset.before(undo);
+    const updateUndo = () => { undo.hidden = field.value.trim() === initial; };
+    field.addEventListener('input', updateUndo);
+    window.addEventListener('pageshow', updateUndo);
+    updateUndo();
+  }
   const sync = () => {
     const changed = field.value.trim() !== initial;
     main.classList.toggle("find-editing", changed || !matches.hidden);
@@ -66,26 +120,4 @@
   window.addEventListener("pageshow", sync);
   new MutationObserver(sync).observe(matches, {attributes:true, attributeFilter:["hidden"]});
   sync();
-})();
-
-// The original starter art is local. While WebGL is warming up, show it
-// only for an exact match, never for a modified face or body.
-(() => {
-  if (navigator.connection?.saveData || typeof starterPortraitKey !== "function") return;
-  for (const canvas of document.querySelectorAll(".find-view canvas[data-avatar-poster]")) {
-    if (canvas.classList.contains("poster-ready")) continue;
-    let cfg;
-    try { cfg = JSON.parse(canvas.dataset.avatarPoster); } catch { continue; }
-    const key = cfg && starterPortraitKey(cfg);
-    if (!key) continue;
-    const photo = new Image();
-    photo.onload = () => {
-      if (canvas.classList.contains("poster-ready") || !canvas.isConnected) return;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.clearRect(0,0,canvas.width,canvas.height);
-      ctx.drawImage(photo,0,0,canvas.width,canvas.height);
-    };
-    photo.src = versioned("/static/starter-" + key + ".webp");
-  }
 })();

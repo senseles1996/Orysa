@@ -1,0 +1,90 @@
+/* All effects are decorative. Keep the hit areas, scroll and bubble text unchanged. */
+.chat-moment { position:absolute;pointer-events:none;user-select:none;display:none }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .direct-chat .chat-portrait {position:relative}
+  .moments-ready .chat-moment {display:block}
+  .moments-ready .moment-peek {
+    width:37px;height:39px;overflow:hidden;left:100%;top:50%;
+    transform:translateY(-50%);border-radius:0 65% 65% 0;
+  }
+  .moment-peek.from-right {left:auto;right:100%;transform:translateY(-50%) scaleX(-1)}
+  .moment-peek[data-pet="miso"] {
+    --pet-portrait:url("/static/miso.webp") -24px -11px / 140px 112px;
+  }
+  .moment-peek::before {
+    content:"";position:absolute;inset:0;background:var(--pet-portrait,none) no-repeat;
+    mask-image:linear-gradient(black 72%,transparent);transform-origin:50% 75%;
+    animation:moment-peek 2.76s ease-in-out both;
+  }
+
+  /* A brief smile pin, never editing or substituting someone's portrait. */
+  .moment-smile {
+    right:-3px;bottom:-2px;width:22px;height:22px;border-radius:50%;
+    background:radial-gradient(circle at 35% 17%,#fff69d,#ffbd4c 66%,#fb9364);
+    box-shadow:0 0 0 2px var(--dm-base),0 3px 8px #41235745;
+    animation:moment-pop 2s both;
+  }
+  .moment-smile::before,.moment-smile::after {
+    content:"";position:absolute;left:5px;top:6px;width:4px;height:3px;
+    box-shadow:0 -1.7px #602431,8px -1.7px #602431;border-radius:50%;
+  }
+  .moment-smile::after {
+    width:12px;height:6px;top:11px;border-radius:2px 2px 12px 12px;box-shadow:none;
+    background:radial-gradient(ellipse 75% 80% at 50% 110%,#fe727b 70%,#602431 80%);
+  }
+  .chat-portrait:has(> .moment-smile) .chat-face {animation:moment-grin 1s both}
+
+  .chat-portrait:has(> .moment-spark) .chat-face {animation:moment-pair 2s both}
+  .moment-spark {
+    right:-2px;bottom:-1px;width:21px;height:21px;border-radius:50%;
+    background:linear-gradient(135deg,#8c69e9,#3f54cd);box-shadow:0 0 0 2px var(--dm-base);
+    animation:moment-pop 2s both;
+  }
+  .moment-spark::before {
+    display:grid;place-items:center;height:100%;content:attr(data-letter);
+    color:white;font:650 11px/1 system-ui;text-transform:uppercase;
+  }
+  .moment-spark::after {
+    content:"";position:absolute;width:14px;height:14px;left:-6px;top:-6px;
+    background:radial-gradient(circle,#fff8d0 20%,#ffa23b 64%,#ef637d);
+    clip-path:polygon(50% 0,63% 37%,100% 50%,63% 63%,50% 100%,37% 63%,0 50%,37% 37%);
+    animation:moment-spark 1.1s .28s both;
+  }
+
+  /* The player hides its sky during buffering. Peer presence by itself must
+     never illuminate a tab which hasn't joined the stream. */
+  body.direct-chat:has(> .radio-sky:not([hidden]), .listen-bar.spinning:not([hidden]),
+    .together-bar:not([hidden]) .pair-playing:is([data-track=dusk],[data-track=bloom],[data-track=tide]))
+    .moments-ready::before {
+    content:"";position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse 78% 57% at 0 28%,#ac80ff36,transparent),
+               radial-gradient(ellipse 67% 54% at 100% 75%,#ff8eac2e,transparent);
+    animation:moment-light 8s ease-in-out alternate infinite;
+  }
+}
+@keyframes moment-peek {
+  0%,100% {transform:translateX(-120%) scaleX(-1) rotate(23deg)}
+  19%,73% {transform:translateX(-9%) scaleX(-1) rotate(13deg)}
+  47%,87% {transform:translateX(-3%) scaleX(-1) rotate(4deg)}
+}
+@keyframes moment-pop {
+  0%,100% {transform:scale(.44);opacity:0}
+  15% {transform:scale(1.14)}
+  26%,76% {transform:scale(1);opacity:1}
+}
+@keyframes moment-grin {
+  22%,58% {transform:translateY(-2px) rotate(-6deg)}
+  43%,77% {transform:rotate(4deg)}
+}
+@keyframes moment-pair {
+  16%,81% {transform:translate(-5px,-5px) scale(.78)}
+}
+@keyframes moment-spark {
+  0% {transform:translate(6px,6px) scale(0)}
+  48% {transform:rotate(90deg) scale(1.28)}
+  100% {transform:translate(-11px,-12px) rotate(180deg) scale(0)}
+}
+@keyframes moment-light {
+  0% {opacity:.32}
+  100% {opacity:1}
+}

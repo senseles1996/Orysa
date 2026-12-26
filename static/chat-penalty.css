@@ -1,0 +1,164 @@
+/* A full portrait pitch with a compact control rail in landscape. */
+.arena-stage.op-penalty {
+  container:penalty / size;isolation:isolate;min-height:0;min-width:0;
+  font:550 14px/1.3 system-ui;color:#edf9ff;
+}
+.op-penalty .op-layout {
+  --op-tint:#77ffe0;--op-edge:#35c8ad;
+  display:grid;width:100%;height:100%;max-width:1040px;margin:auto;
+  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:8px;
+}
+.op-penalty [data-role=keeper] {--op-tint:#ffdb78;--op-edge:#f09b44}
+.op-penalty [hidden] {display:none!important}
+.op-penalty .op-field {
+  min-width:0;min-height:0;position:relative;overflow:hidden;border-radius:21px;
+  background:linear-gradient(#0c2046 30%,#247755 50%,#0c513c);
+  box-shadow:0 0 0 1px #90e3ff2b,0 4px 12px #01091e57;
+}
+.op-penalty .op-pitch {
+  position:absolute;inset:0;width:100%;height:100%;display:block;
+  cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none;
+}
+.op-penalty .op-pitch:focus-visible {outline:3px solid var(--op-tint);outline-offset:-3px;border-radius:inherit}
+.op-penalty .op-pitch[tabindex="-1"] {cursor:default}
+.op-penalty .op-feedback {
+  pointer-events:none;position:absolute;inset:12px auto auto 50%;transform:translateX(-50%);white-space:nowrap;
+  color:#f2fdff;letter-spacing:.012em;font-weight:700;line-height:1.25;font-size:13px;
+  padding:7px 14px;border-radius:24px;background:#021327d4;border:1px solid #93d4ff55;
+  box-shadow:inset 0 1px 2px #e2f8ff33,0 5px 16px #00132755;
+}
+.op-penalty .op-panel {
+  display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:6px;
+  padding:12px 15px 14px;border-radius:20px;background:linear-gradient(120deg,#1b3047,#111d33);
+  box-shadow:inset 0 1px 0 #c2f9ff32;
+}
+.op-penalty .op-title {display:flex;align-items:center;justify-content:space-between;gap:4px}
+.op-penalty .op-title strong {font-size:18px;letter-spacing:-.025em;color:var(--op-tint)}
+.op-penalty .op-round {font-size:12px;color:#c0dbee;font-variant-numeric:tabular-nums}
+.op-penalty .op-hint {font-size:13px;color:#dcebf8;line-height:1.35}
+.op-penalty .op-range {margin-block:-2px}
+.op-penalty .op-power {
+  display:flex;align-items:center;gap:8px;min-height:44px;padding:0;
+  font-size:13px;color:#f0fafc;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+.op-penalty .op-power .op-value {min-width:84px}
+.op-penalty .op-power input.op-slider {
+  appearance:none;-webkit-appearance:none;flex:1;min-width:0;width:100%;height:40px;
+  padding:0;margin:0;border:none;background:none;box-shadow:none;touch-action:pan-y;
+  cursor:pointer;accent-color:var(--op-tint);
+}
+.op-penalty .op-slider::-webkit-slider-runnable-track {
+  height:8px;border-radius:8px;
+  background:linear-gradient(90deg,#41dcff,var(--op-tint) var(--power),#42566c var(--power));
+}
+.op-penalty .op-slider::-moz-range-track {height:8px;border-radius:8px;background:#42566c}
+.op-penalty .op-slider::-moz-range-progress {height:8px;border-radius:8px;background:var(--op-tint)}
+.op-penalty .op-slider::-webkit-slider-thumb {
+  appearance:none;-webkit-appearance:none;background:#f1ffff;
+  border:3px solid var(--op-tint);width:22px;height:22px;border-radius:50%;
+  margin-top:-7px;box-shadow:0 2px 9px #071431b0;
+}
+.op-penalty .op-slider::-moz-range-thumb {
+  background:#f1ffff;border:3px solid var(--op-tint);width:16px;height:16px;border-radius:50%;
+}
+.op-penalty .op-controls {display:flex;gap:8px;align-items:center}
+.op-penalty .op-controls:empty {display:none}
+.op-penalty .op-controls button {
+  display:block;min-width:0;min-height:46px;margin:0;border:1px solid #99c7ff3c;border-radius:14px;
+  color:#fff;background:#182c47;padding:0 15px;font:720 14px/1.1 system-ui;cursor:pointer;touch-action:manipulation;
+}
+.op-penalty .op-controls button.op-confirm {
+  flex:1;font-size:17px;color:#062330;
+  border:0;background:linear-gradient(170deg,var(--op-tint),var(--op-edge));
+  box-shadow:inset 0 1px 0 #ffffff7a,inset 0 -2px 0 #00162d33,0 4px 10px #050c2240;
+}
+.op-penalty .op-controls button:active {filter:brightness(.89)}
+.op-penalty .op-controls button:focus-visible {outline:2px solid #fff;outline-offset:2px}
+@container penalty (min-aspect-ratio: 7/5) {
+  .op-penalty .op-layout {grid-template-columns:minmax(0,1fr) clamp(184px,34%,278px);grid-template-rows:minmax(0,1fr)}
+  .op-penalty .op-panel {padding:9px 10px;gap:5px;overflow-y:auto;align-content:safe center}
+  .op-penalty .op-title {flex-wrap:wrap}
+  .op-penalty .op-title strong {font-size:16px}
+  .op-penalty .op-hint {font-size:12px}
+  .op-penalty .op-controls {gap:5px}
+  .op-penalty .op-controls button {padding:0 6px;font-size:12px}
+  .op-penalty .op-controls button.op-confirm {font-size:15px}
+  .op-penalty .op-feedback {inset-block-start:4px;padding:5px 10px;font-size:12px}
+}
+@container penalty (max-height: 460px) {
+  .op-penalty .op-layout {gap:5px}
+  .op-penalty .op-panel {padding:8px 10px;gap:4px}
+  .op-penalty .op-feedback {inset-block-start:4px;font-size:12px;padding:5px 10px}
+}
+.op-penalty .op-attempts {
+  position:absolute;inset:auto 50% 2.5% auto;transform:translateX(50%);
+  display:flex;align-items:center;justify-content:center;gap:16px;
+  font:660 11px/1.2 system-ui;white-space:nowrap;pointer-events:none;
+  padding:5px 10px;background:#061d28ba;backdrop-filter:blur(6px);border-radius:16px;
+}
+.op-penalty .op-side {display:flex;align-items:center;gap:4px}
+.op-penalty .op-side:last-child {flex-direction:row-reverse}
+.op-penalty .op-side b {
+  display:grid;place-items:center;width:13px;height:13px;border-radius:50%;
+  box-shadow:inset 0 0 0 1px #dcffff88;color:#042332;font:850 10px/1 system-ui;
+}
+.op-penalty .op-side b.op-out {background:#ffad96}
+.op-penalty .op-side b.op-in {background:#8dffdf}
+@container penalty (max-height: 205px) {
+  .op-penalty .op-attempts {display:none}
+}
+/* The camera strip may leave a square or shorter area. Keep the entire
+   pitch and both touch actions reachable without scrolling the dialog. */
+@container penalty (max-height: 385px) and (max-width: 499px) {
+  .op-penalty .op-layout {
+    gap:4px;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  }
+  .op-penalty .op-field {border-radius:15px}
+  .op-penalty .op-panel {
+    grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;
+    padding:6px 10px;border-radius:14px;
+  }
+  .op-penalty :is(.op-title,.op-hint) {grid-column:1/-1}
+  .op-penalty .op-title strong {font-size:14px}
+  .op-penalty .op-round {font-size:11px}
+  .op-penalty .op-hint {font-size:12px;line-height:1.25;min-height:15px}
+  .op-penalty .op-controls {gap:6px}
+  .op-penalty .op-range[hidden]+.op-controls {grid-column:1/-1}
+  .op-penalty .op-power {gap:3px;font-size:12px}
+  .op-penalty .op-power .op-value {min-width:68px}
+  .op-penalty .op-controls button {min-height:40px;padding:0 12px}
+  .op-penalty .op-controls button.op-confirm {font-size:15px}
+  .op-penalty .op-range:not([hidden])+.op-controls .op-replay {
+    font-size:0;width:40px;padding:0;
+  }
+  .op-penalty .op-range:not([hidden])+.op-controls .op-replay::before {content:"↻";font-size:20px}
+  .op-penalty .op-range:not([hidden])+.op-controls .op-replay[data-playing]::before {content:"››"}
+  .op-penalty .op-attempts {inset-block-end:3px;padding:2px 9px;font-size:10px}
+  .op-penalty .op-feedback {padding:3px 9px;font-size:11px}
+}
+@container penalty (max-height: 270px) and (max-width: 499px) {
+  .op-penalty .op-attempts {display:none}
+}
+/* Each arrow sets 20 percentage points of curl. The centre clears it. */
+.op-penalty .op-curl {
+  display:grid;grid-template-columns:minmax(44px,1fr) minmax(0,2fr) minmax(44px,1fr);
+  justify-self:stretch;gap:3px;border-radius:14px;background:#0614237d;
+}
+.op-penalty .op-curl button {
+  border-radius:12px;min-height:44px;color:var(--op-tint);font:660 22px/1 system-ui;
+  background:#6cecd008;touch-action:manipulation;padding:0;
+}
+.op-penalty .op-curl button.op-curl-reset {
+  color:#eef8ff;font-size:12px;line-height:1.2;font-variant-numeric:tabular-nums;
+}
+.op-penalty .op-curl button[aria-pressed=true] {background:#3de9bf32;box-shadow:inset 0 0 0 1px #49fad977}
+.op-penalty .op-curl button:active {background:#3de9bf55}
+.op-penalty .op-confirm:disabled {opacity:.56}
+@container penalty (max-height: 385px) and (max-width: 499px) {
+  .op-penalty .op-curl {grid-column:1/-1}
+  .op-penalty .op-curl button {min-height:38px}
+}
+@container penalty (max-height: 320px) {
+  .op-penalty .op-curl button {min-height:36px}
+  .op-penalty .op-panel:has(.op-curl:not([hidden])) .op-hint {display:none}
+}

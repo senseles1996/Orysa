@@ -3,12 +3,49 @@
   if (!main) return;
   const uk = document.documentElement.lang === "uk";
   const path = location.pathname;
+  if (document.querySelector("nav.bottom-nav[data-guest]") &&
+      ["/","/shop","/marketplace","/search","/login","/register"].includes(path)) {
+    document.body.classList.add("public-shop");
+  }
   if (/^\/(settings|notifications|groups|live|saved|wallet|looks|studio|drafts|trending|help|collections|missions|referrals)$/.test(path)) {
     main.classList.add("clear-detail");
   }
   // A secondary screen always has a safe fixed destination. Use browser Back
   // only for the matching entry so a filtered list keeps its scroll position.
   const back = document.querySelector("a.section-back");
+  // A mission reward can change both the balance and the inventory.
+  // Reopen a known screen with fresh data, never a user-supplied redirect.
+  if (path === "/missions") {
+    const hash = location.hash;
+    const shop = /^#shop=([a-z0-9_]{1,48})(?:&look=([1-6]))?$/.exec(hash);
+    const bag = /^#bag=([1-6])$/.exec(hash);
+    const item = /^#piece=([a-z0-9_]{1,48})(?:&runway=([1-6]))?$/.exec(hash);
+    const look = /^#outfit=([1-6])$/.exec(hash);
+    if (shop || bag || item || look || hash === "#wardrobe") {
+      const link = document.createElement("a");
+      link.className = "mission-return btn btn-secondary";
+      if (shop) {
+        link.href = "/shop?piece="+shop[1]+(shop[2]?"&look="+shop[2]:"");
+        link.textContent = uk ? "До речі в магазині" : "Back to item";
+      } else if (bag) {
+        link.href = "/shop/runway?look="+bag[1]+"#resume";
+        link.textContent = uk ? "Повернутися до кошика" : "Back to bag";
+      } else {
+        link.href = "/me?tab=wardrobe"+(item?"&"+hash.slice(1):look?"&runway="+look[1]:"");
+        link.textContent = uk ? "Повернутися до примірки" : "Back to fitting";
+      }
+      main.querySelector("h1")?.after(link);
+      if (back) {
+        back.href = link.href;
+        back.setAttribute("aria-label",link.textContent);
+      }
+      // Preserve the same fragment on a normal POST followed by a 303.
+      for (const form of main.querySelectorAll('.mission form[action^="/missions/"]')) {
+        form.action = new URL(form.action).pathname+hash;
+      }
+      return;
+    }
+  }
   back?.addEventListener("click", event => {
     if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
     const nav = window.navigation;
@@ -39,16 +76,170 @@
     [uk ? "Активність" : "Activity", row => !message(row)],
     [uk ? "Чати" : "Chats", message]
   ];
-  for (const [name, test] of filters) {
+  function selectFilter(index) {
+    const test = filters[index][1];
+    for (const peer of group.children) peer.setAttribute("aria-pressed",String(group.children[index] === peer));
+    for (const row of rows) row.hidden = !test(row);
+  }
+  for (const [index, [name]] of filters.entries()) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = name;
-    button.setAttribute("aria-pressed", String(!group.childElementCount));
     button.addEventListener("click", () => {
-      for (const peer of group.children) peer.setAttribute("aria-pressed",String(button === peer));
-      for (const row of rows) row.hidden = !test(row);
+      selectFilter(index);
+      try { history.replaceState({...history.state, activityFilter:index}, ""); } catch {}
     });
     group.append(button);
   }
+  const previousFilter = history.state?.activityFilter;
+  selectFilter(Number.isInteger(previousFilter) && filters[previousFilter] ? previousFilter : 0);
   list.before(group);
 })();
+
+// A route into a specific look. Keep checkout and the heavy 3D viewer on the runway.
+(() => {
+  const main = document.querySelector("main.container");
+  if (!main) return;
+  const search = main.querySelector(":scope > .search-explore");
+  if (!search || new URLSearchParams(location.search).get('q')?.trim()) return;
+  const uk = document.documentElement.lang === "uk";
+  const t = (ua,en) => uk ? ua : en;
+  const section = document.createElement("section");
+  section.className = "collection-preview";
+  section.setAttribute("aria-label", t("Колекція SS27","SS27 collection"));
+  // SS27 links point to collections, the posters and WebGL viewer to actors.
+  const names = ["Never Basic", "After Hours", "Raw Edge", "City Drift", "Soft Focus", "Off Grid"];
+  const entries = Object.entries(studioRunwayCast).map(([look,model])=>({
+    look:Number(look), model, name:names[look-1]
+  }));
+  const arrow = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>';
+  section.innerHTML = `
+    <div class="collection-frame">
+      <div class="collection-copy">
+        <span class="season">SS27 <i></i> ORYSA</span>
+        <h2 dir="ltr"></h2>
+        <span class="collection-count" aria-live="polite" aria-atomic="true"></span>
+        <a class="open-look">${t("На подіум","View look")}${arrow}</a>
+      </div>
+      <a class="collection-model" tabindex="-1" aria-hidden="true" draggable="false">
+        <img alt="" draggable="false"><img alt="" draggable="false"><img alt="" draggable="false">
+      </a>
+      <div class="collection-controls">
+        <button type="button" aria-label="${t('Попередній образ','Previous look')}">${arrow}</button>
+        <button type="button" aria-label="${t('Наступний образ','Next look')}">${arrow}</button>
+      </div>
+    </div>`;
+  const copy = section.querySelector(".collection-count");
+  const model = section.querySelector(".collection-model");
+  const open = section.querySelector(".open-look");
+  const controls = section.querySelectorAll("button");
+  const key = "orysaCollection";
+  const rtl = document.documentElement.dir === "rtl";
+  let current = 0;
+  function select(n, changed = true) {
+    current = (n + entries.length) % entries.length;
+    const {name,look} = entries[current];
+    section.querySelector("h2").textContent = name;
+    copy.textContent = "0" + (current+1) + " / 0" + entries.length + "   " + t("3D-подіум","3D Runway");
+    open.href = model.href = "/shop/runway?look=" + look;
+    open.setAttribute("aria-label", t("Оглянути образ ","View look ") + name);
+    for (const [i,img] of [...model.children].entries()) {
+      const index = (current + (i === 2 ? 0 : i ? 1 : -1) + entries.length) % entries.length;
+      img.src = versioned("/static/portrait-" + entries[index].model + ".webp");
+    }
+    if (!changed) return;
+    renderTile();
+    try { history.replaceState({...history.state,[key]:look-1},""); } catch {}
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      model.lastElementChild.animate([{opacity:.52,transform:"translateX(9px)"},{opacity:1,transform:"none"}],{duration:215});
+    }
+  }
+  // Lazy 3D on visible collection tiles. Preserve the image as fallback and keep
+  // pointer handling on the original link so swipe and navigation still work.
+  const motion=matchMedia('(prefers-reduced-motion:reduce)');
+  const poster=model.lastElementChild;
+  const layer=document.createElement('span');
+  layer.className='collection-actor';
+  layer.ariaHidden=true;
+  model.after(layer);
+  let subject, seen=false, sequence=0;
+  function place() {
+    const height=Math.min(poster.clientHeight, poster.clientWidth*3);
+    layer.style.cssText='height:'+height+'px;left:'+
+      (model.offsetLeft+poster.offsetLeft+poster.clientWidth*.5)+'px;top:'+
+      (model.offsetTop+poster.offsetTop+poster.clientHeight*.5)+'px';
+  }
+  new ResizeObserver(place).observe(poster);
+  async function renderTile() {
+    const token=++sequence;
+    if(!seen || motion.matches || navigator.connection?.saveData) {
+      subject?.suspend(true);
+      return;
+    }
+    try {
+      const api=await import(versioned('/static/runway-3d.js'));
+      if(token!==sequence) return;
+      subject ||= api.viewer(assetV,{preview:true});
+      subject.suspend(false);
+      place();
+      await subject.select(layer,entries[current].model-1);
+    } catch {
+      if (token===sequence) {subject?.dispose();subject=null;layer.classList.remove('live');}
+    }
+  }
+  new IntersectionObserver(([item])=>{
+    seen=item.isIntersecting;
+    renderTile();
+  },{threshold:0}).observe(model);
+  motion.addEventListener('change',renderTile);
+  model.addEventListener('pointermove',e=>{
+    const r=model.getBoundingClientRect();
+    subject?.gaze((e.clientX-r.left)*2/r.width-1);
+  });
+  // Preserve earlier history entries, stored as zero-based collection IDs.
+  const saved = entries.findIndex(entry=>entry.look-1===history.state?.[key]);
+  select(saved>=0 ? saved : 0,false);
+  controls[0].onclick = () => select(current-1);
+  controls[1].onclick = () => select(current+1);
+  section.addEventListener("keydown", e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || !["ArrowLeft","ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    select(current + ((e.key === "ArrowRight") !== rtl ? 1 : -1));
+  });
+  let start, suppress = false;
+  model.addEventListener("pointerdown", e => {
+    if (e.button || !e.isPrimary) return;
+    suppress = false;
+    start = {x:e.clientX,y:e.clientY,id:e.pointerId};
+    model.setPointerCapture(e.pointerId);
+  });
+  model.addEventListener("pointercancel", () => { start = null; });
+  model.addEventListener("pointerup", e => {
+    if (start?.id !== e.pointerId) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    start = null;
+    if (Math.abs(dx) < 28 || Math.abs(dx)<Math.abs(dy)) return;
+    suppress = true;
+    select(current + ((dx < 0) !== rtl ? 1 : -1));
+  });
+  model.addEventListener("click", e => { if (suppress) e.preventDefault(); suppress = false; });
+  search.after(section);
+})();
+
+// Reuse the previous same-origin list when it is the actual parent of
+// a conversation or archive. A fresh link still has its ordinary href.
+document.addEventListener("click", event => {
+  if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
+  const link = event.target.closest('a.chat-back[href="/messages"],.saved-index > a[href="/messages"]');
+  if (!link || link.target || link.hasAttribute("download")) return;
+  const nav = window.navigation;
+  if (!nav?.canGoBack) return;
+  const entry = nav.entries()[nav.currentEntry.index - 1];
+  if (!entry?.url) return;
+  const from = new URL(entry.url);
+  if (from.origin !== location.origin || from.pathname !== link.pathname) return;
+  event.preventDefault();
+  nav.back().finished.catch(() => {
+    if (document.visibilityState === "visible" && location.pathname !== link.pathname) location.assign(link.href);
+  });
+});

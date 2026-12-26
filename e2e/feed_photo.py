@@ -34,8 +34,50 @@ def check(tmp, port):
         post = page.locator("article.post").first
         expect(post.locator("img.post-image + .media-caption")).to_have_text("Фото")
         photo.evaluate("p=>p.scrollIntoView({block:'center',behavior:'instant'})")
-        before = page.evaluate("scrollY")
         viewer = page.locator(".post-viewer")
+        like_photo = post.locator(".post-actions button[data-like]")
+        for _ in range(2):
+            photo.tap()
+            photo.tap()
+            expect(page.locator(".fluid-photo-like").last).to_be_visible()
+            expect(like_photo).to_have_attribute("aria-pressed", "true")
+            expect(viewer).to_have_count(0)
+            expect(page.locator(".fluid-photo-like")).to_have_count(0)
+        like_photo.evaluate("b => b.click()")
+        expect(like_photo).to_have_attribute("aria-pressed", "false")
+        photo.evaluate("p=>p.scrollIntoView({block:'center',behavior:'instant'})")
+        # The second tap may have no synthesized click at all.
+        photo.evaluate("""el => {
+            const box = el.getBoundingClientRect();
+            for (let i=1;i<3;i++) for (const type of ["pointerdown","pointerup"]) {
+                el.dispatchEvent(new PointerEvent(type, {pointerType:"touch",pointerId:i,
+                    isPrimary:true,bubbles:true,button:0,clientX:box.left+58,clientY:box.top+68}));
+            }
+        }""")
+        expect(like_photo).to_have_attribute("aria-pressed", "true")
+        expect(viewer).to_have_count(0)
+        like_photo.evaluate("b => b.click()")
+        expect(like_photo).to_have_attribute("aria-pressed", "false")
+        # Safari compatibility clicks can arrive as plain MouseEvents.
+        photo.evaluate("""el => {
+            const rect = el.getBoundingClientRect();
+            for (let i=0; i<2; ++i) el.dispatchEvent(new MouseEvent("click", {
+                bubbles:true, detail:1, clientX:rect.left+60, clientY:rect.top+60
+            }));
+        }""")
+        expect(like_photo).to_have_attribute("aria-pressed", "true")
+        expect(viewer).to_have_count(0)
+        like_photo.evaluate("b => b.click()")
+        expect(like_photo).to_have_attribute("aria-pressed", "false")
+        caption = post.locator(".post-body")
+        caption.tap()
+        page.wait_for_timeout(260)
+        caption.tap()
+        expect(like_photo).to_have_attribute("aria-pressed", "true")
+        like_photo.evaluate("b => b.click()")
+        expect(like_photo).to_have_attribute("aria-pressed", "false")
+        photo.evaluate("p=>p.scrollIntoView({block:'center',behavior:'instant'})")
+        before = page.evaluate("scrollY")
         photo.tap()
         expect(viewer.locator("img")).to_have_js_property("naturalWidth", 192)
         expect(viewer.locator("img")).to_have_attribute("alt", "Orysa")
@@ -113,38 +155,11 @@ def check(tmp, port):
         expect(post.locator(".comments")).to_contain_text("Вітаю!")
         expect(field).to_have_value("Наступний коментар")
         page.goto(url + "/watch")
-        like = page.locator(".slide-rail [data-like]").first
-        for width, height in ((320, 640), (390, 844), (844, 390)):
-            page.set_viewport_size({"width":width, "height":height})
-            expect(like).to_have_css("background-color", "rgba(0, 0, 0, 0)")
-            assert page.evaluate("""() => {
-                const media = document.querySelector('.slide img.post-image').getBoundingClientRect();
-                const tabs = document.querySelector('.watch-tabs');
-                return media.width === innerWidth && media.height === innerHeight &&
-                    tabs.scrollWidth <= tabs.clientWidth + 1 &&
-                    [...document.querySelectorAll('.slide:first-child .rail-btn, .watch-tabs a')].every(a => {
-                        const r = a.getBoundingClientRect();
-                        return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
-                           r.top >= 0 && r.bottom <= innerHeight &&
-                           a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
-                    });
-            }"""), width
-            frame = page.locator(".watch-fit").first
-            frame.tap()
-            expect(page.locator(".slide img.post-image").first).to_have_css("object-fit", "contain")
-            expect(page.locator(".bottom-nav")).to_be_hidden()
-            expect(like).to_be_hidden()
-            if width == 320:
-                page.keyboard.press("Escape")
-                expect(frame).to_be_focused()
-            else:
-                frame.tap()
-            expect(like).to_be_visible()
-            expect(page.locator(".slide img.post-image").first).to_have_css("object-fit", "cover")
-        like.tap()
-        expect(like).to_have_attribute("aria-pressed", "true")
-        like.tap()
-        expect(like).to_have_attribute("aria-pressed", "false")
+        # Photos belong to the regular timeline and must not become video slides.
+        expect(page.locator(".slide img.post-image,.slide-3d,.watch-world")).to_have_count(0)
+        assert page.locator(".slide").evaluate_all("slides => slides.every(s=>!!s.querySelector('video'))")
+        page.goto(url + "/watch?mode=latest")
+        expect(page.locator(".watch-empty")).to_be_visible()
         assert not errors, errors
         browser.close()
 

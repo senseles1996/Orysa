@@ -37,10 +37,14 @@ def check(tmp, port):
           window.released = [];
           const release = URL.revokeObjectURL.bind(URL);
           URL.revokeObjectURL = url => { released.push(url); release(url); };""")
+        def open_post():
+            page.locator(".fluid-plus").click()
+            page.locator('#fluid-create [data-create="post"]').click()
+
         for path in ("/", "/groups/looks"):
             page.goto(url + path)
             if path == "/":
-                page.locator(".composer-open").click()
+                open_post()
             form = page.locator(".composer-form")
             upload = form.locator('input[name="image"]')
             text = form.locator('textarea[name="body"]')
@@ -57,7 +61,7 @@ def check(tmp, port):
                 video.evaluate("async v => {v.muted = true; await v.play()}")
                 page.locator(".composer-open").click()
                 expect(video).to_have_js_property("paused", True)
-                page.locator(".composer-open").click()
+                open_post()
             upload.set_input_files({"name": "x"*125+".png", "mimeType": "image/png",
                                     "buffer": (ROOT / "static/icon-192.png").read_bytes()})
             expect(box.locator("img")).to_have_js_property("naturalWidth", 192)

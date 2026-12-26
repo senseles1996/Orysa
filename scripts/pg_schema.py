@@ -32,6 +32,7 @@ def to_postgres(sqlite_ddl: str) -> str:
         "INTEGER PRIMARY KEY AUTOINCREMENT",
         "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY")
     ddl = re.sub(r"\s+COLLATE NOCASE", "", ddl)
+    ddl = re.sub(r"\)\s*WITHOUT ROWID", ")", ddl, flags=re.IGNORECASE)
     # SQLite дозволяє CHECK із переліком — Postgres теж; нічого не міняємо.
     header = (
         "-- Orysa PostgreSQL schema (згенеровано scripts/pg_schema.py)\n"
@@ -53,6 +54,8 @@ def check(ddl: str) -> list[str]:
         problems.append("лишився AUTOINCREMENT")
     if "COLLATE NOCASE" in ddl:
         problems.append("лишився COLLATE NOCASE")
+    if "WITHOUT ROWID" in ddl.upper():
+        problems.append("лишився WITHOUT ROWID")
     tables = re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", ddl)
     if len(tables) < 20:
         problems.append(f"замало таблиць: {len(tables)}")

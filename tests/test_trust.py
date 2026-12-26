@@ -41,7 +41,7 @@ class TrustTest(unittest.TestCase):
                        "менше 10", "70%"):
             self.assertIn(marker, body)
         # Посилання у підвалі головної.
-        status, _, home = guest.request("GET", "/")
+        status, _, home = guest.request("GET", "/?feed=all")
         self.assertIn('href="/trust"', home)
 
 

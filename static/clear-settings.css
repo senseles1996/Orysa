@@ -38,5 +38,27 @@ main.clear-settings {max-width: 670px; padding-inline: clamp(14px, 4.6vw, 28px)}
 .clear-settings .setting .btn {white-space:normal; height:auto; min-height:44px}
 .clear-settings #appearance .btn {margin-block: 3px}
 .clear-settings #appearance a[aria-current] {outline:2px solid var(--link); outline-offset:-2px}
+.clear-settings .fluid-motion {border:0;margin:0;padding:0;display:grid;gap:6px}
+.clear-settings .fluid-motion label {
+  display:grid;grid-template-columns:22px minmax(0,1fr);column-gap:10px;row-gap:1px;
+  align-items:center;min-height:52px;padding:8px 12px;border-radius:14px;
+  background:var(--fluid-tint);cursor:pointer
+}
+.clear-settings .fluid-motion input {width:18px;height:18px;margin:0;accent-color:var(--link)}
+.clear-settings .fluid-motion small {grid-column:2;color:var(--muted);font-size:.8rem;line-height:1.3}
+.clear-settings .fluid-motion label:has(:checked) {box-shadow:inset 0 0 0 1.5px var(--link)}
+.clear-settings .fluid-motion label:focus-within {outline:2px solid var(--focus);outline-offset:-2px}
+.clear-settings .fluid-preview {
+  margin-top:10px;height:46px;border-radius:16px;background:var(--fluid-tint);
+  display:flex;align-items:center;padding-inline:8px;overflow:hidden;container-type:inline-size
+}
+.clear-settings .fluid-preview i {
+  width:42px;height:30px;border-radius:12px;background:var(--fluid-orbit);
+  animation:fluid-preview var(--fluid-sheet) var(--fluid-spring) infinite alternate
+}
+@keyframes fluid-preview {to {translate:calc(100cqi - 58px) 0}}
+@media (prefers-reduced-motion:reduce) {
+  .clear-settings .fluid-preview i {animation:none;translate:30%}
+}
 .clear-settings #delete :is(summary,summary svg){color:var(--danger)}
 .clear-settings .settings-search:focus-visible {outline:2px solid var(--focus)}

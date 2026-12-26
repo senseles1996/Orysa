@@ -143,6 +143,10 @@ class PasskeyTest(unittest.TestCase):
         status, _, body = client.request(
             "POST", "/settings/passkeys/options", json_body={},
             headers={"X-CSRF-Token": csrf})
+        self.assertEqual(status, 403, body)
+        status, _, body = client.request(
+            "POST", "/settings/passkeys/options", json_body={"password": "secret123"},
+            headers={"X-CSRF-Token": csrf})
         self.assertEqual(status, 200, body)
         options = json.loads(body)
         self.assertEqual(options["rp_id"], "127.0.0.1")

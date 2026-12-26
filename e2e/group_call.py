@@ -91,6 +91,37 @@ def check_call(port):
             streams[1].getTracks().every(t => t.readyState === 'ended')""")
         assert page.evaluate("prompts === 3") and not attempts
         page.evaluate("() => { navigator.mediaDevices.getUserMedia = realMedia; streams.length = 0; }")
+        # Device access succeeded but room admission has not. A late reply
+        # after cancellation or network loss must never connect the old stream.
+        page.evaluate("""() => {
+          const real = window.fetch;
+          window.heldJoins = [];
+          window.fetch = (url, opts) => {
+            if (!String(url).endsWith('/call/start')) return real(url, opts);
+            return new Promise(resolve => heldJoins.push({
+              signal:opts.signal, finish:() => resolve(Response.json({room:{id:99}}))
+            }));
+          };
+          window.restoreJoin = () => { window.fetch = real; };
+        }""")
+        for index, action in enumerate(("cancel", "offline", "timeout")):
+            video.click()
+            page.wait_for_function("n => heldJoins.length === n", arg=index + 1)
+            expect(cancel).to_be_visible()
+            if action == "cancel":
+                cancel.click()
+            elif action == "offline":
+                page.context.set_offline(True)
+            expect(cancel).to_be_hidden(timeout=12500)
+            assert page.evaluate("""i => heldJoins[i].signal.aborted &&
+                streams[i].getTracks().every(t => t.readyState === 'ended')""", index)
+            page.context.set_offline(False)
+            expect(video).to_be_enabled()
+            page.evaluate("i => heldJoins[i].finish()", index)
+            expect(page.locator("#group-call-status")).to_contain_text("Пристрої вимкнено")
+            expect(page.locator("#group-call-leave")).to_be_hidden()
+        assert not attempts
+        page.evaluate("() => { restoreJoin(); streams.length = 0; }")
         page.locator('[data-group-call-mode="avatar"]').click()
         expect(cancel).to_be_hidden()
         canvas = page.locator(".group-call-avatar canvas.poster-ready")
@@ -184,6 +215,30 @@ def check_call(port):
         sheet.locator(".btn-secondary").click()
         assert not requests
         assert page.evaluate("streams[1].getAudioTracks()[0].readyState === 'live'")
+        # A network handoff can stall the host's end request indefinitely.
+        # Keep personal leave available and require a new confirmation.
+        page.evaluate("""() => {
+          const send = window.fetch;
+          window.endAttempts = 0;
+          window.fetch = (url, options) => {
+            if (!String(url).endsWith('/end')) return send(url, options);
+            window.endAttempts++;
+            window.endSignal = options.signal;
+            return new Promise((_, reject) => options.signal?.addEventListener(
+              'abort', () => reject(options.signal.reason), {once:true}));
+          };
+          window.restoreFetch = () => { window.fetch = send; };
+        }""")
+        end.click()
+        sheet.locator(".btn-danger").click()
+        expect(end).to_be_disabled()
+        expect(page.locator("#group-call-leave")).to_be_enabled()
+        expect(end).to_be_enabled(timeout=10500)
+        expect(page.locator("#group-call-status")).to_contain_text("не підтверджено")
+        page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
+        assert page.evaluate("endAttempts === 1 && endSignal.aborted")
+        assert page.evaluate("streams[1].getAudioTracks()[0].readyState === 'live'")
+        page.evaluate("restoreFetch()")
         page.route("**/group-calls/*/end", lambda route: route.abort(), times=1)
         end.click()
         with page.expect_event("requestfailed", predicate=lambda r: r.url.endswith("/end")):

@@ -3,30 +3,27 @@ import html
 import re
 
 from catalogs import GIFT_CATALOG
+from model_studio import COATS
 
 RARITY = {"Звичайна": "Common", "Рідкісна": "Rare", "Епічна": "Epic",
           "Легендарна": "Legendary", "Міфічна": "Mythic"}
 ITEMS = {
+    **{ua: en for _, ua, en, _ in COATS},
     "Коротке": "Short", "Пучок": "Bun", "Довге": "Long", "Без волосся": "Bald",
     "Ірокез": "Mohawk", "Їжачок": "Buzz cut", "Хвіст": "Ponytail",
     "Футболка": "T-shirt", "Сорочка": "Shirt", "Худі": "Hoodie", "Светр": "Sweater",
+    "Футболка Orysa Loop": "Orysa Loop T-shirt", "Худі Orysa Pulse": "Orysa Pulse hoodie",
+    "Сорочка Orysa Grid": "Orysa Grid shirt",
     "Куртка": "Jacket", "Піджак": "Blazer", "Джинси": "Jeans", "Штани": "Trousers",
     "Шорти": "Shorts", "Спідниця": "Skirt", "Карго": "Cargo pants",
     "Кросівки": "Sneakers", "Сандалі": "Sandals", "Туфлі": "Dress shoes",
     "Черевики": "Boots", "Платформа": "Platforms", "Без аксесуара": "No accessory",
     "Окуляри": "Glasses", "Кепка": "Cap", "Сонцезахисні окуляри": "Sunglasses",
     "Навушники": "Headphones", "Рюкзак": "Backpack", "Годинник": "Watch",
-    "Студія": "Studio", "Захід сонця": "Sunset", "Ліс": "Forest",
-    "Неонове місто": "Neon city", "Космос": "Space", "Світанкова студія": "Dawn studio",
+    "Студія": "Studio", "Захід сонця": "Sunset", "Неонове місто": "Neon city",
+    "Пентхаус": "Penthouse", "Рив’єра": "Riviera", "Світанкова студія": "Dawn studio",
     "Теплий папір": "Warm paper", "Сливова ніч": "Plum night", "Гардеробна": "Dressing room",
-    "Балкон над містом": "City balcony", "Кав'ярня": "Café", "Бібліотека": "Library",
-    "Сад на даху": "Rooftop garden", "Пляж на світанку": "Beach at dawn",
-    "Гірська тераса": "Mountain terrace", "Українська хата": "Ukrainian cottage",
-    "Японський сад": "Japanese garden", "Північне сяйво": "Northern lights",
-    "Пустельний оазис": "Desert oasis", "Космічна станція": "Space station",
-    "Неоновий Токіо": "Neon Tokyo", "Замок на світанку": "Castle at dawn",
-    "Підводний купол": "Underwater dome", "Сцена турніру": "Tournament stage",
-    "Кільце світанку": "Dawn ring",
+    "Балкон над містом": "City balcony",
 }
 POSES = {
     "Спокійна": "Relaxed", "Махає рукою": "Waving", "Танцює": "Dancing",

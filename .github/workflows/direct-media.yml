@@ -6,6 +6,14 @@ on:
       - static/calls.js
       - static/group-calls.js
       - static/live-room.js
+      - static/live-guests.*
+      - static/live-gifts.*
+      - live_guests.py
+      - live_gifts.py
+      - e2e/guest_stage.py
+      - e2e/free_live_gifts.py
+      - tests/test_live_guests.py
+      - tests/test_live_gifts.py
       - static/camera-tools.js
       - e2e/camera_posts.py
       - e2e/live_video.py
@@ -13,11 +21,35 @@ on:
       - e2e/group_mesh.py
       - e2e/group_call.py
       - e2e/group_delivery.py
+      - e2e/chat_delivery.py
+      - e2e/message_actions.py
+      - e2e/rich_chat.py
+      - e2e/forum_chat.py
+      - e2e/secret_chat.py
+      - e2e/inbox_sync.py
+      - chat_spaces.py
+      - sealed_chat.py
+      - static/sealed.css
+      - static/sealed.js
+      - e2e/workspace_navigation.py
+      - static/orysa-ui.css
+      - static/orysa-ui.js
+      - e2e/chat_editor.py
+      - static/clear-chat.css
+      - static/clear-chat.js
+      - e2e/chat_flow.py
+      - e2e/chat_events.py
+      - realtime.py
+      - static/chat-sky.svg
       - e2e/direct_call.py
       - e2e/direct_pair.py
+      - tools/avatar3d-entry.js
+      - tools/speech-motion.js
+      - e2e/call_portrait.py
       - e2e/friend_invite.py
       - e2e/relay_peer.py
       - e2e/turn_media.py
+      - e2e/mobile_link.py
       - e2e/run_turn_media.sh
       - e2e/turn.Dockerfile*
       - turn_server.py
@@ -37,9 +69,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install playwright==1.55.0
+      - run: python -m pip install playwright==1.55.0 websockets==16.0
       - run: google-chrome --version
       - run: python scripts/decode_assets.py
+      - name: Verify voice-driven motion on both avatar models
+        run: python e2e/call_portrait.py
       - name: Check signup, mutual follows, chat recovery and two-way voice
         env:
           ORYSA_REQUIRE_RTP: '1'
@@ -50,12 +84,27 @@ jobs:
         run: python e2e/group_call.py
       - name: Check group history, offline recovery and in-flight drafts
         run: python e2e/group_delivery.py
+      - name: Check direct message retries and drafts after a lost acknowledgement
+        run: python e2e/chat_delivery.py
+      - name: Verify text commands and message updates across two clients
+        run: python e2e/message_actions.py
+      - name: Verify group replies, formatting, spoilers and saved messages
+        run: python e2e/rich_chat.py
+      - name: Check private channels, topics and bot commands
+        run: python e2e/forum_chat.py
+      - name: Check encrypted text across browser profiles
+        run: python e2e/secret_chat.py
+      - name: Check live inbox, filters and read positions
+        run: python e2e/inbox_sync.py
+      - name: Check section links, themes and keyboard navigation
+        run: python e2e/workspace_navigation.py
+      - name: Check multiline messages and mobile emoji insertion
+        run: python e2e/chat_editor.py
+      - name: Check chat navigation, voice recording and playback
+        run: python e2e/chat_flow.py
+      - run: python e2e/chat_events.py
       - name: Check camera effects in posts
         run: python e2e/camera_posts.py
-      - name: Check lost live offers, missing ICE routes and cancellation
-        run: python e2e/live_start.py
-      - name: Check one-way live frames, microphone audio and shutdown
-        run: python e2e/live_video.py
       - name: Check inbound audio in both directions across ICE restarts
         env:
           ORYSA_REQUIRE_RTP: '1'
@@ -64,6 +113,31 @@ jobs:
         env:
           ORYSA_REQUIRE_RTP: '1'
         run: python e2e/group_mesh.py
+
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.55.0 websockets==16.0
+      - run: google-chrome --version
+      - run: python scripts/decode_assets.py
+      - name: Check guest consent, audience limits and free gift delivery
+        run: |
+          python -m unittest discover -s tests -p 'test_live_guests.py'
+          python -m unittest discover -s tests -p 'test_live_gifts.py'
+          python e2e/free_live_gifts.py
+      - name: Check lost live offers, missing ICE routes and cancellation
+        run: python e2e/live_start.py
+      - name: Check one-way live frames, microphone audio and shutdown
+        run: python e2e/live_video.py
+      - name: Verify guest media, host audio and revocation in three independent browser contexts
+        run: python e2e/guest_stage.py
 
   coturn:
     runs-on: ubuntu-24.04

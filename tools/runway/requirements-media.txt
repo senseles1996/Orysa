@@ -1,0 +1,2 @@
+fal-client==1.1.1
+higgsfield-client==0.2.0

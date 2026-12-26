@@ -136,3 +136,102 @@ class BootstrapSecretTest(unittest.TestCase):
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
+
+
+class OwnerBootstrapTest(unittest.TestCase):
+    """Бутстрап власника в init_db за ORYSA_BOOTSTRAP_OWNER=1."""
+
+    def _db(self, tmp):
+        db_path = str(Path(tmp.name) / "owner.db")
+        social_app.init_db(db_path)
+        return db_path
+
+    def _init_with_bootstrap(self, db_path):
+        old = os.environ.get("ORYSA_BOOTSTRAP_OWNER")
+        os.environ["ORYSA_BOOTSTRAP_OWNER"] = "1"
+        try:
+            social_app.init_db(db_path)
+        finally:
+            if old is None:
+                os.environ.pop("ORYSA_BOOTSTRAP_OWNER", None)
+            else:
+                os.environ["ORYSA_BOOTSTRAP_OWNER"] = old
+
+    def _add_user(self, db_path, username, *, is_assistant=0, is_admin=0):
+        with sqlite3.connect(db_path) as conn:
+            cur = conn.execute(
+                "INSERT INTO users (username, display_name, password_hash,"
+                " is_assistant, is_admin, created_at)"
+                " VALUES (?, ?, 'x', ?, ?, '2026-01-01T00:00:00+00:00')",
+                (username, username, is_assistant, is_admin))
+            conn.commit()
+            return cur.lastrowid
+
+    def _flags(self, db_path, user_id):
+        with sqlite3.connect(db_path) as conn:
+            return conn.execute(
+                "SELECT is_admin, beta_tester FROM users WHERE id = ?",
+                (user_id,)).fetchone()
+
+    def test_first_user_becomes_admin_when_no_admin(self):
+        tmp = tempfile.TemporaryDirectory()
+        db_path = self._db(tmp)
+        try:
+            owner = self._add_user(db_path, "owner_first")
+            second = self._add_user(db_path, "second_user")
+            self._init_with_bootstrap(db_path)
+            self.assertEqual(self._flags(db_path, owner), (1, 1))
+            self.assertEqual(self._flags(db_path, second), (0, 0))
+            with sqlite3.connect(db_path) as conn:
+                rows = conn.execute(
+                    "SELECT user_id, detail FROM audit_log"
+                    " WHERE action = 'admin_grant'").fetchall()
+            self.assertEqual(
+                rows, [(owner, "operator:bootstrap-no-admin")])
+            # Повторний старт нічого не змінює і не дублює аудит.
+            self._init_with_bootstrap(db_path)
+            self.assertEqual(self._flags(db_path, owner), (1, 1))
+            with sqlite3.connect(db_path) as conn:
+                count = conn.execute(
+                    "SELECT COUNT(*) FROM audit_log"
+                    " WHERE action = 'admin_grant'").fetchone()[0]
+            self.assertEqual(count, 1)
+        finally:
+            tmp.cleanup()
+
+    def test_no_bootstrap_without_env_flag(self):
+        # Без явного рішення оператора (S2) init_db прав не видає.
+        tmp = tempfile.TemporaryDirectory()
+        db_path = self._db(tmp)
+        try:
+            owner = self._add_user(db_path, "owner_first")
+            os.environ.pop("ORYSA_BOOTSTRAP_OWNER", None)
+            social_app.init_db(db_path)
+            self.assertEqual(self._flags(db_path, owner), (0, 0))
+        finally:
+            tmp.cleanup()
+
+    def test_existing_admin_blocks_bootstrap(self):
+        tmp = tempfile.TemporaryDirectory()
+        db_path = self._db(tmp)
+        try:
+            first = self._add_user(db_path, "plain_first")
+            self._add_user(db_path, "already_admin", is_admin=1)
+            self._init_with_bootstrap(db_path)
+            self.assertEqual(self._flags(db_path, first), (0, 0))
+        finally:
+            tmp.cleanup()
+
+    def test_assistant_is_not_promoted(self):
+        tmp = tempfile.TemporaryDirectory()
+        db_path = self._db(tmp)
+        try:
+            bot = self._add_user(db_path, "some_bot", is_assistant=1)
+            self._init_with_bootstrap(db_path)
+            self.assertEqual(self._flags(db_path, bot), (0, 0))
+            human = self._add_user(db_path, "real_owner")
+            self._init_with_bootstrap(db_path)
+            self.assertEqual(self._flags(db_path, bot), (0, 0))
+            self.assertEqual(self._flags(db_path, human), (1, 1))
+        finally:
+            tmp.cleanup()

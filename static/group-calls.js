@@ -6,6 +6,17 @@
   "use strict";
   var root = document.querySelector("[data-group-call]");
   if (!root) return;
+  if (navigator.userAgent?.includes("OrysaAndroid/")) {
+    window.addEventListener("message", function bindCall(event) {
+      if (event.data !== "orysa-call-state" || event.source || !event.ports.length) return;
+      window.removeEventListener("message", bindCall);
+      const port = event.ports[0];
+      const update = () => port.postMessage(root.hasAttribute("data-connected") ? "connected" : "ended");
+      new MutationObserver(update).observe(root, {attributes:true, attributeFilter:["data-connected"]});
+      document.addEventListener("visibilitychange", update);
+      update();
+    });
+  }
   var group = root.getAttribute("data-group");
   var channel = root.getAttribute("data-channel");
   var roomId = parseInt(root.getAttribute("data-room") || "0", 10) || null;
@@ -28,6 +39,7 @@
   var joined = false, joining = false;
   var members = new Map(), deferredSignals = [];
   var negotiation = new WeakMap(), recovery = new WeakMap(), lastOffer = new WeakMap();
+  var pendingStarts = new WeakMap(), pendingAnswers = new WeakMap();
   var pendingIce = Object.create(null), generation = 0, stateSeq = 0;
   var disconnectTimers = Object.create(null);
   var qualityTimer = null;
@@ -286,7 +298,29 @@
     var previous = negotiation.get(pc) || Promise.resolve();
     negotiation.set(pc, previous.then(work).catch(function () {}));
   }
-  function offerTo(person, attempt) {
+  function showNegotiationError(name, retry) {
+    var badge = tiles[name]?.querySelector(".group-call-recovery");
+    if (badge) {
+      badge.textContent = retry ? (uk ? "Відновлюємо зв’язок…" : "Reconnecting…") :
+        (uk ? "Не вдалося підключитися. Увійдіть у дзвінок ще раз." :
+          "Could not connect. Rejoin the call.");
+      badge.hidden = false;
+    }
+  }
+  async function answerPeer(pc, name, id, retried) {
+    try {
+      var answer = await pc.createAnswer();
+      if (peers[name] !== pc) return;
+      await pc.setLocalDescription(answer);
+      if (peers[name] === pc) signal(pc, id, "answer", pc.localDescription.toJSON());
+    } catch (error) {
+      if (peers[name] !== pc || pc.signalingState !== "have-remote-offer") return;
+      var retry = !retried && error?.name === "OperationError";
+      if (retry) pendingAnswers.set(pc, {id:id, sdp:lastOffer.get(pc)});
+      if (!pc.localDescription) showNegotiationError(name, retry);
+    }
+  }
+  function offerTo(person, attempt, retryStart) {
     var name = person.username;
     var pc = peerFor(person);
     serialize(pc, async function () {
@@ -294,9 +328,22 @@
         return peers[name] === pc && (!attempt || recovery.get(pc) === attempt);
       }
       if (!current() || pc.signalingState !== "stable" || attempt?.sent) return;
-      var offer = await pc.createOffer(attempt ? {iceRestart:true} : {});
-      if (!current()) return;
-      await pc.setLocalDescription(offer);
+      // An incoming offer may have completed while this retry was queued.
+      if (retryStart && (pc.localDescription || pc.remoteDescription || recovery.has(pc))) return;
+      try {
+        var offer = await pc.createOffer(attempt ? {iceRestart:true} : {});
+        if (!current()) return;
+        await pc.setLocalDescription(offer);
+      } catch (error) {
+        // A local failure before the first SDP leaves the peer in "new".
+        // No connection-state notification will start normal ICE recovery.
+        if (attempt || !current() || pc.signalingState !== "stable" ||
+            pc.localDescription || pc.remoteDescription) return;
+        var retry = !retryStart && error.name === "OperationError";
+        if (retry) pendingStarts.set(pc, person);
+        showNegotiationError(name, retry);
+        return;
+      }
       if (peers[name] !== pc) return;
       if (attempt) attempt.sent = true;
       signal(pc, person.id, "offer", pc.localDescription.toJSON());
@@ -307,6 +354,21 @@
   function recoverPeers() {
     Object.keys(peers).forEach(function (name) {
       var pc = peers[name], attempt = recovery.get(pc);
+      var answer = pendingAnswers.get(pc);
+      if (answer) {
+        pendingAnswers.delete(pc);
+        serialize(pc, function () {
+          // New offers in this poll take precedence over the queued retry.
+          if (peers[name] !== pc || members.get(name) !== answer.id ||
+              lastOffer.get(pc) !== answer.sdp || pc.signalingState !== "have-remote-offer") return;
+          return answerPeer(pc, name, answer.id, true);
+        });
+      }
+      var pending = pendingStarts.get(pc);
+      if (pending) {
+        pendingStarts.delete(pc);
+        if (!attempt && members.get(name) === pending.id) offerTo(pending, null, true);
+      }
       if (!attempt || members.get(name) !== attempt.person.id || Date.now() < attempt.due) return;
       if (!attempt.deadline) attempt.deadline = Date.now() + 20000;
       if (Date.now() >= attempt.deadline) {
@@ -467,6 +529,7 @@
     cameraPaused = !cameraPaused;
     syncCamera();
   });
+  var endRequest = null, endNotice = "";
   function render(state) {
     if (state.status !== "active" || (joined && !state.joined)) {
       say(state.status !== "active" ? T.ended : T.removed);
@@ -554,7 +617,8 @@
          p.group_role === "moderator");
     }));
     if (endBtn.hidden && endSheet.open) endSheet.close();
-    if (joined) {
+    // A routine roster refresh must not erase the host's pending action.
+    if (joined && (endBtn.hidden || !endNotice || statusEl.textContent !== endNotice)) {
       say(T.inCall + state.participants.length + "/" +
           state.max_participants +
           " · mesh");
@@ -632,14 +696,10 @@
         var attempt = recovery.get(pc);
         if (attempt) attempt.sent = true;
         if (peers[s.from] !== pc) return;
+        lastOffer.set(pc, s.payload.sdp);
+        pendingAnswers.delete(pc);
         flushIce(s.from);
-        var answer = await pc.createAnswer();
-        if (peers[s.from] !== pc) return;
-        await pc.setLocalDescription(answer);
-        if (peers[s.from] === pc) {
-          lastOffer.set(pc, s.payload.sdp);
-          signal(pc, s.from_id, "answer", pc.localDescription.toJSON());
-        }
+        await answerPeer(pc, s.from, s.from_id, false);
       } else if (s.kind === "answer" && pc.signalingState === "have-local-offer") {
         await pc.setRemoteDescription(s.payload);
         if (peers[s.from] === pc) {
@@ -693,8 +753,22 @@
         throw err;
       });
   }
-  // Cancel only the device request. Once the server join starts, its response
-  // determines room membership and normal leave controls take over.
+  // Keep cancellation available while the server confirms room admission.
+  var joinRequest = null;
+  function cancelJoin() {
+    if (!joining) return;
+    if (stream) {
+      // Membership may belong to another device. Never replay a join or
+      // leave automatically when this tab did not receive confirmation.
+      cleanup(false);
+      say(uk ? "Пристрої вимкнено. Вхід не підтверджено." :
+        "Devices off. Could not confirm joining.");
+    } else {
+      generation += 1;
+      resetJoin();
+      say(uk ? "Вхід скасовано." : "Joining cancelled.");
+    }
+  }
   var cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.id = "group-call-cancel";
@@ -703,10 +777,8 @@
   cancelBtn.hidden = true;
   leaveBtn.before(cancelBtn);
   cancelBtn.addEventListener("click", function () {
-    if (!joining || stream) return;
-    generation += 1;
-    resetJoin();
-    say(uk ? "Вхід скасовано." : "Joining cancelled.");
+    if (!joining) return;
+    cancelJoin();
     root.querySelector('[data-group-call-mode="' + mode + '"]').focus();
   });
   function resetJoin() {
@@ -751,14 +823,7 @@
     if (next === reachable) return;
     reachable = next;
     if (!reachable && muteRequest) muteRequest.abort();
-    // Invalidate only pending permission prompts. A late stream will be
-    // stopped by the generation check, even if connectivity has returned.
-    if (!reachable && joining && !stream) {
-      generation += 1;
-      resetJoin();
-      say(uk ? "Вхід скасовано." : "Joining cancelled.");
-      return;
-    }
+    if (!reachable && joining) return cancelJoin();
     updateChoices();
   }
   ["online", "offline", "pageshow", "orysa:reachable"].forEach(function (type) {
@@ -768,6 +833,11 @@
   function cleanup(notify) {
     turn = null;
     if (endSheet.open) endSheet.close();
+    if (joinRequest) joinRequest.abort();
+    joinRequest = null;
+    if (endRequest) endRequest.abort();
+    endRequest = null;
+    endNotice = "";
     endBtn.disabled = false;
     generation += 1;
     stateSeq += 1;
@@ -853,7 +923,6 @@
         s.getTracks().forEach(function (t) { t.stop(); });
         throw new Error(T.ended);
       }
-      cancelBtn.hidden = true;
       say(uk ? "Підключення…" : "Connecting…");
       stream = s;
       stream.getTracks().forEach(watchDevice);
@@ -861,9 +930,17 @@
         ? "/group-calls/" + roomId + "/join"
         : "/groups/" + encodeURIComponent(group) + "/channels/" +
           channel + "/call/start";
-      return api(path, { mode: mode });
+      var request = joinRequest = new AbortController();
+      var deadline = setTimeout(function () {
+        if (joinRequest === request) cancelJoin();
+      }, 10000);
+      return api(path, { mode: mode }, request.signal).finally(function () {
+        clearTimeout(deadline);
+        if (joinRequest === request) joinRequest = null;
+      });
     }).then(function (data) {
       if (mine !== generation) return;
+      cancelBtn.hidden = true;
       joining = false;
       root.removeAttribute("data-joining");
       root.dataset.connected = "true";
@@ -969,7 +1046,11 @@
     if (!joined || !roomId || endBtn.hidden || endBtn.disabled) return;
     var current = generation;
     endBtn.disabled = true;
-    api("/group-calls/" + roomId + "/end", {}).then(function (result) {
+    var request = endRequest = new AbortController();
+    var deadline = setTimeout(function () { request.abort(); }, 8000);
+    endNotice = uk ? "Завершуємо дзвінок…" : "Ending call…";
+    say(endNotice);
+    api("/group-calls/" + roomId + "/end", {}, request.signal).then(function (result) {
       if (current !== generation) return;
       if (!result.ok || result.status !== "ended") throw new Error(T.error);
       roomId = null;
@@ -977,11 +1058,19 @@
       say(T.endedAll);
     }).catch(function (err) {
       if (current !== generation) return;
+      // The server may have ended the room. Never replay this action.
       endBtn.disabled = false;
-      say(err.message);
+      endNotice = err.status ? err.message : (uk ?
+        "Завершення не підтверджено. Перевірте стан дзвінка." :
+        "Could not confirm the call ended. Check the call status.");
+      say(endNotice);
+    }).finally(function () {
+      clearTimeout(deadline);
+      if (endRequest === request) endRequest = null;
     });
   });
-  window.addEventListener("pagehide", function () {
+  window.addEventListener("pagehide", function (event) {
+    if (event?.persisted && joined) return;
     if (joined && roomId && navigator.sendBeacon) {
       var body = new Blob([JSON.stringify({ csrf_token: csrf })],
                           { type: "application/json" });

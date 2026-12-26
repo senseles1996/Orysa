@@ -187,7 +187,7 @@ conn.commit()`, DB, username, String(amount)]);
     await scenario('6-повідомлення', async () => {
       const msg = 'Привіт з E2E! 👋';
       await goto(A, '/messages/e2e_two');
-      await A.type('form[action="/messages/e2e_two"] input[name=body]', msg);
+      await A.type('form[action="/messages/e2e_two"] textarea[name=body]', msg);
       await submit(A, 'form[action="/messages/e2e_two"]');
       assert((await bodyText(A)).includes(msg), 'повідомлення не в історії відправника');
       await goto(B, '/messages/e2e_one');

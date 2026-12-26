@@ -1,0 +1,240 @@
+/* One message per game. The board stays in the scrollable history, below media. */
+.together-hub .ob-sizes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:9px}
+.together-hub .ob-sizes button {min-height:50px;gap:9px;border-radius:17px;background:var(--pair-tint)}
+[data-activity-art=puzzle] {--ob-sky:#c36f98;--ob-night:#653261}
+[data-activity-art=sketch] {--ob-sky:#ec9468;--ob-night:#73324d}
+[data-activity-art=fleet] {--ob-sky:#218eb3;--ob-night:#13386a}
+[data-activity-art=durak] {--ob-sky:#389984;--ob-night:#104842}
+[data-activity-art=deberts] {--ob-sky:#d35873;--ob-night:#621d47}
+[data-activity-art=race] {--ob-sky:#a65375;--ob-night:#45224e}
+[data-activity-art=detective] {--ob-sky:#bf8b54;--ob-night:#50304c}
+.together-hub :is(.ob-entry,.ob-cover) {
+  background:radial-gradient(ellipse at 42% 0%,var(--ob-sky),transparent 88%),var(--ob-night)
+}
+.together-hub .ob-intro {display:flex;align-items:center;margin-block:12px;gap:12px;font:580 15px/1.35 system-ui}
+.together-hub .ob-cover {width:64px;height:56px;border-radius:15px;display:grid;place-items:center;flex:none}
+.together-hub :is(.ob-entry,.ob-cover) svg {width:100%;height:100%;max-height:58px;filter:drop-shadow(0 4px 4px #1a082b50)}
+.ob-images {display:flex;gap:7px;overflow-x:auto;padding:5px 3px;scroll-snap-type:x proximity}
+.together-hub .ob-images .ob-choice {
+  border-radius:16px;overflow:hidden;flex:0 0 calc((100% - 17px)/3);aspect-ratio:1;
+  background:#352f4b;scroll-snap-align:center;outline-offset:1px
+}
+.together-hub .ob-images:has(:nth-child(4)) .ob-choice {flex-basis:28%}
+.ob-choice img {width:100%;height:100%;object-fit:cover}
+.ob-choice[aria-pressed=true] {outline:2px solid var(--dm-accent)}
+.together-hub .ob-sizes button[aria-pressed=true] {background:#754abe;color:#fff}
+body.direct-chat main .conversation .ob-row > .bubble {
+  width:min(95%,322px);max-width:95%;padding:5px 10px 7px;box-sizing:border-box;
+  border-radius:22px 22px 22px 8px;white-space:normal;isolation:isolate;
+  background:radial-gradient(ellipse at 100% 0%,#424065,transparent 70%),#191c31;
+  color:#f8f6ff;box-shadow:inset 0 0 0 1px #ffffff19
+}
+body.direct-chat main .conversation .ob-row.mine > .bubble {
+  border-radius:22px 22px 8px 22px;background:radial-gradient(ellipse at 100% 0%,#5c4682,transparent 80%),#262043
+}
+body.direct-chat main .conversation .ob-row > .bubble > p,.ob-panel [hidden] {display:none!important}
+body.direct-chat main .conversation .ob-row .bubble > .bubble-time {color:#ddd5fa}
+.ob-panel {padding-bottom:17px;font:560 13px/1.3 system-ui;text-align:start;min-width:0}
+.ob-panel:is(.ob-folded,[data-status=closed],[data-status=expired]) {padding-bottom:0}
+.ob-panel button {touch-action:manipulation;cursor:pointer}
+.ob-panel button:disabled {cursor:default}
+.ob-panel button:focus-visible {outline:2px solid #a5f0f3;outline-offset:1px}
+.ob-panel[aria-busy=true] .ob-body {pointer-events:none}
+.ob-head,.ob-help,.ob-note {display:flex;gap:6px;align-items:center}
+.ob-head button,.ob-help button,.ob-note button {
+  min-width:0;min-height:36px;border:0;padding:0 6px;font:640 13px/1.25 system-ui;
+  background:none;box-sizing:border-box;color:inherit;border-radius:18px
+}
+.ob-head .ob-fold {display:flex;flex:1;align-items:center;gap:8px;text-align:start;font-size:16px}
+.ob-fold[aria-expanded]::before {
+  content:"";width:7px;height:7px;border:2px solid #d7c9ff;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-3px
+}
+.ob-fold[aria-expanded=false]::before {transform:rotate(-45deg);margin-top:0}
+.ob-head .ob-stop {width:36px;font-size:20px;font-weight:400;color:#e8e1fa}
+.ob-count,.ob-done {font-size:12px;font-variant-numeric:tabular-nums;color:#a9f3e1;margin-inline-end:4px}
+.ob-help,.ob-note {font-size:12px;line-height:1.25;color:#e5ddfc;justify-content:space-between;margin-top:6px}
+.ob-help span {max-width:22ch}
+.ob-help button,.ob-note button {padding-inline:12px;background:#ffffff19;flex:none}
+.ob-note {flex-wrap:wrap}
+.ob-note:empty {display:none}
+.ob-note .ob-end {color:#ffd1d8}
+.ob-puzzle {
+  display:grid;grid-template-columns:repeat(var(--size),1fr);direction:ltr;aspect-ratio:1;
+  width:min(100%,244px);border-radius:13px;background:#241f3b center/cover;margin:auto;overflow:hidden
+}
+.ob-puzzle button.ob-tile {
+  display:block;position:relative;aspect-ratio:1;overflow:hidden;min-height:0;min-width:0;
+  width:100%;height:100%;border:0;padding:0;margin:0;border-radius:0;opacity:1;background:none
+}
+.ob-puzzle .ob-tile img.ob-crop {
+  position:absolute;width:calc(var(--size)*100%);height:calc(var(--size)*100%);max-width:none;max-height:none;
+  object-fit:cover;pointer-events:none;border-radius:0;user-select:none
+}
+.ob-puzzle .ob-tile:enabled {touch-action:none;cursor:grab;user-select:none;-webkit-touch-callout:none}
+.ob-puzzle .ob-tile.ob-drag {cursor:grabbing;opacity:.7;outline:2px solid #ffe5ae;outline-offset:-3px}
+.ob-puzzle .ob-tile.ob-drop {outline:3px solid #86f9e0;outline-offset:-4px;z-index:2}
+.ob-puzzle .ob-tile.ob-drop::after {background:#66fed833}
+.ob-puzzle .ob-tile:enabled::after {
+  content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 1px #2a174bc2,inset 0 0 0 2px #ffffff47
+}
+.ob-puzzle .ob-tile:focus-visible,.ob-puzzle .ob-tile[aria-pressed=true] {outline:3px solid #ffe98f;outline-offset:-4px;z-index:1}
+.ob-puzzle .ob-tile[aria-pressed=true]::after {background:#ffd06a48}
+.ob-panel[data-status=active] .ob-tile:disabled::after {
+  content:"✓";position:absolute;inset:3px 3px auto auto;line-height:16px;width:16px;border-radius:50%;
+  background:#0c594d;color:#b6ffe4;font-size:11px
+}
+.ob-puzzle.ob-show .ob-tile {visibility:hidden}
+@media (prefers-reduced-motion:no-preference) {
+  .ob-moved img {animation:ob-settle .27s ease-out}
+  @keyframes ob-settle {from {opacity:.4;filter:brightness(1.45)}}
+}
+/* Leave the full player exposed even with a two-line draft on small phones. */
+@media (max-height:770px) and (min-width:310px) {
+  .direct-chat:has(.pair-mount:not([hidden])) .conversation .ob-panel[data-game=puzzle][data-status=active]:not(.ob-folded):has(.ob-puzzle) {
+    display:grid;grid-template-columns:minmax(160px,1fr) minmax(80px,30%);gap:2px 7px;align-items:center;
+    padding-top:5px
+  }
+  .direct-chat:has(.pair-mount:not([hidden])) .conversation .ob-panel[data-game=puzzle][data-status=active]:not(.ob-folded) {
+    .ob-body:not([hidden]) {display:contents}
+    .ob-puzzle {grid-column:1;grid-row:1/3;width:min(100%,clamp(160px,100dvh - 494px,216px))}
+    .ob-state {display:none}
+    .ob-head {display:grid;grid-template-columns:1fr auto;gap:0}
+    .ob-head .ob-fold {grid-column:1/3;min-height:30px;font-size:14px}
+    .ob-count {text-align:center;margin:0}
+    .ob-help {display:grid;gap:6px;margin-top:0;font-size:11.5px;text-align:center}
+    .ob-help button {padding:0 3px}
+    .ob-help span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    .ob-note {grid-column:1/-1}
+  }
+}
+.ob-panel .ob-paper {display:block;width:100%;height:auto;aspect-ratio:8/5;background:#fffaf1;border-radius:12px;user-select:none;-webkit-touch-callout:none}
+
+.together-hub .ob-resume-list {display:flex;gap:8px;overflow:auto;scroll-snap-type:x proximity;padding:2px 0 9px}
+.ob-resume-list:empty {display:none}
+.together-hub button.ob-resume-btn {
+  display:grid;gap:3px;flex:0 0 auto;justify-items:start;text-align:start;
+  padding:10px 15px;border-radius:18px;scroll-snap-align:start;
+  background:var(--pair-tint);box-shadow:inset 0 0 0 1px var(--fluid-edge)
+}
+.together-hub button.ob-resume-btn[data-ready=true] {
+  background:linear-gradient(110deg,#42dfbc24,#7886ff26);box-shadow:inset 0 0 0 1px #49dac655
+}
+.ob-resume-btn small {font-size:12px;color:var(--dm-accent)}
+.ob-state {display:flex;align-items:center;gap:7px;flex-wrap:wrap;font:600 12px/1.3 system-ui;color:#e2dcff;margin:1px 0 7px}
+.ob-state span {display:flex;align-items:center;gap:6px}
+.ob-state span::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.ob-state[data-ready=true] span {color:#86f9e0}
+body.direct-chat .conversation .ob-panel button.ob-again {margin-inline-start:auto;padding:0 12px;min-height:40px;border:0;border-radius:15px;color:#151530;font-weight:700;background:linear-gradient(112deg,#90f4df,#c8b4ff)}
+.ob-state strong {font-variant-numeric:tabular-nums}
+.ob-panel .ob-help {flex-wrap:wrap}
+.ob-panel .ob-help span {flex:1 1 95px}
+.ob-panel .ob-help button {min-height:40px}
+.ob-panel .ob-puzzle .ob-tile.ob-suggest {outline:3px solid #7affee;outline-offset:-4px;z-index:2}
+.ob-panel .ob-puzzle .ob-tile.ob-suggest::after {background:#6efaff33}
+
+/* Individual lacquered picture blocks with a fixed grid for touch and keyboard. */
+.ob-panel .ob-puzzle {background-color:#261b32;box-shadow:0 1px 0 #ffecbf88,0 4px 12px #10081960}
+.ob-panel .ob-puzzle button.ob-tile {overflow:visible;perspective:380px}
+.ob-solid,.ob-face {position:absolute;inset:0;display:block;pointer-events:none}
+.ob-solid {transform-style:preserve-3d}
+.ob-face {overflow:hidden}
+.ob-panel[data-status=active] .ob-tile:enabled .ob-solid {
+  inset:1px 1px 4px 1px;transform:translateY(-.5px) rotateX(7deg) rotateY(-3deg);
+  box-shadow:1px 5px 5px #0b041ede;border-radius:5px
+}
+.ob-panel[data-status=active] .ob-tile:enabled .ob-solid::before,
+.ob-panel[data-status=active] .ob-tile:enabled .ob-solid::after {
+  position:absolute;display:block;content:"";border-radius:0 0 4px 4px;
+  background:linear-gradient(90deg,#845433,#d59757 9%,#ffdb91 50%,#c78946 93%,#623222)
+}
+.ob-solid::before {top:100%;width:100%;height:5px;transform-origin:top;transform:translateZ(4px) rotateX(-90deg)}
+.ob-solid::after {left:100%;height:100%;width:5px;transform-origin:left;transform:translateZ(4px) rotateY(90deg)}
+.ob-panel[data-status=active] .ob-tile:enabled .ob-face {
+  transform:translateZ(4px);border-radius:5px;border-bottom:1px solid #d69451
+}
+.ob-panel[data-status=active] .ob-tile:enabled .ob-face::after {
+  content:"";position:absolute;inset:0;border-radius:inherit;
+  background:linear-gradient(140deg,#ffffff21,transparent 48%);
+  box-shadow:inset 0 1px 0 #fff8,inset 1px 0 #ffffff48,inset 0 -1px 1px #25133569
+}
+.ob-puzzle .ob-tile:enabled::after {box-shadow:none;pointer-events:none;border-radius:5px}
+.ob-puzzle .ob-tile[aria-pressed=true] .ob-solid,
+.ob-panel[data-status=active] .ob-tile:enabled:is([aria-pressed=true],.ob-drag) .ob-solid {
+  transform:translate3d(var(--dx,0px),calc(var(--dy,0px) - 4px),10px) rotateX(21deg) rotateY(-12deg);
+  box-shadow:3px 9px 9px #0b041ec9
+}
+.ob-panel .ob-puzzle button.ob-tile.ob-drag {opacity:.88;z-index:4}
+.ob-puzzle .ob-tile.ob-drag .ob-solid {transition:none}
+.ob-panel .ob-puzzle .ob-tile:is([aria-pressed=true],.ob-drop,.ob-suggest)::after {
+  box-shadow:inset 0 0 0 3px #82ffe1
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ob-tile:not(.ob-drag) .ob-solid {transition:transform .16s ease-out,box-shadow .16s}
+  .ob-tile.ob-moved:not([aria-pressed=true],.ob-drag) .ob-solid {animation:ob-fit .29s ease-out}
+  @keyframes ob-fit {
+    from {transform:translate3d(0,-6px,32px) rotateX(24deg) rotateY(12deg)}
+    77% {transform:translate3d(0,1px,0)}
+  }
+}
+.ob-panel .ob-paper {
+  box-shadow:0 1px #f7ddb5,0 3px #a66941,0 5px #67412c,0 9px 13px #0a062343;
+  margin-bottom:10px
+}
+.ob-panel .ob-paper.ob-angled {background:radial-gradient(ellipse,#69476c,#1b1830);box-shadow:inset 0 0 12px #12102663}
+.ob-panel .ob-help .ob-angle {background:#6359a2;color:#fff}
+.ob-panel .ob-help .ob-angle[aria-pressed=true] {background:#155f60}
+
+/* The collapsed medal collection takes a single row in the solo hall. */
+.practice-hall .ob-collection {
+  border-radius:19px;margin:6px 0 12px;color:#f1fbff;font:550 14px/1.3 system-ui;
+  background:radial-gradient(ellipse at 0 0,#225152,transparent 68%),#152337;
+  box-shadow:inset 0 0 0 1px #a4f1df24;overflow:hidden;flex:none
+}
+.ob-collection .ob-collection-head,.ob-collection .ob-goal {
+  display:flex;align-items:center;gap:12px;cursor:pointer;padding:11px 14px;
+  box-sizing:border-box;list-style:none;touch-action:manipulation
+}
+.ob-collection .ob-collection-head::-webkit-details-marker {display:none}
+.ob-collection .ob-collection-head::after,.ob-collection .ob-goal::after {
+  content:"";display:block;width:7px;height:7px;flex:none;border-right:2px solid #9fd7dc;
+  border-bottom:2px solid #9fd7dc;transform:rotate(-45deg);margin-right:3px
+}
+.ob-collection .ob-collection-head::after {transform:rotate(45deg)}
+.ob-collection[open] .ob-collection-head::after {transform:rotate(225deg)}
+.ob-collection :is(summary,button):focus-visible {outline:2px solid #ffe0a5;outline-offset:-3px}
+.ob-collection .ob-seal {
+  display:grid;place-items:center;flex:none;border-radius:50%;height:36px;width:36px;
+  color:#482711;font-size:18px;font-weight:850;box-shadow:0 2px 5px #03102080,inset 0 0 0 2px #fff7db91;
+  background:radial-gradient(circle,#ffe1a4 49%,#a76935 51%,#ffdf9c 60%,#af6536 75%)
+}
+.ob-collection .ob-collection-copy,.ob-collection .ob-goal-copy {flex:1;min-width:0;display:grid;gap:5px}
+.ob-collection .ob-rank-count {color:#ffe6b0;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ob-collection .ob-rank-track {border-radius:5px;height:5px;background:#030b1880;overflow:hidden}
+.ob-collection .ob-rank-track span {display:block;height:100%;background:linear-gradient(90deg,#64dec4,#cfefae)}
+.ob-collection .ob-collection-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+.ob-collection p {margin:0;padding:2px 14px 13px;color:#bfd1dc;font:500 12px/1.45 system-ui}
+.practice-hall .ob-collection .ob-goal {
+  width:100%;min-height:62px;color:inherit;font:inherit;background:transparent;text-align:start;
+  border:0;border-top:1px solid #ffffff16;border-radius:0;gap:10px
+}
+.practice-hall .ob-collection .ob-goal:active {background:#defdff12}
+.ob-collection .ob-goal-copy small {color:#c6dadf;font:500 12px/1.3 system-ui}
+.ob-collection .ob-marks {display:flex;gap:2px}
+.ob-collection .ob-marks i {width:10px;height:14px;background:#ffffff14;border-radius:4px;box-shadow:inset 0 1px 1px #fff3}
+.ob-collection .ob-goal:not([data-medals="0"]) i:first-child {background:linear-gradient(125deg,#ffc298,#b66447)}
+.ob-collection :is([data-medals="2"],[data-medals="3"]) i:nth-child(2) {background:linear-gradient(125deg,#f6fcff,#91afcd)}
+.ob-collection [data-medals="3"] i:last-child {background:linear-gradient(125deg,#fff0b1,#e7a33d)}
+
+.ob-panel .ob-sketch-tools {flex-wrap:wrap}
+.ob-panel .ob-sketch-tools button {min-height:42px}
+
+/* Tap-to-draw tools keep one column free for the paper in landscape. */
+.ob-panel .ob-help:has(.ob-nodes) {display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
+.ob-panel .ob-help:has(.ob-nodes) span {flex:1 1 100%;max-width:none;text-align:center}
+.ob-panel .ob-help:has(.ob-nodes) button {min-width:44px;min-height:44px;padding-inline:10px;touch-action:manipulation}
+.ob-panel .ob-help:has(.ob-nodes[aria-pressed=true]) .ob-angle,
+.ob-panel .ob-help :is(.ob-undo,.ob-redo,.ob-commit)[hidden] {display:none}
+.ob-panel .ob-help .ob-nodes[aria-pressed=true] {background:#14685f;color:white}
+.ob-panel .ob-help .ob-commit {background:#94f4dc;color:#15263b}
+.ob-panel .ob-help :is(.ob-undo,.ob-redo) {font-size:22px}
+.ob-panel .ob-help :is(.ob-undo,.ob-redo,.ob-commit):disabled {opacity:.45}

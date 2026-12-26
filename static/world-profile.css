@@ -90,6 +90,18 @@ body.loft-ready.world-profile:has(#world-room) .topbar {
   text-decoration:none; min-height:44px; gap:3px; overflow-wrap:anywhere;
 }
 .loft-ready #world-room .profile-stats > :last-child { justify-self:end; }
+.loft-ready #world-room .profile-stats > a:is(:hover,:focus-visible,:active) {color:var(--loft-link)}
+.loft-ready #world-room .profile-stats a[href^="/connections"] strong::after {
+  content:"";display:inline-block;width:6px;height:6px;margin-inline-start:6px;
+  border-block-start:1.75px solid var(--loft-link);border-inline-end:1.75px solid var(--loft-link);
+  transform:translateY(-3px) rotate(45deg);
+}
+[dir=rtl] .loft-ready #world-room .profile-stats a[href^="/connections"] strong::after {
+  transform:translateY(-3px) rotate(-45deg);
+}
+@media (max-width:380px) {
+  .loft-ready #world-room .profile-stats > a {font-size:.76rem}
+}
 .loft-ready #world-room .profile-stats strong {
   font-size:1.25rem; letter-spacing:-.025em; color:var(--loft-ink); font-weight:700;
 }
@@ -138,7 +150,6 @@ body.loft-ready.world-profile:has(#world-room) .topbar {
 .loft-ready [data-cover-select] { gap:7px; color:var(--loft-link); }
 .loft-ready .loft-status { position:fixed; inset:16% 16px auto; margin:auto; width:fit-content; padding:12px; z-index:15; background:#141319; color:white; border-radius:12px; }
 body.loft-ready.in-loft #world-room .loft-hero { height:calc(100svh - 65px - env(safe-area-inset-bottom)); min-height:320px; display:block; }
-body.in-loft #world-room:has(.loft-closet) .loft-hero { height:calc(100svh - 208px - env(safe-area-inset-bottom)); }
 .loft-ready.in-loft #world-room .world-room {
   position:absolute; inset:0; margin:0; padding:0; height:100%; width:100%; max-width:none;
   background:transparent; border-radius:0; border:0;
@@ -240,6 +251,14 @@ body.loft-ready.in-loft .topbar .loft-menu { display:none; }
   font-size:clamp(.8rem,3.8vw,.94rem); box-shadow:none; line-height:1.2; overflow-wrap:anywhere;
 }
 .loft-ready #world-room .loft-visitor > :is([data-following="0"],[href="/login"]) { background:var(--loft-ink); color:var(--loft-bg); }
+.loft-ready #world-room .loft-visitor > a.profile-call {
+  flex:0 0 auto; background:transparent; color:var(--loft-sub); font-weight:600;
+}
+.profile-actions .profile-call {
+  display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 8px;
+  background:none; color:var(--muted); font-weight:650; text-decoration:none;
+}
+.profile-actions .profile-call .icon { width:18px; height:18px; }
 .loft-ready #world-room .loft-visitor > [href="#world-room"] .icon { width:19px; height:19px; }
 .loft-ready .loft-filters > :is(button,a) {
   width:auto; flex:1 1 auto; font-weight:560; font-size:.83rem; padding:0 3px; gap:6px;
@@ -250,3 +269,1319 @@ body.loft-ready.in-loft .topbar .loft-menu { display:none; }
   .loft-ready .loft-filters > :is(button,a) { font-size:.78rem; gap:4px; }
   .loft-ready #world-room .loft-visitor > :is(.btn,a) { padding-inline:6px; }
 }
+
+/* Name, portrait and the owner's two shortcuts form one adaptive row. */
+body.loft-ready:not(.in-loft) #world-room .loft-hero .profile-meta:has(.loft-idbar) {
+  padding-bottom:4px;min-width:0
+}
+body.loft-ready:not(.in-loft) #world-room:is(.pm-active,.pm-preview) .loft-hero .profile-meta:has(.loft-idbar) {
+  padding-top:5px
+}
+.loft-ready #world-room .loft-idbar {
+  display:flex;align-items:center;gap:10px;min-width:0;max-width:var(--loft-width);margin-inline:auto
+}
+.loft-ready #world-room .loft-idbar .profile-picture {flex:0 0 44px;pointer-events:auto}
+.loft-ready #world-room .loft-idcopy {flex:1 1 auto;min-width:0}
+.loft-ready #world-room .profile-meta .loft-idcopy h1 {
+  font-size:clamp(1.12rem,4.9vw,1.35rem);line-height:1.18;letter-spacing:-.025em;
+  font-weight:690;margin:0;overflow-wrap:anywhere
+}
+.loft-ready #world-room .loft-idcopy .muted {
+  font-size:.8rem;letter-spacing:.005em;line-height:1.3;color:#ddcfdf;margin:2px 0 0;
+  overflow-wrap:anywhere
+}
+.loft-ready #world-room .loft-idbar .loft-actions {padding:0;gap:4px;flex:none;pointer-events:auto}
+.loft-ready #world-room .loft-idbar .loft-actions a {
+  min-width:52px;width:auto;flex:none;flex-direction:column;gap:4px;
+  min-height:44px;padding:3px 6px;font:550 .7rem/1.1 system-ui;
+  border-radius:14px;color:#f3e9fc;background:transparent;letter-spacing:0
+}
+.loft-ready #world-room .loft-idbar .loft-actions svg {
+  width:21px;height:21px;color:#e2bcff;filter:drop-shadow(0 2px 7px #c6a4ff33)
+}
+.loft-ready #world-room .loft-idbar .loft-actions .loft-wardrobe svg {color:#ffcaa8}
+.loft-ready #world-room .loft-idbar .loft-actions a:is(:active,:focus-visible) {background:#e6c5ff21}
+body.loft-ready:not(.in-loft) #world-room.profile-head > .profile-stats {
+  display:flex;justify-content:space-between;align-items:stretch;
+  padding:0 var(--loft-pad);gap:8px;min-height:44px
+}
+body.loft-ready:not(.in-loft) #world-room .profile-stats > :is(a,span) {
+  flex-direction:row;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;
+  line-height:1.2;align-content:center;row-gap:0;min-width:0;text-align:center;
+  font-size:clamp(.7rem,3.2vw,.83rem);border:0;padding:0;min-height:44px
+}
+body.loft-ready:not(.in-loft) #world-room .profile-stats strong {
+  font-size:.99rem;font-weight:680;line-height:1.3;font-variant-numeric:tabular-nums
+}
+body.loft-ready:not(.in-loft) #world-room .profile-stats a strong::after {content:none}
+body.loft-ready:not(.in-loft) .loft-album {margin-top:0;scroll-margin-top:8px}
+.loft-ready .loft-album .loft-filters {
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+  border-top:1px solid #fff1;gap:0
+}
+.loft-ready .loft-album .loft-filters > :is(button,a) {
+  position:relative;min-height:44px;border:0;padding:0 2px;font-size:clamp(.72rem,3.25vw,.84rem);
+  font-weight:570;gap:5px;letter-spacing:0;border-radius:0;text-decoration:none;white-space:nowrap
+}
+.loft-ready .loft-album .loft-filters svg.icon {width:16px;height:16px}
+.loft-ready .loft-album .loft-filters button[aria-pressed="true"]::after {
+  content:"";position:absolute;inset:auto 25% 0;height:2px;border-radius:2px;
+  background:var(--fluid-orbit,#d8acff)
+}
+.loft-ready .loft-album {touch-action:pan-y pinch-zoom}
+@media(max-width:365px){
+  .loft-ready #world-room .loft-idbar {gap:7px}
+  .loft-ready #world-room .loft-idbar .loft-actions a {min-width:48px;padding-inline:2px;font-size:.675rem}
+  .loft-ready .loft-album .loft-filters > :is(button,a) {gap:3px}
+  .loft-ready .loft-album .loft-filters svg.icon {width:15px;height:15px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .loft-idbar .loft-actions a {transition:scale .17s ease,background .17s ease}
+  .loft-idbar .loft-actions a:active {scale:.94}
+}
+
+/* A room without a saved actor represents its owner, even while the local
+   wardrobe index is opening. Pinned covers and active portraits take priority. */
+.loft-ready #world-room .loft-identity {
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:14px;color:#fff;
+  background:linear-gradient(#1e112344,transparent 55%,#190e212e)
+}
+.loft-identity span,.loft-identity .loft-choose {
+  display:grid;place-items:center;border:1px solid #fff7;color:white;
+  background:linear-gradient(135deg,#e0adcb45,#38264ab3);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:0 8px 38px #27183333,inset 0 1px 2px #fff6;text-shadow:0 1px 5px #22142666
+}
+.loft-identity span {
+  width:clamp(80px,22vw,114px);aspect-ratio:1;border-radius:50%;
+  font:400 clamp(36px,10vw,48px)/1 Georgia,serif
+}
+.loft-identity .loft-choose {
+  padding:0 21px;min-height:44px;border-radius:44px;
+  font-size:15px;font-weight:550;text-decoration:none;background-color:#1d142980
+}
+body.loft-ready:not(.in-loft) #world-room .loft-identity {padding:0 0 28px}
+body.loft-ready:not(.in-loft) #world-room:not(.pm-active) .loft-hero:not(.has-image) {
+  min-height:clamp(390px,58svh,600px)
+}
+body.loft-ready.in-loft #world-room .loft-hero:not(:has(.pm-set)) .loft-room-closet {
+  bottom:calc(84px + env(safe-area-inset-bottom))
+}
+@media(max-height:460px){
+  .in-loft .loft-identity span{display:none}
+  .in-loft .loft-identity .loft-choose{align-self:flex-start;margin-left:var(--loft-pad)}
+}
+
+.loft-identity .loft-choose {display:flex;gap:10px}
+.loft-identity .loft-choose::before {
+  content:"";width:7px;height:7px;border-radius:50%;background:white;
+  box-shadow:0 0 6px #fff,0 0 14px #ffcaff,0 0 0 6px #ffffff20,0 0 0 7px #fff9
+}
+
+/* Aura. Room controls and furniture share a square aligned with the floor. */
+#world-room .loft-hero {
+  --aura-base:calc(169px + env(safe-area-inset-bottom));
+  --aura-size:min(57vw,calc(100dvh - var(--aura-base) - 124px - env(safe-area-inset-top)));
+  --aura-x:max(-3.6vw,calc(50% - var(--aura-size) - 5vw));
+}
+body:not(.in-loft) :is(.aura-art,.aura-pins,.aura-choice),
+#world-room :is(.aura-pins,.aura-choice)[hidden],.aura-detail:not([open]) {display:none}
+.aura-art {position:absolute;inset:0;pointer-events:none;z-index:-1;overflow:hidden;
+  background:linear-gradient(#402729,#784e40 77%,#211525)}
+.aura-art::before {content:"";position:absolute;inset:0 0 calc(var(--aura-base) - 14%);background:
+  linear-gradient(#120f2177,transparent 29%,transparent 82%,#26151c66),
+  url('/static/aura-room.webp') center / 100% 100%;mask-image:linear-gradient(#000 90%,transparent)}
+.aura-art::after {content:"";position:absolute;inset:0;background:linear-gradient(transparent 68%,#170e1a80)}
+.aura-active .pm-land {visibility:hidden}
+.aura-active .pm-set[data-light="0"] .aura-art {filter:saturate(.66) brightness(1.15) hue-rotate(24deg)}
+.aura-active .pm-set[data-light="2"] .aura-art {filter:hue-rotate(-45deg) saturate(1.25) brightness(.8)}
+.aura-active .pm-set:not([data-frame="0"]) .aura-art {filter:blur(4px) brightness(.7);scale:1.06}
+.aura-wide .pm-set:not(:has(.pm-duo)) .pm-plane {translate:min(15vw,12dvh) 0}
+.aura-active .world-room>.aura-art {z-index:0}
+.aura-active .world-room>.world-skyline {visibility:hidden}
+.aura-furniture,.aura-pins {position:absolute;width:var(--aura-size);height:var(--aura-size);
+  left:var(--aura-x);bottom:var(--aura-base);pointer-events:none}
+.aura-furniture::before,.aura-orbit::before {content:"";position:absolute;inset:82% 0 0;
+  background:radial-gradient(ellipse at 22% 52%,#100812a8,transparent 24%),radial-gradient(ellipse at 66% 48%,#140b18a8,transparent 39%)}
+.aura-furniture::after {content:"";position:absolute;inset:-34% -22% 0;opacity:0;
+  background:radial-gradient(ellipse 43% 43% at 55% 48%,#ffca7f96,transparent);transition:opacity .3s}
+.aura-lit .aura-furniture::after {opacity:1}
+.aura-furniture img,.aura-orbit :is(img,canvas) {position:absolute;width:100%;height:100%;inset:0;z-index:1;pointer-events:none}
+.aura-pins {z-index:5}
+#world-room .aura-choice,.aura-pins button,.aura-detail button,.aura-detail a {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  border:1px solid #fff4;box-shadow:none;border-radius:30px;min-height:44px;min-width:44px;
+  background:#211620c9;color:white;padding:0 13px;text-decoration:none;cursor:pointer;font:600 14px/1.15 system-ui
+}
+#world-room .aura-choice {position:absolute;bottom:calc(148px + env(safe-area-inset-bottom));left:14px;z-index:5}
+#world-room .aura-choice::before,.aura-detail .aura-lamp::before {
+  content:"";height:8px;width:8px;border-radius:50%;background:#aaa3b5}
+#world-room .aura-choice[aria-pressed=true]::before,.aura-detail .aura-lamp[aria-pressed=true]::before {
+  background:#ffcf82;box-shadow:0 0 9px #ffb459}
+.aura-pins button {position:absolute;pointer-events:auto;translate:-50% -50%;padding:0}
+.aura-pins .aura-power {left:57%;top:19%;border:0;background:none}
+.aura-power::before {content:"";width:11px;height:11px;border-radius:50%;background:#fff;
+  box-shadow:0 0 0 5px #271b2977,0 0 0 6px #fffb,0 0 12px 6px #28162366}
+.aura-power[aria-pressed=true]::before {background:#ffe2a1;box-shadow:0 0 0 5px #81482666,0 0 0 6px #fff9,0 0 20px 12px #ffc96e88}
+.aura-pins .aura-inspect {left:56%;top:69%;font-size:13px}
+html:has(.aura-detail[open]) {overflow:hidden}
+dialog.aura-detail {position:fixed;inset:0;margin:auto;padding:20px;overflow:auto;color:white;
+  max-height:calc(100dvh - 26px - env(safe-area-inset-top) - env(safe-area-inset-bottom));width:min(94vw,480px);
+  background:radial-gradient(ellipse at 50% 38%,#746071,#211927 68%);border-radius:30px;border:1px solid #ffffff42;
+  text-align:center;box-shadow:0 24px 90px #13091991}
+.aura-detail.aura-lit {background:radial-gradient(ellipse at 50% 38%,#986547,#2b202d 68%)}
+.aura-detail::backdrop {background:#0c0813bd;backdrop-filter:blur(9px)}
+.aura-detail header,.aura-controls {display:flex;align-items:center;justify-content:space-between;text-align:start;gap:12px}
+.aura-detail small {font:600 11px system-ui;letter-spacing:.13em;color:#ffdfb5}
+.aura-detail h2 {font:650 clamp(18px,5vw,24px)/1.16 system-ui;color:white;margin:3px 0 0}
+.aura-detail .aura-close,.aura-detail .aura-rotate {font-size:22px;padding:0}
+.aura-detail button:disabled {visibility:hidden}
+.aura-orbit {position:relative;margin:auto;width:min(100%,max(152px,100dvh - 290px));aspect-ratio:1}
+.aura-orbit.aura-live {touch-action:none;cursor:grab}
+.aura-orbit.aura-live img {display:none}
+.aura-detail p {font-size:14px;color:#ede6ed;margin:6px auto 16px}
+.aura-controls {justify-content:center}
+.aura-detail a {background:none;border:0;margin-top:7px;color:#ffdeb1;font-size:13px}
+.aura-detail a img {width:26px;height:26px;object-fit:contain}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room .loft-hero {--aura-base:calc(97px + env(safe-area-inset-bottom));
+    --aura-size:min(33vw,calc(100dvh - 162px));--aura-x:max(138px,calc(47vw - var(--aura-size)))}
+  #world-room .aura-choice {inset:calc(60px + env(safe-area-inset-top)) auto auto 65vw}
+  .aura-wide .pm-set:not(:has(.pm-duo)) .pm-plane {translate:8vw 0}
+  dialog.aura-detail[open] {display:grid;grid-template-columns:1fr 1fr;width:min(94vw,700px);padding:12px}
+  .aura-orbit {grid-area:1/1/5/2;width:min(100%,75dvh)}
+  .aura-detail header {grid-column:2}
+}
+
+/* The editor temporarily owns the same furniture canvases as the room. */
+body:not(.in-loft) .ph-enter,#world-room .ph-enter[hidden],.ph-editor:not([open]),
+.ph-editor [hidden],.ph-floor [hidden] {display:none!important}
+#world-room .ph-enter,.ph-editor button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;
+  appearance:none;border:none;color:#fff;background:transparent;cursor:pointer;border-radius:24px;
+  padding:0 13px;font:600 14px/1.2 system-ui;white-space:nowrap;touch-action:manipulation
+}
+#world-room .ph-enter,.ph-editor .ph-panel,.ph-editor .ph-cancel {
+  background:#201912bc;color:white;box-shadow:inset 0 0 0 1px #fff3,0 5px 26px #23130522;
+  -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)
+}
+#world-room .ph-enter {
+  position:absolute;z-index:6;right:14px;top:calc(115px + env(safe-area-inset-top))
+}
+#world-room .ph-enter::before {
+  content:"";width:17px;height:11px;border:1.5px solid;border-radius:5px 5px 3px 3px;
+  box-shadow:inset 0 -3px 0 #fff7
+}
+.ph-editor[open] {
+  position:fixed;inset:0;box-sizing:border-box;width:100vw;max-width:none;height:100dvh;
+  max-height:none;padding:0;margin:0;overflow:hidden;isolation:isolate;border:none;border-radius:0;
+  color:#fff;background:#513927;overscroll-behavior:none
+}
+.ph-editor::backdrop {background:#201912}
+.ph-editor .ph-field {position:absolute;inset:0;touch-action:none}
+.ph-editor .ph-field::after {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(#2b190da6,transparent 18%,transparent 70%,#33271766)
+}
+.ph-editor .ph-head {
+  position:absolute;top:calc(12px + env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));
+  right:max(12px,env(safe-area-inset-right));display:flex;gap:12px;align-items:center;z-index:4
+}
+.ph-head strong {font:550 21px/1.1 system-ui;letter-spacing:-.04em;text-shadow:0 2px 12px #28150b88}
+.ph-editor .ph-cancel {width:44px;padding:0;font:300 28px system-ui}
+.ph-editor .ph-save,.ph-editor .ph-tabs button[aria-pressed=true] {background:#fffcf6;color:#2f251c}
+.ph-editor .ph-save {margin-inline-start:auto;padding:0 18px}
+.ph-editor .ph-panel {
+  position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;translate:-50%;
+  width:min(382px,100% - 20px);box-sizing:border-box;border-radius:26px;padding:9px 10px 11px;
+  text-align:center;z-index:3
+}
+.ph-editor .ph-tabs,.ph-editor .ph-tools {display:flex;align-items:center;gap:2px}
+.ph-editor .ph-tabs {border-radius:26px;background:#140c064d;padding:3px}
+.ph-editor .ph-tabs button {flex:1;padding:0 5px;font-size:14px}
+.ph-editor .ph-absent::before {content:"+"}
+.ph-editor .ph-tools {margin:5px 0 3px}
+.ph-editor .ph-tools button {font-size:13px;padding:0 8px}
+.ph-editor .ph-tools .ph-reset {font-size:23px;width:44px;margin-inline-start:auto}
+.ph-editor .ph-tools .ph-toggle,.ph-editor .ph-tools .ph-visibility {background:#ffffff13}
+.ph-editor .ph-tools .ph-toggle[aria-pressed=true] {color:#ffdb9f}
+.ph-editor .ph-swatch {width:44px;flex:none}
+.ph-editor .ph-swatch::before {content:"";flex:none;width:27px;height:27px;background:var(--finish);
+  border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff54}
+.ph-editor .ph-swatch[aria-pressed=true]::before {outline:2px solid #fff;outline-offset:3px}
+.ph-editor button:disabled {opacity:.4}
+.ph-editor .ph-hint {
+  position:absolute;bottom:calc(100% + 10px);left:50%;translate:-50%;white-space:nowrap;
+  background:#271a11a6;border-radius:18px;padding:7px 12px;font:500 13px system-ui;pointer-events:none
+}
+.ph-editor .ph-panel small {display:block;font:450 12px/1.2 system-ui;color:#fffdf5cf}
+.ph-editor button:focus-visible,#world-room .ph-enter:focus-visible {outline:2px solid white;outline-offset:1px}
+.ph-floor {position:absolute;inset:55% 0 24%;pointer-events:none;z-index:-1}
+.world-room>.ph-floor {z-index:0}
+.pm-set[data-light="2"] .ph-floor {filter:brightness(.78) hue-rotate(-34deg)}
+.pm-set[data-light="0"] .ph-floor {filter:brightness(1.12) saturate(.7)}
+.ph-editor .ph-floor {inset:55% 0 max(16%,calc(218px + env(safe-area-inset-bottom)));z-index:1;overflow:visible}
+.ph-floor .ph-piece,.ph-editor .ph-floor .ph-piece {
+  position:absolute;display:block;translate:-50% calc(-100% + var(--base));min-height:0;min-width:0;
+  background:none;border:0;padding:0;margin:0;box-shadow:none;overflow:visible;touch-action:none;
+  border-radius:12px;isolation:isolate;pointer-events:none
+}
+.ph-editor .ph-floor .ph-piece {pointer-events:auto;cursor:grab}
+.ph-editor .ph-floor .ph-piece:active {cursor:grabbing}
+.ph-floor .ph-piece canvas {display:block;width:100%;height:auto;position:relative;pointer-events:none}
+.ph-floor .ph-piece::before {
+  content:"";position:absolute;bottom:var(--base);translate:-25% 50%;left:0;width:205%;aspect-ratio:4.5;
+  background:radial-gradient(ellipse 30% 30% at 49% 50%,#281409ed,transparent 80%),
+    radial-gradient(ellipse 58% 40% at 70% 50%,#381f10a8,transparent 80%);pointer-events:none
+}
+.ph-floor [data-object="1"].ph-piece::before {width:152%;translate:-19% 50%}
+.ph-floor .ph-lit canvas {filter:drop-shadow(0 0 12px #ffca8155)}
+.ph-floor .ph-lit::after {content:"";position:absolute;left:50%;top:12%;translate:-50% -50%;
+  width:250%;aspect-ratio:1;background:radial-gradient(#ffde9f77,#ffb75a2b 38%,transparent 69%);pointer-events:none}
+.ph-editor .ph-piece[aria-pressed=true]::before {
+  border:1.5px solid #fffcf0;box-shadow:0 2px 8px #40251255,inset 0 0 8px #fff6;
+  border-radius:50%;width:118%;translate:-8% 50%;aspect-ratio:3.6
+}
+@media (max-width:370px) {
+  .ph-editor .ph-tools {gap:0}
+  .ph-editor .ph-tools button {padding:0 5px;font-size:12px}
+  .ph-editor .ph-tools .ph-reset {width:40px}
+  .ph-editor .ph-tools .ph-swatch {width:39px}
+}
+@media (min-aspect-ratio:1/1) {
+  .ph-floor {inset:63% 0 17%}
+  .ph-editor .ph-floor {top:64%}
+}
+@media (max-height:710px) {
+  .ph-editor .ph-hint {bottom:auto;top:calc(86px - 100dvh + env(safe-area-inset-top) + env(safe-area-inset-bottom) + 100%)}
+  .ph-editor .ph-floor {bottom:calc(177px + env(safe-area-inset-bottom));top:51%}
+}
+@media (max-height:539px) and (orientation:landscape) {
+  #world-room .ph-enter {top:calc(62px + env(safe-area-inset-top))}
+  .ph-editor .ph-panel {left:auto;right:max(8px,env(safe-area-inset-right));translate:0;
+    width:150px;padding:6px;bottom:max(8px,env(safe-area-inset-bottom));border-radius:22px}
+  .ph-editor .ph-tabs {display:grid;background:none;padding:0}
+  .ph-editor .ph-tools {flex-wrap:wrap;justify-content:center;gap:0;margin:0}
+  .ph-editor .ph-tools button {font-size:12px;padding:0 4px;min-height:36px}
+  .ph-editor .ph-tools .ph-reset {width:36px;margin:0}
+  .ph-editor .ph-tabs button {min-height:36px}
+  .ph-editor .ph-panel small {font-size:10px;margin-top:3px}
+  .ph-editor .ph-hint {display:none}
+  .ph-editor .ph-floor {inset:64% calc(164px + env(safe-area-inset-right)) 8% env(safe-area-inset-left)}
+  .ph-floor {inset:64% 0 15% 126px}
+}
+.ph-editor .ph-tools .ph-toggle,.ph-editor .ph-tools .ph-reset {flex:none;width:44px}
+.ph-editor .ph-tools .ph-toggle[aria-pressed=true] {background:#ffd693;color:#39240e}
+@media (min-width:371px) {
+  .ph-editor .ph-tools .ph-visibility {margin-inline-start:auto}
+  .ph-editor .ph-tools .ph-reset {margin-inline-start:0}
+}
+@media (max-height:539px) and (orientation:landscape) {
+  .ph-editor .ph-panel {width:174px}
+  .ph-editor .ph-tools .ph-visibility {margin:0;max-width:66px}
+  .ph-editor .ph-floor {right:calc(188px + env(safe-area-inset-right))}
+  .ph-editor .ph-tools .ph-reset,.ph-editor .ph-tools .ph-toggle {width:38px}
+  .ph-editor .ph-tools .ph-swatch {width:44px}
+}
+.ph-editor .ph-piece:focus {outline:none}
+.ph-editor .ph-piece:focus-visible::before {outline:2px solid white;outline-offset:2px}
+.ph-editor .ph-piece[data-object="2"]::before {aspect-ratio:3.3}
+.ph-floor .ph-piece canvas {filter:drop-shadow(2px 2px 2px #481e0c33)}
+.ph-floor .ph-lit canvas {filter:drop-shadow(0 0 9px #ffca8166)}
+
+/* Miso • room companion and small-batch ceramics */
+body:not(.in-loft) #world-room :is(.miso-open,.miso-placed),
+#world-room .miso-placed[hidden],#world-room .loft-hero:has(.pm-set:not([hidden],[data-frame="0"])) .miso-placed,
+dialog.miso:not([open]),dialog.miso [hidden] {display:none}
+#world-room .miso-open {
+  z-index:6;position:absolute;top:calc(62px + env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left));
+  color:#fff;background:#281825be;display:flex;align-items:center;justify-content:center;
+  gap:7px;border:none;border-radius:26px;padding:0 15px;height:44px;font:600 14px system-ui;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);cursor:pointer
+}
+#world-room .miso-open svg {color:#ffdab0}
+#world-room .miso-placed {
+  position:absolute;left:5%;bottom:calc(140px + env(safe-area-inset-bottom));width:clamp(48px,16vw,95px);
+  z-index:2;pointer-events:none;filter:drop-shadow(3px 3px 2px #25130844)
+}
+#world-room .miso-placed:before {
+  content:"";position:absolute;left:0;right:0;bottom:var(--base);height:8%;translate:0 50%;
+  background:radial-gradient(ellipse,#2c160dc9,transparent 70%)
+}
+#world-room .miso-placed canvas {width:100%;display:block;position:relative}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room .miso-open {top:calc(61px + env(safe-area-inset-top));left:max(144px,calc(env(safe-area-inset-left) + 144px));width:44px;padding:0}
+  #world-room .miso-open span {position:absolute;clip-path:inset(50%)}
+  #world-room .miso-placed {left:27%;bottom:64px;width:54px}
+}
+dialog.miso[open] {
+  width:min(390px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin:auto;position:fixed;inset:0;padding:12px 16px 17px;box-sizing:border-box;overflow:auto;
+  background:radial-gradient(ellipse at 48% 36%,#fffef7,#f6eee2 75%);border:0;border-radius:30px;
+  color:#382825;text-align:center;font:500 14px/1.42 system-ui;overscroll-behavior:contain
+}
+dialog.miso::backdrop {background:#1c12219c;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+.miso header,.miso .miso-tabs,.miso .miso-care,.miso .miso-shelf {display:flex;gap:6px;align-items:center}
+.miso header {justify-content:space-between;position:static;padding-left:10px;background:none;border:0}
+.miso header strong {color:#89502f;font-variant-numeric:tabular-nums;font-size:16px}
+.miso button {
+  color:inherit;background:none;min-height:44px;padding:6px 8px;font:640 14px/1.25 system-ui;
+  border:none;border-radius:22px;cursor:pointer;flex:1;box-shadow:none
+}
+.miso button:focus-visible,.miso a:focus-visible {outline:2px solid #9b5839;outline-offset:2px}
+.miso button.miso-x {flex:none;width:44px;font-size:24px}
+.miso .miso-tabs {padding:3px;background:#59352110;border-radius:28px;gap:2px}
+.miso .miso-tabs [aria-pressed=true] {background:#fff;box-shadow:0 3px 12px #441f1914}
+.miso .miso-pane {background:none;border:none;padding:0;margin:0;box-shadow:none}
+.miso h2 {font:680 21px/1.2 system-ui;letter-spacing:-.035em;margin:16px 0;color:#34261f}
+.miso p {margin:14px auto;color:#735a4b;font-size:13px;line-height:1.46;max-width:32ch}
+.miso .miso-note {display:block;font:500 11px/1.4 system-ui;color:#766156;margin-top:12px}
+.miso .miso-msg {color:#326456;font-weight:720;margin:12px auto 0}
+.miso .miso-msg:empty {display:none}
+.miso .miso-care button,.miso button.miso-spin {background:#304f45;color:white}
+.miso button.miso-spin,.miso button.miso-case {width:100%}
+.miso button.miso-case {background:#804129;color:white}
+.miso button:disabled {background:#eee4d6;color:#695246;opacity:1;cursor:default}
+.miso .miso-dial {width:clamp(144px,27dvh,208px);margin:26px auto 20px;position:relative}
+.miso .miso-dial:after {content:"";position:absolute;top:-10px;left:50%;translate:-50%;border:10px solid transparent;border-top:18px solid #422a23}
+.miso .miso-wheel {
+  aspect-ratio:1;box-sizing:border-box;border-radius:50%;border:5px solid #f5d39e;
+  background:conic-gradient(from -45deg,#43685e 25%,#a05a3b 25% 50%,#344e47 50% 75%,#81412b 75%);
+  display:grid;place-content:center;box-shadow:0 7px 18px #491b161f;position:relative
+}
+.miso .miso-wheel:after {content:"";width:24px;height:24px;background:#ffe0b3;border-radius:50%;box-shadow:0 2px 8px #4e281a55}
+.miso .miso-wheel strong {position:absolute;left:50%;top:50%;translate:-50% -50%;color:white;font:700 17px/1 system-ui}
+.miso .miso-shelf button {min-width:0;display:grid;justify-items:center;gap:6px;padding:10px 2px 14px;background:#fffaf3}
+.miso .miso-shelf button[aria-pressed=true] {box-shadow:inset 0 0 0 2px #35584f}
+.miso .miso-shelf canvas {display:block;height:clamp(85px,18dvh,135px);max-width:100%;object-fit:contain;filter:drop-shadow(2px 5px 3px #54342026)}
+.miso .miso-shelf span {font-size:12px;font-weight:600;color:#934224}
+.miso .miso-shelf [data-owned] span,.miso a {color:#34574e}
+.miso a {display:inline-flex;min-height:44px;align-items:center;text-decoration:underline}
+.miso[aria-busy=true] .miso-pane {pointer-events:none}
+body.in-loft #world-room .loft-hero:has(.miso-open) .loft-title {
+  clip-path:inset(50%);width:1px;height:1px;overflow:hidden
+}
+.miso .miso-field {position:relative}
+.miso button.miso-ball {
+  position:absolute;width:48px;height:48px;translate:-50% -50%;padding:5px;
+  background:transparent;touch-action:manipulation
+}
+.miso .miso-ball::before {
+  display:block;content:"";width:38px;height:38px;border-radius:50%;
+  background:radial-gradient(circle at 28% 23%,#ffffff85,transparent 33%,#27090c70 88%),
+    repeating-linear-gradient(55deg,#bf4b38 0 9px,#f7cc88 9px 14px);
+  box-shadow:0 4px 6px #2f150f4f,0 0 0 2px #fff
+}
+.miso .miso-tabs button {transition:none}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room .miso-placed {left:auto;right:21%}
+}
+
+/* One Maine Coon at two scales. The room's floor line follows the avatar. */
+#world-room button.miso-floor,.miso button.miso-cat {
+  display:block;background:none;border:0;padding:0;margin:0;aspect-ratio:1.25;
+  position:relative;box-shadow:none;overflow:visible;opacity:1;min-height:0
+}
+#world-room button.miso-floor {
+  width:var(--miso-size);position:absolute;z-index:3;right:0;
+  bottom:calc(140px + env(safe-area-inset-bottom));
+  cursor:pointer;touch-action:manipulation
+}
+#world-room .miso-floor[hidden],body:not(.in-loft) #world-room:not(.pm-active) button.miso-floor,
+body.pm-editing #world-room button.miso-floor,
+#world-room .loft-hero:has(.pm-set:not([hidden],[data-frame="0"])) button.miso-floor {display:none}
+.miso .miso-field {margin:4px auto 0}
+.miso button.miso-cat {width:min(86%,30dvh,260px);margin:auto;touch-action:pan-y;cursor:grab}
+.miso button.miso-cat:active {cursor:grabbing}
+.miso .miso-cat:disabled {background:transparent;cursor:default}
+.miso .miso-nap {position:absolute;right:0;top:0;min-height:44px;font-size:12px;color:#405949;padding:0 10px;background:#f5ece0dd}
+.miso .miso-nap[aria-pressed=true] {background:#304f45;color:white}
+.miso .miso-tip {display:block;color:#735a4b;font:500 12px/1.4 system-ui}
+.miso .miso-pane h2 {margin:9px 0 12px}
+.miso-view {width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
+.miso-view::before {content:"";position:absolute;bottom:4%;left:9%;width:82%;height:19%;translate:var(--step,0%) 0;
+  background:radial-gradient(ellipse 28% 25% at 49% 54%,#291609bd,transparent),
+    radial-gradient(ellipse 49% 47% at 56% 49%,#30201992,transparent);opacity:.74}
+.miso .miso-view::before {opacity:.34}
+.miso-view :is(canvas,img),.miso-cat>img {position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
+.miso-view.live img {visibility:hidden}
+#world-room .miso-floor .miso-view {filter:drop-shadow(1px 2px 1.5px #210d0a35)}
+body.loft-ready.in-loft #world-room.pm-active .loft-hero:has(.miso-floor) .pm-set[data-frame="0"] .pm-play {
+  bottom:calc(143px + min(29vw,23svh,173px) + env(safe-area-inset-bottom))
+}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room button.miso-floor {bottom:calc(73px + env(safe-area-inset-bottom))}
+  body.loft-ready.in-loft #world-room.pm-active .loft-hero:has(.miso-floor) .pm-set[data-frame="0"] .pm-play {bottom:auto}
+}
+
+/* The same physical framing for the owner's full-length profile, room and care.
+   The bounding box stays on screen. Only the transparent edge overhangs. */
+:root {--miso-size:min(58vmin,300px)}
+body:not(.in-loft) #world-room.pm-active button.miso-floor {
+  grid-area:1 / 1 / 2 / 2;bottom:5px
+}
+#world-room .loft-hero button.miso-floor {right:max(0px,calc(18% - var(--miso-size) / 2))}
+#world-room .loft-hero .miso-floor .miso-view {left:max(0px,calc(50% - 18vw))}
+@media (orientation:portrait) {
+  body.in-loft #world-room .loft-hero.aura-wide:has(button.miso-floor:not([hidden])) .pm-set:not(:has(.pm-duo)) .pm-plane {translate:-2vw 0}
+  body.in-loft #world-room .loft-hero.aura-wide button.miso-floor {bottom:calc(137px + env(safe-area-inset-bottom))}
+}
+@media (orientation:landscape) {
+  #world-room .loft-hero button.miso-floor {right:calc(29% - var(--miso-size) / 2)}
+  body.in-loft #world-room .loft-hero.aura-wide:has(button.miso-floor:not([hidden])) .pm-set:not(:has(.pm-duo)) .pm-plane {translate:3vw 0}
+}
+/* Care, friendship and coat previews share the existing room companion. */
+.miso .miso-stage-line {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font:600 12px system-ui;color:#655041;margin:10px auto 0}
+.miso .miso-stage-line span {background:#f3ece2;border-radius:999px;padding:4px 11px}
+.miso .miso-stage-line .miso-char-tag {background:#e2ede4;color:#235243}
+.miso .miso-bond {display:flex;align-items:center;justify-content:center;gap:11px;font:600 12px system-ui;color:#655041;margin:14px auto 5px}
+.miso .miso-bond progress {width:28%;height:7px;accent-color:#356351;border:0;border-radius:6px;overflow:hidden;background:#dfd6cc}
+.miso .miso-bond progress::-webkit-progress-bar {background:#dfd6cc}
+.miso .miso-bond progress::-webkit-progress-value {background:#356351}
+.miso button.miso-invite {margin:0 auto 2px;padding:6px 18px;background:#e2ede4;color:#235243}
+.miso-view[data-coat="3"] img {filter:hue-rotate(176deg) saturate(1.6) drop-shadow(0 0 4px #81ead6)}
+#world-room .miso-reply:not(:empty) {position:absolute;z-index:5;top:calc(115px + env(safe-area-inset-top));left:14px;
+ padding:7px 12px;border-radius:16px;color:white;background:#251b22d9;pointer-events:none;font:600 12px system-ui}
+body:not(.in-loft) .miso-reply {display:none}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room .miso-reply:not(:empty) {top:auto;bottom:calc(13px + env(safe-area-inset-bottom));left:12px}
+}
+@media (max-height:730px) {
+  .miso button.miso-cat {width:min(72%,23dvh)}
+  .miso .miso-bond {margin:6px auto 2px}
+  .miso .miso-pane h2 {margin:1px auto 6px}
+  .miso p {margin:8px auto}
+}
+
+/* Miso's needs and close-up */
+.miso .miso-field:has(.miso-zoom[aria-pressed=true]) .miso-cat {width:min(100%,42dvh,336px)}
+.miso .miso-field:has(.miso-zoom[aria-pressed=true]) .miso-view::before {display:none}
+.miso .miso-zoom {display:none;position:absolute;z-index:1;left:0;top:0;padding:0 10px;font-size:12px;background:#f5ece0dd;color:#405949}
+.miso .miso-field:has(.live) .miso-zoom {display:block}
+.miso .miso-zoom[aria-pressed=true] {background:#304f45;color:#fff}
+.miso .miso-stats {display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 3px}
+.miso .miso-stats label {--tone:#b55f30;display:block;min-width:0;text-align:left;font:600 12px/1.4 system-ui;color:#584438}
+.miso .miso-stats label:nth-child(2) {--tone:#34735c}
+.miso .miso-stats label:nth-child(3) {--tone:#956592}
+.miso .miso-stats b {float:right;font-variant-numeric:tabular-nums}
+.miso .miso-stats progress {display:block;appearance:none;background:#e7ddcf;accent-color:var(--tone);width:100%;border:0;border-radius:6px;height:6px;margin:5px 0 0;overflow:hidden}
+.miso .miso-stats progress::-webkit-progress-bar {background:#e7ddcf}
+.miso .miso-stats progress::-webkit-progress-value {background:var(--tone)}
+.miso .miso-stats progress::-moz-progress-bar {background:var(--tone)}
+.miso .miso-journal {margin:16px 3px 4px;text-align:left}
+.miso .miso-journal h3 {font:700 14px/1.4 system-ui;color:#584438;margin:0 0 8px}
+.miso .miso-journal ul {list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.miso .miso-journal li {display:flex;gap:10px;align-items:baseline;background:#faf5ec;border:1px solid #eadfcd;border-radius:12px;padding:8px 12px}
+.miso .miso-journal time {flex:none;font:600 11px/1.4 system-ui;color:#956592;font-variant-numeric:tabular-nums}
+.miso .miso-journal li span {font:500 13px/1.45 system-ui;color:#584438}
+.miso .miso-journal-empty {font:500 12px/1.5 system-ui;color:#8a7663;margin:0}
+.miso .miso-pane.tossing :is(.miso-zoom,.miso-nap,.miso-tip),
+.miso .miso-pane.tossing>:not(.miso-field,h2,.miso-stats) {display:none}
+.miso .miso-bond {margin:10px auto 7px}
+.miso .miso-pane>p {margin:8px auto}
+@media (max-height:740px) {
+  .miso .miso-pane:not(.tossing) .miso-cat {width:min(82%,30dvh)}
+}
+
+/* Coat showcase and night meadow */
+.miso .miso-pane .miso-field button.miso-cat {width:var(--miso-size)}
+.miso .miso-pane .miso-field:has(.miso-zoom[aria-pressed=true]) button.miso-cat {width:min(95%,340px)}
+dialog.miso[open] {background:linear-gradient(168deg,#fffdfa 12%,#f7f1f5 64%,#eee7f2);padding:10px 14px 18px}
+.miso .miso-tabs {background:#3920470d}
+.miso .miso-tabs [aria-pressed=true] {color:#512f6f}
+.miso .miso-field {
+  isolation:isolate;border-radius:24px;margin:10px auto 0;
+  background:radial-gradient(ellipse at 50% 92%,#f5d5bd 0,transparent 41%),
+    radial-gradient(ellipse at 78% 13%,#a9a3ee,transparent 46%),linear-gradient(155deg,#36254d,#a17d9e 53%,#ffd7c6 82%,#b699aa)
+}
+.miso .miso-field[data-coat="3"],.miso .miso-field[data-coat="5"] {
+  background:radial-gradient(ellipse at 50% 90%,#4d939c,transparent 49%),linear-gradient(149deg,#100f33,#513484 58%,#1b163e)
+}
+.miso .miso-field:before,.miso .pet-games button:before {
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(circle at 8% 63%,#fffdcc 1px,transparent 2px),
+    radial-gradient(circle at 28% 20%,#fff9cf 1px,transparent 2px),
+    radial-gradient(circle at 84% 55%,#fff7bf 1.5px,transparent 3px),
+    radial-gradient(circle at 71% 27%,white 1px,transparent 2px),
+    radial-gradient(circle at 65% 18%,#ffffe5 1px,transparent 2px);
+}
+.miso .miso-field .miso-nap,.miso .miso-field .miso-zoom {top:6px;color:#fff;background:#21163594;min-width:44px;z-index:2}
+.miso .miso-field .miso-nap {right:6px}
+.miso .miso-field .miso-zoom {left:6px}
+.miso .miso-pane .miso-tip {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.miso .miso-pane h2 {margin:10px 0 5px;color:#382742;font-size:20px}
+.miso .miso-stats {margin:10px 4px 14px}
+.miso .pet-games button {isolation:isolate;display:flex;position:relative;width:100%;align-items:center;justify-content:space-between;text-align:left;
+  padding:12px 15px 12px 19px;margin-bottom:8px;border-radius:22px;color:#fff;background:
+  radial-gradient(circle at 71% 46%,#fffccc 0 2px,#ffee903f 4px,transparent 22px),
+  radial-gradient(ellipse at 85% 128%,#87dfdc,transparent 52%),
+  linear-gradient(117deg,#251f4a 0%,#56377f 55%,#6f63bc);
+  box-shadow:0 6px 13px #3e25711c;overflow:hidden}
+.miso .pet-games button:before {left:48%}
+.miso .pet-games button strong {font-size:19px;letter-spacing:-.03em}
+.miso .pet-games button small {display:block;font:500 12px/1.6 system-ui;color:#fff0d0}
+.miso .miso-arrow {display:grid;place-items:center;width:44px;height:44px;background:#fff7dc;color:#443361;border-radius:50%;box-shadow:0 0 22px #ffdd9373}
+.miso .pet-games button:disabled {opacity:.62}
+.miso .miso-care button:not(:disabled) {background:#423354}
+.miso button.miso-invite {color:#433058;background:#fffafcb8}
+.miso button.miso-case:disabled {background:#ede6eb}
+@media (prefers-reduced-motion:no-preference) {
+  .miso .miso-field:before,.miso .pet-games button:before {animation:miso-gleam 3s ease-in-out infinite alternate}
+  .miso .miso-view[data-coat="3"]:not(.live) img,#world-room .miso-view[data-coat="3"]:not(.live) img {animation:miso-colors 5s infinite alternate}
+}
+@keyframes miso-gleam {to {opacity:.35;translate:0 -6px}}
+@keyframes miso-spectrum {to {background-position:100% 50%}}
+@keyframes miso-colors {from {filter:hue-rotate(145deg) saturate(2) drop-shadow(0 0 5px #8bfaff)} to {filter:hue-rotate(288deg) saturate(2) drop-shadow(0 0 6px #ff86f5)}}
+dialog.miso.hunting[open] {transition:none!important;width:100vw;height:100dvh;max-height:none;padding:0;border-radius:0;overflow:hidden;background:#110e26;color:#fff}
+.miso.hunting>:not(.night) {display:none}
+.night {width:100%;height:100%;position:relative;isolation:isolate;user-select:none;-webkit-user-select:none;touch-action:none;overflow:hidden}
+.night canvas.night-sky,.night canvas.night-field {position:absolute;inset:0;display:block;width:100%;height:100%;outline:none}
+.night-field {touch-action:none;cursor:crosshair}
+.pet-player {position:absolute;top:0;left:0;pointer-events:none;will-change:transform}
+.pet-player img {transform:scaleX(var(--face,1))}
+.pet-player .miso-view:before {display:none}
+.night-hud {display:flex;align-items:center;position:absolute;top:0;left:0;right:0;gap:12px;
+  padding:calc(9px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 13px max(12px,env(safe-area-inset-left));text-align:left;
+  background:linear-gradient(#0c092daa,transparent);pointer-events:none}
+.miso .night-hud button {flex:none;background:#FFFFFF1F;font:650 21px system-ui;color:white;width:44px;pointer-events:auto}
+.miso .night-hud .night-back {font-size:32px;line-height:1}
+.night-tally {margin-left:auto;text-align:right}
+.night-hud strong {font:750 20px/1.2 system-ui;font-variant-numeric:tabular-nums}
+.night-hud small {display:block;font:590 12px/1.4 system-ui;color:#fff5da}
+.night-hearts {color:#ff91ad;letter-spacing:2px}
+.night-line {position:absolute;top:calc(60px + env(safe-area-inset-top));width:32%;height:3px;left:34%;background:#ffffff36;pointer-events:none;border-radius:6px}
+.night-line div {height:100%;background:#ffe29a;border-radius:6px}
+.night-card {position:absolute;top:40%;left:50%;translate:-50% -50%;width:min(88%,355px);box-sizing:border-box;
+  padding:22px;background:linear-gradient(140deg,#181338eb,#30204ee0);border-radius:30px;
+  box-shadow:0 16px 55px #140c3a47,inset 0 0 0 1px #ffffff26;backdrop-filter:blur(10px)}
+.night-card small {font:650 11px/1.4 system-ui;color:#ffe5a2;letter-spacing:.12em}
+.miso .night-card h2 {font:750 33px/1.1 system-ui;color:#fff8e4;margin:10px 0}
+.miso .night-card p {font:500 14px/1.48 system-ui;color:#f4eefe;margin:12px auto 17px}
+.miso .night-card button {background:linear-gradient(120deg,#ffe9b2,#ffbb87);width:100%;font-weight:740;color:#321e43}
+.night-hint {position:absolute;bottom:max(3%,env(safe-area-inset-bottom));width:100%;font:600 13px/1.4 system-ui;color:#ffeac4;pointer-events:none}
+@media (orientation:landscape) and (max-height:540px){
+  .night-card {width:47%;left:31%;top:54%;padding:12px}
+  .miso .night-card h2 {font-size:24px;margin:4px 0}
+  .miso .night-card p {font-size:12px;margin:5px auto 9px}
+  .night-hint {font-size:11px;bottom:1.5%}
+}
+
+@media (orientation:portrait) and (max-height:740px){
+  .night-card {padding:12px 16px;top:39%}
+  .miso .night-card h2 {font-size:24px;margin:5px auto}
+  .miso .night-card p {font-size:12px;margin:6px auto 10px}
+}
+
+.miso .pet-games .miso-bay {
+  background:radial-gradient(ellipse at 82% 135%,#4ff0d3,transparent 50%),
+    radial-gradient(circle at 72% 34%,#fff6cd 0 3px,#ffeaa570 5px,transparent 22px),
+    linear-gradient(113deg,#062b54,#116783 65%,#1a96a9);
+}
+.miso .pet-games .miso-bay .miso-arrow {color:#126177}
+.night[data-game=bay] .night-card {background:linear-gradient(145deg,#072745f5,#085660f2)}
+.night[data-game=bay] .night-hint {color:#fff8dc;text-shadow:0 2px 5px #142558,0 1px 2px #142558}
+.night[data-game=bay] .night-line div {background:#81ffdf}
+.night[data-game=bay] .night-hud {text-shadow:0 1px 5px #0d2041}
+@media(orientation:landscape) and (min-height:541px) {
+  .night[data-game=bay] .night-card {left:32%;width:48%;top:47%}
+}
+/* The active stage pays XP. Every game stays available for practice. */
+.miso .pet-rank {text-align:left;background:#f2e9f0;padding:0 13px;border-radius:17px;color:#412f55}
+.miso .pet-rank summary {display:grid;grid-template-columns:auto 1fr auto 12px;gap:3px 10px;align-items:center;min-height:44px;cursor:pointer;list-style:none;padding:7px 0}
+.miso .pet-rank summary::-webkit-details-marker {display:none}
+.miso .pet-rank summary:after {content:"";border:solid currentColor;border-width:0 2px 2px 0;rotate:45deg;width:6px;height:6px;grid-area:1/4}
+.miso .pet-rank[open] summary:after {rotate:225deg}
+.miso .pet-rank span {font:650 11px system-ui;white-space:nowrap}
+.miso .pet-rank progress {width:100%;height:7px;accent-color:#7242a5;border:0;border-radius:10px;overflow:hidden}
+.miso .pet-rank progress::-webkit-progress-bar {background:#decfe1}
+.miso .pet-rank progress::-webkit-progress-value {background:linear-gradient(90deg,#975ec5,#d3669d);border-radius:8px}
+.miso .pet-rank small {grid-column:1/-1;color:#705777;font-size:12px}
+.miso .pet-rank p,.miso .pet-rank ul {margin:4px 0;max-width:none;color:#493054;font-size:12px;line-height:1.55}
+.miso .pet-rank ul {list-style:none;padding:0 0 6px}
+.miso .pet-lights {display:flex;flex-wrap:wrap;gap:3px;padding-bottom:8px}
+.miso .pet-lights:empty {display:none}
+.miso .pet-lights button {flex:none;width:44px;border:5px solid #f2e9f0;background:radial-gradient(circle at 35% 22%,white,var(--color,#fff) 52%,#67388a);font-size:22px}
+.miso .pet-lights button[aria-pressed=true] {outline:2px solid #524170;outline-offset:-3px}
+.miso .pet-route {display:flex;align-items:center;gap:9px;margin:11px 3px 7px;font:720 13px system-ui;letter-spacing:.015em;color:#513961}
+.miso .pet-route:after {content:"";flex:1;height:1px;background:#57326226}
+.miso .pet-games .miso-express {background:
+  linear-gradient(121deg,transparent 55%,#25f8ff69 55.4%,transparent 57%),
+  repeating-linear-gradient(121deg,transparent 0 13px,#c2fdff21 14px,transparent 15px 28px),
+  radial-gradient(ellipse at 81% 110%,#fd51b0,transparent 44%),linear-gradient(115deg,#171937,#1d416a 53%,#62298c)}
+.miso .pet-games .miso-express .miso-arrow {background:#acfff6;color:#17335b}
+.miso .pet-games button {justify-content:flex-start;gap:9px;padding:8px 12px;border-radius:19px;min-height:60px;margin-bottom:7px}
+.miso .pet-games button strong {font-size:16px}
+.miso .pet-games button small {font-size:11.5px;line-height:1.5}
+.miso .pet-index {display:grid;place-items:center;border:1px solid #ffffff50;width:23px;height:23px;border-radius:50%;flex:none;font-size:12px}
+.miso .pet-games .miso-arrow {margin-left:auto;flex:none;height:34px;width:34px}
+.miso .pet-games button[aria-current=step] {min-height:72px;box-shadow:0 6px 14px #3e257130}
+.miso .pet-games button[aria-current=step] strong {font-size:18px}
+.miso .pet-games button[aria-current=step] .pet-index {color:#392644;border-color:transparent;background:#ffebbe}
+.miso .pet-games button[aria-current=step] .miso-arrow {width:42px;height:42px}
+.miso .pet-games button[aria-current=false] .miso-arrow {background:#ffffff1f;color:white;box-shadow:none}
+.miso .pet-games button[aria-current=false] small {color:#fff}
+.night .night-target {position:absolute;left:50%;translate:-50%;top:calc(70px + env(safe-area-inset-top));border-radius:16px;color:#fff6ca;
+  padding:5px 13px;background:#161433b8;pointer-events:none;font:650 13px system-ui;white-space:nowrap;font-variant-numeric:tabular-nums}
+.night:not([data-state=run]) .night-target {display:none}
+.night[data-game=express] .night-card {background:linear-gradient(145deg,#101d40f7,#392258f5);border-color:#9bfff973}
+.night[data-game=express] .night-card button {background:linear-gradient(125deg,#bdffeb,#60e2ff);color:#112b46}
+.night[data-game=express] .night-line div {background:#92fff4}
+.night[data-game=express] .night-hint {color:#fff;text-shadow:0 1px 4px #050921,0 0 8px #1c1339}
+.miso .night[data-state=milestone] .night-card .night-go {margin-top:7px;background:#ffffff19;color:#fffaed}
+#world-room[data-journey-glow].pm-active .pm-set[data-frame="0"] .pm-figure:not(.pm-duo):after {
+  display:block;inset:92.5% auto auto 50%;translate:-50% 0;width:var(--footprint,32cqh);height:7.5%;
+  border:1px solid #fffc;pointer-events:none;box-shadow:0 0 12px var(--pet-glow),inset 0 0 11px var(--pet-glow);
+}
+@media(prefers-reduced-motion:no-preference) {
+  #world-room[data-journey-glow].pm-active .pm-set[data-frame="0"] .pm-figure:not(.pm-duo):after {animation:pet-light 2.5s ease-in-out infinite alternate}
+}
+@keyframes pet-light {from {opacity:.63;scale:.95} to {opacity:1;scale:1.05}}
+@media (max-width:360px) {
+  .miso .pet-games button {gap:6px;padding-inline:9px}
+  .miso .pet-games button[aria-current=step] strong {font-size:16px}
+}
+@media (max-height:540px) and (orientation:landscape) {
+  .night .night-target {top:calc(16px + env(safe-area-inset-top))}
+  .miso .night[data-state=milestone] .night-card h2 {font-size:21px}
+}
+
+.night-medal {position:absolute;width:76px;left:50%;top:0;translate:-50% -80%;filter:drop-shadow(0 3px 15px #ffb63e88);pointer-events:none}
+.night-medal svg {display:block;width:100%}
+@media(prefers-reduced-motion:no-preference) {
+  .night-medal {animation:pet-won .54s cubic-bezier(.19,1.51,.49,1)}
+}
+@keyframes pet-won {from {scale:.28;rotate:-32deg;opacity:0} to {scale:1;rotate:0deg;opacity:1}}
+@media(max-height:740px) { .night-medal {width:48px;translate:-50% -81%} }
+@media(max-height:550px) { .night-medal {display:none} }
+
+.miso .miso-tabs button {padding:6px 3px;font-size:13px}
+.miso .award-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.miso .award-grid .prize-item {border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:5px;background:#ffffffcf;color:#412d52;padding:7px 3px 11px;font-size:12px}
+.miso .award-grid .prize-item:disabled {background:#eadff078;color:#604c70}
+.miso .prize-item[aria-pressed=true] {box-shadow:inset 0 0 0 2px #347871}
+.miso .prize-item small {font-size:11px;color:#196551}
+.miso .prize-item:disabled small {color:#766082}
+.miso .prize-art {height:clamp(54px,10vh,85px);width:94%;display:grid;place-items:center;background:radial-gradient(ellipse,#ffefd3,transparent 72%)}
+.miso .prize-art :is(canvas,svg) {display:block;max-width:95%;height:clamp(53px,10vh,84px);object-fit:contain;filter:drop-shadow(0 4px 3px #2810482a)}
+.miso .prize-item:disabled .prize-art {opacity:.76}
+.miso button.award-room {width:100%;background:#432e57;color:white}
+.miso .prize-item b {font-weight:670}
+.miso .night[data-state=milestone] .night-prizes {margin-top:7px;background:#ffdf981a;box-shadow:inset 0 0 0 1px #ffe8a566;color:#ffe7ac}
+@media(max-height:570px){.miso .night[data-state=milestone] .night-card {max-height:74%;overflow:auto}}
+@media(max-height:540px){
+  .miso .night[data-state=milestone] .night-card {max-height:81%}
+  .miso .night[data-state=milestone] .night-card button {font-size:12px;min-height:38px}
+}
+@media(max-width:350px){.miso .miso-tabs button {font-size:12px}}
+
+@media (orientation:portrait),(min-height:540px){
+  body.in-loft #world-room .loft-hero:has(.miso-placed:not([hidden])) .aura-choice {
+    top:calc(114px + env(safe-area-inset-top));bottom:auto
+  }
+}
+
+/* Companion wardrobe. The single 3D portrait moves here only for a fitting. */
+.miso button.pet-open,.miso button.pet-prizes {flex:0 1 auto;background:#f3eaf8;color:#552c73;font-weight:720;padding:8px 16px}
+.miso button.pet-open:before {content:"✧";margin-right:6px}
+.miso button.pet-prizes {margin:3px 0 14px}
+dialog.miso.dressing[open] {
+  width:min(420px,calc(100vw - 16px));padding:0 0 14px;background:#12111b;color:#fffaf6;
+  box-shadow:0 15px 70px #0a031855;scrollbar-width:none
+}
+.miso.dressing header {padding:8px 11px 5px 19px}
+.miso.dressing header strong {font-size:14px;color:#ffdfb7}
+.miso.dressing button.pet-open {background:#ffffff10;color:#fff}
+.miso.dressing .pet-open:before {content:none}
+.miso.dressing .miso-msg {color:#ffdec1}
+.miso .pet-dress {--accent:#f6cb94;--sky:#885838;--deep:#332420;position:relative;isolation:isolate}
+.miso .pet-dress[data-tier=rare] {--accent:#acd8ff;--sky:#55739b;--deep:#202933}
+.miso .pet-dress[data-tier=epic] {--accent:#ffd278;--sky:#906132;--deep:#102d2d}
+.miso .pet-dress[data-tier=legendary] {--accent:#efbaff;--sky:#804db1;--deep:#100e32}
+.miso .pet-stage {
+  width:min(100%,40dvh);aspect-ratio:4/5;position:relative;margin:auto;isolation:isolate;
+  background:radial-gradient(ellipse at 52% 84%,var(--sky),var(--deep) 72%);overflow:hidden;border-radius:19px
+}
+.miso .pet-cover,.miso .pet-loop,.miso .pet-finish {
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none
+}
+.miso .pet-cover,.miso .pet-option:before {background-image:var(--sheet);background-size:200% 200%;background-position:var(--corner)}
+.miso .pet-finish {background:linear-gradient(#12111b40,transparent 15% 86%,#12111b);z-index:2}
+.miso .pet-stage.in-3d .pet-cover {display:none}
+.miso .pet-stage button.miso-cat {width:110%;position:absolute;inset:0 -5%;margin:auto;height:auto;max-width:none;touch-action:pan-y}
+.miso .pet-stage button.pet-mode {position:absolute;z-index:3;top:10px;right:12px;min-width:46px;
+  padding:5px 12px;background:#151423a8;border:1px solid #ffffff36;backdrop-filter:blur(12px);font:650 13px system-ui}
+.miso .pet-identity {margin:4px auto 11px}
+.miso .pet-identity small {color:var(--accent);text-transform:uppercase;letter-spacing:.18em;font:730 10px/1.35 system-ui}
+.miso .pet-identity small:before,.miso .pet-identity small:after {content:"✦";margin:0 10px}
+.miso .pet-identity h2 {font:500 clamp(24px,4.25dvh,36px)/1.12 Georgia,serif;color:#fffaf8;margin:6px auto}
+.miso .pet-options {display:flex;justify-content:center;gap:clamp(11px,3.9vw,21px);padding:6px 6px;flex-wrap:wrap}
+.miso button.pet-option {position:relative;width:clamp(46px,13.7vw,60px);padding:0;flex:none;aspect-ratio:1;border-radius:50%;
+  box-shadow:0 0 0 1px #ffffff32;transition:transform .24s ease}
+.miso button.pet-option:before {content:"";position:absolute;inset:0;border-radius:50%}
+.miso button.pet-option[aria-pressed=true] {outline:2px solid var(--accent);outline-offset:3px;box-shadow:0 0 20px color-mix(in srgb,var(--accent) 38%,transparent)}
+.miso button.pet-option:focus-visible {box-shadow:0 0 0 7px #fcfffd80}
+.miso button.pet-option:is([data-locked],[data-worn]):after {
+  content:"✓";position:absolute;bottom:-3px;right:-3px;width:17px;height:17px;border-radius:50%;background:#f6eee6;color:#35243a;
+  display:grid;place-items:center;font:800 11px system-ui;box-shadow:0 1px 5px #0006
+}
+.miso button.pet-option[data-locked]:after {
+  content:"";background:#292738 url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='none' stroke='white' stroke-width='1.7' d='M5 7V5a3 3 0 1 1 6 0v2'/%3E%3Crect fill='white' x='3' y='6' width='10' height='8' rx='2'/%3E%3C/svg%3E") center/12px no-repeat
+}
+.miso .pet-condition,.miso .pet-announcement {color:#dfd6e8;font:500 13px/1.4 system-ui;padding:12px 12px 10px}
+.miso .pet-announcement {color:var(--accent);padding-bottom:0}
+.miso .pet-announcement:empty {display:none}
+.miso button.pet-action {width:calc(100% - 40px);background:var(--accent);color:#1c1527;font:730 15px/1.2 system-ui;min-height:48px}
+.miso .pet-dress[data-tier=legendary] .pet-action {background:linear-gradient(103deg,#9cf1ef,#dec3ff 55%,#ffa9d7)}
+.miso button.pet-action:disabled {background:#ffffff12!important;color:var(--accent);opacity:1}
+.pet-motes {position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.pet-motes i {position:absolute;width:3px;height:3px;border-radius:50%;color:#ffc547;background:#fffad2;box-shadow:0 0 4px 2px currentColor,0 0 12px 4px #ff9f1885}
+.miso-view[data-outfit=aurora] .pet-motes i {color:#7edfff;box-shadow:0 0 5px 1px currentColor}
+.miso-view[data-outfit=aurora] .pet-motes i:nth-child(odd) {color:#ffaafb}
+.miso-view[data-outfit=lantern] img {filter:drop-shadow(0 0 5px #ffca6477)}
+.miso-view[data-outfit=moon] img {filter:none}
+.miso-view[data-outfit=aurora] img {filter:saturate(1.1) drop-shadow(0 0 4px #96e1ff)}
+@media (prefers-reduced-motion:no-preference) {
+  .miso .miso-view[data-outfit=aurora]:not(.live) img,#world-room .miso-view[data-outfit=aurora]:not(.live) img {animation:pet-opal 3s infinite alternate}
+}
+@keyframes pet-opal {from {filter:hue-rotate(-32deg) saturate(1.1)} to {filter:hue-rotate(36deg) saturate(1.3)}}
+.miso-view[data-outfit=aurora]:before {background:linear-gradient(110deg,#44ebff,#7955ff,#ef58ba,#77f4ea);background-size:240% 100%;filter:blur(12px);opacity:.46}
+@media (prefers-reduced-motion:no-preference) {
+  .pet-motes i {animation:pet-drift 4.5s ease-in-out infinite alternate}
+  .miso-view[data-outfit=aurora]:before {animation:miso-spectrum 3s linear infinite alternate}
+  .miso .pet-stage[data-look=moon] .pet-cover:after,.miso .pet-stage[data-look=natural] .pet-cover:after {
+    content:"";position:absolute;width:14%;aspect-ratio:1;left:20%;top:35%;background:radial-gradient(#fff 0%,#bfe7ff9c 12%,transparent 65%);
+    animation:pet-shine 3s ease-in-out infinite
+  }
+  .miso .pet-stage[data-look=natural] .pet-cover:after {inset:0;width:100%;background:linear-gradient(126deg,transparent 37%,#ffe7b729 52%,transparent 65%);animation-duration:6s}
+}
+@keyframes pet-shine {0%,40%,100%{opacity:0}56%{opacity:1}}
+@keyframes pet-drift {0%{opacity:.2;transform:translate(-7px,7px)}40%{opacity:.98;transform:translate(11px,-9px)}100%{opacity:.45;transform:translate(-9px,-19px)}}
+@media (max-height:680px) and (orientation:portrait) {
+  .miso .pet-stage {width:min(100%,36dvh)}
+  .miso .pet-identity {margin:0 auto 5px}
+  .miso .pet-condition {padding:8px}
+}
+@media (orientation:landscape) and (max-height:550px) {
+  dialog.miso.dressing[open] {width:min(740px,calc(100vw - 16px))}
+  .miso.dressing header {padding:2px 8px 0 16px}
+  .miso .pet-dress {display:grid;grid-template-columns:44% 56%;align-items:center;padding:0 8px}
+  .miso .pet-stage {grid-row:1/7;width:min(100%,60dvh)}
+  .miso .pet-identity {margin:0 auto}
+  .miso .pet-options {gap:12px}
+  .miso button.pet-option {width:clamp(44px,9vw,53px)}
+  .miso .pet-condition {padding:6px}
+  .miso .pet-identity h2 {margin:3px auto}
+  .miso .pet-announcement {padding:5px 0}
+}
+/* Avoid interpolating between separate cells of the poster atlas. */
+.miso .pet-cover,.miso .pet-option:before,.miso .pet-action,.miso .pet-mode,
+.miso .pet-open,.miso .miso-x {transition:none}
+@media (orientation:landscape) and (max-height:350px) {
+  .miso .pet-stage {width:min(100%,57dvh)}
+}
+
+.miso .pet-collections {display:flex;justify-content:center;gap:3px;margin:0 auto 9px;width:fit-content;
+  background:#ffffff0d;border-radius:24px;padding:3px}
+.miso .pet-collections button {flex:none;white-space:nowrap;background:transparent;color:#cbc4dd;padding:6px 18px;font:650 13px system-ui;min-height:34px}
+.miso .pet-collections button[aria-pressed=true] {background:#ffffff1c;color:var(--accent)}
+.miso .pet-dress[data-group=coat] .pet-cover,.miso .pet-dress[data-group=coat] .pet-option:before {
+  background-size:contain;background-repeat:no-repeat;background-color:transparent}
+.miso .pet-dress[data-group=coat] .pet-option:before {background-size:132%;background-position:40% 48%}
+.miso .pet-dress[data-group=coat] .pet-options {gap:10px;min-width:0;justify-content:safe center;flex-wrap:nowrap;
+  overflow-x:auto;scrollbar-width:none;padding:7px 9px}
+.miso .pet-dress[data-group=coat] .pet-option {width:clamp(40px,10.7vw,47px);background:radial-gradient(#af96be,#473852)}
+.miso .pet-dress[data-group=coat] .pet-stage {background:radial-gradient(ellipse at 48% 68%,var(--sky),var(--deep) 75%)}
+.miso .pet-dress[data-group=coat] .pet-cover {filter:drop-shadow(0 14px 10px #0c092a77)}
+@media(max-height:720px) {
+  .miso .pet-collections {margin-bottom:4px}
+  .miso .pet-identity h2 {font-size:23px;margin:4px auto}
+}
+.night[data-game=bay] .pet-player {--miso-size:min(40vw,21dvh,174px)}
+.night[data-game=bay] .night-hint {box-sizing:border-box;padding:0 12px}
+@media (orientation:landscape) {
+  .night[data-game=bay] .pet-player {--miso-size:min(28vw,49dvh)}
+}
+
+/* Miso's window and the three adventures share one lightweight landscape atlas. */
+.miso .miso-field {overflow:hidden;box-shadow:0 7px 17px #6825441a}
+.miso .miso-scenery {
+  position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+  background:var(--pet-landscapes) 0 0/202% 202% no-repeat;transition:filter 1.2s
+}
+.miso .miso-field[data-asleep] .miso-scenery {filter:hue-rotate(-65deg) brightness(.52) saturate(.86)}
+.miso .miso-field[data-asleep]::after {
+  content:"z ᶻ";position:absolute;bottom:38%;left:23%;font:700 20px Georgia;color:#fff;pointer-events:none
+}
+.miso .miso-field:before {z-index:0;opacity:.75}
+.miso .miso-spark {position:absolute;left:35%;top:40%;pointer-events:none;color:#ffd3dc;font:700 28px system-ui;text-shadow:0 2px 7px #601432}
+.miso .miso-pane .miso-field button.miso-cat {width:min(80%,32dvh,270px);margin:0 auto}
+@media (orientation:portrait) {
+  .miso .miso-pane .miso-field button.miso-cat {min-width:var(--miso-size)}
+}
+.miso .miso-field .miso-nap,.miso .miso-field .miso-zoom {
+  background:#211923a8;backdrop-filter:blur(8px);box-shadow:inset 0 0 0 1px #ffffff38;min-height:40px
+}
+.miso .miso-field .miso-view:before {height:13%;bottom:5%;opacity:.68}
+.miso .miso-field button.miso-cat {-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.miso .miso-field:not([data-asleep]):has(.miso-zoom[aria-pressed=true]) .miso-tip {
+  bottom:7px;left:50%;transform:translateX(-50%);max-width:94%;width:max-content;height:auto;
+  background:#211923ba;color:#fff;clip-path:none;padding:4px 10px;border-radius:16px;
+  pointer-events:none;font-size:12px;text-align:center
+}
+.miso .miso-pane h2 {font-size:18px;margin-top:8px}
+.miso .miso-care {margin:6px auto 10px}
+.miso .miso-stats {margin:8px 4px 12px}
+.miso .miso-stats progress,.miso .miso-stats progress::-webkit-progress-value {border-radius:8px}
+.miso .miso-care button:not(:disabled) {background:#392940;color:white}
+.miso .miso-care button.miso-play:not(:disabled) {background:#e9ddeb;color:#583460}
+.miso .pet-rank {background:linear-gradient(118deg,#efe5eb,#eae4f5)}
+.miso .pet-bests {border-top:1px solid #59356621;padding:9px 0}
+.miso .pet-bests strong {display:block;font-size:12px;margin-bottom:7px}
+.miso .pet-bests>div {display:flex;align-items:center;justify-content:space-between;gap:6px;line-height:1.35;margin:5px 0;font-size:11.5px}
+.miso .pet-bests span {color:#704583}
+.miso .pet-games button {background:#172240;isolation:isolate;min-height:66px}
+.miso .pet-games button:before,.miso .night-card:before {
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:var(--pet-landscapes) 0 0/202% auto no-repeat;
+  border-radius:inherit;mask:none;animation:none;opacity:1
+}
+.miso .pet-games button:before {
+  background-position:var(--scene-pos);background-size:202% auto;
+  background-image:linear-gradient(95deg,#0a0d22ed,#0e112875 51%,#0e112800 75%),var(--pet-landscapes);
+  background-position:0 0,var(--scene-pos);background-size:100% 100%,202% auto
+}
+.miso .pet-games button.miso-hunt,.night[data-game=meadow] {--scene-pos:0% 76%}
+.miso .pet-games button.miso-bay,.night[data-game=bay] {--scene-pos:100% 84%}
+.miso .pet-games button.miso-express,.night[data-game=express] {--scene-pos:100% 20%}
+.miso .pet-games button strong,.miso .pet-games button small {text-shadow:0 1px 5px #0009}
+.miso .pet-games button[aria-current=step] {min-height:78px;box-shadow:0 7px 16px #2d132b29}
+.miso .pet-games button[aria-current=step] .miso-arrow {background:#fff6df;color:#42233d;width:38px;height:38px}
+.miso .pet-games button[aria-current=false] .miso-arrow {color:#fff;background:#1913278c;backdrop-filter:blur(6px);box-shadow:inset 0 0 0 1px #fff6}
+.miso .pet-games button[data-complete] .pet-index {background:#b6fbde;color:#183f36;border:0}
+.miso .pet-games button:disabled {background:#44364f;color:white}
+.miso .pet-badge {font-size:15px;position:absolute;bottom:5px;left:26px;line-height:1;color:#f1a573;text-shadow:0 1px 5px #130514}
+.miso .pet-badge[data-medal="2"] {color:#e5f3ff}
+.miso .pet-badge[data-medal="3"] {color:#ffce57}
+.miso .night[data-game] .night-card {
+  isolation:isolate;overflow:auto;max-height:74%;scrollbar-width:none;
+  background:linear-gradient(145deg,#181733f2,#161430eb);
+  box-shadow:0 12px 46px #0b0f2a61,inset 0 0 0 1px #ffffff29;
+}
+.miso .night[data-state=ready] .night-card {padding-top:clamp(81px,12dvh,118px)}
+.miso .night-card:before {display:none;border-radius:25px 25px 0 0}
+.miso .night[data-state=ready] .night-card:before {
+  display:block;background-position:var(--scene-pos);height:clamp(82px,12dvh,118px);
+  mask-image:linear-gradient(black 47%,transparent 100%);
+}
+.miso .night[data-state=milestone] .night-card,.miso .night[data-state=end] .night-card {overflow:visible}
+.miso .night .night-card h2 {font-weight:740;font-size:clamp(23px,3.7dvh,30px);letter-spacing:-.04em}
+.miso .night-goal {color:#ffdfad;font:620 12px/1.3 system-ui;margin:-3px 0 14px}
+.miso .night-hud .night-sound {display:grid;place-items:center}
+.miso .night-hud .night-sound[aria-pressed=true] {background:#d0fff6;color:#24223f}
+.miso .night-hud {gap:8px}
+.miso .night-hud strong {font-size:18px}
+.miso .night[data-game=express] .pet-player {--miso-size:min(46vw,36dvh,228px)}
+.miso .night[data-game=bay] .night-sky {opacity:.4}
+.miso .night[data-game=bay] {background:#05254a;isolation:isolate}
+.miso .night[data-game=bay]:before {
+  content:"";position:absolute;inset:0;background:linear-gradient(#0012293d,#00234645 55%,#05172dab),var(--pet-landscapes);
+  background-position:center,81% 100%;background-size:cover,auto 202%;opacity:.95
+}
+@media (orientation:landscape) {
+  .miso .night[data-game=bay]:before {background-size:cover,202% 202%;background-position:center,100% 100%}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .miso .miso-field[data-asleep]::after {animation:miso-slumber 3s ease infinite}
+  .miso .miso-care button,.miso .pet-games button {transition:transform .16s}
+  .miso .miso-care button:active,.miso .pet-games button:active {transform:scale(.978)}
+}
+@keyframes miso-slumber {0% {opacity:0;translate:0 9px} 50% {opacity:.95} 100% {opacity:0;translate:12px -32px}}
+@media (max-height:740px) {
+  .miso .pet-games button {min-height:61px}
+  .miso .pet-games button[aria-current=step] {min-height:70px}
+  .miso .miso-pane .miso-field button.miso-cat {width:min(80%,29dvh,235px)}
+  .miso .night[data-state=ready] .night-card {padding-top:58px}
+  .miso .night[data-state=ready] .night-card:before {height:62px}
+}
+@media (max-width:360px){
+  .miso .night .night-hud {gap:4px;padding-inline:6px}
+  .miso .night-hud small {font-size:10px}
+  .miso .night-hud strong {font-size:16px}
+  .miso .pet-games button[aria-current=step] strong {font-size:15px}
+  .miso .pet-games button {gap:7px;padding-inline:9px}
+}
+@media (max-height:550px) {
+  .miso .night[data-state] .night-card {padding:12px;max-height:73%;overflow:auto}
+  .miso .night[data-state=ready] .night-card:before {display:none}
+  .miso .night-goal {margin:0 auto 6px;font-size:11px}
+  .miso .night .night-card h2 {font-size:21px}
+  .miso .night .night-card p {line-height:1.3;font-size:12px}
+}
+.miso .miso-field[data-asleep]:not(:has(.miso-zoom[aria-pressed=true])) .miso-view {
+  transform:translateY(6%)
+}
+.miso .miso-field[data-asleep] .miso-view:before {opacity:.85;bottom:11%;height:19%}
+.miso .night-hud button.night-pause {display:grid;place-items:center}
+
+.miso .pet-stage button.pet-wish {
+  position:absolute;z-index:3;top:10px;left:10px;min-height:44px;
+  padding:5px 11px;color:white;background:#17152eb8;backdrop-filter:blur(12px);
+  border:1px solid #ffffff36;font:650 13px system-ui
+}
+.miso .pet-stage button.pet-wish[aria-pressed=true] {background:var(--accent);color:#221931}
+.miso button.pet-goal:not([hidden]) {
+  display:grid;grid-template-columns:1fr 18px;gap:3px 8px;width:100%;margin:7px 0 0;
+  background:linear-gradient(110deg,#33223e,#543564);color:white;border-radius:16px;
+  text-align:left;font:650 13px system-ui;padding:9px 13px
+}
+.miso button.pet-goal small {grid-column:1;color:#f9d9e9;font:500 12px system-ui}
+.miso button.pet-goal:after {content:"›";grid-area:1/2/3/3;font:22px system-ui;text-align:center}
+.miso button.pet-goal>div {grid-column:1/-1;display:flex;gap:8px;margin-top:4px}
+.miso button.pet-goal progress {flex:1;width:0;min-width:0;height:5px;accent-color:#ffd995;overflow:hidden;border:0;border-radius:8px}
+.miso button.pet-goal progress::-webkit-progress-bar {background:#ffffff2e}
+.miso button.pet-goal progress::-webkit-progress-value {background:#ffd995;border-radius:8px}
+.miso button.pet-goal progress+progress::-webkit-progress-value {background:#c4baff}
+.miso .pet-option[data-wish] {box-shadow:0 0 0 2px var(--accent)}
+.miso .pet-stage button.pet-wish[hidden],.miso button.pet-goal[hidden] {display:none}
+
+.miso .pet-challenge {
+  display:flex;align-items:center;gap:11px;min-height:60px;margin-top:9px;padding:8px 14px;
+  border-radius:17px;text-decoration:none;color:#183d53;text-align:start;
+  background:linear-gradient(115deg,#c4f3eb 0%,#dce8fb 65%,#e7def9 100%)
+}
+.miso .pet-challenge::before {
+  content:"";width:29px;height:29px;flex:none;border-radius:50%;border:1px solid #fff6c9;
+  background:radial-gradient(circle at 35% 30%,white 2%,#ffefd9 14%,#9ceded 35%,#bca9ea 62%,#7164ad 85%);
+  box-shadow:0 0 0 3px #fffffeb5,0 3px 9px #1e4c8444
+}
+.miso .pet-challenge strong {font:700 14px/1.2 system-ui}
+.miso .pet-challenge small {display:block;font:500 12px/1.3 system-ui;color:#405777;margin-top:2px}
+.miso .pet-challenge span:last-child {margin-inline-start:auto;font:400 27px system-ui}
+
+/* A profile photo is independent from the pinned cover and the 3D model. */
+#world-room .profile-meta .profile-picture {
+  position:relative;display:grid;place-items:center;isolation:isolate;pointer-events:auto;
+  min-width:44px;width:44px;min-height:44px;height:44px;align-self:center;
+  padding:0;margin:0;border:0;border-radius:50%;background:linear-gradient(135deg,#ab95f5,#542c7e);
+  color:#fff;box-shadow:0 0 0 1px #ffffff75,0 4px 14px #14081f38;cursor:pointer;
+}
+#world-room .profile-meta .profile-picture::before {
+  content:attr(data-initials);font:650 16px/1 system-ui;letter-spacing:-.4px;
+}
+#world-room .loft-identity > span {position:relative}
+#world-room :is(.profile-picture,.loft-identity > span) > img {
+  position:absolute;inset:0;display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;
+}
+#world-room .profile-meta .profile-picture > svg {
+  position:absolute;right:-3px;bottom:-2px;z-index:1;box-sizing:border-box;
+  width:20px;height:20px;min-width:0;padding:3px;background:#efe7ff;color:#281736;
+  border-radius:50%;box-shadow:0 0 0 1px #20192f;pointer-events:none;
+}
+.loft-ready .profile-edit button.picture-edit {
+  width:fit-content;min-height:44px;background:transparent;color:var(--loft-link);border:none;
+  text-align:start;padding:0;font:600 15px system-ui;cursor:pointer;
+}
+dialog.picture-dialog {
+  box-sizing:border-box;margin:auto;position:fixed;inset:0;width:min(370px,calc(100vw - 24px));
+  max-height:calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow:auto;overscroll-behavior:contain;background:var(--surface,#211b2a);color:var(--text,#faf6fc);
+  border:0;padding:14px 20px 20px;border-radius:26px;box-shadow:0 20px 60px #08031359;text-align:center;
+}
+dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.picture-dialog [hidden],.picture-dialog :is(.picture-status,.picture-hint):empty {display:none!important}
+.picture-dialog .picture-head {display:flex;align-items:center;justify-content:space-between;margin:0 -8px 12px 0}
+.picture-dialog .picture-head h2 {margin:0;font:690 19px/1.2 system-ui;letter-spacing:-.4px;color:inherit}
+.picture-dialog button {
+  border:none;border-radius:22px;padding:0 14px;background:var(--surface-2,#3d3452);
+  color:inherit;cursor:pointer;min-height:44px;font:620 14px/1.2 system-ui;
+}
+.picture-dialog button.picture-close {min-width:44px;font-size:23px;font-weight:400;background:none}
+.picture-dialog :is(.picture-preview,.picture-crop) {
+  display:block;margin:0 auto;width:min(100%,250px,40dvh);height:auto;aspect-ratio:1;
+  border-radius:50%;object-fit:cover;box-shadow:0 0 0 1px #a78dd24d;
+}
+.picture-dialog .picture-crop {touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.picture-dialog .picture-crop:active {cursor:grabbing}
+.picture-dialog .picture-zoom {
+  accent-color:#bb9afa;min-height:44px;max-width:min(100%,244px);width:100%;
+  margin:8px auto -6px;cursor:pointer;padding:0;border:none;background:none;
+}
+.picture-dialog :is(.picture-status,.picture-hint) {font:430 14px/1.38 system-ui;margin:12px auto;color:var(--muted)}
+.picture-dialog .picture-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.picture-dialog .picture-actions button {flex:1 1 auto}
+.picture-dialog .picture-actions .picture-save,.picture-dialog .picture-actions:has(.picture-save[hidden]) .picture-pick {
+  background:linear-gradient(105deg,#e2c9ff,#ffcbe9);color:#281830;
+}
+.picture-dialog .picture-actions .picture-remove {color:var(--danger,#fa6683);background:none}
+.picture-dialog button:disabled {opacity:.55}
+@media (max-height:440px) and (min-width:540px) {
+  .picture-dialog[open]:has(.picture-actions):has(:is(.picture-crop,.picture-preview):not([hidden])) {
+    display:grid;grid-template-columns:min(34vw,54dvh) minmax(0,1fr);gap:4px 20px;
+    width:min(608px,100vw - 30px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    padding:8px 16px 12px;align-items:center;
+  }
+  .picture-dialog .picture-head {grid-column:1/-1;margin-bottom:0}
+  .picture-dialog :is(.picture-preview,.picture-crop) {grid-column:1;grid-row:2/6;width:100%}
+  .picture-dialog :is(.picture-zoom,.picture-hint,.picture-status,.picture-actions) {grid-column:2;margin:0 auto}
+  .picture-dialog .picture-actions button {padding:0 10px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  #world-room .profile-meta .profile-picture:active {scale:.94}
+  #world-room .profile-meta .profile-picture {transition:scale .16s ease}
+  .picture-dialog[open] {animation:picture-in var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.2,.72,.32,1))}
+  @keyframes picture-in {from {opacity:0;transform:translateY(14px) scale(.98)}}
+}
+
+#world-room .loft-story-frame {position:relative;flex:none;width:56px;height:56px;isolation:isolate;pointer-events:auto;margin-inline-end:4px}
+#world-room .loft-story-frame .profile-picture {width:100%;height:100%}
+#world-room .loft-story-frame .loft-story-add {position:absolute;inset-inline-end:-6px;bottom:-4px;z-index:2;width:26px;height:26px;min-width:0;min-height:0;padding:0;display:grid;place-content:center;border:2px solid #211828;border-radius:50%;font:600 18px/1 system-ui;color:#16142a;background:linear-gradient(130deg,#acf6ff,#d9baff)}
+.loft-story-add::after {content:"";position:absolute;inset:-8px}
+.loft-create {margin:auto;padding:8px;width:min(86vw,320px);border-radius:24px;border:1px solid #ffffff29;background:#211d30;color:#fff}
+.loft-create::backdrop {background:#0c081a99;backdrop-filter:blur(8px)}
+.loft-create button {display:block;width:100%;background:#ffffff09;color:inherit;border:0;border-radius:16px;min-height:50px;font:550 16px system-ui}
+.loft-create button:first-child {background:linear-gradient(110deg,#b6edff,#efc8ff);color:#21172a}
+.loft-create button:last-child {color:#cbc1de;background:none}
+.loft-ready #world-room .loft-idbar .loft-actions a svg {width:25px;height:25px;stroke-width:1.55;filter:drop-shadow(0 2px 6px #cfadff55)}
+#profile-publish {width:min(94vw,540px);max-height:85dvh;overflow:auto;overscroll-behavior:contain;padding:0 14px 16px;background:#191829;color:#faf9ff;border:1px solid #ffffff26;border-radius:24px;margin:auto}
+#profile-publish::backdrop {background:#06041ab8;backdrop-filter:blur(10px)}
+#profile-publish > header {position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;background:#191829;z-index:5;min-height:54px}
+#profile-publish > header button {border:0;background:#ffffff10;color:inherit;width:44px;height:44px;border-radius:50%;font-size:24px}
+#profile-publish .composer > summary,#profile-publish [hidden] {display:none!important}
+#profile-publish :is(input,textarea,select) {font-size:16px;max-width:100%}
+@media(prefers-reduced-motion:no-preference){
+ #profile-publish[open] {animation:loft-compose-in var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.2,.8,.3,1))}
+ @keyframes loft-compose-in {from{opacity:0;transform:translateY(16px) scale(.98)}}
+}
+
+/* Miso's tactile care tray. The middle of the portrait still scrolls and
+   rotates. Only the tools, nap pull and active play surfaces keep a touch. */
+.miso .miso-routine {
+  display:flex;align-items:center;gap:6px;text-align:start;font-size:12px;color:#5f446b;line-height:1.3
+}
+.miso .miso-routine b {
+  flex:none;border-radius:30px;background:#eae1f2;color:#57336d;padding:5px 8px;font-size:11px;font-variant-numeric:tabular-nums
+}
+.miso .miso-routine b[data-complete=true] {color:#185942;background:#d6f4df}
+.miso .miso-routine span {flex:1;text-align:center}
+.miso .miso-care button {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;
+  border-radius:18px;font:680 12px/1.24 system-ui;padding:5px 3px 8px;min-height:63px;touch-action:manipulation
+}
+.miso .miso-care button svg {pointer-events:none;width:37px;height:30px;filter:drop-shadow(0 2px 1px #482c5328)}
+.miso .miso-care button.miso-bath:not(:disabled) {background:#d4eeee;color:#204a58}
+.miso .miso-care button:disabled svg {filter:grayscale(.75);opacity:.65}
+.miso .miso-care button.miso-feed,.miso .miso-field :is(button.miso-nap,button.miso-spa,button.miso-ball) {
+  touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
+.miso .miso-care button.miso-feed:disabled {cursor:default;touch-action:auto}
+.miso .miso-toy {
+  position:absolute;z-index:8;pointer-events:none;translate:-50% -68%;width:48px;
+  filter:drop-shadow(1px 4px 3px #28122e61);rotate:-12deg
+}
+.miso .miso-field[data-drag="shade"] .miso-scenery {transition:none}
+.miso .miso-field[data-drag="fish"] .miso-cat:after {
+  content:"";position:absolute;inset:7% 14%;border-radius:50%;border:2px dashed #ffe9b1cc
+}
+.miso .miso-field[data-accept] .miso-cat:after {border:solid 2px #f9ffd6;box-shadow:inset 0 0 28px #e9ff8c77}
+.miso button.miso-audio,.miso button.miso-stop {
+  position:absolute;z-index:3;right:6px;bottom:6px;min-height:40px;width:40px;
+  color:white;background:#24133199;box-shadow:inset 0 0 0 1px #ffffff30;backdrop-filter:blur(7px)
+}
+.miso button.miso-audio svg {display:block;margin:auto}
+.miso button.miso-audio[aria-pressed=true] {color:#472647;background:#fff3db}
+.miso button.miso-stop {top:6px;bottom:auto;font-size:21px}
+.miso .tossing .miso-audio {display:none}
+.miso .miso-field button.miso-spa {
+  position:absolute;inset:0;width:100%;height:100%;z-index:2;padding:0;background:transparent;min-height:0;cursor:crosshair
+}
+.miso .bathing .miso-scenery {filter:hue-rotate(-65deg)}
+.miso .miso-foam {
+  display:block;position:absolute;translate:-50% -50%;width:25px;height:25px;
+  background:radial-gradient(circle at 32% 29%,#fff 0 2px,#ffd886 3px,#9b4435 70%);
+  border:1.5px solid #ffeed3;border-radius:49% 60% 52% 57%;box-shadow:0 2px 4px #46173b70
+}
+.miso .miso-foam[data-foam],.miso .miso-foam[data-foam]:before,.miso .miso-foam[data-foam]:after {
+  background:radial-gradient(circle at 30% 25%,white 0 9%,#efffff50 15%,#8deaff99 50%,#fff 90%);
+  border:1px solid #dcfdff;border-radius:50%;box-shadow:inset 0 -3px 6px #a494fa99
+}
+.miso .miso-foam[data-foam]:before,.miso .miso-foam[data-foam]:after {
+  content:"";position:absolute;width:16px;height:16px;left:-9px;bottom:-6px
+}
+.miso .miso-foam[data-foam]:after {width:11px;height:11px;left:auto;right:-7px;bottom:auto;top:-4px}
+.miso .tossing:not(.bathing) .miso-field:after {
+  content:"";position:absolute;left:50%;top:73%;width:min(74px,20%);aspect-ratio:1;translate:-50% -50%;border-radius:50%;
+  box-shadow:inset 0 0 16px #fff6a976,0 1px 6px #34122f50;border:2px dashed #fff4cb;pointer-events:none
+}
+.miso .miso-field button.miso-ball {z-index:1;transition:none}
+.miso .miso-field button.miso-ball:before {pointer-events:none}
+.miso .miso-pane.tossing>h2 {font-size:16px}
+@media (max-width:360px) {
+  .miso .miso-care button,.miso .miso-routine {font-size:11px}
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .miso:not(.hunting) .miso-pane:not([hidden],.tossing):has(.miso-field) {
+    display:grid;grid-template-columns:48% minmax(0,1fr);gap:3px 12px;align-items:center
+  }
+  dialog.miso:has(.miso-pane:not([hidden]) .miso-field):not(.hunting) {width:min(760px,calc(100vw - 18px))}
+  .miso .miso-pane:has(.miso-field)>* {grid-column:1/-1;min-width:0}
+  .miso .miso-pane:not(.tossing) .miso-field {grid-area:1/1/5/2;width:100%}
+  .miso .miso-pane:not(.tossing)>:is(h2,.miso-stats,.miso-care,.miso-routine) {grid-column:2;margin:3px 0}
+  .miso .miso-pane .miso-field button.miso-cat {width:min(94%,55dvh)}
+  .miso .miso-pane.tossing .miso-field {width:min(88%,85dvh)}
+  .miso .miso-pane.tossing .miso-field button.miso-cat {width:min(90%,61dvh)}
+  dialog.miso:has(.tossing) :is(header,.miso-tabs) {display:none}
+}
+
+/* Keep the pet game action in thumb reach without covering the playfield. */
+.miso .night button.night-action {
+  position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));
+  min-height:44px;min-width:100px;border-radius:32px;padding:0 14px;font:720 13px system-ui;
+  background:linear-gradient(140deg,#fff2ce,#ffc58a);box-shadow:0 4px 18px #13053070;color:#351c41;
+  touch-action:manipulation
+}
+.miso .night[data-game=bay] button.night-action,.miso .night[data-game=express] button.night-action {
+  background:linear-gradient(145deg,#ecfff4,#83efdf);color:#083443
+}
+.miso .night button.night-action:disabled {opacity:.58}
+.miso .night:not([data-state=run]) .night-action {display:none}
+.miso .night[data-state=run] .night-hint {
+  left:max(12px,env(safe-area-inset-left));right:122px;width:auto;text-align:left;
+  padding:0;bottom:max(12px,env(safe-area-inset-bottom));font-size:12px
+}
+
+/* One quiet live portrait, one prompt and five reachable care tools. */
+.miso .miso-activity {
+  position:absolute;top:12px;left:50%;translate:-50% 0;z-index:1;pointer-events:none;
+  padding:5px 10px 6px;border-radius:20px;color:#fff;background:#332031a3;
+  font:600 11px/1.3 system-ui;backdrop-filter:blur(9px);white-space:nowrap;
+}
+.miso .miso-activity:before {
+  content:"";display:inline-block;width:6px;height:6px;margin:0 6px 1px 0;
+  border-radius:50%;background:#adf3dc;box-shadow:0 0 9px #86ffdb
+}
+.miso .miso-fireflies {position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+.miso .miso-fireflies i {
+  position:absolute;left:13%;top:57%;width:5px;height:5px;border-radius:100%;background:#edfffa;
+  box-shadow:0 0 4px 2px #a2ffe4,0 0 14px 5px #7afad588;
+}
+.miso .miso-fireflies i:nth-child(2) {left:86%;top:44%;animation-delay:-3s}
+/* The warm spark is tappable. Blue points are only atmosphere. */
+.miso .miso-field .miso-firefly {
+  position:absolute;top:20%;left:70%;background:radial-gradient(circle,#fff 0 4%,#ffe191 8%,#ffb73844 29%,transparent 66%);
+  width:44px;height:44px;min-height:44px;padding:0;box-shadow:none;z-index:1;touch-action:manipulation
+}
+.miso .miso-field .miso-firefly:before,.miso .miso-field .miso-firefly:after {
+  content:"";position:absolute;left:12px;top:12px;width:10px;height:6px;rotate:35deg;
+  border:1px solid #fff1ad;background:#fff3be88;border-radius:70% 70% 20% 70%
+}
+.miso .miso-field .miso-firefly:after {left:22px;rotate:-35deg;border-radius:70% 70% 70% 20%}
+.miso .miso-pane.tossing .miso-firefly,.miso .miso-field:not(:has(.live)) .miso-firefly,
+.miso .miso-field:is([data-asleep],[data-drag],:has(.miso-zoom[aria-pressed=true])) .miso-firefly {display:none}
+.miso-contacts {position:absolute;inset:0;pointer-events:none}
+.miso-contacts i {position:absolute;left:0;top:0;width:10%;height:4%;
+  background:radial-gradient(ellipse closest-side,#27141bdb 12%,#351e2a80 54%,transparent)}
+@media (prefers-reduced-motion:reduce) {.miso .miso-field .miso-firefly {display:none}}
+.miso .miso-pane.tossing :is(.miso-fireflies,.miso-activity),
+.miso .miso-field:is([data-asleep],[data-drag],:has(.miso-zoom[aria-pressed=true])) .miso-fireflies {display:none}
+@media (prefers-reduced-motion:no-preference) {
+  .miso .miso-fireflies i {animation:miso-drift 7s ease-in-out infinite alternate}
+  @keyframes miso-drift {
+    0% {translate:-6px 11px;opacity:.32}
+    40% {translate:10px -7px;opacity:1}
+    75% {translate:2px -19px;opacity:.55}
+    100% {translate:-11px -23px;opacity:.88}
+  }
+}
+@media (orientation:portrait) {
+  .miso .miso-pane:not(.tossing) .miso-field button.miso-cat {width:min(97%,38dvh,344px)}
+  .miso .miso-pane:not(.tossing) .miso-field {padding-top:12px}
+  .miso .miso-pane:not(.tossing) h2 {font:600 23px/1.15 Georgia,serif;letter-spacing:-.5px;margin:14px auto 10px}
+}
+.miso .miso-stats {grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:10px 2px 12px}
+.miso .miso-stats label {text-align:center;color:#665466;font:570 11px/1.3 system-ui}
+.miso .miso-stats b {display:block;float:none;color:#372c3b;font:700 14px/1.35 system-ui}
+.miso .miso-stats label:nth-child(4) {--tone:#4977a0}
+.miso .miso-stats label:nth-child(5) {--tone:#cb4d7b}
+.miso .miso-stats progress {height:5px;overflow:hidden;margin:4px 0 0}
+.miso .miso-care {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:6px}
+.miso .miso-care button[class]:not(:disabled),.miso .miso-care button:disabled {
+  background:linear-gradient(#fffcfa,#f7edea);color:#48364e;border:1px solid #eadfdf;
+  box-shadow:0 2px 6px #60224709;font-size:12px;min-height:74px
+}
+.miso .miso-care button small {font:600 11px/1.2 system-ui;opacity:.85}
+.miso .miso-care button[class][data-wanted]:not(:disabled) {
+  background:linear-gradient(150deg,#644472,#33213f);color:#fff;border-color:#533865;box-shadow:0 3px 10px #511e552c
+}
+.miso .miso-field button.miso-nap[data-wanted] {box-shadow:0 0 0 2px #fff9e6}
+.miso .miso-bond {color:#65476b;font-size:11px;margin:8px 0 11px}
+.miso .miso-bond progress {width:23%;accent-color:#a0579a}
+.miso .miso-bond progress::-webkit-progress-value {background:#a0579a}
+.miso .pet-rank .miso-stage-line {justify-content:flex-start;margin:4px 0 9px}
+.miso .pet-rank .miso-stage-line span {white-space:normal}
+@media (max-width:364px),(orientation:landscape) and (max-width:660px) {
+  .miso .miso-stats,.miso .miso-care {gap:3px}
+  .miso .miso-activity {display:none}
+  .miso .miso-stats label {font-size:10px}
+  .miso .miso-care button[class]:not(:disabled),.miso .miso-care button:disabled {font-size:11px;padding-inline:1px}
+}
+
+/* Pet selector. Keep the cat's full touch area clear for gestures. */
+.miso:not(.dressing) header {gap:3px;padding-left:3px}
+.miso:not(.dressing) header strong {font-size:14px;overflow-wrap:anywhere}
+.miso button.pet-picker {
+  display:flex;align-items:center;justify-content:center;gap:6px;font-weight:690;padding:4px 7px;
+  font-size:13px;color:#4e365c;min-width:0
+}
+.miso button.pet-picker {flex:0 0 auto}
+.miso button.pet-picker:before,.miso .pet-friend:before {
+  content:"";display:block;flex:none;width:32px;aspect-ratio:1;border-radius:50%;
+  background:#f3e8dc var(--face) 19% 15% / 318% auto no-repeat;box-shadow:inset 0 0 0 1px #95405314
+}
+.miso .pet-picker:after {
+  content:"";width:6px;height:6px;transform:translateY(-1px) rotate(45deg);
+  border:solid currentColor;border-width:0 1.5px 1.5px 0;margin-left:1px
+}
+.miso .pet-picker[aria-expanded=true]:after {transform:translateY(2px) rotate(225deg)}
+.miso.dressing .pet-picker,.miso [hidden] {display:none!important}
+.miso .pet-friends {padding-bottom:4px}
+.miso .pet-friends h2 {font:600 26px/1.2 Georgia,serif;letter-spacing:-.6px;margin:20px auto 6px}
+.miso .pet-friends>p {margin:6px auto 18px;max-width:36ch;color:#705d74;line-height:1.5}
+.miso .pet-friends .pet-friend {
+  display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:11px;
+  padding:15px 13px;width:100%;margin:9px 0;text-align:start;color:#412d48;border-radius:23px;
+  background:linear-gradient(125deg,#fffdfb,#f5edee);border:1px solid #6a475f20;box-shadow:0 4px 10px #60364c08
+}
+.miso .pet-friend[data-companion=luna]:before {background-color:#e9e6f5}
+.miso .pet-friend[data-companion=leo]:before {background-color:#ffd9b6}
+.miso .pet-friend:before {width:64px;background-size:300%;background-position:18% 15%}
+.miso .pet-friends .pet-friend[aria-pressed=true] {
+  color:#fff;background:linear-gradient(120deg,#68446d,#302036);box-shadow:0 6px 16px #452c5324
+}
+.miso .pet-friend b {font:600 20px Georgia,serif}
+.miso .pet-friend[aria-pressed=true] span:first-child b:after {content:" ✓";font:600 14px system-ui;color:#abebd1}
+.miso .pet-friend small {display:block;font:550 11px/1.4 system-ui;margin-top:3px;opacity:.89}
+.miso .pet-friend .pet-check {
+  box-sizing:border-box;border-radius:50%;width:54px;aspect-ratio:1;display:grid;text-align:center;align-content:center;
+  background:radial-gradient(closest-side,#fffaf7 85%,transparent 89%),conic-gradient(#b75976 var(--done),#ebdde4 0);
+  color:#563451
+}
+.miso .pet-check b {font:700 14px/1.2 system-ui}
+.miso .pet-check small {font-size:9px;margin:0}
+.miso .pet-friends .pet-shared {margin:17px auto 0;font-size:12px}
+.miso button.pet-favorite {background:#52345e;color:#fff;font-size:12px;padding-inline:16px}
+.miso .pet-rank .pet-growth {text-align:left;max-width:none}
+@media(max-width:364px){
+  .miso:not(.dressing) button.pet-open {font-size:12px;padding:5px 9px}
+  .miso:not(.dressing) button.pet-open:before {display:none}
+  .miso button.pet-picker {font-size:12px;padding-inline:4px;gap:4px}
+  .miso button.pet-picker:before {width:27px}
+  .miso .pet-friends .pet-friend {padding:10px 8px;gap:7px}
+  .miso .pet-friend:before {width:46px}
+}
+@media(max-height:710px) and (orientation:portrait){
+  .miso .miso-pane:not(.tossing) h2 {margin:7px auto;font-size:19px}
+  .miso .miso-stats {margin:6px 2px}
+  .miso .miso-field {margin-top:5px}
+}
+.miso .miso-pane>button.pet-favorite {display:block;width:100%;margin:6px 0 10px}

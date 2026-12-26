@@ -44,6 +44,109 @@
     if (!video.poster && matchMedia("(prefers-reduced-motion: reduce)").matches) {
       bindVideoCover(video, Number(video.dataset.trimStart) || 0.001);
     }
+    const caption = slide.querySelector(".slide-body");
+    if (caption?.textContent) {
+      const expand = document.createElement("button");
+      expand.type = "button";
+      expand.className = "watch-more-caption";
+      expand.setAttribute("aria-expanded","false");
+      expand.textContent = uk ? "Більше" : "More";
+      expand.onclick = () => {
+        const open = caption.classList.toggle("is-expanded");
+        expand.textContent = open ? (uk ? "Згорнути" : "Less") : (uk ? "Більше" : "More");
+        expand.setAttribute("aria-expanded", String(open));
+        if (!open) caption.parentElement.scrollTop = 0;
+      };
+      caption.after(expand);
+      const measure = () => {
+        if (!caption.classList.contains("is-expanded"))
+          expand.hidden = caption.scrollHeight <= caption.clientHeight + 2;
+      };
+      if (window.ResizeObserver) new ResizeObserver(measure).observe(caption);
+      measure();
+    }
+    // Let the browser manage touch, mouse and assistive input. Preview the
+    // position during a drag, then make just one decoder seek on release.
+    const seek = document.createElement("input");
+    seek.type = "range";
+    seek.className = "watch-seek";
+    seek.setAttribute("aria-label", uk ? "Позиція відео" : "Video position");
+    seek.step = "0.01";
+    const start = Number(video.dataset.trimStart) || 0;
+    const limit = Number(video.dataset.trimEnd) || Infinity;
+    // Count the union of actual playback ranges inside the edit. A drag
+    // to the last frame, loading a poster or looping a short segment is
+    // not a completion. The server marks only eligible account/post pairs.
+    if (slide.hasAttribute("data-learn-watch")) {
+      const id = slide.querySelector("button[data-like]")?.dataset.like;
+      function measurePlayback() {
+        if (!id || document.hidden || video.error) return;
+        const end = Math.min(limit, video.duration);
+        if (!Number.isFinite(end) || end <= start) return;
+        const played = video.played;
+        let duration = 0;
+        for (let i = 0; i < played.length; i++) {
+          duration += Math.max(0, Math.min(end, played.end(i)) - Math.max(start, played.start(i)));
+        }
+        const fraction = duration / (end - start);
+        if (fraction < 0.8) return;
+        video.removeEventListener("timeupdate", measurePlayback);
+        postJson("/posts/" + id + "/completion", {fraction:Math.min(1, fraction)}).catch(() => {});
+      }
+      video.addEventListener("timeupdate", measurePlayback);
+    }
+    const bar = slide.querySelector(".watch-progress");
+    const time = document.createElement("span");
+    time.className = "watch-time";
+    time.setAttribute("aria-hidden","true");
+    slide.append(seek, time);
+    function clock(seconds) {
+      return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2,"0");
+    }
+    const tick = () => {
+      const length = Math.min(limit, video.duration) - start;
+      seek.hidden = !!video.error || !Number.isFinite(length) || length <= 0;
+      if (seek.hidden) {
+        time.textContent = "";
+        return;
+      }
+      if (Number(seek.max) !== length) seek.max = String(length);
+      if (!seek.matches("[data-preview]")) seek.valueAsNumber = Math.max(0,video.currentTime - start);
+      const pos = seek.valueAsNumber;
+      const label = clock(pos) + " / " + clock(Math.ceil(length));
+      if (seek.getAttribute("aria-valuetext") !== label) seek.setAttribute("aria-valuetext", label);
+      const value = seek.hasAttribute("data-preview") ? label : clock(Math.ceil(Math.max(0,length - pos)));
+      if (time.textContent !== value) time.textContent = value;
+    };
+    function reset() {
+      seek.removeAttribute("data-preview");
+      bar?.style.removeProperty("--preview");
+      tick();
+    }
+    function commit() {
+      // Seeking to the exact out-point would immediately loop back to the start.
+      const last = Math.max(0, Number(seek.max) - 0.05);
+      if (!seek.hidden) video.currentTime = start + Math.min(last,seek.valueAsNumber);
+      reset();
+    }
+    seek.addEventListener("input", () => {
+      seek.setAttribute("data-preview","");
+      bar?.style.setProperty("--preview",seek.valueAsNumber / Number(seek.max));
+      tick();
+    });
+    seek.addEventListener("change",commit);
+    seek.addEventListener("pointercancel",reset);
+    seek.addEventListener("keydown",event => {
+      const right = getComputedStyle(seek).direction === "rtl" ? -1 : 1;
+      const step = {ArrowRight:right, ArrowLeft:-right, ArrowUp:1, ArrowDown:-1}[event.key];
+      if (!step || event.altKey || event.metaKey || event.ctrlKey) return;
+      event.preventDefault();
+      seek.valueAsNumber += step * (event.shiftKey ? 5 : 1);
+      commit();
+    });
+    for (const type of ["timeupdate","durationchange","seeking"]) video.addEventListener(type,tick);
+    for (const type of ["error","emptied"]) video.addEventListener(type,reset);
+    tick();
     let tap;
     const errorText = document.createElement("p");
     errorText.className = "watch-media-error";
@@ -52,7 +155,8 @@
       const full = slide.classList.contains("watch-framed");
       const failed = !!video.error;
       video.controls = full;
-      sound.hidden = play.hidden = full || failed;
+      play.hidden = full || failed;
+      sound.hidden = play.hidden || slide.hasAttribute("data-studio-film");
       if (failed && !full) {
         errorText.textContent = uk ? "Браузер не зміг відтворити відео" : "The browser could not play this video";
         if (!errorText.isConnected) slide.append(errorText);
@@ -76,15 +180,23 @@
       if (!video.muted && video.paused) toggle();
     });
     // Let long press (2×), swiping and double taps (seek/like) keep priority.
-    let down;
-    video.addEventListener("pointerdown", () => { down = performance.now(); });
+    let down, suppressClick = false;
+    video.addEventListener("pointerdown", () => {
+      clearTimeout(tap);
+      suppressClick = false;
+      down = performance.now();
+    });
+    slide.addEventListener("watchdoubletap", () => {
+      clearTimeout(tap);
+      suppressClick = true;
+    });
     video.addEventListener("click", event => {
       clearTimeout(tap);
-      if (video.controls || event.detail > 1 || performance.now() - down > 420) return;
+      if (suppressClick || video.controls || event.detail > 1 || performance.now() - down > 420) return;
       tap = setTimeout(() => {
         const box = slide.getBoundingClientRect();
         if (!document.hidden && !video.controls && box.top <= innerHeight / 2 && box.bottom >= innerHeight / 2) toggle();
-      }, 300);
+      }, 410);
     });
     video.addEventListener("dblclick", () => clearTimeout(tap));
     for (const type of ["play", "pause", "volumechange", "error", "loadeddata"]) video.addEventListener(type, refresh);
@@ -97,4 +209,98 @@
       for (const node of addedNodes) if (node.matches?.(".slide")) connect(node);
     }
   }).observe(feed, {childList:true});
+})();
+
+// The selected mood only travels with this Watch queue. No saved profile.
+(() => {
+  const tab = document.querySelector('.watch-page .watch-tabs a[aria-current="page"]');
+  if (!tab) return;
+  const query = new URL(tab.href).searchParams;
+  const mode = query.get("mode");
+  if (mode !== "foryou" && mode !== "channels" || !window.HTMLDialogElement) return;
+  const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
+  const choices = [
+    ["calm", t("Спокій", "Calm"), t("Природа й подорожі", "Nature & travel"), "M2 9q5-5 10 0t10 0M2 15q5-5 10 0t10 0"],
+    ["energy", t("Драйв", "Energy"), t("Музика, танці й спорт", "Music, dance & sports"), "M14 2 4 14h7l-1 8 10-12h-7z"],
+    ["curious", t("Цікавість", "Curiosity"), t("Наука й відкриття", "Science & discovery"), "M12 2a10 10 0 1 0 .01 0M16 8l-2.5 5.5L8 16l2.5-5.5z"],
+    ["inspired", t("Натхнення", "Inspiration"), t("Стиль і культура", "Style & culture"), "M10 4q0 8 8 9-8 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6"],
+    ["", t("Звичайна добірка", "Standard mix"), "", "M3 12h3q3 0 3-4V5m0 14v-3q0-4 3-4h2q3 0 3 4v3m0-14v3q0 4 3 4h1"]
+  ];
+  let active = choices.find(([key]) => key === query.get("mood")) || choices.at(-1);
+  function element(tag, name, text) {
+    const el = document.createElement(tag);
+    el.className = "mood-" + name;
+    if (text) el.textContent = text;
+    if (tag === "button") el.type = "button";
+    return el;
+  }
+  function symbol(path) {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const line = document.createElementNS(icon.namespaceURI, "path");
+    line.setAttribute("d", path);
+    icon.append(line);
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
+  }
+  const open = element("button", "open");
+  open.setAttribute("aria-haspopup", "dialog");
+  function labelButton() {
+    open.dataset.mood = active[0];
+    open.replaceChildren(symbol(active[3]), active[0] ? active[1] : t("Настрій", "Mood"), symbol("M6 9l6 6 6-6"));
+  }
+  labelButton();
+  const dialog = element("dialog", "picker");
+  const title = element("h2", "title", t("Під настрій", "Pick a mood"));
+  title.id = "mood-title";
+  dialog.setAttribute("aria-labelledby", title.id);
+  const close = element("button", "close", "×");
+  close.setAttribute("aria-label", t("Закрити", "Close"));
+  const hint = element("p", "hint", t("Покажемо схожі відео першими в цій добірці.", "Matching videos will play first in this mix."));
+  const grid = element("div", "grid");
+  dialog.append(title, close, hint, grid);
+  for (const choice of choices) {
+    const [key, label, description, path] = choice;
+    const link = element("a", "choice");
+    link.dataset.mood = key;
+    if (choice === active) link.setAttribute("aria-current", "true");
+    const url = new URL("/watch", location.origin);
+    url.searchParams.set("mode", mode);
+    if (key) url.searchParams.set("mood", key);
+    if (mode === "foryou" && new URLSearchParams(location.search).has("studio")) url.searchParams.set("studio", "1");
+    link.href = url.href;
+    if (key) link.append(symbol(path));
+    link.append(element("strong", "label", label));
+    if (description) link.append(element("small", "note", description));
+    link.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      dialog.close();
+      if (choice === active) return event.preventDefault();
+      if (mode !== "channels") return;
+      // Channel cards are already local. Keep the current topic and avoid
+      // fetching the edition again when switching the mood.
+      event.preventDefault();
+      history.replaceState(history.state, "", link.href);
+      tab.href = link.href;
+      const forYou = document.querySelector('.watch-tabs a[href*="mode=foryou"]');
+      if (forYou) forYou.href = "/watch?mode=foryou" + (key ? "&mood=" + key : "");
+      grid.querySelector("[aria-current]")?.removeAttribute("aria-current");
+      link.setAttribute("aria-current", "true");
+      active = choice;
+      labelButton();
+      document.dispatchEvent(new Event("orysa:channel-mood"));
+    };
+    grid.append(link);
+  }
+  open.onclick = () => dialog.showModal();
+  close.onclick = () => dialog.close();
+  dialog.onclick = event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  };
+  if (mode === "channels") document.querySelector(".channel-topics").prepend(open);
+  else document.body.append(open);
+  document.body.append(dialog);
 })();

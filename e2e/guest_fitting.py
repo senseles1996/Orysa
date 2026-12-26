@@ -55,11 +55,12 @@ def check(port):
             assert poster.evaluate("img => img.naturalWidth === 192 && img.naturalHeight === 192")
         assert not any(".glb" in resource or "avatar3d.js" in resource for resource in resources)
         page.goto(url + "/marketplace?cat=items")
-        page.locator('.basic3d-card:has(canvas[data-item-3d*="dress.glb"]) .item-expand').click()
+        page.get_by_role("button", name="Оглянути в 3D · Сукня", exact=True).click()
         expect(page.locator("dialog .item-poster")).to_be_visible()
-        expect(page.locator("dialog [role=status]")).to_be_visible(timeout=15000)
-        expect(page.locator("dialog .item-poster")).to_be_visible()
-        page.locator("dialog .item-tryon").click()
+        # Preview-only dresses link to the catalog. Old try-on links still
+        # arrive through the sign-in screen and resume in the wardrobe.
+        expect(page.locator('dialog a[href="/shop?slot=top"]')).to_be_visible()
+        page.goto(url + "/tryon#item=dress&color=%23c96f8a&from=market")
         expect(page.locator(".fit-return strong")).to_have_text("Сукня")
         for width in (320, 390):
             page.set_viewport_size({"width":width, "height":844})
@@ -67,7 +68,7 @@ def check(port):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.locator('.auth-card a[href="/register"]').evaluate("""a => {
                 const r = a.getBoundingClientRect();
-                return r.bottom <= document.querySelector(".bottom-nav").getBoundingClientRect().top;
+                return r.bottom <= innerHeight;
             }""")
         page.fill('input[name=username]', "guest_fit")
         password = page.locator("input[name=password]")
@@ -78,6 +79,7 @@ def check(port):
         expect(password).to_have_attribute("type", "password")
         otp = page.locator("input[name=totp_code]")
         recovery_button = page.get_by_role("button", name="Резервний код")
+        page.locator(".entry-help summary").click()
         recovery_button.click()
         expect(otp).to_have_attribute("inputmode", "text")
         expect(otp).to_be_focused()
@@ -89,10 +91,7 @@ def check(port):
         expect(page.locator(".fit-return")).to_contain_text("Сукня")
         page.fill('input[name=password]', "temporary123")
         page.click('[data-testid=auth-submit]')
-        expect(page.locator("#tryon-item")).to_have_value("dress")
-        expect(page.locator("#tryon-color")).to_have_value("#c96f8a")
-        page.locator(".tryon-back").click()
-        page.wait_for_url(url + "/marketplace?cat=items")
+        expect(page).to_have_url(url + "/profile/guest_fit#piece=dress")
         page.goto(url + "/")
         expect(page.locator(".composer")).to_be_visible()
         # Use a disposable Chromium authenticator for this test account only.
@@ -111,8 +110,7 @@ def check(port):
         page.goto(url + "/tryon#item=jacket&color=%235a6b8c&from=market")
         expect(page.locator(".fit-return strong")).to_have_text("Куртка")
         page.click("#passkey-login")
-        expect(page.locator("#tryon-item")).to_have_value("jacket")
-        expect(page.locator("#tryon-color")).to_have_value("#5a6b8c")
+        expect(page).to_have_url(url + "/profile/guest_fit#piece=jacket")
         page.context.clear_cookies()
         status, _, data = user.post_json("/settings/2fa/setup", {"password":"temporary123"})
         assert status == 200
@@ -122,6 +120,7 @@ def check(port):
         page.goto(url + "/login")
         page.fill("input[name=username]", "guest_fit")
         password.fill("temporary123")
+        page.locator(".entry-help summary").click()
         recovery_button.click()
         otp.fill(json.loads(data)["recovery_codes"][0])
         page.click('[data-testid=auth-submit]')

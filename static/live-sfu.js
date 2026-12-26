@@ -3,7 +3,7 @@
 // room data-sfu="1"; without LiveKit the direct WebRTC path stays in charge.
 (() => {
   async function setup(ctx) {
-    const {stage, publishing, liveId, tr, el, button, notify, postJson, setStop} = ctx;
+    const {stage, publishing, liveId, tr, el, button, notify, postJson, setStop, cameraError} = ctx;
     const LK = window.LivekitClient;
     if (!LK) throw new Error("livekit-client missing");
     const start = publishing ? tr("Увімкнути камеру", "Start camera") : tr("Дивитися відео", "Watch video");
@@ -104,9 +104,7 @@
         next?.disconnect();
         room = null;
         ui(false);
-        notify(error?.message === failure ? failure
-          : publishing ? tr("Камера недоступна. Перевірте дозвіл.", "Camera unavailable. Check permission.")
-          : failure);
+        notify(publishing ? cameraError(error, failure) : failure);
       } finally {
         busy = false;
         control.disabled = false;

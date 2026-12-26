@@ -28,7 +28,7 @@ def test_chat(port):
     for i in range(24):
         assert b.post_json("/messages/lilia_demo", {"body": f"Кадр {i+1}"})[0] == 201
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl",
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"), args=["--disable-webgl",
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         page = browser.new_page(viewport={"width": 390, "height": 780}, locale="uk-UA",
                                 has_touch=True, reduced_motion="reduce", service_workers="block")
@@ -40,6 +40,23 @@ def test_chat(port):
         page.set_viewport_size({"width":320, "height":640})
         page.goto(base + "/messages")
         expect(page.locator(".screen-head .chat-icon")).to_have_attribute("href", "/calls")
+        star = page.locator('a[href="/messages/maks_demo"] + .inbox-star')
+        star.click()
+        expect(star).to_have_attribute("aria-pressed", "true")
+        page.reload()
+        page.locator('.inbox-filters [data-filter="favorites"]').click()
+        expect(page.locator('a.dialog:visible')).to_have_count(1)
+        expect(page.locator('a.dialog:visible')).to_have_attribute("href", "/messages/maks_demo")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        star.click()
+        expect(page.locator('.inbox-filters [data-filter="favorites"]')).to_have_count(0)
+        expect(star).to_have_attribute("aria-pressed", "false")
+        page.locator('.inbox-filters [data-filter="unread"]').click()
+        page.locator('a.dialog[href="/messages/maks_demo"]').click()
+        page.locator(".chat-back").click()
+        page.wait_for_url(base + "/messages")
+        expect(page.locator('.inbox-filters [data-filter="unread"]')).to_have_attribute("aria-pressed","true")
+        page.locator('.inbox-filters [data-filter="all"]').click()
         page.locator(".chat-start").click()
         page.locator(".chat-picker .chat-modes button").last.click()
         group = page.locator(".new-chat-form")
@@ -87,9 +104,10 @@ def test_chat(port):
           document.activeElement.blur();
           window.scrollTo(0,0);
         }""")
+        expect(jump).to_contain_text("До останніх")
         assert b.post_json("/messages/lilia_demo", {"body": "Сукня чи худі?"})[0] == 201
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-        expect(jump).to_be_visible()
+        expect(jump).to_contain_text("· 1")
         assert page.evaluate("scrollY") < 5
         jump.click()
         expect(jump).to_be_hidden()
@@ -196,6 +214,10 @@ def test_chat(port):
         page.locator(".mine .bubble-quote a").press("Enter")
         expect(row).to_be_focused()
         expect(original).to_be_in_viewport()
+        expect(page.locator(".quote-return")).to_be_visible()
+        page.locator(".quote-return").click()
+        expect(page.locator(".bubble-row.mine").filter(has=page.locator(".bubble-quote"))).to_be_focused()
+        expect(page.locator(".quote-return")).to_be_hidden()
         assert "reply=" not in page.url
         page.reload()
         expect(page.locator(".mine .bubble-quote")).to_have_text("Сукня чи худі?")
@@ -278,8 +300,41 @@ def test_chat(port):
         expect(submit).to_be_visible()
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/voice"), timeout=6000) as sent:
             submit.click()
-        assert sent.value.status == 303, sent.value.status
-        expect(page.locator(".mine audio")).to_be_visible()
+        assert sent.value.status == 201, sent.value.status
+        # The custom player owns the controls, with a real lazy audio element.
+        media = page.locator(".mine audio")
+        expect(media).to_have_attribute("preload", "none")
+        play = page.locator(".mine .note-play")
+        expect(play).to_have_accessible_name("Відтворити голосове")
+        assert media.evaluate("a => a.readyState === 0")
+        page.locator(".mine .voice-speed").click()
+        assert media.evaluate("a => a.playbackRate === 1.25")
+        play.click()
+        assert media.evaluate("""a => a.currentTime > 0 || new Promise(resolve => {
+            const timer = setTimeout(() => resolve(false), 4000);
+            a.addEventListener("timeupdate", () => {
+              if (a.currentTime > 0) { clearTimeout(timer); resolve(true); }
+            });
+        })""")
+        expect(play).to_have_accessible_name("Призупинити")
+        play.click()
+        assert media.evaluate("a => a.paused")
+        expect(page.locator(".mine .note-track input")).to_be_enabled()
+        # With more than a screen of new messages, never skip the start of the batch.
+        page.evaluate("window.scrollTo(0, 0)")
+        expect(jump).to_contain_text("До останніх")
+        for i in range(18):
+            assert b.post_json("/messages/lilia_demo", {"body": f"Серія {i + 1}"})[0] == 201
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(jump).to_contain_text("· 18", timeout=8000)
+        jump.click()
+        first = page.get_by_text("Серія 1", exact=True)
+        expect(first).to_be_in_viewport()
+        assert first.bounding_box()["y"] > page.locator(".conversation-head").bounding_box()["height"]
+        expect(jump).to_contain_text("До останніх")
+        jump.click()
+        expect(page.get_by_text("Серія 18", exact=True)).to_be_in_viewport()
+        expect(jump).to_be_hidden()
         assert not errors, errors
         browser.close()
 

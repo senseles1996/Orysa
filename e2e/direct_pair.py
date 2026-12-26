@@ -1,4 +1,4 @@
-"""Local WebRTC signalling and hangup. Set ORYSA_REQUIRE_RTP=1 to require audio packets."""
+"""Local WebRTC signalling and hangup. Set ORYSA_REQUIRE_RTP=1 to require audio and video."""
 import json
 from pathlib import Path
 from shutil import which
@@ -12,7 +12,82 @@ from chat_flow import register, social_app
 from relay_peer import install_peer, assert_relay, block_remote_playback, check_playback
 
 
-def check(port, expect_turn=False, *, relay=False):
+def check_video(base, caller, receiver, relay, mobile=None):
+    """Use synthetic devices and real media. Only the handoff event is simulated."""
+    receiver.goto(base + "/messages/alice_test")
+    # Кнопка відео в чаті веде сюди з ?mode=video — дзвінок стартує
+    # одразу при завантаженні, без проміжної сторінки.
+    caller.goto(base + "/calls/bob_test?mode=video")
+    receiver.locator(".incoming-call a").click(timeout=15000)
+    receiver.get_by_role("button", name="Прийняти").click()
+
+    def check_media(page):
+        expect(page.locator("#call-remote")).to_be_visible(timeout=15000)
+        assert page.evaluate("""async () => {
+          const pc = peerUnderTest, video = document.querySelector('#call-remote');
+          const sample = async () => {
+            const inbound = [...(await pc.getStats()).values()].filter(s => s.type === 'inbound-rtp');
+            return ['bytesReceived', 'framesDecoded'].map((key, i) => inbound
+              .filter(s => s.kind === (i ? 'video' : 'audio'))
+              .reduce((sum, s) => sum + (s[key] || 0), 0));
+          };
+          const before = await sample();
+          for (let i = 0; i < 80; i++) {
+            await new Promise(resolve => setTimeout(resolve, 150));
+            if (video.videoWidth && !video.paused && ['connected','completed'].includes(pc.iceConnectionState)
+                && (await sample()).every((n, index) => n > before[index])) return true;
+          }
+          return false;
+        }"""), "Expected both audio and decoded video on " + page.url
+        if relay:
+            assert_relay(page, 1, relay)
+
+    for page in (caller, receiver):
+        expect(page.locator("#call-status")).to_contain_text("На зв'язку", timeout=20000)
+        check_media(page)
+        page.evaluate("""() => {
+          window.originalStream = localMedia;
+          window.iceId = () => peerUnderTest.localDescription.sdp.match(/^a=ice-ufrag:(.+)$/m)[1];
+          window.beforeRestart = iceId();
+        }""")
+    if mobile is not None:
+        capped = """() => peerUnderTest.getSenders().find(s => s.track?.kind === 'video')
+                     .getParameters().encodings[0].maxBitrate === 300000"""
+        mobile.set()
+        try:
+            for page in (caller, receiver):
+                page.wait_for_function(capped, timeout=30000)
+                expect(page.locator(".call-quality")).to_contain_text("Пріоритет голосу")
+                check_media(page)
+                print("Impaired", page.locator(".call-quality summary").inner_text(), flush=True)
+        finally:
+            mobile.clear()
+        for page in (caller, receiver):
+            page.wait_for_function("() => !(" + capped + ")()", timeout=40000)
+            check_media(page)
+            print("Recovered", page.locator(".call-quality summary").inner_text(), flush=True)
+    caller.evaluate("""() => {
+      const pc = peerUnderTest;
+      Object.defineProperty(pc, 'connectionState', {configurable:true, value:'disconnected'});
+      pc.onconnectionstatechange();
+    }""")
+    for page in (caller, receiver):
+        page.wait_for_function("""() => peerUnderTest.signalingState === 'stable' &&
+            iceId() !== beforeRestart""", timeout=15000)
+    caller.evaluate("""() => {
+      delete peerUnderTest.connectionState;
+      peerUnderTest.onconnectionstatechange();
+    }""")
+    for page in (caller, receiver):
+        assert page.evaluate("localMedia === originalStream && allPeers.length === 1")
+        check_media(page)
+    caller.locator("#call-hangup").click()
+    for page in (caller, receiver):
+        expect(page.locator("#call-hangup")).to_be_hidden(timeout=10000)
+        assert page.evaluate("originalStream.getTracks().every(t => t.readyState === 'ended')")
+
+
+def check(port, expect_turn=False, *, relay=False, mobile=None):
     base = f"http://127.0.0.1:{port}"
     alice, bob = register(port, "alice_test"), register(port, "bob_test")
     for user, name in [(alice, "bob_test"), (bob, "alice_test")]:
@@ -40,6 +115,11 @@ def check(port, expect_turn=False, *, relay=False):
             return page
 
         caller, receiver = session(alice), session(bob)
+        if mobile is not None:
+            check_video(base, caller, receiver, relay, mobile)
+            assert not errors, errors
+            browser.close()
+            return
         block_remote_playback(receiver)
         # Lose an offer before delivery and an answer before the POST reaches
         # the server. Simulate an ambiguous acknowledgement by delivering the
@@ -87,6 +167,10 @@ def check(port, expect_turn=False, *, relay=False):
             writes.append(route.request.url)
             assert route.fetch().ok
             route.abort()
+        # Simulate loss of both the original response and the follow-up
+        # receipt. With a working receipt, the draft clears automatically.
+        receipt_path = base + "/messages/alice_test/receipt"
+        receiver.route(receipt_path, lambda route: route.abort("failed"))
         receiver.route(base + "/messages/alice_test", drop_confirmation)
         drafts.fill("Загублене підтвердження")
         drafts.press("Enter")
@@ -103,6 +187,7 @@ def check(port, expect_turn=False, *, relay=False):
         expect(drafts).to_have_value("Загублене підтвердження")
         assert len(writes) == 1
         receiver.unroute(base + "/messages/alice_test")
+        receiver.unroute(receipt_path)
         # Simulate a network switch while both background requests are stuck.
         receiver.evaluate("""() => {
           const real = window.fetch;
@@ -123,14 +208,51 @@ def check(port, expect_turn=False, *, relay=False):
                 break
             receiver.wait_for_timeout(100)
         assert receiver.evaluate("stalled.length === 2")
-        caller.locator(".chat-call").click()
-        caller.wait_for_url(base + "/calls/bob_test")
-        caller.locator('[data-call-mode="avatar"]').click()
+        # Кнопка дзвінка в чаті веде на сторінку дзвінка; перехід робимо
+        # goto, щоб не плодити зайвий автостарт голосового по дорозі.
+        expect(caller.locator(".chat-call")).to_have_attribute(
+            "href", "/calls/bob_test")
+        # The browser can briefly fail before there is any SDP to resend.
+        # Автостарт не лишає часу на evaluate після goto, тому патч
+        # першої спроби createOffer ставимо init-скриптом до переходу
+        # на сторінку аватар-дзвінка.
+        caller.add_init_script("""
+          const prototype = RTCPeerConnection.prototype;
+          const create = prototype.createOffer;
+          window.startAttempts = 0;
+          prototype.createOffer = function (options) {
+            if (++window.startAttempts === 1) {
+              window.startMedia = localMedia;
+              return Promise.reject(new DOMException('Network changing', 'OperationError'));
+            }
+            prototype.createOffer = create;
+            return create.call(this, options);
+          };
+        """)
+        caller.goto(base + "/calls/bob_test?mode=avatar")
         expect(caller.locator("#call-status")).to_contain_text("Дзвонимо")
         receiver.evaluate("window.dispatchEvent(new Event('online'))")
         expect(receiver.locator(".incoming-call a")).to_be_visible(timeout=3500)
         expect(receiver.locator(".bubble-row")).to_have_count(3)
         receiver.locator(".incoming-call a").click()
+        # Fail locally after accepting the remote SDP. A duplicate offer
+        # must not reapply the description or create another connection.
+        receiver.evaluate("""() => {
+          const proto = RTCPeerConnection.prototype;
+          const apply = proto.setRemoteDescription, answer = proto.createAnswer;
+          window.remoteOffers = window.answerAttempts = 0;
+          proto.setRemoteDescription = function (desc) {
+            if (desc.type === 'offer') window.remoteOffers++;
+            return apply.call(this, desc);
+          };
+          proto.createAnswer = function (...args) {
+            if (++window.answerAttempts === 1) {
+              window.answerMedia = localMedia;
+              return Promise.reject(new DOMException('Network changing', 'OperationError'));
+            }
+            return answer.apply(this, args);
+          };
+        }""")
         receiver.get_by_role("button", name="Прийняти").click()
         expect(receiver.locator(".incoming-call")).to_have_count(0)
         for page in (caller, receiver):
@@ -165,6 +287,11 @@ def check(port, expect_turn=False, *, relay=False):
             }"""), "No inbound audio"
             if relay:
                 assert_relay(page, 1, relay)
+        assert caller.evaluate("""startAttempts === 2 && allPeers.length === 1 &&
+            localMedia === startMedia && localMedia.active"""), "Expected retry on the same call"
+        assert receiver.evaluate("""remoteOffers === 1 && answerAttempts === 2 &&
+            allPeers.length === 1 && localMedia === answerMedia && localMedia.active"""), (
+            "Retry the answer once without applying duplicate offers or reopening the microphone")
         check_playback(receiver, 1, relay or os.getenv("ORYSA_REQUIRE_RTP") == "1")
         expect(caller.locator(".call-playback")).to_be_hidden()
         for sent in attempts.values():
@@ -189,10 +316,21 @@ def check(port, expect_turn=False, *, relay=False):
             caller.evaluate('testState("disconnected"); testState("connected")')
             caller.wait_for_timeout(3200)
             assert caller.evaluate("peerUnderTest.localDescription.sdp === oldSDP")
+            # After a handoff the browser can reject the first local ICE
+            # restart even though the signalling server is reachable again.
+            caller.evaluate("""() => {
+              const pc = peerUnderTest, create = pc.createOffer.bind(pc);
+              window.restartAttempts = 0;
+              pc.createOffer = options => {
+                if (options?.iceRestart && ++window.restartAttempts === 1)
+                  return Promise.reject(new DOMException('Network changing', 'OperationError'));
+                return create(options);
+              };
+            }""")
             caller.context.set_offline(True)
             caller.evaluate('testState("disconnected")')
             caller.wait_for_timeout(3200)
-            assert caller.evaluate("peerUnderTest.localDescription.sdp === oldSDP")
+            assert caller.evaluate("restartAttempts === 0 && peerUnderTest.localDescription.sdp === oldSDP")
             caller.context.set_offline(False)
             def check_restart():
                 for page in (caller, receiver):
@@ -222,11 +360,26 @@ def check(port, expect_turn=False, *, relay=False):
                         if relay:
                             assert_relay(page, 1, relay)
             check_restart()
+            assert caller.evaluate("restartAttempts === 2")
             # Only the recipient switches networks. The caller still reports connected.
             for page in (caller, receiver):
                 page.evaluate("window.oldSDP = peerUnderTest.localDescription.sdp")
             receiver.evaluate('testState("failed")')
             check_restart()
+            # A separate outage gets its own retry, but persistent failure
+            # must not keep creating offers on every healthy status poll.
+            caller.evaluate("""() => {
+              window.restartAttempts = 0;
+              peerUnderTest.createOffer = async () => {
+                window.restartAttempts++;
+                throw new DOMException('Network still changing', 'OperationError');
+              };
+              testState('disconnected');
+            }""")
+            caller.wait_for_function("() => restartAttempts >= 2", timeout=9000)
+            caller.wait_for_timeout(3200)
+            assert caller.evaluate("restartAttempts === 2 && firstMedia === localMedia && firstMedia.active")
+            caller.evaluate("testState('connected')")
         # A stale status read on the old network must not hold the microphone
         # open for the full read timeout after returning to the foreground.
         caller.evaluate("""() => {
@@ -264,7 +417,7 @@ def check(port, expect_turn=False, *, relay=False):
           });
         }""")
         with caller.expect_response(lambda r: r.url == base + "/calls" and r.ok):
-            caller.locator('[data-call-mode="audio"]').click()
+            caller.locator("#call-start").click()
         receiver.goto(base + "/messages")
         receiver.locator(".incoming-call a").click(timeout=12000)
         with receiver.expect_response(lambda r: r.url.endswith("/decline") and r.ok):
@@ -277,7 +430,7 @@ def check(port, expect_turn=False, *, relay=False):
         # close only this call, even if the microphone is granted after resume.
         caller.evaluate("() => { window.grantLater = null; window.localMedia = null; }")
         with caller.expect_response(lambda r: r.url == base + "/calls" and r.ok) as created:
-            caller.locator('[data-call-mode="audio"]').click()
+            caller.locator("#call-start").click()
         pending_url = base + "/calls/" + str(created.value.json()["id"])
         caller.wait_for_function("!!window.grantLater")
         ends = []
@@ -287,13 +440,15 @@ def check(port, expect_turn=False, *, relay=False):
         expect(caller.locator("#call-hangup")).to_be_hidden()
         expect(caller.locator("#call-status")).to_contain_text("скасовано")
         assert not ends
-        with caller.expect_response(lambda r: r.url == pending_url + "/end" and r.ok):
+        # A phone can report online before the first POST can reach the server.
+        caller.route(pending_url + "/end", lambda route: route.abort(), times=1)
+        with caller.expect_response(lambda r: r.url == pending_url + "/end" and r.ok, timeout=6500):
             caller.context.set_offline(False)
         caller.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
         caller.evaluate("window.grantLater()")
         caller.wait_for_function("localMedia && localMedia.getTracks().every(t => t.readyState === 'ended')")
-        expect(caller.locator('[data-call-mode="audio"]')).to_be_enabled()
-        assert ends == [pending_url + "/end"]
+        expect(caller.locator("#call-start")).to_be_visible()
+        assert ends == [pending_url + "/end"] * 2
         assert json.loads(bob.request("GET", pending_url[len(base):])[2])["status"] == "ended"
 
         # A second tab must not end a call accepted on another device.
@@ -341,7 +496,7 @@ def check(port, expect_turn=False, *, relay=False):
         assert not caller.evaluate("navigator.onLine")
         expect(caller.locator("#call-status")).to_contain_text("завершено", timeout=6500)
         expect(caller.get_by_role("button", name="Прийняти")).to_have_count(0)
-        expect(caller.locator('[data-call-mode="audio"]')).to_be_visible()
+        expect(caller.locator("#call-start")).to_be_visible()
         assert caller.evaluate("!window.localMedia")
 
         pending = ring()
@@ -410,6 +565,10 @@ def check(port, expect_turn=False, *, relay=False):
         draft.press("Enter")
         expect(caller.locator(".bubble-row.mine").last).to_contain_text("Залишити в чаті", timeout=9000)
         assert submitted == [chat]
+        if relay or os.getenv("ORYSA_REQUIRE_RTP") == "1":
+            caller.context.close()
+            receiver.context.close()
+            check_video(base, session(alice), session(bob), relay)
         assert not errors, errors
         browser.close()
 

@@ -18,7 +18,8 @@ class CollectionLabelsTest(unittest.TestCase):
         translated = localize_text_nodes(original, 'en')
         self.assertNotRegex(translated, '[а-яА-Яіїєґ]')
         self.assertIn('<strong>15 of 64</strong> items collected (23%)', translated)
-        self.assertIn('<strong>Café</strong>', translated)
+        self.assertIn('<strong>City balcony</strong>', translated)
+        self.assertNotIn('<strong>Café</strong>', translated)
         self.assertIn('<h2>Міфічні речі</h2>', localize_text_nodes(original, 'uk'))
         self.assertIn('15 з 64', localize_text_nodes(original, 'uk'))
 
@@ -49,6 +50,16 @@ class CollectionLabelsTest(unittest.TestCase):
         localized = localize_text_nodes(listing, 'en')
         self.assertIn('<strong>Захід сонця</strong>', localized)
         self.assertIn('Edition 3/20 · royalties 5%', localized)
+
+    def test_infinity_tops_keep_keys_and_user_text(self):
+        for key, english in (("orysa_loop", "Orysa Loop T-shirt"),
+                             ("orysa_pulse", "Orysa Pulse hoodie"),
+                             ("orysa_grid", "Orysa Grid shirt")):
+            label = dict(app.AVATAR_OPTIONS["top"])[key]
+            tag = f'<button data-avatar-field="top" data-avatar-value="{key}">'
+            markup = f"{tag}{label}</button><p>{label}</p>"
+            self.assertEqual(localize_text_nodes(markup, "en"), f"{tag}{english}</button><p>{label}</p>")
+            self.assertEqual(localize_text_nodes(markup, "uk"), markup)
 
     def test_wardrobe_keeps_lock_and_item_key(self):
         button = ('<button data-avatar-field="top" data-avatar-value="hoodie" data-locked="1" '

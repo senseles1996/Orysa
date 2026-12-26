@@ -14,11 +14,13 @@ exploration для нових авторів, MMR-різноманіття, по
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 # Ваги компонентів (стартова точка для A/B, не догма).
 W_AFFINITY = 3.0
+W_AUTHOR = 1.5  # bounded below topical affinity, even after many interactions
 W_STYLE = 1.2  # стиль образу: окремо від тегів, щоб не тонув у tanh(tag+style)
 W_QUALITY = 2.5
 W_GIFTS = 0.8  # стеля: подарунки платні, гроші не купують ранг
@@ -29,6 +31,19 @@ W_VELOCITY = 2.0  # штраф за підозру на накрутку, не �
 W_SEEN = 3.5  # перший показ; повтори додають, але зі стелею (див. seen_signal)
 MMR_LAMBDA = 0.7  # 1 = лише скор, 0 = лише різноманіття
 AUTHOR_CAP_PER_10 = 2
+
+# Classify visible video descriptions, never the viewer.
+MOODS = {
+    "calm": re.compile(r"\b(?:природ|спок|релакс|океан|море|ліс|гори|карпат|дощ|подорож|сяйв|тиша|calm|relax|nature|ocean|sea\b|forest|mountain|rain|sunset|travel|ambient|asmr)", re.I),
+    "energy": re.compile(r"\b(?:драйв|енергі|музик|танц|танок|концерт|спорт|футбол|тренуван|спалах|energy|dance|music|concert|sport|football|workout|festival|beat|rock\b)", re.I),
+    "curious": re.compile(r"\b(?:цікав|наук|космо|історі|відкритт|місяц|експеримент|технолог|чому|дослід|curious|science|space|history|discovery|moon|experiment|tech|why\b|how\b|nasa)", re.I),
+    "inspired": re.compile(r"\b(?:натхнен|мистецтв|стиль|силует|культур|дизайн|малю|мода|творч|кіно|архітектур|inspir|art\b|artist|style|culture|design|draw|fashion|creativ|cinema|architect)", re.I),
+}
+
+
+def mood_match(mood: str, caption: str) -> bool:
+    pattern = MOODS.get(mood)
+    return bool(pattern and pattern.search(caption or ""))
 
 
 @dataclass
@@ -58,6 +73,7 @@ class UserProfile:
     less_authors: set[int] = field(default_factory=set)
     less_tags: set[str] = field(default_factory=set)
     less_styles: set[str] = field(default_factory=set)
+    author_weights: dict[int, float] = field(default_factory=dict)
 
 
 def decay(weight: float, days: float, half_life_days: float = 30.0) -> float:
@@ -175,6 +191,7 @@ def score(user: UserProfile, post: Post,
         seen_count = getattr(post, "seen_count", 0) or 0
     parts = {
         "affinity": W_AFFINITY * affinity(user, post),
+        "author": W_AUTHOR * math.tanh(user.author_weights.get(post.author_id, 0.0)),
         "style": W_STYLE * style_affinity(user, post),
         "quality": W_QUALITY * quality(post),
         "gifts": W_GIFTS * gift_signal(post),
@@ -188,7 +205,8 @@ def score(user: UserProfile, post: Post,
 
 
 REASONS = {
-    "affinity": "Схоже на теми, які ти зберігав",
+    "affinity": "Схоже на теми, які тебе цікавлять",
+    "author": "Ти вже цікавився дописами цього автора",
     "style": "Образ у стилі, який тобі подобається",
     "quality": "Люди зберігають і додивляються це",
     "gifts": "Автору дарують подарунки за такі дописи",
@@ -222,13 +240,14 @@ def _similarity(a: Post, b: Post) -> float:
 
 def rank(user: UserProfile, posts: list[Post], limit: int = 20,
          seen_ids: Collection[int] | Mapping[int, int] | None = None,
+         preferred: Collection[int] = (),
          ) -> list[tuple[Post, float, list[str]]]:
     """Фільтри контролю користувача -> скоринг -> MMR-різноманіття.
 
     ``seen_ids`` — що глядач уже бачив: множина id (кожен = 1 показ)
     або словник ``{post_id: кількість показів}``. Бачене демотується
     штрафом W_SEEN, а не ховається: якщо всі кандидати бачені,
-    стрічка все одно повертається (у порядку скору). Якщо задано і
+    стрічка все одно повертається. Якщо задано і
     ``seen_ids``, і ``post.seen_count`` — береться максимум, не сума
     (це ті самі покази з двох джерел, не різні).
     """
@@ -251,20 +270,89 @@ def rank(user: UserProfile, posts: list[Post], limit: int = 20,
     scored = [(p, *score(user, p, seen_count=effective_seen(p)))
               for p in candidates]  # (post, total, parts)
     selected: list[tuple[Post, float, dict]] = []
-    author_counts: dict[int, int] = {}
-    while scored and len(selected) < limit:
-        best, best_value = None, -math.inf
-        for item in scored:
-            post, total, _ = item
-            if author_counts.get(post.author_id, 0) >= AUTHOR_CAP_PER_10 and len(selected) < 10:
-                continue
-            redundancy = max((_similarity(post, s[0]) for s in selected), default=0.0)
-            value = MMR_LAMBDA * total - (1 - MMR_LAMBDA) * redundancy * 5
-            if value > best_value:
-                best, best_value = item, value
-        if best is None:  # усі впираються в кап автора — послабити
-            best = max(scored, key=lambda i: i[1])
-        scored.remove(best)
-        selected.append(best)
-        author_counts[best[0].author_id] = author_counts.get(best[0].author_id, 0) + 1
+    # Keep the best match against *any* earlier selection incrementally.
+    # Each pair is compared once, even deep into a page of candidates.
+    redundancy: dict[int, float] = {}
+    # Partition instead of deleting from the middle: the first maximum stays
+    # the winner, so ties keep the same post as list.remove did.
+    slots = list(range(len(scored)))
+    picked = 0
+    while picked < len(slots) and len(selected) < limit:
+        recent = [scored[slots[i]][0].author_id
+                  for i in range(max(0, picked - 9), picked)]
+        previous = scored[slots[picked - 1]][0] if picked else None
+
+        def priority(slot: int):
+            post, total, parts = scored[slot]
+            overlap = redundancy.get(post.id, 0.0)
+            if previous:
+                overlap = max(overlap, _similarity(post, previous))
+                redundancy[post.id] = overlap
+            # Prefer fresh choices before falling back to repeats. Apply
+            # the author cap to each rolling ten and relax it for tiny feeds.
+            return (
+                post.id in preferred and recent.count(post.author_id) < AUTHOR_CAP_PER_10,
+                parts["seen"] == 0,
+                recent.count(post.author_id) < AUTHOR_CAP_PER_10,
+                not previous or previous.author_id != post.author_id,
+                MMR_LAMBDA * total - (1 - MMR_LAMBDA) * overlap * 5,
+            )
+
+        best_at = picked
+        best_key = priority(slots[picked])
+        for at in range(picked + 1, len(slots)):
+            key = priority(slots[at])
+            if key > best_key:
+                best_key = key
+                best_at = at
+        slots[picked], slots[best_at] = slots[best_at], slots[picked]
+        selected.append(scored[slots[picked]])
+        picked += 1
     return [(p, total, explain(parts)) for p, total, parts in selected]
+
+
+def rank_following(posts: list[Post], *, close_ids: Collection[int] = (),
+                   author_weights: Mapping[int, float] | None = None,
+                   seen_ids: Mapping[int, int] | None = None,
+                   limit: int = 20) -> list[tuple[Post, str]]:
+    """Підписки: час головний, близькість і відгук лише піднімають своїх.
+
+    Чужих авторів ця функція не додає. Інтереси за тегами, стиль,
+    подарунки й «шанс новому» сюди не входять.
+    """
+    weights = author_weights or {}
+    seen = seen_ids or {}
+    close = set(close_ids)
+    scored: list[tuple[float, Post, str]] = []
+    for post in posts:
+        fresh = freshness(post)
+        is_close = post.author_id in close
+        care = math.tanh(max(0.0, weights.get(post.author_id, 0.0)))
+        q = quality(post)
+        penalty = seen_signal(seen.get(post.id, 0))
+        total = 2.4 * fresh + (1.6 if is_close else 0.0) + 1.1 * care + 0.5 * q - 1.5 * penalty
+        if is_close and fresh < 0.85:
+            reason = "Близький друг"
+        elif care > 0.15:
+            reason = "Ви часто відгукуєтесь цьому автору"
+        elif q > 1.8 and fresh < 0.6:
+            reason = "Люди зберігають і додивляються це"
+        else:
+            reason = "Свіжий допис"
+        scored.append((total, post, reason))
+    scored.sort(key=lambda item: (item[0], -item[1].age_hours, item[1].id), reverse=True)
+    selected: list[tuple[float, Post, str]] = []
+    deferred: list[tuple[float, Post, str]] = []
+    recent: list[int] = []
+    for item in scored:
+        author = item[1].author_id
+        if recent[-9:].count(author) >= AUTHOR_CAP_PER_10:
+            deferred.append(item)
+            continue
+        selected.append(item)
+        recent.append(author)
+        if len(selected) >= limit:
+            break
+    if len(selected) < limit:
+        selected.extend(deferred[:limit - len(selected)])
+    return [(post, reason) for _, post, reason in selected]

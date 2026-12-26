@@ -20,6 +20,7 @@ class PgSchemaTest(unittest.TestCase):
         self.assertIn("GENERATED ALWAYS AS IDENTITY", ddl)
         self.assertNotIn("AUTOINCREMENT", ddl)
         self.assertNotIn("COLLATE NOCASE", ddl)
+        self.assertNotIn("WITHOUT ROWID", ddl.upper())
         for table in ("users", "posts", "groups", "inventory", "wallets",
                       "stories", "polls", "bookmarks"):
             self.assertIn(f"CREATE TABLE IF NOT EXISTS {table}", ddl)

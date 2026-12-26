@@ -1,0 +1,106 @@
+"""An infinite-scroll preload must not change the reader's return point."""
+from pathlib import Path
+from shutil import which
+import tempfile
+import threading
+from playwright.sync_api import expect, sync_playwright
+from chat_flow import register, social_app
+
+
+def check(port, database):
+    base = f"http://127.0.0.1:{port}"
+    reader = register(port, "storyreader")
+    register(port, "storywriter")
+    assert reader.post_json("/users/storywriter/follow")[0] == 200
+    with social_app.connect(database) as conn:
+        uid = conn.execute("SELECT id FROM users WHERE username='storywriter'").fetchone()[0]
+        conn.executemany("INSERT INTO posts(author_id,body,created_at) VALUES(?,?,?)",
+                         [(uid, f"Нарис {n} " + "літо " * 35, social_app.now_iso()) for n in range(38)])
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+                                     args=["--disable-webgl", "--disable-back-forward-cache"])
+        page = browser.new_page(locale="uk-UA", viewport={"width": 320, "height": 640},
+                                is_mobile=True, has_touch=True, reduced_motion="reduce", service_workers="block")
+        page.set_default_timeout(6000)
+        page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in reader.cookies.items()])
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        feed = base + "/?feed=following"
+        posts = page.locator("main article.post")
+        home = page.locator('.bottom-nav a[href="/"]')
+        page.goto(feed)
+        expect(posts).to_have_count(20)
+        # A real scroll gesture interrupts the previous automatic restoration.
+        page.mouse.wheel(0, 400)
+        page.locator("[data-infinite-next]").scroll_into_view_if_needed()
+        expect(posts).to_have_count(38)
+        # Go back up into the earlier page before following the author's link.
+        def position(index):
+            post = posts.nth(index)
+            post.evaluate("""async p=>{
+              // Layout of newly visible cards settles over several frames.
+              let stable = 0;
+              for(let i=0;i<100 && stable<5;i++){
+                const delta = p.getBoundingClientRect().top-80;
+                stable = Math.abs(delta)<2 ? stable+1 : 0;
+                if (!stable) scrollBy({top:delta,behavior:'instant'});
+                await new Promise(requestAnimationFrame);
+              }
+              if (stable<5) throw Error("Unstable post before navigation");
+            }""")
+            return post.get_attribute("id")
+
+        def restored(ident):
+            page.wait_for_function("""id => {
+              const post = document.getElementById(id);
+              return post && Math.abs(post.getBoundingClientRect().top - 80) < 4;
+            }""",arg=ident)
+            expect(page.locator('.home-filters [aria-current]')).to_have_attribute("href", "/?feed=following")
+
+        first = position(5)
+        page.locator(f"#{first} .post-head .author-name").tap()
+        page.wait_for_url(base+"/profile/storywriter")
+        home.tap()
+        restored(first)
+        # A cold browser Back must also recover an appended post. The old
+        # document's pixel offset includes page one, which no longer exists.
+        # A real scroll gesture interrupts the previous automatic restoration.
+        page.mouse.wheel(0, 400)
+        page.locator("[data-infinite-next]").scroll_into_view_if_needed()
+        expect(posts).to_have_count(38)
+        later = position(24)
+        page.locator(f"#{later} .post-head .author-name").tap()
+        page.wait_for_url(base+"/profile/storywriter")
+        page.go_back()
+        restored(later)
+        # An ordinary comment sheet never leaves or resets the feed.
+        comment = page.locator(f"#{later} .post-actions a[href$='/comments']")
+        comment.tap()
+        expect(page.locator(".fluid-thread .thread-entry")).to_be_visible()
+        page.locator(".thread-exit").tap()
+        restored(later)
+        # A failed modal fetch offers the standalone page. Its explicit link
+        # should preserve both the selected filter and the loaded page.
+        path = comment.get_attribute("href")
+        page.route("**"+path, lambda route: route.abort(), times=1)
+        comment.tap()
+        page.locator(".fluid-thread a").tap()
+        page.wait_for_url(base+path)
+        page.locator('main .thread-card + p > a[href="/"]').tap()
+        restored(later)
+        page.goto(base+"/")
+        page.wait_for_function("()=>scrollY===0")
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        database = str(Path(tmp) / "test.db")
+        server = social_app.make_server("127.0.0.1", 0, database)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port, database)
+        finally:
+            server.shutdown()
+            server.server_close()

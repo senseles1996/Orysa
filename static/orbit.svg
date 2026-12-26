@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 82 42" fill="none">
+ <defs>
+  <linearGradient id="a" x1=".03" y1="0" x2="1" y2=".38">
+   <stop stop-color="#fff5fc"/><stop offset=".1" stop-color="#d1adff"/><stop offset=".22" stop-color="#694998"/>
+   <stop offset=".4" stop-color="#d8deff"/><stop offset=".59" stop-color="#855cd2"/><stop offset=".8" stop-color="#82a8fa"/><stop offset=".93" stop-color="#f7deff"/><stop offset="1" stop-color="#7f61a7"/>
+  </linearGradient>
+  <linearGradient id="b" x1="0" y1=".44" x2="1" y2=".54">
+   <stop stop-color="#6846a2"/><stop offset=".12" stop-color="#d7ccff"/><stop offset=".32" stop-color="#a98bee"/><stop offset=".47" stop-color="#fff4ff"/>
+   <stop offset=".62" stop-color="#d879bf"/><stop offset=".78" stop-color="#ffbcd2"/><stop offset="1" stop-color="#845ae2"/>
+  </linearGradient>
+  <path id="loop" d="M41 21C27 8 21 6 15 7 1 9 0 33 15 35 32 38 51 4 67 7 81 9 81 32 68 35 60 37 51 30 41 21Z"/>
+ </defs>
+ <use href="#loop" stroke="url(#a)" stroke-width="6.8"/>
+ <use href="#loop" stroke="#e0d1ff" stroke-width="1.15" transform="translate(0 -2.4)"/>
+ <path d="M5 26C3 9 14 3 24 10C38 17 53 37 67 35C72 34 76 31 77 26" stroke="url(#b)" stroke-width="7.4"/>
+ <path d="M6 15Q14 0 33 15T59 31Q70 36 76 27" stroke="white" stroke-opacity=".82" stroke-width="1.4"/>
+ <use href="#loop" stroke="white" stroke-width="2.4" stroke-dasharray="4 186" stroke-linecap="round"/>
+</svg>

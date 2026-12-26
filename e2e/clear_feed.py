@@ -33,7 +33,7 @@ def check(port, tmp):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(base + "/")
-        expect(page.locator(".hero .btn-hero")).to_be_visible()
+        expect(page.locator(".arrival-create")).to_be_visible()
         expect(page.locator('script[src*="clear-feed"]')).to_have_count(0)
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in me.cookies.items()])
         page.goto(base + "/")
@@ -47,7 +47,10 @@ def check(port, tmp):
             return form.evaluate("""f => Object.fromEntries([...new FormData(f)]
                                     .filter(([name]) => ['audience','status','duets_allowed',
                                                          'image_alt','captions','publish_at'].includes(name)))""")
-        summary.click()
+        def open_editor():
+            page.locator(".fluid-plus").click()
+            page.locator('[data-create="post"]').click()
+        open_editor()
         expect(privacy).to_be_visible()
         expect(editor.locator("input[name=image_alt]")).to_be_hidden()
         expect(editor.locator(".post-video-tools")).to_be_hidden()
@@ -56,7 +59,7 @@ def check(port, tmp):
         body.fill("Прогулянка біля моря")
         body.press("Escape")
         expect(summary).to_contain_text("Продовжити")
-        summary.press("Enter")
+        open_editor()
         expect(body).to_have_value("Прогулянка біля моря")
         expect(privacy).to_have_value("close")
         editor.locator(".composer-more summary").click()

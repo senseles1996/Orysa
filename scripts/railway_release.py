@@ -1,4 +1,5 @@
 """Redeploy the Orysa image on Railway and verify the public client."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -30,15 +31,66 @@ urlopen = build_opener(NoRedirect()).open
 
 
 CLIENT_FILES = (
+    "portrait-player.js", "portrait-motion.js", "portrait-gestures.js", "personal-studio.js", "personal-motion.js", "runway.js", "runway-moves.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
+    "portrait-AvatarSDK-LICENSE.txt", "portrait-Eva-LICENSE.txt", "portrait-Quest-LICENSE.txt",
+    "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
+    # Studio motion assets
+    "models/mp03.glb",
+    "portrait-18.webp",
+    "models/mp05.glb",
+    "portrait-19.webp",
+    "models/mp08.glb",
+    "portrait-22.webp",
+    "models/mp09.glb",
+    "portrait-23.webp",
+    "models/yaryna.glb",
+    "portrait-24.webp",
+    "models/maksym.glb",
+    *(f"faces-{i}.webp" for i in (15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27)),
+    *(f"closet-{i}.webp" for i in (15, 16, 17, 25)),
+    "portrait-25.webp",
+    "portrait-26.webp", "portrait-27.webp", "models/zlata.glb", "models/taras.glb",
+    "portrait-emotions.js", "portrait-still.js", "portrait-card0-ao.jpg", "portrait-card1-ao.jpg", "models/marta-closet.glb", "models/denys-closet.glb",
+    "models/marta-hair.glb", "models/denys-hair.glb",
+    "models/solomiia-closet.glb", "models/maksym-closet.glb",
+    "models/solomiia-hair.glb", "models/maksym-hair.glb",
     "revision.txt", "styles.css", "app.js", "studio-export.js", "calls.js", "group-calls.js",
     "passkeys.js", "photo3d.js", "avatar3d.js", "showroom.js",
-    "world-profile.css", "world-profile.js", "world-closet.css",
+    "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "pearl-match.js", "pearl-match.css",
+    "chat-boards.js", "chat-boards.css", "chat-moments.js", "chat-moments.css",
+    "chat-cards.js", "chat-cards.css", "chat-fleet.js", "chat-fleet.css", "chat-adventures.js", "chat-adventures.css",
+    "connections.css", "connections.js",
+    "radio.css", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js", "radio.js", "chat-together.css", "chat-together.js", "together-music.js", "together-video.js",
+    "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+    "riviera.webp", "riviera-wide.webp", "personal-viewer.js",
+    "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
+    "models/orysa-aura.glb", "orysa-aura.usdz",
     "world-closet.js", "world-feed.css", "world-feed.js", "world-loft.webp",
+    "welcome.css", "welcome.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "model-studio.js", "model-studio.css",
+    "runway-3d.js", "runway-presence.js",
+    "entry.css", "arrival.css", "arrival.js", "arrival.webp", "arrival-wide.webp", "arrival.mp3",
     "clear-nav.css", "clear-nav.js", "clear-feed.css", "clear-feed.js",
+    "call-fullscreen.css", "call-fullscreen.js", "call-controls.css", "video-notes.css", "video-notes.js",
     "clear-search.css", "clear-search.js", "clear-chat.css", "clear-chat.js",
     "clear-studio.css", "clear-studio.js", "clear-settings.css", "clear-settings.js",
-    "clear-shop.css", "clear-shop.js",
+    "clear-shop.css", "clear-shop.js", "orysa-ui.css", "orysa-ui.js", "fluid-boot.js", "fluid-motion.js", "sealed.css", "sealed.js",
 )
+
+
+def client_bytes(path):
+    """Check the same bytes Docker builds, even in a checkout without decoded assets."""
+    source = Path("assets-b64") / (path + ".b64")
+    if source.is_file():
+        return base64.b64decode(source.read_bytes())
+    chunks = sorted(source.parent.glob(source.name + ".part[0-9][0-9][0-9]"))
+    if chunks:
+        # Docker joins the parts before decoding. Never accept a missing
+        # middle chunk or compare a stale local GLB from a previous build.
+        for n, part in enumerate(chunks, 1):
+            if part.name != f"{source.name}.part{n:03d}":
+                raise ValueError("Missing release asset part: " + path)
+        return base64.b64decode(b"".join(part.read_bytes() for part in chunks))
+    return Path(path).read_bytes()
 
 
 def current():
@@ -60,7 +112,7 @@ def current():
         path = "static/" + name
         with urlopen(BASE + "/" + path + "?release=" + sha,
                      timeout=10) as response:
-            if response.read() != Path(path).read_bytes():
+            if response.read() != client_bytes(path):
                 return False
     # Only report storage for the verified revision, not on every polling attempt.
     problem = storage_problem(ready)

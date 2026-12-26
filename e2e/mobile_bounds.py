@@ -19,7 +19,7 @@ BOUNDS = """() => {
     const r = el.getBoundingClientRect();
     if (r.width <= 1 || r.height <= 1 || !el.checkVisibility({visibilityProperty:true})) continue;
     count++;
-    if (el.matches(".bottom-nav a") && (r.top < -1 || r.bottom > innerHeight + 1 ||
+    if (el.matches(".bottom-nav a, .bottom-nav button") && !document.querySelector("dialog:modal") && (r.top < -1 || r.bottom > innerHeight + 1 ||
         !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))))
       problems.push(["unreachable", el.getAttribute("href")]);
     if (r.left >= -1 && r.right <= innerWidth + 1) continue;
@@ -49,18 +49,21 @@ def check(port):
         page = browser.new_page(locale="uk-UA", reduced_motion="reduce", service_workers="block")
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         for signed, paths in [
-            (False, ["/", "/login", "/register"]),
+            (False, ["/", "/?feed=all", "/login", "/register"]),
             (True, ["/", "/people", "/looks", "/tryon", "/studio", "/marketplace", "/live",
-                    "/avatar", "/profile/bounds_demo", "/messages", "/trending", "/search", "/search?q=bounds", "/watch"]),
+                    "/avatar", "/shop", "/settings", "/profile/bounds_demo", "/messages", "/trending", "/search", "/search?q=bounds", "/watch"]),
         ]:
             if signed:
                 page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in user.cookies.items()])
             for path in paths:
                 response = page.goto(base + path)
-                assert response.ok and page.url.split("?")[0] == base + path.split("?")[0], (path, page.url)
+                target = "/profile/bounds_demo#wardrobe" if path == "/avatar" else path.split("?")[0]
+                assert response.ok and page.url.split("?")[0] == base + target, (path, page.url)
                 if path in ("/watch", "/search?q=bounds"):
                     assert page.locator(".home-world, .home-links").count() == 0
                     assert page.locator(".feed-tabs a").first.is_visible()
+                if path == "/avatar":
+                    page.locator("dialog.profile-wardrobe:modal").wait_for(state="visible")
                 for width, height in ((320, 640), (390, 844), (768, 960), (844, 390)):
                     page.set_viewport_size({"width": width, "height": height})
                     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))")

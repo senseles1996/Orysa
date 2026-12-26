@@ -1,0 +1,82 @@
+name: Orysa mobile
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'mobile-check-*']
+    paths: ['mobile/**', 'assets-b64/static/icon-512.png.b64', '.github/workflows/mobile.yml']
+  pull_request:
+    paths: ['mobile/**', 'assets-b64/static/icon-512.png.b64', '.github/workflows/mobile.yml']
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            mobile
+            assets-b64/static/icon-512.png.b64
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.13'
+      - run: bash mobile/android/check.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orysa-Android-debug
+          path: mobile/android/build/Orysa-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Enable acceleration for the hosted runner
+        run: |
+          if ! test -w /dev/kvm; then
+            sudo chown "$USER" /dev/kvm
+          fi
+      - name: Launch Android and verify signed-out chat routing
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 2048M
+          cores: 2
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -no-metrics
+          script: bash mobile/android/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Orysa-Android-smoke
+          path: mobile/android/build/login.png
+          if-no-files-found: warn
+          retention-days: 7
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            mobile
+            assets-b64/static/icon-512.png.b64
+          sparse-checkout-cone-mode: false
+      - run: command -v xcodegen || brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - run: bash mobile/ios/build.sh --smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orysa-iPhone-simulator
+          path: |
+            mobile/ios/build/Orysa-simulator.zip
+            mobile/ios/build/launch.png
+          if-no-files-found: error
+          retention-days: 14

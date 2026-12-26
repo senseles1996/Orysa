@@ -1,0 +1,8 @@
+<resources>
+    <style name="Orysa" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#12101A</item>
+        <item name="android:colorAccent">#E4CDFF</item>
+        <item name="android:statusBarColor">#12101A</item>
+        <item name="android:navigationBarColor">#12101A</item>
+    </style>
+</resources>

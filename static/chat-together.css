@@ -1,0 +1,365 @@
+/* Two-person activities live behind the same button in the composer and chat menu. */
+body.direct-chat .together-open .pair-dot {display:flex;color:var(--dm-accent)}
+body.direct-chat .together-open.pair-turn .attach-label::after {content:'';display:inline-block;background:#2bca9e;
+ width:8px;height:8px;border-radius:50%;margin-inline-start:6px;vertical-align:middle}
+body.direct-chat .attach-options .together-open .attach-ic {background:linear-gradient(145deg,#af83f1,#6328c0)}
+body.direct-chat .attach-options .song-option[hidden] {display:none}
+body.direct-chat .chat-tools .together-open small {text-align:end;font-size:13px}
+body.direct-chat dialog.together-hub {
+ --pair-tint:color-mix(in srgb,var(--text) 6%,transparent);
+ max-height:min(92dvh,740px);width:min(404px,calc(100vw - 22px));max-width:none;box-sizing:border-box;
+ margin:auto auto max(10px,env(safe-area-inset-bottom));padding:15px;border-radius:30px;
+ background:linear-gradient(140deg,#a183ff1c,transparent 50%),var(--chat-paper,var(--surface-solid));
+ color:var(--text);border:1px solid var(--fluid-edge);overflow:auto;overscroll-behavior:contain;
+ box-shadow:0 20px 70px #08041f4a;text-align:start
+}
+.together-hub::backdrop {background:#09081e88;backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+.together-hub [hidden],.together-bar [hidden],.together-bar[hidden] {display:none!important}
+:is(.together-hub,.together-bar) button {
+  cursor:pointer;display:flex;align-items:center;justify-content:center;color:inherit;
+  border:0;padding:0;min-width:0;min-height:44px;background:transparent;font:600 15px/1.25 system-ui
+}
+:is(.together-hub,.together-bar) button:disabled {opacity:.53;cursor:progress}
+:is(.together-hub,.together-bar) button:focus-visible {outline:3px solid var(--dm-accent);outline-offset:1px}
+.together-hub .pair-top {display:flex;gap:5px;align-items:center}
+.together-hub .pair-top h2 {font:730 23px/1.15 system-ui;letter-spacing:-.03em;margin:0;flex:1;padding-inline-start:5px}
+:is(.together-hub,.together-bar) .pair-icon {height:44px;width:44px;flex:none;border-radius:50%;background:var(--pair-tint)}
+.together-hub .pair-with {margin:-2px 0 12px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dm-muted);font-size:14px}
+body.direct-chat .chat-write button.pair-gamepad {
+  display:grid;place-items:center;position:relative;min-width:42px;height:44px;padding:0;flex:none;
+  color:var(--dm-accent);background:none;border:none;border-radius:50%;cursor:pointer;touch-action:manipulation
+}
+body.direct-chat .message-form:is(.has-text,.chat-long,[data-recording]) .pair-gamepad,
+body.direct-chat .chat-write:has(textarea:focus) .pair-gamepad {display:none}
+body.direct-chat .pair-gamepad.pair-turn::after,.pair-grid .ob-ready::after {
+  content:"";position:absolute;right:5px;top:6px;width:8px;height:8px;background:#67ffcb;border-radius:50%;
+  box-shadow:0 0 0 2px #222543,0 0 8px #6effc897
+}
+.pair-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.together-hub .pair-card {flex-direction:column;min-height:96px;text-align:center;overflow:hidden;
+ border-radius:19px;padding:5px 2px 10px;color:white;position:relative;isolation:isolate;
+ box-shadow:inset 0 0 0 1px #ffffff20;gap:4px;justify-content:flex-end}
+.pair-card strong {font:670 clamp(11px,3.35vw,14px)/1.16 system-ui;letter-spacing:-.022em;overflow-wrap:anywhere}
+.pair-grid .pair-card small {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.pair-card .pair-art {display:flex;align-self:center;align-items:center;justify-content:center;
+  width:100%;height:58px;pointer-events:none;position:relative}
+.pair-media {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.together-hub .pair-media .pair-card {display:grid;grid-template-columns:42px 1fr;gap:2px 6px;
+  text-align:start;padding:8px;min-height:62px;align-content:center}
+.pair-media .pair-card strong {font-size:14px}
+.pair-media .pair-card small {font:490 11px/1.26 system-ui;color:#ffffffdc}
+.pair-media .pair-art {grid-row:1/3;height:40px}
+.pair-media .pair-track-entry {grid-column:1/-1}
+.together-hub [data-activity=four] {background:radial-gradient(ellipse at 63% -24%,#ae95ff,transparent 76%),#453272}
+[data-activity=four] .pair-art {display:grid;grid-template-columns:repeat(4,11px);grid-template-rows:repeat(4,11px);
+  align-content:center;gap:2px;transform:perspective(300px) rotateY(13deg) rotateZ(-12deg)}
+[data-activity=four] i {height:11px;border-radius:50%;background:#3a286e67;box-shadow:inset 1px 2px 3px #1c134881}
+[data-activity=four] i:not(.n0) {box-shadow:0 2px #533995,0 3px 6px #130e374d}
+[data-activity=four] i.n1 {background:radial-gradient(circle at 38% 20%,white,#cab7ff 45%,#9377f2 75%)}
+[data-activity=four] i.n2 {background:radial-gradient(circle at 38% 20%,#fff4c9,#ffca69 45%,#eb8158 75%)}
+.together-hub [data-activity=duel] {background:radial-gradient(ellipse at 30% -8%,#16818d,#0a364f 80%)}
+[data-activity=duel] .pair-art::before {content:'';position:absolute;width:76px;height:30px;transform:rotate(-23deg);
+ border:1.6px dashed #69ffdc9c;border-radius:50%}
+[data-activity=duel] i {position:absolute;width:36px;height:36px;border-radius:50%;box-shadow:0 6px 12px #08193350;
+ background:radial-gradient(circle at 30% 22%,#fff,#e4ffff 7%,#9ff5e2 25%,#1cb6b6 51%,#2870ad 67%,#afdaff 76%)}
+[data-activity=duel] i:nth-child(2) {translate:-27px 13px;scale:.49}
+[data-activity=duel] i:nth-child(3) {translate:29px -14px;scale:.34}
+[data-activity=duel] i:nth-child(4) {translate:20px 18px;scale:.23}
+.together-hub [data-activity=youtube] {background:radial-gradient(ellipse at 72% 0,#bb4258,transparent 80%),#541f43}
+[data-activity=youtube] i {display:grid;place-items:center;width:37px;height:26px;border-radius:9px;
+ background:linear-gradient(165deg,#ff7271,#e72146 72%);box-shadow:inset 0 2px 3px #ffffff60,0 5px #a81645,0 14px 15px #360d3644;transform:rotate(-9deg)}
+[data-activity=youtube] i svg {width:16px;height:16px}
+.together-hub [data-activity=radio] {background:radial-gradient(ellipse at 32% -20%,#657dea,transparent 85%),#272e6c}
+[data-activity=radio] .pair-art {gap:2px;transform:rotate(-12deg) scaleY(.56)}
+[data-activity=radio] i {border-radius:6px;background:linear-gradient(#fff4d5 0%,#ffb3d9 33%,#b790ff);width:2px;flex:none}
+.together-hub .pair-other,.together-hub .pair-current {width:100%;border-radius:17px;gap:12px;padding:11px 13px;
+  text-align:start;background:var(--pair-tint);font-size:14px;min-height:52px;margin-top:10px}
+.pair-other span {flex:1}
+.pair-other svg {flex:none;color:var(--dm-accent)}
+.together-hub .pair-current {margin:0 0 9px;justify-content:space-between}
+.pair-current span {color:var(--dm-accent)}
+.together-hub .pair-form {display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:15px}
+.together-hub .pair-form label {display:grid;gap:6px;width:100%;min-width:0;font:600 14px/1.35 system-ui}
+.together-hub input.together-url {width:100%;font:450 16px system-ui;background:var(--pair-tint);padding:13px;
+ min-width:0;border-radius:16px;color:inherit;border:1px solid var(--fluid-edge)}
+.together-hub .pair-paste {color:var(--dm-accent);min-height:36px}
+.together-hub :is(.pair-help,.pair-sub,.pair-warning) {margin:13px 4px;font:450 14px/1.42 system-ui;color:var(--dm-muted)}
+.together-hub .pair-warning {color:var(--text);margin-bottom:2px}
+.pair-warning:empty {display:none}
+.together-hub .pair-form .pair-help {margin-block:0}
+.together-hub :is(.pair-primary,.pair-option){min-height:50px;width:100%;border-radius:17px;background:var(--pair-tint);
+ text-align:center;color:inherit;padding:11px;margin-top:9px}
+.together-hub .pair-primary,.together-bar :is(.together-play,.together-join) {color:#22143b;background:var(--fluid-orbit,linear-gradient(105deg,#aeeedc,#d6baff,#ffbad6))}
+.together-hub .pair-primary {margin-top:16px;font-weight:710}
+.together-hub .pair-danger {color:light-dark(#8a2446,#ffbec6)}
+.together-hub .pair-seek {display:flex;gap:8px}
+.pair-stations {display:grid;gap:7px}
+.pair-station {display:flex;align-items:center;background:var(--pair-tint);padding:7px;border-radius:20px;gap:4px}
+.pair-station:has([aria-pressed=true]) {background:#9765ff20;box-shadow:inset 0 0 0 1.8px var(--dm-accent)}
+.pair-station .pair-choice {flex:1;text-align:start;gap:12px;justify-content:flex-start;padding:2px}
+.pair-choice strong,.pair-choice small {display:block}
+.pair-choice small {color:var(--dm-muted);font:480 13px/1.35 system-ui;margin-top:2px}
+.pair-album {display:block;position:relative;flex:none;border-radius:14px;width:52px;height:52px;overflow:hidden;background:#252049}
+.pair-album[data-track=dusk] {background:radial-gradient(circle at 52% 55%,#ffefaa 0 18%,transparent 19%),
+ linear-gradient(155deg,transparent 62%,#492f66 63%),linear-gradient(30deg,#281d4a 33%,transparent 34%),linear-gradient(#6953ae,#ff9978 68%,#24164c)}
+.pair-album[data-track=bloom] {background:repeating-radial-gradient(ellipse at 0 100%,#ec5e96 0 6%,#ffb589 7% 12%,#ed6295 13% 18%,#882478 19% 23%)}
+.pair-album[data-track=tide] {background:radial-gradient(ellipse 92% 64% at 30% 97%,#155284 49%,transparent 50%),radial-gradient(ellipse 110% 80% at 79% 100%,#07739b 59%,transparent 60%),linear-gradient(#6f84dc,#71f7cc 70%)}
+.pair-album[data-track=youtube] {background:linear-gradient(140deg,#fe726f,#dd1e49)}
+.pair-album[data-track=youtube]::after {content:'';display:block;position:absolute;left:41%;top:31%;border:7px solid transparent;border-left:11px solid #fff}
+.pair-live {margin-top:8px;border-radius:16px;background:var(--pair-tint);padding:0 12px}
+.pair-live summary {display:flex;align-items:center;justify-content:space-between;cursor:pointer;min-height:44px;padding:10px 2px;font:600 14px/1.35 system-ui}
+.pair-live summary::-webkit-details-marker {display:none}
+.pair-live[open] summary svg {transform:rotate(90deg)}
+.pair-link {display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--fluid-edge);padding:4px 0}
+.pair-link button.pair-share {border-radius:15px;color:var(--dm-accent)}
+.pair-share svg {width:18px}
+body.direct-chat main .conversation .bubble a.pair-station-link {display:inline-flex;align-items:center;
+ color:inherit;text-decoration:none;border-radius:13px;min-height:44px;background:color-mix(in srgb,currentColor 10%,transparent);
+ gap:5px;font:650 15px/1.3 system-ui;padding:7px 14px;margin:4px 0}
+:is(.together-hub,.together-bar) a.pair-external {font:600 14px/1.26 system-ui;display:inline-flex;align-items:center;
+ gap:3px;min-height:44px;color:var(--dm-accent);text-decoration:none}
+.pair-external svg {width:16px;flex:none}
+body.direct-chat .conversation-head:has(.together-bar:not([hidden])) {flex-wrap:wrap}
+body.direct-chat .together-bar {--pair-tint:color-mix(in srgb,var(--text) 6%,transparent);flex:1 0 100%;
+ order:100;display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:0;margin:4px 0 0;padding:4px;
+ text-align:start;box-sizing:border-box;color:var(--dm-ink);background:linear-gradient(118deg,#9d87f41c,#f07baf0d),var(--chat-paper);
+ border-radius:23px;box-shadow:inset 0 0 0 1px var(--fluid-edge)}
+.pair-line {display:flex;align-items:center;gap:4px}
+.together-bar .pair-about {flex:1;gap:9px;justify-content:start;min-width:0;text-align:start;padding-inline-start:3px}
+.pair-about .pair-album {width:37px;height:37px;border-radius:50%}
+.pair-info {display:grid;flex:1;min-width:0;line-height:1.25}
+.pair-info strong,.pair-info small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pair-info strong {font:670 14px/1.3 system-ui}
+.pair-info small {font:480 12px/1.36 system-ui;color:var(--dm-muted);font-variant-numeric:tabular-nums}
+.pair-info small.pair-countdown {font-weight:700;color:var(--dm-accent)}
+.together-bar .together-join {padding:7px 11px;font:650 13px system-ui;border-radius:26px}
+.together-bar .together-end {background:none;color:inherit}
+.together-bar .pair-mount {width:min(100%,510px);justify-self:center;margin-top:4px;min-height:200px;aspect-ratio:16/9;overflow:hidden;background:#0b0b10}
+.together-youtube {width:100%;height:100%;min-height:200px;display:block;border:0}
+.pair-fallback {display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:3px 5px;font:480 13px/1.3 system-ui}
+.together-bar .pair-resume {border-radius:22px;background:var(--pair-tint);padding:0 11px;font-size:14px;color:var(--dm-accent)}
+.pair-fallback a {margin-inline-start:6px}
+body.direct-chat main .conversation .bubble .pair-invite {display:flex;align-items:center;justify-content:center;
+ gap:7px;min-height:42px;text-align:start;font:650 14px/1.25 system-ui;color:inherit;
+ border-radius:14px;padding:8px 11px;margin:6px 0;background:color-mix(in srgb,currentColor 11%,transparent);border:0;cursor:pointer}
+.pair-invite svg {flex:none}
+/* An active clip replaces the generated invitation copy. Removing the
+   button automatically restores the original message in the transcript. */
+body.direct-chat main .conversation .bubble > p:has(+ .pair-clip) {display:none!important}
+body.direct-chat main .conversation .bubble .pair-clip {
+  justify-content:flex-start;gap:10px;width:fit-content;max-width:100%;
+  padding:10px 11px;margin:2px 0 0;border-radius:17px;
+  background:linear-gradient(115deg,#70d5ff24,#af98ff2e 60%,#f391da1f);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 12%,transparent)
+}
+.pair-clip-art,.pair-album[data-track=clip] {
+  color:#231c48;background:linear-gradient(130deg,#8decfa,#c6baff 58%,#ffbae9)
+}
+.pair-clip-art {display:grid;place-items:center;flex:none;width:39px;height:39px;border-radius:50%}
+.pair-clip-art svg {width:20px;height:20px}
+.pair-clip-copy {display:grid;min-width:0;gap:3px}
+.pair-clip-caption {font:500 12px/1.3 system-ui;opacity:.84;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pair-clip-action {font:680 14px/1.25 system-ui;overflow-wrap:anywhere}
+.pair-clip-time {flex:none;white-space:nowrap;font:600 12px/1.4 system-ui;font-variant-numeric:tabular-nums;opacity:.88}
+@media (max-width:359px){
+  body.direct-chat main .conversation .bubble .pair-clip {padding:8px;gap:7px}
+  .pair-clip-art {width:32px;height:32px}
+  .pair-clip-action {font-size:13px}
+}
+.pair-clip:disabled {opacity:.7}
+.pair-clip:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.pair-album[data-track=clip]::after {content:"";position:absolute;inset:30% 27% 30% 38%;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
+body.direct-chat .together-bar.pair-cinema .pair-eq {display:none}
+body.direct-chat .together-bar.pair-cinema .together-join {color:#231c48;background:linear-gradient(110deg,#a1e5ff,#dbc1ff)}
+@media (min-width:680px){body.direct-chat dialog.together-hub {margin:auto}}
+@media (max-width:359px){
+ .pair-grid {gap:6px}
+ .together-hub .pair-card {border-radius:16px;min-height:88px}
+ .together-hub .pair-media .pair-card {grid-template-columns:36px 1fr;padding:6px}
+ .pair-media .pair-card small {font-size:10.5px}
+ body.direct-chat dialog.together-hub {padding:12px}
+ .together-bar .together-join {font-size:12px;padding:6px 8px}
+ .pair-about .pair-album {width:33px;height:33px}
+ .together-bar .pair-about {gap:5px}
+}
+@media(max-height:510px){
+ body.direct-chat main .conversation-head:has(.pair-mount:not([hidden])){position:relative}
+}
+@media(prefers-reduced-motion:no-preference){
+ .together-hub[open] {animation:pair-rise var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.2,.7,.2,1))}
+ @keyframes pair-rise {from{opacity:0;transform:translateY(18px)}}
+ .pair-card .pair-art,.together-hub button {transition:scale .2s}
+ .pair-card:is(:hover,:focus-visible) .pair-art {scale:1.06}
+ .together-hub button:active {scale:.977}
+ .pair-about .pair-playing:not([data-track=youtube],[data-track=clip]) {animation:pair-spin 9s linear infinite}
+ @keyframes pair-spin {to{transform:rotate(360deg)}}
+}
+.together-hub .pair-live-invite {
+  width:100%;min-height:68px;padding:11px 14px;gap:13px;
+  background:radial-gradient(ellipse at 96% -5%,#956ad2,transparent 70%),linear-gradient(120deg,#201942,#513282);
+  color:#fff;border-radius:20px;text-align:start
+}
+.pair-live-invite span {display:grid;gap:3px;flex:1;min-width:0}
+.pair-live-invite strong {font-size:16px}
+.pair-live-invite small {font:500 13px/1.35 system-ui;color:#f1defc}
+.pair-live-invite svg {flex:none}
+.pair-broadcast .pair-info small {color:var(--dm-accent);font-weight:630}
+.pair-broadcast .pair-info .pair-live-song {font-weight:450;color:var(--dm-muted)}
+.pair-about .pair-album[data-track=live] {
+  background:radial-gradient(circle at 78% 12%,#db9bff,transparent 65%),linear-gradient(145deg,#6544a6,#292151);
+  display:grid;place-items:center;animation:none
+}
+.pair-album[data-track=live]::after {
+  content:'';height:17px;width:3px;border-radius:4px;background:white;
+  box-shadow:5px 0 0 -0.5px #fff,-5px 0 0 -0.5px #fff,10px 0 0 -1px #ffcfed,-10px 0 0 -1px #ffcfed
+}
+@media(prefers-reduced-motion:no-preference){
+  .pair-playing[data-track=live]::after {animation:pair-live-wave .7s ease-in-out infinite alternate}
+  @keyframes pair-live-wave {to {transform:scaleY(.58);box-shadow:5px 0 #fff,-5px 0 #fff,10px 0 #ffcfed,-10px 0 #ffcfed}}
+}
+.together-hub .pair-live-invite,.pair-broadcast .pair-album[data-track=live] {
+  background:radial-gradient(ellipse at 90% -12%,color-mix(in srgb,var(--radio-color) 76%,transparent),transparent 78%),
+    linear-gradient(115deg,#18132c,color-mix(in srgb,var(--radio-accent) 27%,#130f26))
+}
+.together-bar .pair-next-station {background:transparent;color:var(--radio-color)}
+.pair-station-list .pair-pick-station {
+  width:100%;padding:8px 4px;gap:11px;text-align:start;border-top:1px solid var(--fluid-edge)
+}
+.pair-pick-station svg {
+  width:34px;height:34px;box-sizing:border-box;padding:7px;border-radius:50%;color:#201933;
+  background:linear-gradient(140deg,var(--radio-color),var(--radio-accent))
+}
+.pair-pick-station span {flex:1;min-width:0;display:grid;gap:2px;font-size:14px}
+.pair-pick-station small {font:480 12px/1.3 system-ui;color:var(--dm-muted)}
+.pair-pick-station[aria-pressed=true]::after {content:"✓";color:var(--dm-accent);font-size:18px}
+.pair-broadcast .pair-line {gap:1px}
+@media(max-width:359px){
+  .pair-broadcast .pair-about .pair-album {width:26px;height:26px}
+  .pair-broadcast .pair-info strong {font-size:13px}
+}
+/* Breathing Halo: shared listening is light behind the chat header, not a
+   panel. The bar turns into a transparent stage — no fill, border or ring —
+   and a blurred blue → turquoise → mint cloud breathes behind one line of
+   controls. The animation moves only opacity and transform; with reduced
+   motion the halo simply rests, static. The cloud bleeds only vertically:
+   a horizontal bleed would widen the bar's scrollable overflow (its
+   scrollWidth), which the live radio checks forbid. */
+body.direct-chat .together-bar {
+  position:relative;isolation:isolate;background:none;border-radius:0;
+  box-shadow:none;padding:7px 4px 3px
+}
+body.direct-chat .together-bar::before {
+  content:'';position:absolute;inset:-16px 0 -20px;z-index:-1;pointer-events:none;
+  border-radius:50%;filter:blur(17px);opacity:.55;
+  background:radial-gradient(ellipse 58% 92% at 16% 50%,#2f7bff57,transparent 70%),
+    radial-gradient(ellipse 52% 96% at 52% 44%,#19c8e066,transparent 72%),
+    radial-gradient(ellipse 46% 92% at 85% 56%,#3fe8b34d,transparent 70%)
+}
+body.direct-chat .conversation-head .together-bar.pair-broadcast {box-shadow:none;background:none;color:var(--dm-ink)}
+body.direct-chat .together-bar .pair-info .pair-live-song {color:var(--dm-muted)}
+.together-bar .pair-eq {display:flex;align-items:center;gap:2.5px;height:20px;flex:none;padding-inline:2px 1px}
+.pair-eq i {display:block;width:3px;height:9px;border-radius:3px;opacity:.5;transform-origin:center;
+  background:linear-gradient(180deg,#57b6ff,#2fd8c8 58%,#54f0b8)}
+.pair-eq i:nth-child(2) {height:15px}
+.pair-eq i:nth-child(3) {height:19px}
+.pair-eq i:nth-child(4) {height:12px}
+body.direct-chat .together-bar .together-play {
+  width:44px;height:44px;flex:none;border-radius:50%;color:var(--dm-ink);
+  background:color-mix(in srgb,var(--dm-ink) 13%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-ink) 24%,transparent),0 4px 16px #06121f2b;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)
+}
+body.direct-chat .together-bar .together-join {
+  color:var(--dm-ink);background:color-mix(in srgb,var(--dm-ink) 13%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-ink) 24%,transparent);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)
+}
+body.direct-chat .together-bar .pair-next-station {color:var(--dm-muted);opacity:.72}
+body.direct-chat .together-bar .together-end {color:var(--dm-muted);opacity:.68}
+body.direct-chat .together-bar .pair-mount {border-radius:18px}
+@media (max-width:359px){.together-bar .pair-eq {display:none}}
+@media (prefers-reduced-motion:no-preference){
+  body.direct-chat .together-bar::before {animation:halo-breathe 5.2s ease-in-out infinite alternate}
+  @keyframes halo-breathe {from{opacity:.4;transform:scale(.965)}to{opacity:.7;transform:scale(1)}}
+  .together-bar:has(.pair-playing) .pair-eq i {opacity:1;animation:pair-eq .92s ease-in-out infinite alternate}
+  .together-bar:has(.pair-playing) .pair-eq i:nth-child(2) {animation-delay:-.31s}
+  .together-bar:has(.pair-playing) .pair-eq i:nth-child(3) {animation-delay:-.57s}
+  .together-bar:has(.pair-playing) .pair-eq i:nth-child(4) {animation-delay:-.18s}
+  @keyframes pair-eq {from{transform:scaleY(.42)}to{transform:scaleY(1)}}
+}
+
+/* Aurora stays in the app viewport. Only local playback reveals radio-sky. */
+body.direct-chat:has(.together-bar:not([hidden]) .pair-album:not([data-track=youtube])) .radio-sky {
+  height:calc(var(--sky-edge) + 98px);
+  background:radial-gradient(ellipse at 28% 0%,color-mix(in srgb,var(--radio-color) 26%,transparent),transparent 65%),
+    radial-gradient(ellipse at 76% 0%,color-mix(in srgb,var(--radio-accent) 28%,transparent),transparent 62%)
+}
+body.direct-chat .radio-sky i {
+  inset:0;width:100%;height:100%;transform:none;filter:none;background:none;opacity:.75
+}
+body.direct-chat .radio-sky i::before,body.direct-chat .radio-sky i::after {
+  content:"";position:absolute;top:calc(var(--sky-edge) * .55);left:-10%;width:120%;height:30px;
+  background:linear-gradient(90deg,var(--radio-color),white,var(--radio-accent));
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 30' preserveAspectRatio='none'%3E%3Cpath d='M0 15 Q50 38 100 15 T200 15 T300 15 T400 15' fill='none' stroke='black'/%3E%3C/svg%3E") center/100% 100% no-repeat
+}
+body.direct-chat .radio-sky i::after {transform:scaleY(-.65);opacity:.75}
+body.direct-chat main .conversation-head:has(.together-bar:not([hidden]).local-music) .chat-portrait {
+  border-radius:50%;box-shadow:-2px -1px 0 #62e9ef,2px 1px 0 #bf8aff,0 0 13px #58dfff66
+}
+body.direct-chat .together-bar.local-music .together-play {
+  box-shadow:inset 0 0 0 1px #8de9ed99,inset 0 0 14px #55e0fc44,0 0 15px #60ddf64d
+}
+body.direct-chat .together-bar:not(.local-music)::before {animation:none;opacity:.15}
+.together-bar.duet .pair-info small:first-of-type::before {
+  content:"";display:inline-block;width:21px;height:13px;vertical-align:-2px;margin-inline-end:4px;
+  background:radial-gradient(circle at 7px 50%,#82f1ed 5px,#30284e 5.5px,transparent 6.5px),
+    radial-gradient(circle at 15px 50%,#dc9dff 5px,transparent 6px)
+}
+@media(prefers-reduced-motion:no-preference){
+  body.direct-chat .radio-sky i::before {animation:duet-wave 4s ease-in-out infinite alternate}
+  body.direct-chat .radio-sky i::after {animation:duet-wave 3s ease-in-out infinite alternate-reverse}
+  @keyframes duet-wave {from{translate:-6% 0}to{translate:6% 3px}}
+  body.direct-chat main .conversation-head:has(.together-bar:not([hidden]).local-music) .chat-portrait {
+    animation:duet-ring 2s ease-in-out infinite alternate
+  }
+  @keyframes duet-ring {to{box-shadow:-2px 1px 0 #bf8aff,2px -1px 0 #62e9ef,0 0 17px #966bff88}}
+}
+
+@media(prefers-reduced-motion:no-preference){
+  body.direct-chat .radio-sky i {
+    transform-origin:center calc(var(--sky-edge) * .55 + 15px);
+    transform:scaleY(calc(1 + var(--beat,0) * 1.35));
+    opacity:calc(.68 + var(--beat,0) * .32)
+  }
+  body.direct-chat .radio-sky {
+    filter:brightness(calc(1 + var(--beat,0) * .45))
+  }
+}
+
+dialog.together-hub .pair-other.pair-track-entry {
+  min-height:44px;width:100%;margin-top:0;padding:6px 10px;gap:7px;
+  border-radius:15px;background:linear-gradient(110deg,#56dbff13,#ae8cff12);
+  box-shadow:inset 0 0 0 1px #a8b0ee25
+}
+.pair-track-entry span {font:620 14px/1.25 system-ui;text-align:start}
+.pair-track-entry small {font:500 11px/1.2 system-ui;color:var(--dm-muted);text-align:end}
+.pair-track-entry svg:first-child {color:var(--dm-accent);width:19px}
+.pair-track-entry svg:last-child {width:15px;opacity:.76}
+@media(max-width:359px){.pair-track-entry small {max-width:80px}}
+
+.together-bar .pair-mount .together-clip {
+  display:block;width:100%;height:100%;min-height:200px;object-fit:contain;background:#0b0b10
+}
+
+.together-hub .pair-grid .pair-art:has(.game-miniature) {
+  display:block;height:clamp(55px,17vw,70px);width:100%;transform:none;overflow:visible
+}
+.together-hub .pair-grid .pair-art:has(.game-miniature)::before {display:none}
+.together-hub .game-miniature {display:block;width:100%;height:100%;filter:drop-shadow(0 6px 4px #07051960)}
+.together-hub .pair-grid .pair-card:has(.game-miniature) {
+  border-radius:18px;gap:1px;box-shadow:inset 0 1px 1px #fff3,inset 0 -2px 6px #0b001a32
+}
+.together-hub .pair-grid .pair-card:has(.game-miniature)::before {
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(ellipse at 40% 0,#fff1,transparent 65%),linear-gradient(160deg,#050a2400,#0a061c59);
+}

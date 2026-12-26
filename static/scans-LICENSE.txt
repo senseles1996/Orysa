@@ -1,0 +1,32 @@
+Orysa · 3D-студія / 3D Studio
+
+Базові скани / Source scans
+Digital Reality Lab, HSRD-100 (2025)
+https://huggingface.co/datasets/digitalrealitylab/HSRD-100
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Iris   HSR0015-Body-032
+May    HSR0028-Body-058
+Dan    HSR0042-Body-011
+Lina   HSR0081-Body-004
+Amara  HSR0102-Body-042
+Nika   HSR0027-Body-053
+Alex   HSR0040-Body-037
+
+Імена в студії вигадані. В Orysa змінено геометрію, пози та текстури,
+відновлено кисті, додано скелети, міміку й рухи. Автори сканів і зображені
+люди не заявляли про підтримку Orysa.
+
+Studio names are fictional. Orysa modified poses, textures and geometry,
+reconstructed hands, rigged the bodies and added motion and facial controls.
+Hand geometry adapted from MakeHuman Community MPFB2, CC0.
+https://github.com/makehumancommunity/mpfb2
+No endorsement by the source creators or participants is implied.
+Keep the credit, source and licence links when sharing adaptations.
+The licence does not grant rights to other people's personal face textures.
+
+Orysa · Iris / Dan · 2026-12-20
+Додано по 11 мімічних кісток, адаптовано ваги та форму одягу.
+Added 11 facial joints per scan, adjusted skin weights and fitted clothing.
+The fitted base approximates the silhouette under the original clothing.

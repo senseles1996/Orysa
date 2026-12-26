@@ -22,6 +22,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import video_archive
+import media_bucket
+import studio_films
+
 DB = os.environ.get("DATABASE_PATH", "orysa.db")
 UPLOADS = Path(os.environ.get("UPLOAD_DIR", "uploads"))
 AV1_MIN_LIKES = int(os.environ.get("AV1_MIN_LIKES", "1000"))
@@ -68,15 +73,15 @@ def run(ffmpeg: str, args: list[str]) -> bool:
         return False
 
 
-def process(conn, job, ffmpeg: str, ffprobe: str | None) -> str:
-    src = UPLOADS / job["source_name"]
+def process(conn, job, ffmpeg: str, ffprobe: str | None, *, uploads=None) -> str:
+    src = (uploads or UPLOADS) / job["source_name"]
     if not src.exists():
         return "skipped"
     stem = src.stem
     detail: dict = {}
 
     # 1. Карантин оригіналу.
-    quarantine = UPLOADS / "quarantine"
+    quarantine = src.parent / "quarantine"
     quarantine.mkdir(exist_ok=True)
     q_copy = quarantine / src.name
     if not q_copy.exists():
@@ -108,27 +113,28 @@ def process(conn, job, ffmpeg: str, ffprobe: str | None) -> str:
     variants = []
     for target in plan_ladder(height):
         small = src.with_name(f"{stem}-{target}p.mp4")
-        ok = run(ffmpeg, ["-y", "-i", str(src),
-                          "-vf", f"scale=-2:{target}", "-c:v", "libx264",
-                          "-preset", "veryfast", "-c:a", "aac",
-                          "-movflags", "+faststart", str(small)]) and ok
+        # Encode once per quality. Remux that stream for HLS with aligned keyframes.
+        if not run(ffmpeg, ["-y", "-i", str(src), "-vf", f"scale=-2:{target}",
+                            "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p",
+                            "-force_key_frames", "expr:gte(t,n_forced*4)",
+                            "-preset", "veryfast", "-c:a", "aac",
+                            "-movflags", "+faststart", str(small)]):
+            ok = False
+            continue
         playlist = hls_dir / f"{target}p.m3u8"
-        ok = run(ffmpeg, ["-y", "-i", str(src),
-                          "-vf", f"scale=-2:{target}", "-c:v", "libx264",
-                          "-preset", "veryfast", "-c:a", "aac",
-                          "-hls_time", "4", "-hls_playlist_type", "vod",
-                          "-hls_segment_filename",
-                          str(hls_dir / f"seg{target}-%03d.ts"),
-                          str(playlist)]) and ok
-        if playlist.exists():
+        if run(ffmpeg, ["-y", "-i", str(small), "-c", "copy",
+                        "-hls_time", "4", "-hls_playlist_type", "vod",
+                        "-hls_segment_filename", str(hls_dir / f"seg{target}-%03d.ts"),
+                        str(playlist)]) and playlist.is_file():
             variants.append(target)
+        else:
+            ok = False
     if variants:
         master = ["#EXTM3U", "#EXT-X-VERSION:3"]
         bandwidth = {270: 400_000, 480: 900_000, 720: 1_800_000}
         for target in variants:
-            master.append(
-                f"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth.get(target, 900_000)}"
-                f",RESOLUTION={target * 16 // 9}x{target}")
+            # RESOLUTION is optional. A fixed 16:9 declaration breaks portrait clips.
+            master.append(f"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth.get(target, 900_000)}")
             master.append(f"{target}p.m3u8")
         (hls_dir / "master.m3u8").write_text("\n".join(master) + "\n")
         # Сумісність зі старим шляхом index.m3u8.
@@ -166,7 +172,8 @@ def main() -> int:
         conn.execute(
             "ALTER TABLE media_jobs ADD COLUMN detail TEXT NOT NULL DEFAULT ''")
     jobs = conn.execute(
-        "SELECT * FROM media_jobs WHERE status='queued' ORDER BY id LIMIT 20"
+        "SELECT * FROM media_jobs WHERE status='queued' AND kind != ? ORDER BY id LIMIT 20",
+        (media_bucket.JOB_KIND,)
     ).fetchall()
     ffmpeg = shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
@@ -185,6 +192,9 @@ def main() -> int:
         conn.execute("UPDATE media_jobs SET status=? WHERE id=?",
                      (status, job["id"]))
     conn.commit()
+    video_archive.drain(conn, UPLOADS, process, ffmpeg, ffprobe)
+    conn.close()
+    studio_films.sync_archive(UPLOADS)
     print(f"оброблено завдань: {len(jobs)}")
     return 0
 

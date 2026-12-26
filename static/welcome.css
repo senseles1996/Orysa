@@ -1,0 +1,121 @@
+html:has(.welcome-page), body.welcome-page {background:#090916;color-scheme:dark}
+body.welcome-page {
+  --surface:#191826;--surface-2:#262434;--text:#faf8ff;--muted:#c0bdd2;--link:#dfccff;
+  margin:0;padding:0;color:var(--text);min-height:100vh;min-height:100svh;
+  background:radial-gradient(ellipse at 60% 10%,#262141,transparent 65%),#090916;
+}
+.welcome-page #main {
+  --edge:clamp(14px,5vw,26px);
+  margin:auto;width:100%;max-width:540px;padding:max(12px,env(safe-area-inset-top)) var(--edge) max(14px,env(safe-area-inset-bottom));
+}
+.tour-head,.tour-head span,.welcome-page .welcome-progress[role] {display:flex;align-items:center}
+.tour-head {gap:14px;justify-content:space-between;margin-bottom:16px;min-height:48px}
+.tour-head span {gap:7px;font-weight:650;letter-spacing:-.045em;font-size:1.32rem}
+.welcome-page .welcome-progress[role] {
+  flex:1;max-width:285px;margin:0;padding:3px;gap:0;
+  background:#ffffff0b;border:1px solid #ffffff20;border-radius:30px;
+}
+.welcome-page .welcome-progress button[role] {font-size:.84rem;padding:3px;min-height:40px;border-radius:28px}
+.welcome-page .welcome-progress button[aria-selected=true] {
+  color:#fff;background:linear-gradient(120deg,#beb1ff47,#ffbfd52b);
+  box-shadow:inset 0 1px 1px #ffffff33;
+}
+.welcome-page .welcome-step {padding:0;margin:0;overflow:visible}
+.welcome-page .tour-stage {
+  position:relative;isolation:isolate;overflow:hidden;border-radius:30px;
+  height:clamp(348px,calc(100svh - 236px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),730px);
+  background:#332941;box-shadow:0 18px 70px #0003;
+}
+.tour-stage .room-art,.tour-stage:after {position:absolute;inset:0;z-index:-1}
+.tour-stage:after {
+  content:"";background:linear-gradient(#090815c9,transparent 36%,transparent 79%,#0e081c80);
+  border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff20;
+}
+.welcome-page #main .welcome-step h2 {display:block;font-weight:620;font-size:clamp(1.48rem,6.7vw,2rem);letter-spacing:-.04em;line-height:1.12;overflow-wrap:anywhere}
+.welcome-page #main .first-look h2 {
+  margin:0;position:absolute;inset:5% 6% auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  color:#fff;text-shadow:0 2px 12px #0008;
+}
+.tour-plane {position:absolute;inset:14% 0 6%;pointer-events:none}
+.tour-actor {position:relative;height:100%;aspect-ratio:1/3;margin:auto}
+.tour-actor :is(img,canvas) {
+  position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:fill;
+  background:transparent;border:none;border-radius:0;filter:drop-shadow(2px 4px 4px #13081f26);
+}
+.tour-actor.live:not([aria-busy]) img,.tour-actor:not(.live) canvas {visibility:hidden}
+.tour-actor:before {content:"";position:absolute;inset:93% -4% -1%;background:radial-gradient(ellipse,#140c19d6,transparent 70%);filter:blur(3px)}
+.tour-rotate {position:absolute;inset:13% 0 7%;touch-action:pan-y;cursor:grab;user-select:none}
+.tour-rotate:active {cursor:grabbing}
+.tour-rotate:focus-visible {outline:2px solid white;outline-offset:-4px;border-radius:24px}
+.tour-tools {position:absolute;inset-inline-end:12px;bottom:9%;display:grid;gap:9px}
+.tour-tools :is(button,a),.tour-load {
+  display:grid;place-items:center;padding:0;width:46px;height:46px;color:white;cursor:pointer;
+  background:#21162973;border:1px solid #fff5;border-radius:40px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+}
+.tour-tools svg {width:23px;height:23px}
+.tour-play:after {content:"";width:12px;height:16px;border-inline:4px solid;box-sizing:border-box}
+.tour-play.paused:after {height:16px;width:14px;border:0;background:white;clip-path:polygon(10% 0,100% 50%,10% 100%)}
+.tour-stage [hidden],.welcome-page [hidden] {display:none!important}
+.tour-load {position:absolute;bottom:11%;left:50%;transform:translateX(-50%);width:auto;min-width:130px;font:600 .9rem Inter,system-ui}
+.welcome-page #main .btn {
+  display:inline-flex;align-items:center;justify-content:center;min-height:48px;
+  gap:9px;border-radius:40px;font-weight:600;line-height:1.25;text-decoration:none;
+}
+.welcome-page #main .btn-primary {
+  border:0;background:linear-gradient(105deg,#baadff,#e6c3ff 56%,#ffc4d3);color:#211536;
+}
+.welcome-page #main .btn-secondary {background:#ffffff0d;border:1px solid #ffffff24;color:#eeeaff}
+.welcome-page .tour-enter {margin:16px 0 0}
+.welcome-page #main .tour-enter button {width:100%;font-size:1.04rem;min-height:54px}
+.tour-enter span {font-size:1.4rem;line-height:1}
+[dir=rtl] .tour-enter span {transform:scaleX(-1)}
+.welcome-page #main .welcome-finish {
+  position:static;display:flex;gap:10px;margin:10px 0 0;border:0;padding:0;background:none;backdrop-filter:none;
+}
+.welcome-page #main .welcome-finish button {flex:1;margin:0;font-size:.96rem}
+.welcome-page #main .first-look:not([hidden]) ~ .welcome-finish button {background:transparent;color:#d8cfff;border:0}
+.welcome-page #main .first-look:not([hidden]) ~ .welcome-finish button:first-child {background:#ffffff0c;border:1px solid #ffffff24}
+.welcome-page #main .tour-people {padding-block:16px}
+.tour-people .people-list {background:transparent;border:0}
+.tour-people .person {display:flex;align-items:center;flex-wrap:wrap;border-color:#ffffff17}
+.tour-people .person-meta {flex:1;min-width:76px;overflow-wrap:anywhere}
+.tour-people .person-meta a {color:#fff}
+.welcome-page #main .tour-people .btn {min-height:44px;font-size:.84rem}
+.tour-horizon {height:clamp(155px,36svh,340px);background:url(/static/studio-horizon.webp) center/cover;border-radius:28px;margin-bottom:24px}
+.welcome-page #main .tour-post p {color:var(--muted);margin-bottom:18px}
+.tour-post .btn {width:100%;margin-top:10px}
+@media(max-width:370px) {
+  .tour-head {gap:8px}
+  .tour-head span {font-size:1.1rem}
+  .tour-head span img {width:32px}
+  .welcome-page .welcome-progress button[role] {font-size:.77rem}
+}
+@media(prefers-reduced-motion:no-preference) {
+  @view-transition {navigation:auto}
+  .tour-head span {view-transition-name:orysa-brand}
+  .welcome-page .welcome-step:not([hidden]) {animation:tour-in .32s ease-out both}
+  .tour-stage .room-art {animation:tour-arrive .85s ease-out both}
+}
+@keyframes tour-in {from {opacity:.5;translate:0 8px}}
+@keyframes tour-arrive {from {transform:scale(1.05)}}
+/* Each person stays on one row unless enlarged text needs a second line. */
+.welcome-page #main .tour-people .person {
+  display:flex;align-items:center;flex-wrap:wrap;gap:10px;
+  margin:0;padding:10px 0;border:0;border-bottom:1px solid #ffffff17;background:none;
+}
+.tour-people .person-meta {display:flex;flex-flow:row wrap;align-items:center;gap:2px 5px}
+.tour-people .person-meta .muted {width:100%;font-size:.82rem}
+.tour-people .person-meta .badge-ai {min-height:0;width:auto;padding:2px 6px;font-size:.68rem}
+.welcome-page #main .tour-people button[data-follow] {width:auto;max-width:100%;padding-inline:12px;font-size:.8rem}
+.welcome-page #main .tour-people .person-meta a {font-size:.96rem}
+.welcome-page #main .tour-people .avatar {width:42px;height:42px;flex:none}
+
+.welcome-page .tour-stage .tour-face {
+  position:absolute;inset-inline-start:14px;bottom:9%;display:inline-flex;align-items:center;
+  min-height:46px;gap:7px;padding:0 13px;border:1px solid #ffffff4a;border-radius:24px;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);background:#160e2d96;color:#fff;
+  font-size:.85rem;font-weight:600;letter-spacing:-.015em;text-decoration:none
+}
+.tour-face svg {width:21px;height:21px;fill:none;stroke:#ebd6ff;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.welcome-page .tour-stage:has(.tour-load:not([hidden])) .tour-face {bottom:calc(11% + 58px)}
+.welcome-page .tour-face:focus-visible {outline:2px solid white;outline-offset:3px}

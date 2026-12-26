@@ -3,6 +3,7 @@
 Запуск із кореня проєкту:  python3 -m unittest discover -s tests -v
 """
 
+import contextlib
 import http.client
 import json
 import os
@@ -156,7 +157,13 @@ class SocialNetworkTest(unittest.TestCase):
         # Сучасний вигляд: PWA-маніфест, нижня навігація, theme-color
         home = client.request("GET", "/")[2]
         self.assertIn('rel="manifest"', home)
-        self.assertIn("bottom-nav", home)
+        self.assertNotIn("bottom-nav", home)
+        self.assertIn('href="/?feed=all"', home)
+        self.assertNotIn('src="/static/app.js', home)
+        self.assertNotIn('class="starter-looks"', home)
+        public_feed = client.request("GET", "/?feed=all")[2]
+        self.assertIn("bottom-nav", public_feed)
+        self.assertNotIn('class="starter-looks"', public_feed)
         self.assertIn('name="theme-color"', home)
         status, headers, body = client.request("GET", "/static/manifest.json")
         self.assertEqual(status, 200)
@@ -166,6 +173,74 @@ class SocialNetworkTest(unittest.TestCase):
         status, headers, _ = client.request("GET", "/static/icon-192.png")
         self.assertEqual(status, 200)
         self.assertIn("image/png", headers["content-type"][0])
+
+    def test_entry_retry(self):
+        guest = Client(self.port)
+        for path in ("/login", "/register", "/forgot-password", "/reset-password"):
+            page = guest.request("GET", path)[2]
+            self.assertIn('/static/entry.css', page)
+            self.assertNotIn('class="bottom-nav"', page)
+            self.assertNotIn('clear-nav.js', page)
+        status, _, page = guest.request("POST", "/register", data={
+            "username": "!", "ref": "abc123", "acquisition_source": "brand",
+            "starter_look": "model-9", "password": "private-pass"})
+        self.assertEqual(status, 400)
+        self.assertIn('name="ref" value="abc123"', page)
+        self.assertRegex(page, r'name="acquisition_source"\s+value="brand"')
+        self.assertRegex(page, r'value="model-16"[^>]+ checked')
+        self.assertNotIn("private-pass", page)
+
+    def test_featured_world_preferences(self):
+        from html import unescape
+        endpoint = "/world/choice"
+        world = "/?world=sofia"
+        guest = Client(self.port)
+        home = guest.request("GET", "/")[2]
+        self.assertIn('id="arrival"', home)
+        self.assertNotIn("orysa-world.js", home)
+        self.assertNotIn("sofia-feed", home)
+        self.assertIn("orysa-world.js", guest.request("GET", world)[2])
+        self.assertNotIn('id="arrival"', guest.request("GET", world)[2])
+        self.assertNotIn('id="arrival"', guest.request("GET", "/?feed=all")[2])
+        self.assertNotIn("orysa-world.js", guest.request("GET", "/?feed=all")[2])
+        data = {"item": "coat", "value": 3}
+        self.assertEqual(guest.post_json(endpoint, data)[0], 401)
+        alice, _ = self.register("snow_visitor", "Alice")
+        bob, _ = self.register("loft_visitor", "Bob")
+        self.assertNotIn("orysa-world.js", alice.request("GET", "/")[2])
+        self.assertNotIn('id="arrival"', alice.request("GET", "/")[2])
+        self.assertEqual(alice.post_json(endpoint, data, csrf=False)[0], 403)
+        for item, value in (("coat", 4), ("like", 2), ("bookmark", -1), ("like", True),
+                            ("unknown", 1), ("coat", "2")):
+            self.assertEqual(alice.post_json(endpoint, {"item": item, "value": value})[0], 400)
+        for item, value in (("coat", 0), ("like", 1), ("bookmark", 1), ("coat", 3)):
+            self.assertEqual(alice.post_json(endpoint, {"item": item, "value": value})[0], 200)
+        def choices(client):
+            doc = client.request("GET", world)[2]
+            raw = doc.split('<meta name="orysa-world" content="')[1].split('"')[0]
+            return json.loads(unescape(raw))
+        self.assertEqual(choices(alice), {"coat": 3, "like": 1, "bookmark": 1})
+        self.assertEqual(choices(bob), {})
+        self.assertEqual(choices(guest), {})
+
+    def test_reviewed_campaign_clips(self):
+        from unittest.mock import patch
+        guest = Client(self.port)
+        with tempfile.TemporaryDirectory() as d, patch.object(social_app, "STATIC_DIR", Path(d)):
+            meta = '<meta name="orysa-world"'
+            def slots():
+                return guest.request("GET", "/?world=sofia")[2].split(meta)[1].split(">")[0]
+            self.assertNotIn("data-feed", slots())
+            for name, scene in (("sofia-feed.mp4", "feed"), ("ss27-motion.mp4", "show")):
+                url = "/static/" + name
+                self.assertEqual(guest.request("GET", url)[0], 404)
+                (Path(d) / name).write_bytes(b"0123456789")
+                self.assertIn(f'data-{scene}="{url}?rev=', slots())
+                status, headers, body = guest.request("GET", url, headers={"Range": "bytes=3-6"})
+                self.assertEqual((status, body), (206, "3456"))
+                self.assertEqual(headers["content-type"], ["video/mp4"])
+                self.assertEqual(headers["content-range"], ["bytes 3-6/10"])
+                self.assertEqual(guest.request("GET", url, headers={"Range": "bytes=10-"})[0], 416)
 
     def test_full_social_flow(self):
         andrii, reg_headers = self.register("andrii", "Андрій")
@@ -183,7 +258,7 @@ class SocialNetworkTest(unittest.TestCase):
 
         # Стрічка бачить допис (і для гостя теж)
         guest = Client(self.port)
-        status, _, body = guest.request("GET", "/")
+        status, _, body = guest.request("GET", "/?feed=all")
         self.assertEqual(status, 200)
         self.assertIn("Привіт, Orysa!", body)
         self.assertIn("data-avatar-mini", body)  # міні-аватар поруч із дописом
@@ -200,6 +275,12 @@ class SocialNetworkTest(unittest.TestCase):
         data = json.loads(body)
         self.assertTrue(data["liked"])
         self.assertEqual(data["like_count"], 1)
+
+        # A stale client retrying a double-tap must never unlike a post.
+        status, _, body = olena.post_json(f"/posts/{post_id}/like", {"active": True})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(json.loads(body)["liked"])
+        self.assertEqual(json.loads(body)["like_count"], 1)
 
         # Повторний лайк знімає його (toggle)
         status, _, body = olena.post_json(f"/posts/{post_id}/like")
@@ -218,7 +299,10 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("Андрій", body)
         self.assertIn("Гарний початок!", body)
-        self.assertIn("data-avatar-3d", body)
+        self.assertIn('class="loft-identity"', body)
+        self.assertNotIn("data-avatar-hero", body)
+        self.assertNotIn('class="loft-choose"', body)
+        self.assertNotIn("data-collection=", body)
         self.assertIn("1", body)
 
         # Сторінка людей і пошук
@@ -246,7 +330,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 403)
         status, _, _ = andrii.post_json(f"/posts/{post_id}/delete")
         self.assertEqual(status, 200)
-        status, _, body = guest.request("GET", "/")
+        status, _, body = guest.request("GET", "/?feed=all")
         self.assertNotIn("Привіт, Orysa! Це мій перший допис.", body)
 
         # Відписка (toggle)
@@ -324,7 +408,7 @@ class SocialNetworkTest(unittest.TestCase):
         status, _, body = client.post_json(
             "/posts", {"body": "<script>alert('xss')</script>"})
         self.assertEqual(status, 201, body)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertNotIn("<script>alert('xss')</script>", body)
         self.assertIn("&lt;script&gt;", body)
         self.assertNotIn("<b>Небезпечний</b>", body)
@@ -335,6 +419,16 @@ class SocialNetworkTest(unittest.TestCase):
             ).fetchone()[0]
         self.assertTrue(stored.startswith("pbkdf2_sha256$"))
         self.assertNotIn("plaintext-check", stored)
+
+    def test_orysa_collection_is_wearable_at_signup(self):
+        client, _ = self.register("orysa_drop", "Орися")
+        for top in ("orysa_loop", "orysa_pulse", "orysa_grid"):
+            with self.subTest(top=top):
+                look = dict(social_app.DEFAULT_AVATAR, top=top, top_color="#22252a")
+                status, _, body = client.post_json("/avatar/save", {"avatar": look})
+                self.assertEqual(status, 200, body)
+                _, _, body = client.request("GET", "/api/avatar/orysa_drop")
+                self.assertEqual(json.loads(body)["avatar"], look)
 
     def test_avatar_save_load_and_validation(self):
         client, _ = self.register("avatar_user", "Аватар")
@@ -380,10 +474,15 @@ class SocialNetworkTest(unittest.TestCase):
         # Завантаження збереженого образу
         status, _, body = Client(self.port).request("GET", "/api/avatar/avatar_user")
         self.assertEqual(json.loads(body)["avatar"], new_look)
-        # І він вбудований у сторінку профілю для 3D-переглядача
+        # The outfit belongs to the owner's collection. Guests do not get
+        # a second avatar or a copy of the editable wardrobe on the page.
         status, _, body = Client(self.port).request("GET", "/profile/avatar_user")
         self.assertEqual(status, 200)
-        self.assertIn("hoodie", body)
+        self.assertNotIn("data-collection=", body)
+        self.assertNotIn("data-avatar-hero", body)
+        status, _, body = client.request("GET", "/profile/avatar_user")
+        self.assertEqual(status, 200)
+        self.assertIn('&quot;top&quot;: &quot;hoodie&quot;', body)
 
         # Недозволені значення відхиляються і нічого не змінюють
         for bad in ({"top": "spacesuit"}, {"skin_tone": "red"},
@@ -501,6 +600,20 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 303)
         self.assertEqual(headers["location"][0], "/login")
 
+    def test_profile_creation_controls_are_private(self):
+        owner, _ = self.register("creator_demo", "Автор")
+        reader, _ = self.register("reader_demo", "Читач")
+        for client in (owner, reader, Client(self.port)):
+            status, _, page = client.request("GET", "/profile/creator_demo")
+            self.assertEqual(status, 200)
+            for marker in ('id="profile-publish"', 'id="profile-story"', 'class="composer-form"'):
+                self.assertEqual(page.count(marker), int(client is owner))
+            if client is owner:
+                self.assertIn('action="/stories"', page)
+                self.assertIn('href="/drafts"', page)
+                self.assertIn('name="publish_at"', page)
+                self.assertIn('name="duets_allowed"', page)
+
     def test_feed_modes_pagination_and_watch(self):
         star, _ = self.register("feed_star", "Зірка")
         quiet, _ = self.register("feed_quiet", "Тихий")
@@ -533,12 +646,14 @@ class SocialNetworkTest(unittest.TestCase):
         status, headers, _ = Client(self.port).request("GET", "/?feed=following")
         self.assertEqual(status, 303)
 
-        # Вертикальна стрічка: слайди, 3D-аватар, рейка дій
+        # Відеострічка не показує текстові дописи, навіть популярні.
         status, _, body = viewer.request("GET", "/watch")
         self.assertEqual(status, 200)
         self.assertIn("watch-feed", body)
         self.assertIn("slide-rail", body)
-        self.assertIn("Популярний допис", body)
+        self.assertIn("data-autoplay-video", body)
+        self.assertNotIn("Популярний допис", body)
+        self.assertNotIn("watch-world", body)
         self.assertIn("Для вас", body)
 
         # Пагінація: друга сторінка API не повторює першу за наявності даних
@@ -698,7 +813,7 @@ class SocialNetworkTest(unittest.TestCase):
         # Адмін видаляє допис і закриває скаргу
         status, _, _ = admin.post_json(f"/moderation/reports/{report_id}/delete-post")
         self.assertEqual(status, 200)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertNotIn("Образливий допис", body)
 
         # Блокування: дописи зникають зі стрічки, повідомлення й підписка — ні
@@ -726,7 +841,7 @@ class SocialNetworkTest(unittest.TestCase):
         author.post_json("/posts", {"body": "Без тегів, просто текст про котів"})
 
         # Хештеги у стрічці — посилання, регістр не має значення
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn('href="/tags/orysa"', body)
         status, _, body = Client(self.port).request("GET", "/tags/orysa")
         self.assertEqual(status, 200)
@@ -955,7 +1070,7 @@ class SocialNetworkTest(unittest.TestCase):
         post_id = data["id"]
 
         # Фото видно у стрічці й API, файл віддається з правильним типом
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn(image_url, body)
         self.assertIn('alt="Прозорий піксель"', body)
         _, _, body = Client(self.port).request("GET", "/api/feed")
@@ -1038,7 +1153,7 @@ class SocialNetworkTest(unittest.TestCase):
         status, _, body = Client(self.port).request("GET", f"/groups/{slug}")
         self.assertIn("Мій образ для спільноти", body)
         self.assertIn("2 учасники", body)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn("Мій образ для спільноти", body)
         self.assertIn(f'href="/groups/{slug}"', body)
 
@@ -1058,7 +1173,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 200)
         status, _, _ = Client(self.port).request("GET", f"/groups/{slug}")
         self.assertEqual(status, 404)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn("Мій образ для спільноти", body)
 
     def test_data_export_and_account_deletion(self):
@@ -1109,7 +1224,7 @@ class SocialNetworkTest(unittest.TestCase):
         # Профіль, допис, фото й вхід зникли; інший користувач не постраждав
         status, _, _ = Client(self.port).request("GET", "/profile/leaving_user")
         self.assertEqual(status, 404)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertNotIn("Останній допис", body)
         self.assertIn("Допис того, хто лишається", body)
         status, _, _ = Client(self.port).request("GET", image_url)
@@ -1150,7 +1265,9 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn("Ласкаво просимо до Orysa, Новачок!", body)
         self.assertIn("welcome_veteran", body)
         self.assertIn("Клуб новачків", body)
-        self.assertIn('href="/avatar"', body)
+        self.assertIn('href="/me?tab=wardrobe"', body)
+        self.assertNotIn('href="/avatar"', body)
+        self.assertNotIn('data-avatar-hero', body)
         # Підписка з онбордингу працює
         status, _, body = client.post_json("/users/welcome_veteran/follow")
         self.assertTrue(json.loads(body)["following"])
@@ -1160,6 +1277,13 @@ class SocialNetworkTest(unittest.TestCase):
         status, headers, _ = client.request("GET", "/welcome")
         self.assertEqual(status, 303)
         self.assertEqual(headers["location"][0], "/")
+        self.assertEqual(client.request("GET", "/welcome?preview=1")[0], 200)
+        self.assertEqual(Client(self.port).request("GET", "/welcome?preview=1")[0], 303)
+        # Only a named internal destination is accepted.
+        for destination, expected in (("world", "/me?tab=world"), ("https://example.org", "/")):
+            status, headers, _ = client.request("POST", "/welcome/finish", data={
+                "csrf_token": client.csrf(), "destination": destination})
+            self.assertEqual((status, headers["location"][0]), (303, expected))
         # Гість — на вхід
         status, headers, _ = Client(self.port).request("GET", "/welcome")
         self.assertEqual(headers["location"][0], "/login")
@@ -1196,7 +1320,7 @@ class SocialNetworkTest(unittest.TestCase):
                     "а також @mention_author (я сам) та @nobody_here!"})
         post_id = json.loads(body)["id"]
         # Посилання у стрічці
-        _, _, body = Client(self.port).request("GET", "/")
+        _, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn('href="/profile/mention_target"', body)
         self.assertIn('class="mention"', body)
         # Сповіщення: ціль отримала, тиха й автор — ні
@@ -1255,7 +1379,7 @@ class SocialNetworkTest(unittest.TestCase):
         # Репост репосту вказує на корінь: у стрічці оригінал один рівень
         status, _, body = author.post_json("/posts", {"repost_of": repost_id})
         self.assertEqual(status, 201)
-        _, _, body = Client(self.port).request("GET", "/")
+        _, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn("Повністю згоден!", body)
         self.assertIn("Оригінал:", body)
         self.assertIn("@repost_author", body)
@@ -1324,6 +1448,33 @@ class SocialNetworkTest(unittest.TestCase):
             f"/posts/{post_id}/poll/vote", {"option_id": 999999})
         self.assertEqual(status, 404)
 
+    def test_arrival_locale_onboarding_and_sound(self):
+        client = Client(self.port)
+        self.assertEqual(set(social_app.i18n.ARRIVAL), set(social_app.i18n.LOCALES))
+        headers = {"Accept-Language": "en-US"}
+        home = client.request("GET", "/", headers=headers)[2]
+        self.assertIn('Your world.', home)
+        self.assertIn('href="/language/uk"', home)
+        self.assertIn('aria-pressed="false" hidden', home)
+        self.assertNotIn("<audio", home)
+        status, audio, _ = client.request("GET", "/static/arrival.mp3",
+                                          headers={"Range": "bytes=0-3"})
+        self.assertEqual(status, 206)
+        self.assertEqual(audio["content-type"], ["audio/mpeg"])
+        self.assertEqual(audio["content-length"], ["4"])
+        self.assertEqual(client.request("GET", "/language/pl")[0], 303)
+        self.assertIn('lang="pl"', client.request("GET", "/register", headers=headers)[2])
+        login = {"username": "arrival_visitor", "password": "temporary123"}
+        signup = dict(login, display_name="Guest", rules_accepted="1", date_of_birth="1990-01-01")
+        self.assertEqual(client.request("POST", "/register", data=signup, headers=headers)[0], 303)
+        self.assertEqual(client.post_json("/welcome/finish")[0], 200)
+        self.assertEqual(client.post_json("/logout")[0], 200)
+        self.assertEqual(client.request("GET", "/language/auto")[0], 303)
+        self.assertNotIn("lang", client.cookies)
+        self.assertIn('Your world.', client.request("GET", "/", headers=headers)[2])
+        self.assertEqual(client.request("POST", "/login", data=login)[0], 303)
+        self.assertIn('<html lang="pl"', client.request("GET", "/", headers=headers)[2])
+
     def test_language_switching_and_rtl(self):
         user, _ = self.register("lang_user", "Мовний")
         _, _, body = user.request("GET", "/")
@@ -1363,6 +1514,80 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn('name="language"', body)
         self.assertIn("Українська", body)
         self.assertIn("العربية", body)
+
+    def test_viewer_language_per_request(self):
+        user, _ = self.register("room_lang", "Room")
+        visitor, _ = self.register("room_reader", "Reader")
+        visitor.post_json("/users/room_lang/follow")
+        user.post_json("/posts", {"body": "Hello"})
+        user.cookies["lang"] = "en"
+        visitor.post_json("/settings/language", {"language": "en"})
+        visitor.cookies["lang"] = "uk"
+        path = "/profile/room_lang"
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)) as conn:
+            def page(client, language, route=path):
+                cookie = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
+                conn.request("GET", route, headers={"Cookie": cookie, "Accept-Language": language})
+                response = conn.getresponse()
+                body = response.read().decode()
+                self.assertEqual(response.status, 200)
+                return body
+
+            body = page(user, "en-US")
+            sock = conn.sock
+            self.assertIsNotNone(sock)
+            for label in ('lang="uk"', 'data-world-title="Мій світ"', 'data-loft-back>Профіль',
+                          'aria-label="Дописи"', 'aria-label="Збережене"'):
+                self.assertIn(label, body)
+            self.assertRegex(body, r'data-countup>1</strong>\s+допис<')
+            self.assertRegex(body, r'data-follower-count>1</strong>\s+підписник<')
+            self.assertIn('aria-label="Люди"', page(user, "en", "/"))
+            body = page(visitor, "uk")
+            self.assertIn('lang="en"', body)
+            self.assertIn('data-loft-back>Profile', body)
+            self.assertRegex(body, r'data-follower-count>1</strong>\s+follower<')
+            self.assertIn('data-loft-back>Профіль', page(Client(self.port), "uk"))
+            self.assertIn('data-loft-back>Profile', page(Client(self.port), "en"))
+            user.post_json("/settings/language", {"language": "en"})
+            self.assertIn('data-world-title="My World"', page(user, "uk"))
+            self.assertIs(conn.sock, sock)
+
+    def test_profile_follow_intents(self):
+        owner, _ = self.register("room_private", "Private")
+        reader, _ = self.register("room_friend", "Friend")
+        owner.post_json("/settings/privacy", {"is_private": "1"})
+        path = "/users/room_private/follow"
+
+        def follow(intent):
+            status, _, body = reader.post_json(path, {"intent": intent})
+            self.assertEqual(status, 200)
+            return json.loads(body)
+
+        for _ in range(2):
+            self.assertTrue(follow("follow")["requested"])
+        body = reader.request("GET", "/profile/room_private")[2]
+        self.assertIn('data-requested="1"', body)
+        self.assertIn('Скасувати запит', body)
+        self.assertNotIn('data-collection=', body)
+        for _ in range(2):
+            self.assertFalse(follow("cancel")["requested"])
+        self.assertNotIn('Скасувати запит', reader.request("GET", "/profile/room_private")[2])
+        self.assertTrue(follow("follow")["requested"])
+        settings = owner.request("GET", "/settings")[2]
+        approve = re.search(r'action="(/follow-requests/\d+/approve)"', settings)[1]
+        self.assertEqual(owner.post_json(approve)[0], 200)
+        # A stale cancel in another tab must not remove an approved follow.
+        self.assertTrue(follow("cancel")["following"])
+        self.assertEqual(follow("follow")["follower_count"], 1)
+        for _ in range(2):
+            self.assertFalse(follow("unfollow")["following"])
+        self.assertNotIn('Скасувати запит', reader.request("GET", "/profile/room_private")[2])
+        self.assertEqual(reader.post_json(path, {"intent": "invalid"})[0], 400)
+        owner.post_json("/settings/privacy", {"is_private": "0"})
+        for _ in range(2):
+            self.assertEqual(follow("follow")["follower_count"], 1)
+        self.assertEqual(follow("unfollow")["follower_count"], 0)
+        self.assertTrue(json.loads(reader.post_json(path)[2])["following"])
 
     def test_video_posts(self):
         user, _ = self.register("video_user", "Відеограф")
@@ -1425,7 +1650,7 @@ class SocialNetworkTest(unittest.TestCase):
         _, _, body = user.request("GET", "/avatar")
         self.assertIn("Кімната / сцена", body)
         self.assertIn("Неонове місто", body)
-        self.assertIn("Космос", body)
+        self.assertNotIn("Космос", body)
         # Епічна сцена заблокована, доки її не відкрито з ящика
         import copy
         config = {
@@ -1438,9 +1663,76 @@ class SocialNetworkTest(unittest.TestCase):
         }
         status, _, _ = user.post_json("/avatar/save", {"avatar": config})
         self.assertEqual(status, 403)
+        config["scene"] = "penthouse"
+        status, _, _ = user.post_json("/avatar/save", {"avatar": config})
+        self.assertEqual(status, 403)
+        config["scene"] = "riviera"
+        status, _, _ = user.post_json("/avatar/save", {"avatar": config})
+        self.assertEqual(status, 200)
         config["scene"] = "studio"
         status, _, _ = user.post_json("/avatar/save", {"avatar": config})
         self.assertEqual(status, 200)
+
+    def test_retired_scenes_preserve_outfits_and_reject_new_writes(self):
+        user, _ = self.register("scene_owner", "Сцени")
+        uid = self._seed_coins("scene_owner")
+        status, _, body = user.request("GET", "/api/v1/catalog/avatar")
+        self.assertEqual(status, 200)
+        active = {s["value"] for s in json.loads(body)["data"]["scene"]}
+        self.assertEqual(active, {"studio", "penthouse", "riviera", "sunset",
+                                  "neon", "dawn_studio", "warm_paper", "plum_night",
+                                  "wardrobe_room", "balcony"})
+        self.assertEqual(active, set(social_app.ITEM_RARITY["scene"]))
+        retired = social_app.catalogs.RETIRED_SCENES
+        self.assertEqual(len(retired), 17)
+        expected = dict(social_app.DEFAULT_AVATAR, top="shirt", hair_style="bun",
+                        face_width=1.03, build=.96)
+        for key in retired:
+            with self.subTest(scene=key):
+                config = dict(expected, scene=key)
+                self.assertIsNone(social_app.validate_avatar_config(config))
+                row = {"avatar_config": json.dumps(config)}
+                self.assertEqual(social_app.avatar_config_of(row), expected)
+
+        legacy = dict(expected, scene="forest")
+        now = social_app.now_iso()
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("UPDATE users SET avatar_config=? WHERE id=?",
+                         (json.dumps(legacy), uid))
+            conn.execute("INSERT INTO inventory(user_id,field,value,source,acquired_at)"
+                         " VALUES(?, 'scene','forest','shop',?)", (uid, now))
+            conn.execute("INSERT INTO crates(user_id,source,created_at,opened_at,"
+                         " reward_field,reward_value,reward_rarity)"
+                         " VALUES(?, 'mission', ?, ?, 'scene','forest','rare')", (uid, now, now))
+            look = conn.execute("INSERT INTO saved_looks(user_id,name,config,created_at)"
+                                " VALUES (?, 'Старий образ', ?, ?)",
+                                (uid, json.dumps(legacy), now)).lastrowid
+            edition = conn.execute(
+                "INSERT INTO limited_editions(creator_id,field,value,title,edition_size,"
+                " price_coins,created_at) VALUES(?, 'scene','forest','LegacyRoom',10,500,?)",
+                (uid, now)).lastrowid
+        for path in ("/avatar", "/profile/scene_owner", "/shop?cat=rooms", "/missions",
+                     "/collections", f"/looks/{look}", "/marketplace?cat=rooms",
+                     "/search?q=LegacyRoom&tab=things"):
+            status, _, body = user.request("GET", path)
+            self.assertEqual(status, 200, path)
+            self.assertFalse('data-piece="forest"' in body, path)
+            self.assertFalse("<strong>LegacyRoom</strong>" in body, path)
+        _, _, body = user.request("GET", "/api/avatar/scene_owner")
+        self.assertEqual(json.loads(body)["avatar"], expected)
+        self.assertEqual(user.post_json("/avatar/save", {"avatar": legacy})[0], 400)
+        self.assertEqual(user.post_json("/shop/buy", {"field": "scene", "value": "forest"})[0], 400)
+        self.assertEqual(user.post_json(f"/marketplace/editions/{edition}/buy")[0], 404)
+        status, _, body = user.post_json(f"/looks/{look}/apply")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["avatar"], expected)
+        self.assertEqual(json.loads(body)["missing_items"], [])
+        status, _, body = user.post_json("/avatar/save", {
+            "avatar": dict(expected, scene="riviera"), "previous": expected})
+        self.assertEqual(status, 200, body)
+        with sqlite3.connect(self.db_path) as conn:
+            self.assertTrue(conn.execute("SELECT 1 FROM inventory WHERE user_id=?"
+                                         " AND field='scene' AND value='forest'", (uid,)).fetchone())
 
     def test_group_events_and_contest(self):
         owner, _ = self.register("event_owner", "Організатор")
@@ -1663,6 +1955,83 @@ class SocialNetworkTest(unittest.TestCase):
         _, _, body = other.request("GET", "/")
         self.assertNotIn('href="/stories/story_user"', body)
 
+    def test_runway_checkout(self):
+        guest = Client(self.port)
+        self.assertEqual(guest.request("GET", "/shop/runway")[0], 200)
+        user, _ = self.register("ss27_buyer", "Buyer")
+        path = "/shop/checkout"
+        order = {"items": ["sweater", "cargo", "shoes"], "total": 270, "idem": "same"}
+        self.assertNotEqual(guest.post_json(path, order)[0], 200)
+        self.assertEqual(user.request("POST", path, json_body=order)[0], 403)
+        self.assertEqual(user.post_json(path, order)[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            uid = conn.execute("SELECT id FROM users WHERE username='ss27_buyer'").fetchone()[0]
+            conn.execute("INSERT OR REPLACE INTO wallets(user_id,balance) VALUES (?,1000)", (uid,))
+            conn.commit()
+        for items in ([], ["cargo", "cargo"], ["tshirt"], ["glasses"], [None], "cargo"):
+            self.assertEqual(user.post_json(path, dict(order, items=items))[0], 400)
+        self.assertEqual(user.post_json(path, dict(order, total=1))[0], 409)
+        self.assertEqual(user.post_json(path, dict(order, items=["hoodie"], total=90))[0], 409)
+        for replay in (False, True):
+            status, _, body = user.post_json(path, order)
+            self.assertEqual(status, 200, body)
+            result = json.loads(body)
+            self.assertEqual(result["balance"], 730)
+            self.assertEqual(result["replay"], replay)
+            self.assertCountEqual(result["owned"], order["items"])
+        # Order is immaterial, substituting a second cart is not a retry.
+        reordered = dict(order, items=list(reversed(order["items"])))
+        self.assertEqual(user.post_json(path, reordered)[0], 200)
+        other = dict(order, items=["hoodie"], total=100)
+        self.assertEqual(user.post_json(path, other)[0], 409)
+        mixed = {"items": ["cargo", "hoodie", "boots"], "total": 450}
+        self.assertEqual(user.post_json(path, mixed)[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertNotIn(("top", "hoodie"), social_app.owned_items(conn, uid))
+            self.assertEqual(social_app.coin_balance(conn, uid), 730)
+        self.assertIn('data-avatar-value="sweater" aria-pressed="true"',
+                      user.request("GET", "/avatar?runway=1")[2])
+        self.assertNotIn('data-avatar-value="sweater" aria-pressed="true"',
+                         user.request("GET", "/avatar")[2])
+
+    def test_shop_concurrent_retries_and_transferred_item(self):
+        from concurrent.futures import ThreadPoolExecutor
+        buyer, _ = self.register("retryshop", "Buyer")
+        self.register("retryreceiver", "Recipient")
+        self._seed_coins("retryshop")
+        order = dict(field="top", value="sweater", total=100, idem="sweater-retry")
+        with social_app.connect(self.db_path) as conn:
+            uid = conn.execute("SELECT id FROM users WHERE username='retryshop'").fetchone()[0]
+            before = social_app.coin_balance(conn, uid)
+        token = buyer.csrf()
+        barrier = threading.Barrier(20)
+
+        def buy(_):
+            client = Client(self.port)
+            client.cookies = buyer.cookies.copy()
+            barrier.wait(timeout=10)
+            return client.post_json("/shop/buy", dict(order, csrf_token=token), csrf=False)
+
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            replies = list(pool.map(buy, range(20)))
+        self.assertEqual([status for status, _, _ in replies], [200] * 20)
+        receipts = [json.loads(body) for _, _, body in replies]
+        self.assertEqual(sum(bool(r.get("replay")) for r in receipts), 19)
+        for result in receipts:
+            self.assertEqual(result["balance"], before - 100)
+            self.assertEqual(result["price"], 100)
+        self.assertEqual(buyer.post_json("/shop/buy", dict(order, value="hoodie"))[0], 409)
+        self.assertEqual(buyer.post_json("/shop/buy", dict(order, total=99))[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM coin_transactions"
+                                          " WHERE user_id=? AND reason='shop'", (uid,)).fetchone()[0], 1)
+        self.assertEqual(buyer.post_json("/gifts", dict(field="top", value="sweater",
+                                                       username="retryreceiver"))[0], 200)
+        self.assertEqual(buyer.post_json("/shop/buy", order)[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), before - 100)
+            self.assertNotIn(("top", "sweater"), social_app.owned_items(conn, uid))
+
     def test_shop_earned_currency(self):
         user, _ = self.register("shop_user", "Покупець")
         other, _ = self.register("shop_other", "Інший")
@@ -1812,7 +2181,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn("SameSite=Lax", cookie)
         # XSS у дописі екранується
         user.post_json("/posts", {"body": "<script>alert(1)</script>"})
-        _, _, body = Client(self.port).request("GET", "/")
+        _, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertNotIn("<script>alert(1)</script>", body)
         self.assertIn("&lt;script&gt;", body)
 
@@ -2072,6 +2441,11 @@ class SocialNetworkTest(unittest.TestCase):
                 "username": "totp_user", "password": "totp-password-1"})
         self.assertEqual(status, 401)
         self.assertTrue(json.loads(body)["requires_2fa"])
+        status, _, page = fresh.request("POST", "/login", data={
+            "username": "totp_user", "password": "totp-password-1"})
+        self.assertEqual(status, 401)
+        self.assertIn("<details open>", page)
+        self.assertNotIn("totp-password-1", page)
         status, _, _ = fresh.request(
             "POST", "/login", json_body={
                 "username": "totp_user", "password": "totp-password-1",
@@ -2118,7 +2492,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 201, body)
         draft_id = json.loads(body)["id"]
         self.assertEqual(json.loads(body)["status"], "draft")
-        _, _, body = guest.request("GET", "/")
+        _, _, body = guest.request("GET", "/?feed=all")
         self.assertNotIn("Секретна чернетка", body)
         _, _, body = guest.request("GET", "/search?q=" +
                                    urllib.parse.quote("чернетка"))
@@ -2128,7 +2502,7 @@ class SocialNetworkTest(unittest.TestCase):
         # Публікація чернетки: зʼявляється, тег працює
         status, _, _ = author.post_json(f"/posts/{draft_id}/publish")
         self.assertEqual(status, 200)
-        _, _, body = guest.request("GET", "/")
+        _, _, body = guest.request("GET", "/?feed=all")
         self.assertIn("Секретна чернетка", body)
         # Запланований у минуле — відмова; у майбутнє — ховається до часу
         past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
@@ -2143,7 +2517,7 @@ class SocialNetworkTest(unittest.TestCase):
             "publish_at": future})
         self.assertEqual(status, 201, body)
         scheduled_id = json.loads(body)["id"]
-        _, _, body = guest.request("GET", "/")
+        _, _, body = guest.request("GET", "/?feed=all")
         self.assertNotIn("Майбутній допис", body)
         # Час настав (симулюємо в базі) — автопублікація при читанні стрічки
         with sqlite3.connect(self.db_path) as conn:
@@ -2151,7 +2525,7 @@ class SocialNetworkTest(unittest.TestCase):
                          ((datetime.now(timezone.utc)
                            - timedelta(minutes=1)).isoformat(),
                           scheduled_id))
-        _, _, body = guest.request("GET", "/")
+        _, _, body = guest.request("GET", "/?feed=all")
         self.assertIn("Майбутній допис", body)
         # Закріплення: один у профілі, першим; повторне знімає
         status, _, body = author.post_json("/posts", {"body": "Звичайний"})
@@ -2276,6 +2650,89 @@ class SocialNetworkTest(unittest.TestCase):
                 (chat_id,)).fetchone()[0]
         self.assertEqual(new_owner, "chat_friend")
 
+
+    def test_inbox_favorites(self):
+        owner, _ = self.register("fav_owner", "Host")
+        friend, _ = self.register("fav_peer", "Reader")
+        stranger, _ = self.register("fav_out", "Guest")
+        endpoint = "/messages/favorites/set"
+        self.assertEqual(owner.post_json("/messages/fav_peer", {"body": "Привіт"})[0], 201)
+        def listing(c):
+            return c.request("GET", "/messages")[2]
+        initial = listing(friend)
+        peer = int(re.search(r'data-inbox-id="(\d+)"', initial)[1])
+        direct = dict(kind="direct", target=peer, selected=True)
+        self.assertEqual(friend.request("POST", endpoint, json_body=direct)[0], 403)
+        self.assertEqual(friend.post_json(endpoint, dict(direct, selected=1))[0], 400)
+        self.assertEqual(stranger.post_json(endpoint, direct)[0], 404)
+        for _ in range(2):
+            self.assertEqual(friend.post_json(endpoint, direct)[0], 200)
+        starred = listing(friend)
+        self.assertNotEqual(re.search('data-snapshot="([^"]+)"', initial)[1],
+                            re.search('data-snapshot="([^"]+)"', starred)[1])
+        self.assertIn('data-starred="1"', starred)
+        self.assertNotIn('data-starred="1"', listing(owner))
+        self.assertEqual(friend.post_json(endpoint, dict(direct, selected=False))[0], 200)
+        self.assertNotIn('data-starred="1"', listing(friend))
+        for kind in ("group", "channel"):
+            code, _, body = owner.post_json("/chats", {"title": "Club", "kind": kind, "usernames": "fav_peer"})
+            self.assertEqual(code, 201)
+            chat = json.loads(body)["id"]
+            req = dict(kind="group", target=chat, selected=True)
+            self.assertEqual(stranger.post_json(endpoint, req)[0], 404)
+            self.assertEqual(friend.post_json(endpoint, req)[0], 200)
+            self.assertIn('data-starred="1"', listing(friend))
+            self.assertEqual(friend.post_json(f"/chats/{chat}/leave", {})[0], 200)
+            self.assertEqual(friend.post_json(endpoint, req)[0], 404)
+            with sqlite3.connect(self.db_path) as db:
+                self.assertFalse(db.execute("SELECT 1 FROM inbox_favorites WHERE chat_id=?", (chat,)).fetchone())
+        self.assertEqual(friend.post_json("/users/fav_owner/block")[0], 200)
+        self.assertEqual(friend.post_json(endpoint, direct)[0], 404)
+
+    def test_group_inbox_preview(self):
+        owner, _ = self.register("preview_host", "Ведуча")
+        friend, _ = self.register("preview_peer", "Читач")
+        outsider, _ = self.register("preview_out", "Гість")
+
+        def create(kind):
+            code, _, body = owner.post_json("/chats", {
+                "title": "Клуб " + kind, "kind": kind, "usernames": "preview_peer"})
+            self.assertEqual(code, 201, body)
+            return "/chats/" + str(json.loads(body)["id"])
+
+        def row(client, path):
+            code, _, html = client.request("GET", "/messages")
+            self.assertEqual(code, 200)
+            return html.split(f'href="{path}"', 1)[1].split("</a>", 1)[0]
+
+        group, channel = create("group"), create("channel")
+        self.assertIn("Учасників · 2", row(friend, group))
+        self.assertIn("Канал · 2", row(friend, channel))
+        text = "**Зустріч** <літня> ||" + "таємниця " * 20 + "|| о 18"
+        self.assertEqual(owner.post_json(group + "/messages", {"body": text})[0], 201)
+        code, _, body = owner.post_json(group + "/topics", {"title": "Плани"})
+        self.assertEqual(code, 201, body)
+        self.assertEqual(owner.post_json(group + "/messages", {
+            "topic": json.loads(body)["topic"], "body": "Тільки для теми"})[0], 201)
+        preview = row(friend, group)
+        self.assertIn('class="muted dialog-preview">Ведуча · Зустріч &lt;літня&gt; ••• о 18', preview)
+        self.assertNotIn("таємниця", preview)
+        self.assertNotIn("Тільки для теми", preview)
+        self.assertRegex(preview, r'class="dialog-side"><span class="muted">[^<]+</span><span class="badge">2</span>')
+        self.assertIn("Ви · Зустріч", row(owner, group))
+        self.assertEqual(owner.post_json(channel + "/messages", {"body": "Випуск дня"})[0], 201)
+        post = row(friend, channel)
+        self.assertIn('data-reader="1"', post)
+        self.assertIn('class="muted dialog-preview">Випуск дня</span>', post)
+        self.assertNotIn("Ведуча", post)
+        self.assertNotIn("preview_host", post)
+        self.assertEqual(owner.post_json(group + "/commands", {
+            "command": "brief", "label": "Довідка", "response": "План дня"})[0], 200)
+        self.assertEqual(friend.post_json(group + "/messages", {"body": "/brief"})[0], 201)
+        self.assertIn("Бот · Довідка · План дня", row(owner, group))
+        _, _, html = outsider.request("GET", "/messages")
+        for private in ("Клуб group", "Клуб channel", "План дня", "Випуск дня"):
+            self.assertNotIn(private, html)
 
     def test_rss_and_api_tokens(self):
         author, _ = self.register("rss_author", "Автор RSS")
@@ -2799,7 +3256,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn('href="/search" aria-current="location"', shop)
         self.assertNotIn('href="/search" aria-current="page"', shop)
         guest = Client(self.port)
-        _, _, home = guest.request("GET", "/")
+        _, _, home = guest.request("GET", "/?feed=all")
         self.assertLess(home.index("<h1"), home.index("<h2"))
         _, _, js = client.request("GET", "/static/app.js")
         self.assertIn("aria-invalid", js)
@@ -2860,6 +3317,41 @@ class SocialNetworkTest(unittest.TestCase):
         _, _, body = author.request("GET", "/")
         self.assertNotIn("filter-evil", body)
         self.assertNotIn('data-speed="99', body)
+
+    def test_composer_filter_shows_on_the_video(self):
+        author, _ = self.register("clip_grade", "Колір")
+        mp4 = (b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + b"\x00" * 64)
+        author.post_multipart(
+            "/posts", {"body": "Нічний кліп", "image_alt": "ніч", "video_filter": "night"},
+            file_field="image", filename="night.mp4", file_bytes=mp4, file_type="video/mp4")
+        _, _, feed = author.request("GET", "/")
+        self.assertIn("filter-night", feed)
+        self.assertIn('id="grade-night"', feed)
+        author.post_multipart(
+            "/posts", {"body": "Звичайний кліп", "image_alt": "кліп", "video_filter": "evil"},
+            file_field="image", filename="plain.mp4", file_bytes=mp4, file_type="video/mp4")
+        _, _, feed = author.request("GET", "/")
+        self.assertNotIn("filter-evil", feed)
+        _, _, studio = author.request("GET", "/studio")
+        self.assertIn("Вицвілий", studio)
+        _, _, editor = author.request("GET", "/static/local-video.js")
+        self.assertIn("video-filters", editor)
+        self.assertIn("url(#grade-night)", editor)
+
+    def test_hdr_video_is_rejected(self):
+        from tests.test_hdr import nclx
+        author, _ = self.register("hdr_author", "Світло")
+        status, _, body = author.post_multipart(
+            "/posts", {"body": "HDR", "image_alt": "hdr"},
+            file_field="image", filename="hdr.mp4",
+            file_bytes=nclx(16, 9), file_type="video/mp4")
+        self.assertEqual(status, 400)
+        self.assertIn("PQ", body)
+        status, _, body = author.post_multipart(
+            "/posts", {"body": "SDR", "image_alt": "sdr"},
+            file_field="image", filename="sdr.mp4",
+            file_bytes=nclx(1, 1), file_type="video/mp4")
+        self.assertIn(status, (200, 201, 302, 303))
 
     def test_public_edit_templates(self):
         author, _ = self.register("tpl_author", "Шаблонер")
@@ -3048,7 +3540,8 @@ class SocialNetworkTest(unittest.TestCase):
             "rules_accepted": "1"})
         self.assertEqual(status, 303, body)
         self._seed_coins("sec_teen")
-        for path, payload in (("/shop/buy", {"field": "shoes",
+        for path, payload in (("/world/daily", {"action": "spin"}),
+                              ("/shop/buy", {"field": "shoes",
                                              "value": "sneakers"}),
                               ("/marketplace/editions",
                                {"field": "shoes", "value": "sneakers",
@@ -3091,7 +3584,7 @@ class SocialNetworkTest(unittest.TestCase):
         for u in ("sec2_creator", "sec2_seller", "sec2_buyer"):
             self._seed_coins(u)
         _, _, body = creator.post_json("/marketplace/editions", {
-            "field": "shoes", "value": "sneakers", "title": "Кросівки",
+            "field": "shoes", "value": "boots", "title": "Черевики",
             "edition_size": 5, "price_coins": 100})
         edition_id = json.loads(body)["id"]
         _, _, body = seller.post_json(
@@ -3111,14 +3604,65 @@ class SocialNetworkTest(unittest.TestCase):
             seller_inv = conn.execute(
                 "SELECT COUNT(*) FROM inventory i JOIN users u"
                 " ON u.id=i.user_id WHERE u.username='sec2_seller'"
-                " AND i.field='shoes' AND i.value='sneakers'"
+                " AND i.field='shoes' AND i.value='boots'"
             ).fetchone()[0]
             buyer_inv = conn.execute(
                 "SELECT COUNT(*) FROM inventory i JOIN users u"
                 " ON u.id=i.user_id WHERE u.username='sec2_buyer'"
-                " AND i.field='shoes' AND i.value='sneakers'"
+                " AND i.field='shoes' AND i.value='boots'"
             ).fetchone()[0]
         self.assertEqual((seller_inv, buyer_inv), (0, 1))
+
+    def test_resale_keeps_independent_rights_and_updates_equipped_items(self):
+        for index, (value, source, via_offer) in enumerate((
+                ("sneakers", "starter", False), ("boots", "shop", True),
+                ("boots", None, False), ("boots", None, True))):
+            with self.subTest(value=value, source=source, via_offer=via_offer):
+                names = [f"resale{index}_{role}" for role in ("creator", "seller", "buyer")]
+                creator, seller, buyer = [self.register(name, name)[0] for name in names]
+                for name in names:
+                    self._seed_coins(name)
+                with social_app.connect(self.db_path) as conn:
+                    uid = conn.execute("SELECT id FROM users WHERE username=?", (names[1],)).fetchone()[0]
+                    if source == "shop":
+                        social_app.grant_items(conn, uid, [("shoes", value)], source)
+                status, _, body = creator.post_json("/marketplace/editions", {
+                    "field": "shoes", "value": value, "title": "Взуття",
+                    "edition_size": 5, "price_coins": 100})
+                self.assertEqual(status, 201, body)
+                edition_id = json.loads(body)["id"]
+                _, _, body = seller.post_json(f"/marketplace/editions/{edition_id}/buy")
+                item_id = json.loads(body)["item_id"]
+                look = dict(social_app.DEFAULT_AVATAR, shoes=value, pose="wave")
+                self.assertEqual(seller.post_json("/avatar/save", {"avatar": look})[0], 200)
+                with sqlite3.connect(self.db_path) as conn:
+                    conn.execute("UPDATE edition_items SET acquired_at="
+                                 "'2020-01-01T00:00:00+00:00' WHERE id=?", (item_id,))
+                status, _, body = seller.post_json(
+                    f"/marketplace/items/{item_id}/list", {"price_coins": 200})
+                self.assertEqual(status, 201, body)
+                listing_id = json.loads(body)["id"]
+                route = f"/marketplace/listings/{listing_id}"
+                if via_offer:
+                    status, _, body = buyer.post_json(route + "/offer", {"price_coins": 150})
+                    self.assertEqual(status, 201, body)
+                    offer_id = json.loads(body)["id"]
+                    status, _, body = seller.post_json(f"/marketplace/offers/{offer_id}/accept")
+                else:
+                    status, _, body = buyer.post_json(route + "/buy")
+                self.assertEqual(status, 200, body)
+                with social_app.connect(self.db_path) as conn:
+                    owner = conn.execute("SELECT username FROM users u JOIN edition_items i"
+                                         " ON i.owner_id=u.id WHERE i.id=?", (item_id,)).fetchone()[0]
+                    self.assertEqual(owner, names[2])
+                    buyer_id = conn.execute("SELECT id FROM users WHERE username=?", (names[2],)).fetchone()[0]
+                    self.assertIn(("shoes", value), social_app.owned_items(conn, buyer_id))
+                    self.assertEqual(("shoes", value) in social_app.owned_items(conn, uid), bool(source))
+                    row = conn.execute("SELECT avatar_config FROM users WHERE id=?", (uid,)).fetchone()
+                    expected = look if source else dict(look, shoes="sneakers")
+                    self.assertEqual(social_app.avatar_config_of(row), expected)
+                self.assertEqual(seller.post_json("/avatar/save", {"avatar": look})[0],
+                                 200 if source else 403)
 
     def test_search_by_style(self):
         owner, _ = self.register("style_owner", "Стильний")
@@ -3338,21 +3882,294 @@ class SocialNetworkTest(unittest.TestCase):
         _, _, body = sender.request("GET", "/collections")
         self.assertIn("Колекції моди", body)
         self.assertIn("Вишиванка", body)
+        self.assertIn("collection-ukraine.jpg", body)
+        self.assertIn("collection-dawn.jpg", body)
         self.assertIn("Міфічна", body)
+
+    def test_pet_outfits(self):
+        owner, _ = self.register("pet_tailor", "Owner")
+        other, _ = self.register("pet_viewer", "Viewer")
+        uid = self._seed_coins("pet_tailor", 0)
+        def act(action="state", status=200, client=owner, **kwargs):
+            req = dict(action=action, day=social_app.now_iso()[:10], **kwargs)
+            code, _, body = client.post_json("/world/daily", req)
+            self.assertEqual(code, status, body)
+            return json.loads(body)
+        def closet(state):
+            return state["wardrobes"]["miso"]
+        def wear(key, rev, status=200, **kwargs):
+            return act("wear_pet", status, value=key, revision=rev, pet="miso", **kwargs)
+        state = act()
+        self.assertEqual([i["owned"] for i in closet(state)["items"]], [True] + [False]*10)
+        for i in closet(state)["items"][1:]:
+            self.assertGreater(i["price"], 0)
+            wear(i["id"], 0, 400, owned=True)
+        act("wear_pet", 400, value="natural", pet="dog", revision=0)
+        def target(value, previous="", status=200):
+            return act("pet_goal", status, pet="miso", value=value, previous=previous)
+        target("natural", status=400)
+        target("unknown", status=400)
+        wish = target("nebula")
+        self.assertEqual(closet(wish)["goal"], "nebula")
+        self.assertEqual(wish["balance"], state["balance"])
+        self.assertEqual(wish["journey"], state["journey"])
+        self.assertEqual(closet(wish)["equipped"], "natural")
+        self.assertTrue(target("aurora")["stale"])
+        self.assertEqual(closet(act(client=other))["goal"], "")
+        self.assertEqual(closet(target("", "nebula"))["goal"], "")
+        target("moon")
+        order = dict(field="pet_outfit", value="miso:aurora", total=1800, idem="aurora-001")
+        def pay(status, **params):
+            code, _, body = owner.post_json("/shop/buy", dict(order, **params))
+            self.assertEqual(code, status, body)
+            return json.loads(body)
+        pay(400)
+        pay(409, total=360)
+        pay(400, value="dog:aurora")
+        for step in range(6):
+            goal = state["journey"]["stages"][step%3]
+            state = act("journey", step=step, game=goal["game"], goal=goal["goal"],
+                        revision=state["pet"]["revision"])
+            self.assertEqual([i["owned"] for i in closet(state)["items"]], [True] + [False]*10)
+        self._seed_coins("pet_tailor", 5000)
+        # Old XP/swatches and pre-upgrade route unlocks no longer grant paid items.
+        with sqlite3.connect(self.db_path) as db:
+            db.execute("UPDATE world_journey SET xp=9000,routes=4 WHERE user_id=?", (uid,))
+            db.execute("INSERT INTO world_awards(user_id,fur) VALUES(?,'nebula')", (uid,))
+            db.execute("INSERT INTO world_pet_wear(user_id,pet,outfit,revision) VALUES(?,'miso','moon',1)", (uid,))
+        self.assertEqual(closet(act())["equipped"], "natural")
+        self.assertEqual(act()["journey"]["equipped"]["fur"], "")
+        act("award", 400, slot="fur", value="nebula", revision=0)
+        wear("moon", 1, 400)
+        pay(200, value="miso:moon", total=300, idem="moon-001")
+        self.assertEqual(closet(act())["equipped"], "natural")
+        self.assertEqual(closet(act())["goal"], "")
+        target("moon", status=400)
+        self.assertTrue(wear("moon", 1)["stale"])
+        lagoon = dict(value="miso:lagoon", total=500, idem="lagoon-001")
+        pay(400, **lagoon, routes=999)
+        pay(400, value="miso:ember", total=850)
+        pay(400, value="miso:nebula", total=1200)
+        self.assertEqual(act()["balance"], 4700)
+        with sqlite3.connect(self.db_path) as db:
+            db.execute("UPDATE world_journey SET routes=5 WHERE user_id=?", (uid,))
+        wear("lagoon", 2, 400)
+        pay(200, **lagoon)
+        self.assertEqual(closet(wear("lagoon", 2))["equipped"], "lagoon")
+        pay(409, total=1)
+        pay(400, idem="")
+        self.assertFalse(pay(200)["replay"])
+        self.assertTrue(pay(200)["replay"])
+        pay(400, idem="aurora-002")
+        self.assertEqual(act()["balance"], 2400)
+        self.assertTrue(wear("aurora", 1)["stale"])
+        self.assertEqual(closet(wear("aurora", 3))["equipped"], "aurora")
+        self.assertEqual(closet(act())["equipped"], "aurora")
+        self.assertEqual(closet(act(client=other))["equipped"], "natural")
+        wear("aurora", 0, 400, client=other)
+        self.assertEqual(closet(wear("natural", closet(act())["revision"]))["equipped"], "natural")
+
+    def test_daily_care_and_decor(self):
+        from unittest.mock import patch
+        from concurrent.futures import ThreadPoolExecutor
+        user, _ = self.register("daily_care", "Owner")
+        uid = self._seed_coins("daily_care", 0)
+        def daily(action, status=200, **params):
+            code, _, body = user.post_json("/world/daily", dict(
+                {"action": action, "day": social_app.now_iso()[:10]}, **params))
+            self.assertEqual(code, status, body)
+            return json.loads(body)
+        self.assertEqual(daily("state")["cases"], 0)
+        self.assertTrue(daily("feed", day="2099-01-01")["expired"])
+        daily("place", 400, value="alba")
+        daily("unknown", 400)
+        self.assertEqual(daily("feed", amount=10000)["earned"], 5)
+        self.assertTrue(daily("feed")["replay"])
+        self.assertEqual(daily("play")["cases"], 1)
+        day = social_app.now_iso()[:10]
+        def race(action):
+            token = user.csrf()
+            barrier = threading.Barrier(6)
+            def send(_):
+                client = Client(self.port)
+                client.cookies = user.cookies.copy()
+                barrier.wait(timeout=10)
+                code, _, body = client.post_json("/world/daily", dict(
+                    action=action, day=day, opened=0, csrf_token=token), csrf=False)
+                self.assertEqual(code, 200, body)
+                return json.loads(body)
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                replies = list(pool.map(send, range(6)))
+            fresh = [r for r in replies if not r.get("replay")]
+            self.assertEqual(len(fresh), 1)
+            return fresh[0]
+        spin = race("spin")["earned"]
+        self.assertIn(spin, (5, 10, 15, 20))
+        case = race("case")
+        self.assertEqual(case["balance"], 10 + spin)
+        prize = case["prize"]
+        self.assertEqual(daily("place", value=prize)["placed"], prize)
+        self.assertEqual(daily("state")["placed"], prize)
+        missing = [r for r in case["decor"] if not r[-1]]
+        order = dict(field="decor", value=missing[0][0], total=missing[0][3], idem="vase-test")
+        self.assertEqual(user.post_json("/shop/buy", order)[0], 400)
+        self._seed_coins("daily_care", 500)
+        self.assertEqual(user.post_json("/shop/buy", dict(order, total=0))[0], 409)
+        for _ in range(2):
+            self.assertEqual(user.post_json("/shop/buy", order)[0], 200)
+        self.assertEqual(daily("state")["balance"], 500 - order["total"])
+        with social_app.connect(self.db_path) as conn:
+            for n in (1, 3, 6):
+                with patch.object(social_app, "now_iso", return_value=f"2031-01-0{n}T01:00:00+00:00"):
+                    with social_app.immediate(conn):
+                        def act(action):
+                            return social_app.apply_daily(conn, uid, dict(
+                                action=action, day=social_app.now_iso()[:10], opened=1))
+                        self.assertFalse(act("state")["spin"])
+                        act("play")
+                        self.assertEqual(act("feed")["cases"], int(n == 6))
+                        if n == 6:
+                            self.assertEqual(act("case")["prize"], missing[1][0])
+            self.assertEqual(conn.execute("SELECT count(*) FROM coin_transactions"
+                " WHERE user_id=? AND reason='world_spin'", (uid,)).fetchone()[0], 1)
+
+    def test_daily_journey(self):
+        from unittest.mock import patch
+        self.register("trail_owner", "Owner")
+        uid = self._seed_coins("trail_owner", 0)
+        with social_app.connect(self.db_path) as conn:
+            day = "2031-05-01"
+            def act(action, **data):
+                with patch.object(social_app, "now_iso", return_value=day+"T12:00:00+00:00"), social_app.immediate(conn):
+                    return social_app.apply_daily(conn, uid, dict({"action":action, "day":day}, **data))
+            def submit(state):
+                route = state["journey"]
+                step = route["step"]
+                return dict(step=step, revision=state["pet"]["revision"], **route["stages"][step%3])
+            state = act("feed")
+            self.assertIsNone(act("award", revision=0, slot="wear", value="surf"))
+            self.assertIsNone(act("place", value="tide"))
+            first = submit(state)
+            self.assertEqual(first["game"], "express")
+            for change in (dict(step=True),dict(step=1),dict(game="islands"),dict(goal=0),dict(revision=0)):
+                self.assertTrue(act("journey", **dict(first, **change))["stale"])
+            self.assertEqual(act("state")["journey"]["xp"], 0)
+            for i,total in enumerate((20,50,100,110,125,150)):
+                turn = submit(state)
+                state = act("journey", **dict(turn, xp=50000, amount=5000))
+                self.assertTrue(act("journey", **turn)["stale"])
+                self.assertEqual(state["journey"]["xp"], total)
+                self.assertEqual(state["journey"]["step"], i+1)
+                self.assertEqual(state["journey"]["level"], 1+total//100)
+                self.assertEqual((state["days"],state["balance"],state["cases"]), (1,10,1))
+            self.assertTrue(act("journey", **submit(state))["stale"])
+            self.assertEqual(act("state")["journey"]["routes"], 2)
+            self.assertEqual([a["key"] for a in state["journey"]["awards"] if a["owned"]],
+                             ["tide", "surf", "solar"])
+            for slot, key in [("wear","ember"), ("wear","lagoon"), ("fur","surf"),
+                              ("fur","nebula"), ("decor","solar"), ("fur",None)]:
+                self.assertIsNone(act("award", revision=0, slot=slot, value=key))
+            self.assertIsNone(act("place", value="moon"))
+            self.assertIsNone(act("place", value="surf"))
+            self.assertEqual(act("place", value="tide")["placed"], "tide")
+            self.assertEqual(act("award", slot="wear", value="surf", revision=0)["balance"], 10)
+            self.assertTrue(act("award", slot="wear", value="", revision=0)["stale"])
+            self.assertIsNone(act("award", slot="fur", value="lagoon", revision=1))
+            gear = act("state")["journey"]["equipped"]
+            self.assertEqual(gear, dict(wear="surf",fur="",revision=1))
+            state = act("case", opened=0)
+            self.assertIn(state["prize"], social_app.WORLD_DECOR)
+            self.assertEqual(state["placed"], "tide")
+            day = "2031-05-02"
+            self.assertTrue(act("journey", day="2031-05-01", **turn)["expired"])
+            state = act("play")
+            self.assertEqual(state["journey"]["step"], 0)
+            self.assertEqual(state["journey"]["equipped"], gear)
+            self.assertEqual(state["placed"], "tide")
+            self.assertEqual(act("award", slot="wear", value="", revision=1)["journey"]["equipped"]["wear"], "")
+            self.assertEqual(submit(state)["game"], "meadow")
+            self.assertEqual(submit(state)["goal"], 6)
+            state = act("journey", **submit(state))
+            self.assertEqual((state["journey"]["xp"],state["balance"]), (170,15))
+            day = "2031-05-06"
+            self.assertEqual(act("state")["journey"]["xp"], 170)
+            patterns = set()
+            for n in range(1, 22):
+                plan = social_app.journey_state(conn, uid, f"2031-06-{n:02d}")
+                self.assertEqual(plan["step"], 0)
+                self.assertEqual({stage["game"] for stage in plan["stages"]}, {"express","bay","meadow"})
+                patterns.add(tuple((stage["game"],stage["goal"]) for stage in plan["stages"]))
+            self.assertEqual(len(patterns), 21)
+
+    def test_miso_care_and_repeat_play(self):
+        from unittest.mock import patch
+        self.register("tracks_cat", "Owner")
+        uid = self._seed_coins("tracks_cat", 0)
+        with social_app.connect(self.db_path) as conn:
+            def act(action, minute=0, **data):
+                now = f"2031-02-03T12:{minute:02}:00+00:00"
+                with patch.object(social_app, "now_iso", return_value=now), social_app.immediate(conn):
+                    return social_app.apply_daily(conn, uid, dict(action=action, day=now[:10], **data))
+            self.assertEqual(act("feed")["pet"]["food"], 100)
+            self.assertEqual(act("play")["balance"], 10)
+            pet = act("state")["pet"]
+            self.assertTrue(act("snack", revision=pet["revision"])["replay"])
+            self.assertNotIn("pattern", pet)
+            self.assertIsNone(act("memory", revision=pet["revision"], value="123"))
+            conn.execute("UPDATE world_miso SET wins=7 WHERE user_id=?", (uid,))
+            conn.commit()
+            for _ in range(10):
+                turn = dict(revision=pet["revision"])
+                pet = act("fetch", **turn)["pet"]
+                self.assertTrue(act("fetch", **turn)["stale"])
+            self.assertEqual(conn.execute("SELECT wins FROM world_miso WHERE user_id=?", (uid,)).fetchone()[0], 7)
+            self.assertEqual(pet["energy"], 0)
+            self.assertEqual(pet["mood"], 100)
+            pet = act("snack", revision=pet["revision"])["pet"]
+            self.assertEqual(pet["food"], 100)
+            nap = act("sleep", revision=pet["revision"])["pet"]
+            self.assertEqual(nap["rest"], 600)
+            self.assertEqual(act("state", 5)["pet"]["rest"], 300)
+            saved = act("state", 30)
+            self.assertEqual(saved["pet"]["rest"], 0)
+            self.assertEqual(saved["pet"]["energy"], 46)
+            self.assertEqual(saved["pet"]["food"], 98)
+            self.assertEqual((saved["balance"], saved["days"], saved["cases"]), (10, 1, 1))
+
+    def test_paid_room_and_existing_owners(self):
+        user, _ = self.register("world_premium", "Owner")
+        uid = self._seed_coins("world_premium", 500)
+        order = dict(field="scene", value="penthouse", total=300, idem="premium-test")
+        self.assertEqual(user.post_json("/shop/buy", dict(order, total=1))[0], 409)
+        for _ in range(2):
+            status, _, body = user.post_json("/shop/buy", order)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["balance"], 200)
+        self.assertEqual(user.post_json("/shop/buy", dict(order, idem="other"))[0], 400)
+        config = dict(social_app.DEFAULT_AVATAR, scene="penthouse")
+        self.assertEqual(user.post_json("/avatar/save", {"avatar": config})[0], 200)
+        legacy, _ = self.register("world_legacy", "Owner")
+        old = self._seed_coins("world_legacy", 0)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), 200)
+            social_app.grant_items(conn, old, [("scene", "penthouse")], "starter")
+        self.assertEqual(legacy.post_json("/avatar/save", {"avatar": config})[0], 200)
 
     def test_dances_and_rooms(self):
         user, _ = self.register("dance_user", "Танцівник")
         _, _, body = user.request("GET", "/avatar")
         self.assertIn("Пульс Orysa", body)
-        self.assertIn("Кільце світанку", body)
+        self.assertNotIn("Кільце світанку", body)
         self.assertIn("Світанкова студія", body)
-        # common room is free starter; mythic locked without owning
+        # Active common rooms are free starters, archived rooms are not granted.
         with sqlite3.connect(self.db_path) as conn:
             uid = conn.execute("SELECT id FROM users WHERE username="
                                "'dance_user'").fetchone()[0]
             owned = {(r[0], r[1]) for r in conn.execute(
                 "SELECT field, value FROM inventory WHERE user_id=?", (uid,))}
         self.assertIn(("scene", "dawn_studio"), owned)
+        self.assertNotIn(("scene", "penthouse"), owned)
+        self.assertIn(("scene", "riviera"), owned)
         self.assertNotIn(("scene", "dawn_ring"), owned)
         _, _, js = Client(self.port).request("GET", "/static/app.js")
         self.assertIn('startsWith("dance_")', js)
@@ -3595,6 +4412,62 @@ console.log(JSON.stringify({est, soft}));
             {"csrf_token": other.csrf(), "template_id": template_id})
         self.assertEqual(status, 404)
 
+
+    def test_saved_look_preview_purchase_and_stale_confirmation(self):
+        author, _ = self.register("lookdesign", "Design")
+        buyer, _ = self.register("lookclient", "Client")
+        uid = self._seed_coins("lookclient", 500)
+        with social_app.connect(self.db_path) as conn:
+            aid = conn.execute("SELECT id FROM users WHERE username='lookdesign'").fetchone()[0]
+            social_app.grant_items(conn, aid, [("top", "hoodie"), ("bottoms", "cargo")], "test")
+        style = dict(social_app.DEFAULT_AVATAR, top="hoodie", bottoms="cargo", pose="wave")
+        self.assertEqual(author.post_json("/avatar/save", {"avatar": style})[0], 200)
+        look = json.loads(author.post_json("/looks/save", {"name": "Two pieces"})[2])["id"]
+        url = f"/looks/{look}"
+        author.post_json(url + "/publish")
+
+        def current():
+            return json.loads(buyer.request("GET", "/api/avatar/lookclient")[2])["avatar"]
+
+        def quote():
+            doc = buyer.request("GET", url)[2]
+            return re.search(r'name="look_quote" value="([^"]+)"', doc)[1]
+
+        before = current()
+        preview = json.loads(buyer.post_json(url + "/apply")[2])
+        self.assertEqual(preview["avatar"]["pose"], "wave")
+        self.assertEqual(current(), before)
+        self.assertIn("180 OC", buyer.request("GET", url)[2])
+        self.assertEqual((preview["subtotal"], preview["total"]), (200, 180))
+        self.assertEqual(quote().split(".")[1], preview["look_quote"].split(".")[1])
+        old = preview["look_quote"]
+        self.assertEqual(buyer.post_json(url + "/buy", {})[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            social_app.grant_items(conn, uid, [("top", "hoodie")], "gift")
+        self.assertEqual(buyer.post_json(url + "/buy", {"look_quote": old})[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), 500)
+        fresh = quote()
+        status, _, body = buyer.post_json(url + "/buy", {"look_quote": fresh})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["balance"], 400)
+        self.assertEqual(current(), before)
+        self.assertNotEqual(buyer.post_json(url + "/buy", {"look_quote": fresh})[0], 200)
+        status, _, html = buyer.request("POST", url + "/apply", data={"csrf_token":buyer.csrf()})
+        self.assertEqual(status, 200)
+        self.assertIn('data-avatar-value="hoodie" aria-pressed="true"', html)
+        self.assertIn('data-avatar-previous=', html)
+        self.assertEqual(current(), before)
+        buyer.post_json("/avatar/save", {"avatar":dict(before, build=1.04)})
+        self.assertEqual(buyer.post_json("/avatar/save", {"avatar":style, "previous":before})[0], 409)
+        self.assertEqual(current()["build"], 1.04)
+        self.register("lookrecipient", "Friend")
+        gift = {"username": "lookrecipient", "field": "bottoms", "value": "cargo"}
+        self.assertEqual(buyer.post_json("/gifts", gift)[0], 200)
+        self.assertEqual(buyer.post_json(url + "/buy", {"look_quote": fresh})[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), 400)
+            self.assertNotIn(("bottoms", "cargo"), social_app.owned_items(conn, uid))
 
     def test_look_studio_save_publish_try(self):
         author, _ = self.register("look_author", "Стиліст")

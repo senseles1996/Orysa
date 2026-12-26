@@ -1,11 +1,26 @@
-// One photo per worker. Return shoulders and, only for the rigged hoodie, visible arm joints.
+// A photo, or a short sequence from the local studio. Keep the graph in
+// this worker until the user cancels or the sequence is complete.
 import {setBackend, tensor4d} from "@tensorflow/tfjs-core";
 import "@tensorflow/tfjs-backend-cpu";
+import {setWasmPaths, setThreadsCount} from "@tensorflow/tfjs-backend-wasm";
 import {loadGraphModel} from "@tensorflow/tfjs-converter";
 
-async function locate({rgba, sleeves}) {
-  await setBackend("cpu");
-  const model = await loadGraphModel(new URL("movenet-v4.json", self.location.href).href);
+let graph;
+async function prepare(gesture) {
+  let accelerated=false;
+  if(gesture && typeof WebAssembly!=="undefined") {
+    try {
+      setWasmPaths(new URL("./",self.location.href).href);
+      setThreadsCount(1);
+      accelerated=await setBackend("wasm");
+    } catch { /* Older devices use the same locally packaged CPU model. */ }
+  }
+  if(!accelerated)await setBackend("cpu");
+  return loadGraphModel(new URL("movenet-v4.json", self.location.href).href);
+}
+
+async function locate({rgba, sleeves, gesture}) {
+  const model = await (graph ||= prepare(gesture));
   const rgb = new Int32Array(192 * 192 * 3);
   for (let i = 0, j = 0; i < rgba.length; i += 4) {
     rgb[j++] = rgba[i];
@@ -14,7 +29,24 @@ async function locate({rgba, sleeves}) {
   }
   const input = tensor4d(rgb, [1,192,192,3], "int32");
   const output = model.execute(input);
-  const points = await output.data();
+  let points;
+  try { points = await output.data(); }
+  finally { input.dispose(); output.dispose(); }
+  if (gesture) {
+    const pair = (i,j,min) => [i,j].map(id=>({
+      x:points[3*id+1],y:points[3*id],score:points[3*id+2]
+    })).filter(p=>p.score>=min).sort((a,b)=>a.x-b.x);
+    const [a,b]=pair(1,2,.28), [l,r]=pair(5,6,.3);
+    if(!a || !b || points[2]<.28) return null;
+    const span=Math.hypot(a.x-b.x,a.y-b.y);
+    if(span<.029)return null;
+    const roll=Math.atan2(b.y-a.y,b.x-a.x);
+    const dx=(points[1]-(a.x+b.x)/2)/span;
+    const dy=(points[0]-(a.y+b.y)/2)/span;
+    // Nose offset relative to the eye line, independent of zoom and translation.
+    return [dx*Math.cos(roll)+dy*Math.sin(roll),dy*Math.cos(roll)-dx*Math.sin(roll),
+            roll,l&&r&&r.x-l.x>.12?Math.atan2(r.y-l.y,r.x-l.x):null];
+  }
   // MoveNet single pose has 17 [y,x,confidence] triples. The visible
   // portrait occupies columns 24 through 167 of the letterboxed input.
   function joint(id) {

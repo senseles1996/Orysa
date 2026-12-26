@@ -22,7 +22,8 @@ BIG_TABLES = ("posts", "likes", "comments", "follows", "messages",
               "notifications", "users", "marketplace_listings",
               "coin_transactions", "stories", "post_tags", "bookmarks",
               "live_sessions", "inventory", "animated_gifts",
-              "edition_items", "group_members", "post_reactions")
+              "edition_items", "group_members", "post_reactions",
+              "meet_swipes", "meet_pairs", "meet_opt_in")
 
 QUERIES = {
     "feed_latest": (
@@ -95,6 +96,32 @@ QUERIES = {
         " GROUP BY emoji", (1,)),
     "sessions_user": (
         "SELECT token_hash FROM sessions WHERE user_id = ?", (1,)),
+    # Ті самі форми, що колода, список пар, жест і скасування жесту.
+    # SEARCH — точковий пошук. SCAN ... USING INDEX — прохід по вже
+    # відфільтрованому індексу. SCAN без USING — повна таблиця, це помилка.
+    # TEMP B-TREE після пошуку однієї людини лишається: сортувати десятки
+    # її рядків дешевше, ніж писати ще один індекс на кожен жест.
+    "meet_deck": (
+        "SELECT u.id FROM meet_opt_in m JOIN users u ON u.id = m.user_id"
+        " WHERE m.open = 1 AND u.age_band = '18+' AND u.is_ai = 0"
+        " AND u.is_private = 0 AND u.id <> ?"
+        " AND NOT EXISTS(SELECT 1 FROM blocks b"
+        " WHERE b.blocker_id = ? AND b.blocked_id = u.id)"
+        " AND NOT EXISTS(SELECT 1 FROM meet_swipes s"
+        " WHERE s.viewer_id = ? AND s.target_id = u.id)"
+        " ORDER BY m.user_id DESC LIMIT 40", (1, 1, 1)),
+    "meet_pairs": (
+        "SELECT user_high AS other_id, created_at FROM meet_pairs"
+        " WHERE user_low = ? AND ended_at IS NULL"
+        " UNION ALL"
+        " SELECT user_low, created_at FROM meet_pairs"
+        " WHERE user_high = ? AND ended_at IS NULL", (1, 1)),
+    "meet_swipe": (
+        "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ?"
+        " AND liked = 1", (1, 2)),
+    "meet_undo": (
+        "SELECT target_id FROM meet_swipes WHERE viewer_id = ?"
+        " ORDER BY created_at DESC, target_id DESC LIMIT 1", (1,)),
 }
 
 
@@ -133,6 +160,25 @@ def seed(conn, users=500, posts=5000):
     conn.executemany(
         "INSERT OR IGNORE INTO post_tags (post_id, tag) VALUES (?, 'orysa')",
         [(i + 1,) for i in range(0, posts, 2)])
+    ids = [row[0] for row in conn.execute(
+        "SELECT id FROM users ORDER BY id LIMIT ?", (users,))]
+    if len(ids) >= 2:
+        conn.executemany(
+            "INSERT OR IGNORE INTO meet_opt_in (user_id, open, created_at)"
+            " VALUES (?, ?, ?)",
+            [(uid, 0 if n % 5 == 0 else 1, NOW) for n, uid in enumerate(ids)])
+        conn.executemany(
+            "INSERT OR IGNORE INTO meet_swipes"
+            " (viewer_id, target_id, liked, created_at) VALUES (?, ?, ?, ?)",
+            [(uid, ids[(n + step) % len(ids)], 0 if step % 3 == 0 else 1, NOW)
+             for n, uid in enumerate(ids) for step in range(1, 21)])
+        conn.executemany(
+            "INSERT OR IGNORE INTO meet_pairs"
+            " (user_low, user_high, created_at, ended_at, ended_by)"
+            " VALUES (?, ?, ?, ?, ?)",
+            [(*sorted((ids[n], ids[n + 1])), NOW,
+              NOW if n % 4 == 0 else None, ids[n] if n % 4 == 0 else None)
+             for n in range(0, len(ids) - 1, 2)])
     conn.commit()
     conn.execute("ANALYZE")
 

@@ -1,0 +1,112 @@
+/* Each contact keeps one recognizable portrait from the inbox to the thread. */
+.chat-face[data-face] {
+  --face-top:#9487ff;--face-base:#5250cb;--face-end:#4639a7;
+}
+.chat-face[data-tone="1"] {--face-top:#ff9f9a;--face-base:#d6577f;--face-end:#aa3169}
+.chat-face[data-tone="2"] {--face-top:#69c9ff;--face-base:#3d74dc;--face-end:#3742b5}
+.chat-face[data-tone="3"] {--face-top:#71dcca;--face-base:#178a8c;--face-end:#126078}
+.chat-face[data-tone="4"] {--face-top:#ed9dff;--face-base:#a14bd1;--face-end:#7738b2}
+.chat-face[data-tone="5"] {--face-top:#ffbe84;--face-base:#e16c58;--face-end:#bc4664}
+.chat-face[data-tone="6"] {--face-top:#95cffd;--face-base:#7962d7;--face-end:#6238ba}
+.chat-face[data-tone="7"] {--face-top:#a7e393;--face-base:#2e947e;--face-end:#1e726c}
+body .chat-face.avatar-mini,
+body.direct-chat main .conversation-head .avatar-mini.chat-face,
+main.chat-inbox a.dialog :is(.chat-face,.group-symbol,.assistant-symbol) {
+  --face-size:var(--chat-face-size,50px);
+  display:grid;place-items:center;box-sizing:border-box;position:relative;
+  flex:0 0 var(--face-size);width:var(--face-size);height:var(--face-size);
+  overflow:hidden;isolation:isolate;border-radius:50%;border:0;padding:0;
+  color:#fff;box-shadow:none;line-height:1;
+  background:radial-gradient(ellipse at 24% 0,var(--face-top),transparent 78%),
+    linear-gradient(148deg,var(--face-base),var(--face-end));
+}
+body .chat-face::before {
+  content:attr(data-initials);font-size:calc(var(--face-size) * .37);font-weight:660;
+  letter-spacing:-.045em;text-indent:-.045em;text-shadow:0 1px 3px #12083224;
+  white-space:nowrap;line-height:1.15;
+}
+body .chat-face.face-ready::before {content:none}
+body .chat-face::after, main.chat-inbox .dialog :is(.group-symbol,.assistant-symbol)::after {
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  box-shadow:inset 0 1px 1px #fff4,inset 0 0 0 1px #fff1,inset 0 -1px 1px #0a14321c;
+}
+body .chat-face > img {
+  position:absolute;inset:0;opacity:0;pointer-events:none;
+  width:100%;height:100%;object-fit:cover;object-position:50% 38%;
+}
+body .chat-face.face-ready > img {opacity:1}
+body .chat-face[data-face="model"] > img {
+  top:-5%;left:-27%;width:154%;height:auto;max-width:none;
+}
+body .chat-face[data-face="model"].face-ready {
+  --face-top:#f9d6bd;--face-base:#dbab9e;--face-end:#775d78;
+}
+main.chat-inbox .dialog .group-symbol {
+  --face-top:#9db6fc;--face-base:#7062d5;--face-end:#5435ad;
+}
+main.chat-inbox .dialog .group-symbol.channel-symbol {
+  --face-top:#67d1e4;--face-base:#328eba;--face-end:#4357ad;
+}
+main.chat-inbox .dialog .group-symbol svg {width:55%;height:55%}
+main.chat-inbox a.dialog .assistant-symbol, body .chat-face[data-face="assistant"] {
+  background:url("/static/orysa-infinity.svg") center/70% auto no-repeat,
+    radial-gradient(ellipse at 23% 5%,#fff,#e6dbff 67%,#baa2fc);
+}
+body.direct-chat main .chat-portrait {
+  --chat-face-size:46px;display:grid;place-items:center;min-height:44px;
+  min-width:44px;margin-inline:0 5px;flex-shrink:0;border-radius:50%;text-decoration:none;
+}
+body .dm-contact .chat-face {--chat-face-size:44px}
+@media (max-width:360px) {
+  body.direct-chat main .chat-portrait {--chat-face-size:40px;margin-inline-end:1px}
+  main.chat-inbox a.dialog {--chat-face-size:46px}
+}
+body.direct-chat dialog.chat-portrait-card {
+  --photo-size:min(204px,56vw,38dvh);
+  isolation:isolate;position:fixed;inset:0;margin:auto;padding:0 0 20px;
+  width:min(350px,100vw - 32px);max-height:calc(100dvh - 32px);box-sizing:border-box;
+  overflow:auto;overscroll-behavior:contain;border:0;border-radius:32px;
+  color:var(--dm-ink);background:light-dark(#f9f9ff,#1c1c31);
+  box-shadow:0 22px 90px #04041d66,inset 0 1px 1px #fff2;
+}
+.chat-portrait-card::backdrop {background:#07081a8c;backdrop-filter:blur(11px);-webkit-backdrop-filter:blur(11px)}
+body:has(.chat-portrait-card[open]) {overflow:hidden}
+.chat-portrait-card .portrait-stage {
+  display:grid;place-items:center;padding:34px 0 18px;position:relative;
+  background:radial-gradient(ellipse at 14% 8%,#a999fe54,transparent 65%),
+    radial-gradient(ellipse at 92% 18%,#f797ba42,transparent 68%);
+}
+body .chat-portrait-card .portrait-stage .chat-face {
+  --chat-face-size:var(--photo-size);box-shadow:0 12px 28px #1609402b,0 0 0 4px #fff4;
+}
+.chat-portrait-card .portrait-info {text-align:center;padding-inline:20px;overflow-wrap:anywhere}
+.chat-portrait-card .portrait-name {
+  color:inherit;margin:4px 0 0;font-size:1.34rem;letter-spacing:-.025em;line-height:1.17;
+}
+.chat-portrait-card .portrait-address {color:var(--dm-muted);margin:5px 0 20px;line-height:1.3;font-size:.95rem}
+.chat-portrait-card .portrait-dismiss, .chat-portrait-card .portrait-profile {
+  border:0;display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;
+  font-weight:620;min-height:46px;line-height:1.3;padding:0;text-decoration:none;
+}
+.chat-portrait-card .portrait-dismiss {
+  position:absolute;inset-inline-end:8px;top:8px;width:46px;border-radius:50%;color:inherit;background:transparent;
+}
+.chat-portrait-card .portrait-dismiss:hover {background:var(--dm-glass)}
+.chat-portrait-card .portrait-profile {
+  color:light-dark(#fff,#211b46);background:light-dark(#5840c4,#c6beff);border-radius:18px;
+  padding:9px 12px;
+}
+.chat-portrait-card svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:no-preference) {
+  .chat-portrait-card[open] {animation:show-chat-portrait var(--fluid-sheet,350ms) var(--fluid-ease,cubic-bezier(.18,.76,.32,1))}
+  .chat-portrait-card[open] .portrait-stage .chat-face {
+    animation:show-chat-portrait .3s cubic-bezier(.18,.76,.32,1);
+  }
+  body .chat-face {transition:transform .16s ease}
+  .chat-portrait:active .chat-face {transform:scale(.94)}
+}
+@keyframes show-chat-portrait {from {opacity:0;transform:translateY(8px) scale(.92)}}
+@media (forced-colors:active) {
+  body .chat-face {outline:1px solid CanvasText;outline-offset:-1px}
+  .chat-portrait-card .portrait-profile {border:1px solid ButtonText}
+}

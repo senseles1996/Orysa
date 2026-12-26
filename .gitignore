@@ -16,10 +16,25 @@ backups/
 
 # Генеровано scripts/decode_assets.py з assets-b64/
 static/icon-*.png
+static/item-*.png
+static/wardrobe-garments.png
+static/source-jacket.png
+tools/runway/node_modules/
 static/starter-*.webp
 static/models/
+static/portrait-card*-ao.jpg
 static/movenet-v4-shard*.bin
 tools/pose/node_modules/
 
 railway.env
 turnserver.conf
+
+media-review/
+tools/runway/Unreal/Intermediate/
+tools/runway/Unreal/Saved/
+.venv-media/
+tools/runway/Unreal/SourceArt/
+
+# Distributed through assets-b64.
+/static/vision_wasm*.wasm
+/static/face_landmarker.task

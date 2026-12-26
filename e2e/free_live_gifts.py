@@ -1,0 +1,91 @@
+"""Check free live effects between three local tabs without charging a wallet."""
+from shutil import which
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+from live_room import Client, social_app
+
+
+def check(port):
+    url = f"http://127.0.0.1:{port}"
+    host, fan, audience = [Client(port) for _ in range(3)]
+    for client, username, name in ((host, "my_host", "Катя"), (fan, "my_fan", "Тарас"),
+                                   (audience, "my_audience", "Марія")):
+        status, _, _ = client.request("POST", "/register", data={
+            "username": username, "display_name": name, "password": "temporary123",
+            "date_of_birth": "1990-01-01", "rules_accepted": "1"})
+        assert status == 303
+    assert host.post_json("/live/start", {"title":"Музика на заході сонця"})[0] == 201
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+                                     args=["--disable-webgl"])
+        errors, posts = [], []
+
+        def enter(user, reduce):
+            page = browser.new_page(locale="uk-UA", viewport={"width":320, "height":568},
+                                    has_touch=True, is_mobile=True, service_workers="block",
+                                    reduced_motion="reduce" if reduce else "no-preference")
+            page.add_init_script("""window.roomEffects = [];
+                new MutationObserver(records => {
+                  for (const record of records) for (const node of record.addedNodes) {
+                    if (!node.matches?.('.live-applause-pill')) continue;
+                    window.roomEffects.push({text: node.textContent,
+                      animation: getComputedStyle(node).animationName});
+                  }
+                }).observe(document, {subtree:true,childList:true})""")
+            page.set_default_timeout(8000)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+            page.context.add_cookies([{"name":k, "value":v, "url":url} for k,v in user.cookies.items()])
+            page.goto(url + "/live/my_host")
+            expect(page.locator(".live-applause")).to_have_count(1)
+            return page
+
+        h, f, a = enter(host, False), enter(fan, False), enter(audience, True)
+        expect(h.locator(".live-free-gift")).to_have_count(0)
+        f.locator(".broadcast-gift").tap()
+        expect(f.locator(".live-free-gift")).to_have_count(4)
+        expect(f.locator(".gift-tile")).to_have_count(60)
+        for width, height in [(320,568), (390,844), (568,320)]:
+            f.set_viewport_size({"width":width, "height":height})
+            assert f.locator(".broadcast-sheet[open]").evaluate("d => d.scrollWidth <= d.clientWidth")
+            assert f.locator(".live-free-gift").evaluate_all("""els => els.every(el => {
+              const r = el.getBoundingClientRect();
+              return r.height >= 44 && r.width >= 44 && r.left >= 0 && r.right <= innerWidth;
+            })""")
+        f.set_viewport_size({"width":390, "height":844})
+        f.locator('.live-free-gift[data-kind="comet"]').tap()
+        expect(f.locator(".broadcast-sheet[open]")).to_have_count(0)
+        for page, name, motion in ((f, "Ви", True), (h, "Тарас", True), (a, "Тарас", False)):
+            for _ in range(80):
+                if page.evaluate("window.roomEffects.length"):
+                    break
+                page.wait_for_timeout(100)
+            assert page.evaluate("window.roomEffects.length") == 1
+            data = page.evaluate("window.roomEffects[0]")
+            assert name in data["text"] and "Комета" in data["text"], data
+            assert (data["animation"] != "none") == motion
+        for page in (h, f, a):
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        f.wait_for_timeout(900)
+        for page in (h, f, a):
+            assert page.evaluate("window.roomEffects.length") == 1
+        assert len(posts) == 1 and posts[0].endswith("/gifts"), posts
+        host.post_json("/live/stop")
+        f.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(f.locator(".live-free-gift")).to_have_count(0)
+        expect(f.locator(".live-free-gifts, main .card.empty")).to_contain_text("ефір", ignore_case=True)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        server = social_app.make_server("127.0.0.1", 0, folder + "/test.db")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

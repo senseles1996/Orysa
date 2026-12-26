@@ -134,6 +134,46 @@ class LiveSfuTest(unittest.TestCase):
         self.assertIn("wss://demo.livekit.cloud", csp)
         self.assertNotIn("script-src 'self' https", csp)
 
+    def test_partial_config_keeps_direct_video(self):
+        host, live_id = self.start("sfu_partial")
+        for key in ENV:
+            with self.subTest(missing=key):
+                os.environ[key] = " "
+                status, _, page = host.request("GET", "/live/sfu_partial")
+                self.assertEqual(status, 200)
+                self.assertNotIn('data-sfu="1"', page)
+                self.assertEqual(host.post_json(f"/live/{live_id}/token", {})[0], 404)
+                os.environ[key] = ENV[key]
+
+    def test_live_entry_and_limits(self):
+        host = self.register("live_entry")
+        minor = self.register("live_young", "2011-06-01")
+        _, _, guest_page = Client(self.port).request("GET", "/live")
+        self.assertIn("Увійти, щоб почати ефір", guest_page)
+        self.assertNotIn('action="/live/start"', guest_page)
+        self.assertNotIn('class="btn btn-primary live-open"', guest_page)
+        _, _, minor_page = minor.request("GET", "/live")
+        self.assertIn("з 18 років", minor_page)
+        self.assertNotIn('action="/live/start"', minor_page)
+        self.assertNotIn('class="btn btn-primary live-open"', minor_page)
+        self.assertEqual(minor.post_json("/live/start", {})[0], 403)
+        _, _, page = host.request("GET", "/live")
+        self.assertLess(page.index('id="new-live"'), page.index('class="discover-grid live-grid"'))
+        self.assertEqual(page.count('class="btn btn-primary live-open" href="#new-live"'), 1)
+        self.assertIn('aria-controls="new-live">+ Ефір</a>', page)
+        self.assertIn('class="card live-setup" id="new-live"', page)
+        self.assertIn('action="/live/start"', page)
+        status, headers, _ = host.request("POST", "/live/start", data={
+            "title": "Прямий ефір", "csrf_token": host.csrf()})
+        self.assertEqual(status, 303)
+        self.assertEqual(headers["location"], ["/live/live_entry"])
+        _, _, page = host.request("GET", "/")
+        self.assertIn('class="rail-card rail-live" href="/live/live_entry"', page)
+        _, _, page = host.request("GET", "/live")
+        self.assertIn('aria-controls="new-live">Мій ефір</a>', page)
+        self.assertIn('action="/live/stop"', page)
+        self.assertNotIn('action="/live/start"', page)
+
     def test_vendored_sdk_served(self):
         c = Client(self.port)
         s, _, body = c.request("GET", "/static/livekit-client.umd.js")

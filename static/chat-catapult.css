@@ -1,0 +1,189 @@
+/* Miso in Flight owns a compact single-player scorebar. */
+body.direct-chat dialog.arena-room[data-game=catapult] {
+  --arena-hue:#ffc988;
+  background:radial-gradient(ellipse at 50% 14%,#352753,transparent 75%),#120f25;
+}
+body.direct-chat .arena-room[data-game=catapult] .arena-strip {display:none}
+.arena-room .arena-stage[data-game=catapult] {container-type:size}
+.mflight {
+  position:absolute;inset:0;margin:auto;width:min(100%,1160px);min-height:0;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
+  color:#fff8ed;user-select:none;-webkit-user-select:none;
+  font:600 14px/1.2 system-ui,sans-serif;
+}
+.mflight-tools {
+  display:flex;min-width:0;align-items:center;gap:8px;padding:1px 4px 8px;
+}
+.mflight button {
+  color:inherit;font:inherit;border:1px solid #ffffff20;background:#fff1e810;
+  border-radius:16px;min-height:42px;min-width:42px;padding:6px 11px;
+}
+.mflight button:active:not(:disabled) {background:#fff1e82a}
+.mflight button:disabled {opacity:.52;cursor:default}
+.mflight button.mflight-map {
+  flex:auto;text-align:start;line-height:1.2;display:flex;align-items:center;
+  min-width:0;gap:8px;border-radius:14px;
+}
+.mflight-map b {font-weight:790;color:var(--mf-accent);white-space:nowrap}
+.mflight-map span {overflow:hidden;text-wrap:balance;line-height:1.1;font-size:12px}
+.mflight-tally {
+  font-weight:730;font-size:13px;font-variant-numeric:tabular-nums;white-space:pre;
+}
+.mflight-tally::before {content:"✦";color:#ffcb64;font-size:18px;margin-inline-end:5px}
+.mflight button.mflight-reset {font-size:23px;padding:0;border-radius:50%;line-height:1}
+.mflight-field {
+  display:flex;align-items:center;justify-content:center;position:relative;
+  min-height:0;min-width:0;overflow:hidden;isolation:isolate;border-radius:24px;
+  background:radial-gradient(ellipse,#453369,#231e39 72%);touch-action:none;
+}
+.mflight-canvas {
+  flex:none;display:block;max-width:100%;height:100%;border-radius:21px;
+  touch-action:none;cursor:crosshair;-webkit-touch-callout:none;
+}
+.mflight-canvas:focus-visible {outline:3px solid var(--mf-accent);outline-offset:-3px}
+.mflight-air {
+  position:absolute;pointer-events:none;top:7px;left:50%;transform:translateX(-50%);
+  padding:6px 12px;background:#161637b8;border:1px solid #ffffff2b;
+  font-size:13px;line-height:1.2;color:#fff7e6;border-radius:24px;white-space:nowrap;
+}
+.mflight-controls {width:min(100%,648px);margin-inline:auto;padding:5px 4px 0}
+.mflight-hint {color:#f6dfcd;min-height:38px;display:grid;place-items:center;text-align:center;font-size:13px;padding:2px 0}
+.mflight-crew {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.mflight button.mflight-choice {
+  display:grid;grid-template-columns:1fr;grid-template-rows:52px auto auto;
+  justify-items:center;align-content:center;gap:1px;
+  background:linear-gradient(145deg,#58457640,#3b365a50);padding:5px 2px 8px;border-radius:19px;
+}
+.mflight-choice canvas {width:56px;height:56px;align-self:center;pointer-events:none}
+.mflight-choice b {font-size:14px;letter-spacing:-.02em}
+.mflight-choice small {font-size:12px;opacity:.87}
+.mflight button.mflight-choice[aria-pressed=true] {
+  border-color:var(--mf-accent);background:linear-gradient(145deg,#684455,#463451);
+  color:#ffe6ba;box-shadow:inset 0 0 25px #ed934522;
+}
+.mflight button.mflight-choice.mflight-ready {background:var(--mf-accent);color:#212147}
+.mflight-popup {
+  position:absolute;z-index:3;inset:0;display:grid;place-items:center;
+  isolation:isolate;background:#110f2682;border-radius:20px;
+}
+.mflight-card {
+  position:relative;display:block;padding:18px;width:min(96%,430px);
+  max-height:96%;overflow-y:auto;overscroll-behavior:contain;border-radius:22px;
+  background:linear-gradient(152deg,#433360,#19172e 74%);text-align:center;
+  box-shadow:0 18px 60px #110d2ca8;border:1px solid #ffffff23;
+}
+.mflight-card :is(h3,h4,p) {color:inherit;line-height:1.22;margin:0}
+.mflight-card h3 {font-size:21px;font-weight:780;letter-spacing:-.03em;margin-bottom:12px;outline:none}
+.mflight-card h4 {font-size:14px;color:#ffdcba;padding:16px 0 9px}
+.mflight-card p {font-size:14px;font-weight:510;color:#e6ddfe;margin-block:12px}
+.mflight-card .mflight-primary {
+  display:block;width:min(100%,270px);margin:auto;
+  color:#382544;background:var(--mf-accent);font-weight:780;border:0;min-height:46px;
+}
+.mflight-card button.mflight-primary:active {background:#fff4e8}
+.mflight-card .mflight-replay {margin:10px 4px 0}
+.mflight-card .mflight-stars {color:#ffd16e;letter-spacing:.1em;font-size:38px}
+.mflight-grid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.mflight-grid button {
+  padding:0;line-height:1.2;font-weight:750;border-radius:12px;min-height:48px;min-width:0;
+}
+.mflight-level[aria-current=true] {border-color:var(--mf-accent)}
+.mflight-level span {display:block;color:#ffd775;font-size:10px;line-height:13px}
+@container (max-width:360px) {
+  .mflight-tools {gap:4px;padding-inline:1px}
+  .mflight button.mflight-map {font-size:12px;padding:4px 7px;gap:5px}
+  .mflight-map span {font-size:11px}
+  .mflight-tally {font-size:12px}
+  .mflight-card {padding:13px 10px}
+}
+@container (max-height:595px) or (min-width:650px) {
+  .mflight button.mflight-choice {
+    grid-template-columns:minmax(28px,35%) 1fr;grid-template-rows:auto auto;
+    height:55px;padding:3px;justify-items:start;
+  }
+  .mflight-choice canvas {width:min(100%,44px);height:auto;grid-row:1/3;justify-self:center}
+  .mflight-choice small {font-size:clamp(10px,2.85cqw,11px)}
+  .mflight-choice b {font-size:13px}
+  .mflight-hint {min-height:30px;font-size:12px}
+  .mflight-controls {padding:2px 0 0}
+  .mflight-crew {gap:4px}
+}
+@container (max-height:410px) and (min-width:405px) {
+  .mflight {grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr) clamp(174px,28%,246px);gap:3px 8px}
+  .mflight-field {grid-area:1/1/3/2}
+  .mflight-tools {grid-area:1/2;display:grid;grid-template-columns:1fr auto;gap:4px;padding:0}
+  .mflight-reset {grid-column:2;grid-row:1}
+  .mflight-map span {display:none}
+  .mflight-tally {grid-column:1/3;font-size:12px;text-align:center}
+  .mflight-controls {grid-area:2/2;display:flex;align-self:stretch;flex-direction:column;justify-content:center;min-height:0}
+  .mflight-hint {min-height:35px;line-height:1.13;padding:0 1px 3px}
+  .mflight-popup {grid-area:1/1/3/3}
+}
+@container (max-height:262px) and (min-width:405px) {
+  .mflight-hint {display:none}
+}
+@container (max-height:335px) and (max-width:404px) {
+  .mflight-tools {padding-block:0}
+  .mflight button.mflight-choice {height:42px;padding:1px}
+  .mflight-hint {display:none}
+  .mflight-choice small {font-size:10px}
+  .mflight-choice canvas {width:min(100%,36px)}
+}
+.mflight-quest {
+  position:absolute;pointer-events:none;top:20%;left:6%;z-index:1;
+  width:min(56%,275px);display:grid;gap:5px;text-align:start;color:#fff;
+  text-shadow:0 1px 6px #422747;line-height:1.18;
+}
+.mflight-quest b {font-size:clamp(19px,5.5cqw,28px);font-weight:810;letter-spacing:-.035em;text-wrap:balance}
+.mflight-quest span {font-size:clamp(12px,3.4cqw,15px);font-weight:620;line-height:1.32;text-wrap:balance}
+@container (min-aspect-ratio: 3/4) or (max-height:460px) {
+  .mflight-quest {display:none}
+}
+
+/* Tap anywhere on a scale for coarse changes, then trim with either hand. */
+.mflight-trim {
+  display:grid;gap:4px 7px;grid-template-columns:minmax(0,1fr) minmax(72px,23%);
+  margin:0 0 7px;align-items:stretch;
+}
+.mflight-dial {
+  display:grid;grid-template-columns:44px 1fr 44px;background:#ffffff0c;
+  border-radius:15px;min-width:0;align-items:stretch;
+}
+.mflight-dial button {
+  min-width:0;min-height:44px;padding:0;color:#fff;background:none;border:none;
+  font-size:21px;line-height:1;touch-action:manipulation;
+}
+.mflight-dial :is(.mflight-angle,.mflight-speed) {
+  border-radius:0;font:670 12px/1.1 system-ui;font-variant-numeric:tabular-nums;
+  padding-bottom:6px;white-space:nowrap;
+  background:linear-gradient(to right,var(--mf-accent) var(--fill),#fff2 var(--fill)) center bottom 6px/100% 3px no-repeat;
+}
+.mflight button.mflight-fly {
+  grid-column:2;grid-row:1/3;background:var(--mf-accent);color:#261b39;
+  font:780 15px/1.1 system-ui;padding:5px;touch-action:manipulation;
+}
+.mflight button.mflight-fly:disabled {opacity:.58}
+@container (max-height:410px) and (min-width:405px) {
+  .mflight-controls {padding:0;justify-content:safe center;overflow:auto}
+  .mflight-controls .mflight-hint {display:none}
+  .mflight-trim {grid-template-columns:minmax(0,1fr);gap:3px;margin-bottom:4px}
+  .mflight button.mflight-fly {grid-area:auto;min-height:42px}
+  .mflight-crew {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .mflight button.mflight-choice {display:flex;height:42px;justify-content:center;align-items:center;padding:1px}
+  .mflight-choice :is(small,b) {display:none}
+  .mflight-choice canvas {width:34px;height:34px;min-height:0}
+  .mflight button.mflight-map {padding:3px 6px}
+  .mflight-tools {gap:1px}
+}
+@container (max-height:330px) {
+  .mflight-dial {grid-template-columns:38px 1fr 38px}
+  .mflight-dial button,.mflight button.mflight-fly {min-height:38px}
+  .mflight-trim {margin-bottom:4px;gap:3px}
+}
+@container (max-height:238px) and (min-width:405px) {
+  .mflight-tools {grid-template-columns:auto minmax(0,1fr) 36px;gap:2px}
+  .mflight button.mflight-map {padding:0 4px;min-height:36px;font-size:11px}
+  .mflight-tally {grid-column:2;grid-row:1;font-size:10px}
+  .mflight-tally::before {display:none}
+  .mflight button.mflight-reset {grid-column:3;min-width:36px;min-height:36px}
+}

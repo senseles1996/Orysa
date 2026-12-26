@@ -573,11 +573,24 @@
 
   var FILTERS = {
     none: "none",
-    dawn: "sepia(0.35) saturate(1.25) hue-rotate(-8deg) brightness(1.05)",
-    plum: "sepia(0.2) saturate(1.1) hue-rotate(18deg) brightness(0.96)",
-    warm: "sepia(0.45) saturate(1.15) brightness(1.03)",
-    mono: "grayscale(1) contrast(1.08)"
+    dawn: "url(#grade-dawn)",
+    plum: "url(#grade-plum)",
+    warm: "url(#grade-warm)",
+    mono: "url(#grade-mono)",
+    soft: "url(#grade-soft)",
+    vivid: "url(#grade-vivid)",
+    fade: "url(#grade-fade)",
+    night: "url(#grade-night)"
   };
+  document.querySelectorAll('select[name="filter"]').forEach(function (select) {
+    var video = select.closest("section") && select.closest("section").querySelector("video");
+    function preview() {
+      if (!video) return;
+      video.style.filter = FILTERS[select.value] || "none";
+    }
+    select.addEventListener("change", preview);
+    preview();
+  });
   document.querySelectorAll("[data-testid='studio-export']").forEach(
     function (button) {
       const box = button.closest(".studio-export");

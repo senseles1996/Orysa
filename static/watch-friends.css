@@ -1,0 +1,94 @@
+dialog.watch-friends {
+  box-sizing:border-box;width:min(100%,440px);max-width:none;max-height:min(82dvh,670px);
+  margin:auto auto 0;border:1px solid #d5cdff33;border-radius:28px 28px 0 0;
+  padding:18px 18px max(env(safe-area-inset-bottom),16px);text-align:start;
+  color:var(--text);background:radial-gradient(ellipse at 0 0,#ad80ed25,transparent 64%),var(--bg,#191527);
+  box-shadow:0 -12px 72px #04000d4d;overscroll-behavior:contain;overflow:auto
+}
+.watch-friends[open] {display:flex;flex-direction:column;gap:12px}
+.watch-friends::backdrop {background:#0602139c;backdrop-filter:blur(7px)}
+.watch-friends .wf-header,.watch-friends .wf-friend {
+  display:flex;align-items:center;gap:11px;padding:0;margin:0;flex:none;
+  position:static;background:none;border:none;box-shadow:none;color:inherit;text-align:start
+}
+.watch-friends .wf-heading,.watch-friends .wf-person {min-width:0;flex:1;line-height:1.45}
+.watch-friends .wf-heading strong {font-size:1.12rem;letter-spacing:-.02em}
+.watch-friends :is(.wf-title,small,bdi) {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.watch-friends :is(.wf-help,.wf-title,small,.wf-note) {font-size:.85rem;font-weight:450;color:var(--muted);margin:0}
+.watch-friends :is(.wf-avatar,.wf-icon,.wf-close) {
+  position:relative;flex:none;display:grid;place-items:center;overflow:hidden;
+  width:44px;height:44px;min-height:44px;border-radius:50%;border:0;padding:0;
+  color:#201b37;background:linear-gradient(130deg,#8de3e9,#ddb4ff);font-weight:740
+}
+.watch-friends .wf-avatar img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.watch-friends .wf-icon svg {height:25px;width:25px;stroke-width:1.75}
+.watch-friends .wf-close {color:inherit;background:#9688c822;font:400 26px/1 system-ui;box-shadow:none}
+.watch-friends .wf-list {overflow-y:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin}
+.watch-friends .wf-friend {min-height:62px;width:100%;font-size:.98rem;border-radius:16px;font-weight:640}
+.watch-friends .wf-friend:is(:active,:hover,:focus-visible) {background:#a787df16}
+.watch-friends .wf-search {width:100%;box-sizing:border-box;border:0;border-radius:15px;background:#9380b81a;color:inherit;min-height:44px;padding:0 14px;font-size:16px}
+.watch-friends .wf-note:empty,.watch-friends .wf-list:empty {display:none}
+.watch-friends .wf-invite,#news-feed .news-invite {
+  color:var(--text);border:0;background:#9c83e32e;border-radius:20px;font-weight:650;
+  font-size:.8rem;padding:7px 12px;box-shadow:none
+}
+#news-feed .news-invite {min-height:44px;margin:13px 0 0}
+#news-feed article:has(.news-invite) .news-play {display:inline-flex;margin-inline-end:6px;padding-inline:12px}
+body.watch-page .slide .slide-rail .watch-together svg {color:#d9edff;filter:drop-shadow(0 1px 3px #1b073a88)}
+@media(min-width:600px) and (min-height:550px) {
+  dialog.watch-friends {margin:auto;border-radius:26px}
+}
+@media(max-height:550px) and (min-width:501px) {
+  body.watch-page .watch-feed .slide:not(.watch-framed):has(.watch-together) .slide-info {inset-inline-end:308px}
+}
+@media(max-height:430px) {
+  dialog.watch-friends {max-height:96dvh;padding-block:8px;gap:6px}
+  .watch-friends .wf-help {display:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .watch-friends[open] {animation:wf-open var(--fluid-sheet,350ms) var(--fluid-ease,ease-out)}
+  @keyframes wf-open {from{opacity:0;transform:translateY(16px)}}
+}
+
+.watch-friends .wf-share:empty {display:none}
+.watch-friends .wf-share {flex:none;display:grid;gap:8px;padding-top:10px;border-top:1px solid #a197c32e}
+.watch-friends .wf-copy,.watch-link-card .wl-start,.watch-link-card .wl-solo {
+  display:flex;align-items:center;justify-content:center;gap:9px;width:100%;box-sizing:border-box;
+  min-height:46px;padding:10px 14px;border:0;border-radius:18px;box-shadow:none;
+  font:650 15px/1.3 system-ui;text-decoration:none;cursor:pointer;overflow-wrap:anywhere
+}
+.watch-friends .wf-copy,.watch-link-card .wl-start {color:#191830;background:linear-gradient(112deg,#9ae6fa,#c9beff 62%,#f7c5ea)}
+.watch-link-card .wl-start[hidden] {display:none}
+.watch-link-card .wl-solo {color:inherit;background:transparent}
+.watch-link-page main.container {display:grid;align-content:center;justify-items:center;min-height:68dvh}
+.watch-link-card {
+  width:min(100%,356px);box-sizing:border-box;overflow:hidden;
+  display:grid;justify-items:center;text-align:center;padding:18px 18px 8px;
+  color:var(--text);border:1px solid #a199d62b;border-radius:30px;
+  background:linear-gradient(150deg,#9688f521,#86bcff08 75%)
+}
+.watch-link-card .wl-cover {
+  position:relative;isolation:isolate;display:grid;place-items:center;overflow:hidden;
+  width:100%;aspect-ratio:2.15;border-radius:20px;
+  background:radial-gradient(ellipse at 90% 114%,#6be8ff 0,transparent 47%),
+    radial-gradient(ellipse at 8% 3%,#ffc6df,transparent 49%),
+    linear-gradient(130deg,#7453d1,#302469 60%,#4878be)
+}
+.watch-link-card .wl-cover::before,.watch-link-card .wl-cover::after {
+  content:"";position:absolute;width:90%;height:75%;border-radius:50%;z-index:-1;
+  transform:rotate(-26deg);border:1px solid #fff6;box-shadow:0 0 28px #dbc5ff80,inset 0 0 17px #daa3ff33
+}
+.watch-link-card .wl-cover::after {transform:rotate(24deg);width:72%;border-color:#a6eeff80}
+.watch-link-card .wl-cover span {
+  display:grid;place-items:center;width:60px;height:60px;border-radius:50%;color:#302763;
+  background:#fff;box-shadow:0 6px 32px #21104d77,0 0 0 8px #ffffff18
+}
+.watch-link-card .wl-cover span::before {content:"";width:19px;height:22px;margin-left:4px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
+.watch-link-card h1 {margin:20px 0 7px;font:730 clamp(20px,5vw,24px)/1.2 system-ui;letter-spacing:-.035em}
+.watch-link-card .wl-hint {margin:0 0 18px;font:460 14px/1.45 system-ui;color:var(--muted)}
+@media (max-height:480px) {
+  .watch-link-card .wl-cover {height:64px}
+  .watch-link-card .wl-cover span {width:42px;height:42px}
+  .watch-link-card h1 {margin-top:10px}
+  .watch-link-card .wl-hint {margin-bottom:10px}
+}

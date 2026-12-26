@@ -1,0 +1,330 @@
+/* The camera lives outside the scrollable composer so the keyboard can retract. */
+body.direct-chat .attach-options {max-height:65dvh;overflow-y:auto;overscroll-behavior:contain}
+body.direct-chat .attach-option.note-open {width:100%;border:0;background:var(--fluid-tint);border-radius:16px;font-weight:600}
+.note-open .attach-ic {background:linear-gradient(145deg,#9351ef,#d64583)}
+dialog.note-studio {
+  margin:auto;box-sizing:border-box;width:min(94vw,420px);max-height:94dvh;overflow:auto;
+  padding:14px 16px 18px;border:1px solid #ffffff20;border-radius:30px;
+  color:#faf7ff;background:radial-gradient(ellipse at 45% 24%,#463655,#1c192d 66%,#141322);
+  box-shadow:0 20px 80px #0503167a;text-align:center;overscroll-behavior:contain
+}
+.note-studio::backdrop {background:#09052185;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.note-studio :is(header,footer) {display:flex;align-items:center;gap:8px;justify-content:space-between;background:none;position:static;padding:0;border:0}
+.note-studio header {padding-left:6px;margin-bottom:14px}
+.note-studio button {border:0;color:inherit;font:inherit;background:#ffffff13;border-radius:24px;cursor:pointer}
+.note-studio button:disabled {opacity:.65}
+.note-studio [hidden] {display:none}
+.note-studio .note-close {width:44px;height:44px;font-size:24px;line-height:1}
+.note-studio .note-lens,.conversation span.note-disc {
+  position:relative;isolation:isolate;box-sizing:border-box;aspect-ratio:1;
+  border-radius:50%;padding:4px;background:conic-gradient(#ffb28f,#e88fc9 var(--progress,0turn),#ffffff26 0);
+  overflow:hidden
+}
+.note-studio .note-lens {margin-inline:auto;width:min(100%,48dvh,340px);box-shadow:0 6px 28px #0b021d66}
+.note-studio .note-lens video,.conversation span.note-disc video {
+  display:block;margin:0;object-fit:cover;aspect-ratio:1;width:100%;height:100%;border-radius:50%;background:#100f1d
+}
+.note-lens video.mirror {transform:scaleX(-1)}
+.note-studio .note-meter {font-variant-numeric:tabular-nums;margin-top:14px;font-size:.94rem;color:#d6d0e7}
+.note-studio .note-meter time {color:white;font-weight:700}
+.note-studio[data-phase=recording] time::before {content:"";display:inline-block;width:9px;height:9px;margin-right:7px;background:#ff587b;border-radius:50%}
+.note-studio small {display:block;color:#e6dff8;min-height:1.5em;font-size:.87rem;margin:4px 0 14px}
+.note-studio footer button {flex:1 1 0;min-height:48px;padding:8px 6px;font-size:.89rem;font-weight:600}
+.note-studio footer .note-primary {background:var(--fluid-orbit);color:#20122e}
+.note-studio[data-phase=recording] .note-primary {background:#bb244b;color:white}
+.note-studio[data-phase=ready] .note-primary::before,.note-studio[data-phase=recording] .note-primary::before {
+  content:"";display:inline-block;width:12px;height:12px;background:#ae1c49;border-radius:50%;margin-right:6px
+}
+.note-studio[data-phase=recording] .note-primary::before {border-radius:3px;background:white}
+body.direct-chat main .conversation .bubble:has(> p .note-disc video) {
+  background:none;box-shadow:none;border:0;color:var(--text);padding:3px;overflow:visible
+}
+body.direct-chat main .conversation span.note-disc {display:block;width:min(57vw,232px);margin:0 0 5px}
+body.direct-chat main .conversation .bubble:has(> p .note-disc video) .bubble-time {color:inherit;opacity:.86}
+.note-studio .note-lens .note-playback,body.direct-chat .conversation .note-disc .note-playback {
+  position:absolute;inset:0;width:100%;height:100%;display:grid;place-items:center;border:0;border-radius:50%;
+  padding:0;background:none;cursor:pointer
+}
+.note-playback::before {content:"";width:50px;height:50px;border-radius:50%;background:#11092788;backdrop-filter:blur(5px)}
+.note-playback::after {content:"";position:absolute;border:10px solid transparent;border-left:16px solid white;translate:8px 0}
+.note-playback.playing::after {border:0;border-inline:5px solid white;width:6px;height:18px;box-sizing:content-box;translate:0}
+.note-playback.playing:not(:hover,:focus-visible)::before,.note-playback.playing:not(:hover,:focus-visible)::after {opacity:0}
+.note-duration {
+  position:absolute;bottom:8%;left:50%;line-height:1.25;translate:-50% 0;color:white;background:#130e2a9e;
+  padding:3px 9px;border-radius:20px;font-size:.8rem;font-variant-numeric:tabular-nums;pointer-events:none
+}
+@media (max-height:480px) {
+  dialog.note-studio[open] {width:min(96vw,650px);display:grid;grid-template-columns:44% 1fr;column-gap:14px;align-items:center}
+  .note-studio .note-lens {grid-column:1;grid-row:1/5;width:min(100%,72dvh)}
+  .note-studio header {margin:0}
+}
+@media (prefers-reduced-motion:no-preference) {
+  dialog.note-studio[open] {animation:note-pop var(--fluid-sheet,350ms) var(--fluid-ease)}
+  .note-playback::before,.note-playback::after {transition:opacity .2s}
+}
+@keyframes note-pop {from{opacity:0;transform:translateY(10px) scale(.96)}}
+body.direct-chat main .conversation[data-poll-user] .bubble:has(span.note-disc video) > .bubble-time {float:none;display:inline-flex;align-items:center;margin:0 46px 0 0;min-height:36px;padding-inline:10px}
+body.direct-chat main .conversation .bubble:has(.note-disc) .chat-options:not([open]) summary {font-size:.85rem;color:var(--text)}
+body.direct-chat .conversation .bubble:has(.note-disc) .receipt {color:inherit}
+body.direct-chat .message-form #reply-box::placeholder {white-space:nowrap;text-overflow:ellipsis}
+@media (hover:none) {
+  .note-playback.playing::before,.note-playback.playing::after {opacity:0}
+}
+
+body.direct-chat .chat-circle-trigger::before {display:none}
+body.direct-chat main .message-form .chat-circle-trigger {background:var(--dm-glass);border-radius:50%}
+body.direct-chat main .message-form.has-text .chat-circle-trigger {display:none}
+body.direct-chat main .conversation .bubble:has(.note-disc) > p {margin:0;display:block;line-height:0}
+@media (max-width:600px) {
+  body.direct-chat main .message-form.chat-long:has(#reply-box) {border-radius:23px;padding:6px 8px;gap:4px}
+  body.direct-chat main .message-form.chat-long textarea#reply-box {
+    padding:9px 12px;margin:0;min-height:44px;border-radius:17px;background:var(--dm-glass)
+  }
+  body.direct-chat main .message-form.chat-long textarea#reply-box:focus {outline:2px solid var(--dm-accent);outline-offset:-2px;box-shadow:none}
+}
+
+body.direct-chat .message-form :is(.chat-audio,.chat-circle-trigger) {
+  touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none
+}
+body.direct-chat .message-form :is(.chat-audio,.chat-circle-trigger) > * {pointer-events:none}
+body.direct-chat dialog[data-holding] {touch-action:none;-webkit-user-select:none;user-select:none}
+body.direct-chat dialog[data-holding] .hold-instruction,
+body.direct-chat dialog[data-holding] .hold-guide {display:block;text-align:center;line-height:1.35;font-size:.92rem;padding:6px 4px}
+body.direct-chat dialog[data-holding] .hold-guide {white-space:pre;font-size:.86rem;opacity:.86}
+body.direct-chat dialog[data-holding] .hold-instruction {
+  border-radius:18px;margin:6px 0 3px;padding-block:10px;color:#241532;background:var(--fluid-orbit)
+}
+body.direct-chat dialog[data-holding] .hold-instruction[data-mode=cancel] {background:#b21f44;color:white}
+body.direct-chat dialog[data-holding] .hold-instruction[data-mode=lock] {background:#21635c;color:white}
+body.direct-chat dialog.note-studio[data-holding] :is(footer,small) {display:none}
+body.direct-chat dialog.chat-sheet[data-holding] .voice-form :is(.voice-discard,.btn-voice) {display:none}
+body.direct-chat dialog.chat-sheet[data-holding] .voice-clock {margin:auto}
+@media(max-height:480px) {
+  body.direct-chat dialog.note-studio[data-holding] .hold-guide {grid-column:2}
+}
+
+/* Keep the middle of a playing clip clear and avoid shifting the message list. */
+.note-disc:not(.note-active) .note-controls :is(input,button) {display:none}
+.note-disc.note-active .note-controls {
+  position:absolute;bottom:11%;left:50%;translate:-50% 0;
+  display:grid;grid-template-columns:minmax(0,1fr) 48px;align-items:center;
+  width:min(70%,146px);height:44px;box-sizing:border-box;padding-left:12px;
+  border-radius:24px;color:white;background:#100b21b8;
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)
+}
+.note-disc.note-active .note-duration {
+  position:absolute;inset:5px 48px auto 12px;padding:0;background:none;
+  translate:none;text-align:center;font-size:.77rem
+}
+body.direct-chat .note-disc .note-controls input[type=range] {
+  width:100%;height:44px;min-width:0;margin:0;box-sizing:border-box;padding:14px 0 0;
+  appearance:none;-webkit-appearance:none;touch-action:pan-y;cursor:pointer;
+  border:0;border-radius:0;background:linear-gradient(to right,#ffb3db var(--played,0%),#ffffff59 0) center 67%/100% 4px no-repeat
+}
+.note-controls input::-webkit-slider-thumb {
+  appearance:none;-webkit-appearance:none;border-radius:50%;background:#fff;width:11px;height:11px
+}
+.note-controls input::-moz-range-thumb {border:none;border-radius:50%;background:#fff;width:11px;height:11px}
+body.direct-chat .note-disc .note-rate {
+  padding:0;width:48px;height:44px;background:none;border:none;border-radius:22px;color:white;
+  font:700 .79rem/1 system-ui;font-variant-numeric:tabular-nums;touch-action:manipulation
+}
+.note-disc .note-controls :focus-visible {outline:2px solid white;outline-offset:-2px}
+
+/* Keep the face visible. The compact shelf sits across the lower edge of
+   the disc and stays in place through play, pause, seeking and retry. */
+body.direct-chat main .conversation span.note-disc {
+  width:min(63vw,246px);max-width:100%;margin-bottom:24px;overflow:visible;
+  background:conic-gradient(#83efe3,#b9a3ff calc(var(--progress,0turn)*.6),#ffaca9 var(--progress,0turn),#afa4dc42 0);
+  box-shadow:0 4px 24px #19123422
+}
+body.direct-chat main .conversation .note-disc .note-controls {
+  position:absolute;inset:auto 0 -19px;translate:none;width:100%;height:46px;
+  color:white;display:grid;align-items:center;grid-template-columns:44px minmax(0,1fr) 48px;
+  justify-items:center;grid-template-rows:44px;box-sizing:border-box;padding:1px;
+  border-radius:25px;background:#151328e8;box-shadow:inset 0 0 0 1px #ffffff26,0 4px 12px #09042029;
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)
+}
+body.direct-chat .note-disc .note-controls :is(.note-sound,.note-rate) {
+  display:grid;place-items:center;border:0;margin:0;box-shadow:none;
+  background:none;color:white;padding:0;height:44px;width:100%;border-radius:24px;cursor:pointer;
+  font:650 .8rem/1 system-ui;font-variant-numeric:tabular-nums;touch-action:manipulation
+}
+.note-disc .note-controls .note-sound:is(.muted) {color:#ffc1d9}
+.note-disc .note-sound:not(.muted) .note-silent,.note-disc .note-sound.muted .note-waves {display:none}
+body.direct-chat .note-disc .note-controls .note-duration {
+  grid-column:2;grid-row:1;position:static;align-self:start;
+  font:600 .73rem/1.3 system-ui;font-variant-numeric:tabular-nums;white-space:nowrap;
+  padding:5px 0 0;margin:0;translate:none;background:none;color:#faf6ff
+}
+body.direct-chat .note-disc .note-controls input[type=range] {
+  display:block;grid-column:2;grid-row:1;padding-top:14px;box-shadow:none;
+  background:linear-gradient(to right,#9ff6e8,#d6baff var(--played,0%),#ffffff4a 0) center 67%/100% 4px no-repeat
+}
+.note-disc .note-controls input::-webkit-slider-thumb {width:13px;height:13px}
+.note-disc .note-controls input::-moz-range-thumb {width:13px;height:13px}
+body.direct-chat .conversation .note-disc .note-playback:focus-visible {outline:3px solid white;outline-offset:-6px}
+body.direct-chat .conversation .note-disc .note-playback.note-retry {
+  color:white;font:600 .9rem/1.2 system-ui;background:#140c2388
+}
+.note-disc .note-playback.note-retry::before,.note-disc .note-playback.note-retry::after {display:none}
+body.direct-chat .conversation .note-disc .note-playback[aria-busy=true]::before {
+  opacity:1;border:3px solid #ffffff40;border-top-color:#95f4dc;width:42px;height:42px
+}
+body.direct-chat .conversation .note-disc .note-playback[aria-busy=true]::after {opacity:0}
+@media (prefers-reduced-motion:no-preference) {
+  .note-disc .note-playback[aria-busy=true]::before {animation:disc-wait .8s linear infinite}
+}
+@keyframes disc-wait {to {transform:rotate(1turn)}}
+
+/* Recording, hands-free capture and local review share one lens. */
+body.direct-chat dialog.note-studio {
+  --note-wash:linear-gradient(108deg,#a9f1e9,#d1ceff 58%,#ffc6e7);
+  width:min(418px,calc(100vw - 24px));max-height:calc(100dvh - 28px);
+  padding:16px 18px 20px;border:0;border-radius:34px;
+  background:radial-gradient(ellipse 112% 62% at 15% 0%,#3e375b,transparent),
+    radial-gradient(ellipse 82% 65% at 110% 60%,#342640,transparent),#19172a;
+  box-shadow:0 22px 80px #05031696,inset 0 1px 0 #ffffff22;
+}
+body.direct-chat .note-studio header {
+  text-align:left;min-width:0;gap:14px;margin-bottom:16px;padding:0;
+}
+body.direct-chat .note-studio header div {min-width:0;padding-left:3px}
+body.direct-chat .note-studio header strong {
+  display:block;font:660 1.11rem/1.25 system-ui,sans-serif;letter-spacing:-.026em;
+}
+body.direct-chat .note-studio header bdi {
+  display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  color:#c7c0de;font-size:.85rem;line-height:1.35;margin-top:2px;
+}
+body.direct-chat .note-studio .note-close {flex:none;background:#ffffff12}
+.note-studio .note-lens {
+  width:min(100%,45dvh,322px);padding:5px;
+  background:conic-gradient(from 0deg,#8ee9df,#c4b3ff calc(var(--progress,0turn)*.56),#ffa2cc var(--progress,0turn),#ffffff22 0);
+  box-shadow:0 10px 36px #0b021d54,0 0 0 1px #fff1;
+}
+.note-studio[data-phase=ready] .note-lens {background:var(--note-wash)}
+.note-studio .note-lens::after {
+  content:"";position:absolute;inset:4px;border:3px solid #19172a;
+  border-radius:50%;pointer-events:none;
+}
+.note-studio .note-silent {
+  position:absolute;left:50%;bottom:10%;transform:translateX(-50%);white-space:nowrap;
+  padding:5px 12px;background:#151022b3;color:white;border-radius:20px;font-size:.8rem;
+}
+.note-studio .note-meter {
+  display:flex;gap:8px;align-items:center;justify-content:center;
+  min-height:42px;margin-top:7px;line-height:1.15;color:#c6bfd8;
+}
+.note-studio .note-meter time {font-size:1.04rem;line-height:1.1}
+.note-studio .note-slash {opacity:.48}
+.note-studio[data-phase=paused] time::before {
+  content:"";display:inline-block;width:4px;height:10px;
+  border-inline:3px solid #ffd29a;margin-right:7px;box-sizing:content-box;
+}
+.note-studio.note-last .note-meter time {color:#ff98af}
+.note-studio label.note-scrub {
+  flex:1 1 auto;display:flex;min-width:0;margin:0;padding:0 3px;
+}
+.note-studio label.note-scrub input {
+  width:100%;margin:0;border:0;appearance:none;-webkit-appearance:none;height:44px;
+  padding:0;box-shadow:none;border-radius:0;cursor:pointer;touch-action:none;
+  background:linear-gradient(to right,#bcf2ed var(--played,0%),#ffffff3b 0) center/100% 5px no-repeat;
+}
+.note-studio label.note-scrub input::-webkit-slider-thumb {
+  appearance:none;-webkit-appearance:none;background:white;width:15px;height:15px;border-radius:50%;
+}
+.note-studio label.note-scrub input::-moz-range-thumb {border:0;background:white;width:15px;height:15px;border-radius:50%}
+.note-studio small {font-size:.88rem;margin:0 0 15px;line-height:1.4;color:#d8d2eb}
+.note-studio footer {min-width:0}
+.note-studio footer button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  padding:0 10px;min-width:0;min-height:52px;border-radius:28px;
+  font:630 .94rem/1.15 system-ui,sans-serif;letter-spacing:-.019em;
+  touch-action:manipulation;
+}
+.note-studio footer button svg {pointer-events:none;flex:none}
+.note-studio footer :is(.note-pause,.note-cancel,.note-flip,.note-mic) {
+  flex:none;width:52px;padding:0;border-radius:50%;background:#ffffff14;
+}
+.note-studio footer .note-pause svg {stroke-width:3}
+.note-studio[data-phase=paused] .note-pause {color:#20192e;background:#ffdbb8}
+.note-studio footer :is(.note-mic.off,.note-cancel) {color:#ffbccd}
+.note-studio footer .note-primary {background:var(--note-wash);color:#1e1732}
+.note-studio[data-phase=ready] .note-primary::before {background:#bd1c55;margin:0}
+.note-studio:is([data-phase=paused],[data-phase=recording]) .note-primary {
+  color:white;background:#b32351;
+}
+.note-studio:is([data-phase=paused],[data-phase=recording]) .note-primary::before {
+  content:"";display:block;background:currentColor;border-radius:3px;width:12px;height:12px;margin:0;
+}
+.note-studio[data-phase=confirm] .note-primary {color:white;background:#b32351}
+.note-studio :is(button,input):focus-visible {outline:2px solid #adfdf6;outline-offset:3px}
+.note-studio[data-phase=sending] .note-lens::before {
+  content:"";position:absolute;inset:0;z-index:1;
+  background:conic-gradient(#fff0 58%,#abfff7,#f2c6ff);border-radius:50%;
+  mask:radial-gradient(closest-side,transparent calc(100% - 5px),#000 100%);
+}
+body.direct-chat dialog.note-studio [hidden] {display:none}
+@media(prefers-reduced-motion:no-preference) {
+  .note-studio[data-phase=recording] time::before {animation:note-pulse 1.25s ease-in-out infinite alternate}
+  .note-studio[data-phase=sending] .note-lens::before {animation:note-spin 1s linear infinite}
+  .note-studio footer button {transition:transform .18s ease,background-color .2s ease}
+  .note-studio footer button:active {transform:scale(.94)}
+}
+@keyframes note-spin {to {transform:rotate(1turn)}}
+@keyframes note-pulse {to {opacity:.48}}
+@media (max-width:365px),(max-height:480px) {
+  body.direct-chat dialog.note-studio {padding:12px}
+  .note-studio footer button {gap:5px;padding:0 5px;min-height:46px;font-size:.86rem}
+  .note-studio footer button svg {width:20px;height:20px}
+  .note-studio footer :is(.note-pause,.note-cancel,.note-flip,.note-mic) {width:46px}
+}
+@media(max-height:480px) and (min-width:490px) {
+  body.direct-chat dialog.note-studio[open] {
+    width:min(96vw,700px);grid-template-columns:minmax(0,42%) minmax(0,1fr);
+    align-items:center;column-gap:14px;
+  }
+  body.direct-chat dialog.note-studio[open] .note-lens {grid-column:1;grid-row:1/6;width:min(100%,78dvh)}
+  body.direct-chat .note-studio header,.note-studio .note-meter {margin:0}
+  .note-studio small {margin:0 0 6px}
+}
+@media(max-height:480px) and (max-width:489px) {
+  body.direct-chat dialog.note-studio[open] {display:block}
+  body.direct-chat .note-studio header,.note-studio .note-meter {margin:0}
+  .note-studio .note-lens {width:min(100%,38dvh)}
+}
+
+/* Video notes and their in-chat continuation share a single progress value. */
+body.direct-chat main .conversation span.note-disc,body.direct-chat .note-float {
+  --voice:0;
+  padding:3px;box-sizing:border-box;border-radius:50%;
+  background:conic-gradient(#64eee1,#a49aff calc(var(--progress,0turn)*.66),#ffa2d5 var(--progress,0turn),#ada5dc40 0);
+  box-shadow:0 0 0 1px #abcfff45,0 0 calc(6px + var(--voice)*22px) rgba(91,226,245,calc(.1 + var(--voice)*.65));
+}
+body.direct-chat .conversation .note-disc .note-playback {
+  touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
+body.direct-chat main .conversation span.note-disc:not(.note-active) {margin-bottom:6px}
+body.direct-chat main .conversation span.note-disc:not(.note-active) .note-controls {
+  inset:auto auto 9px 50%;translate:-50% 0;width:auto;height:auto;display:flex;
+  background:#090e23a8;border-radius:18px;padding:4px 9px;pointer-events:none
+}
+body.direct-chat main .conversation span.note-disc:not(.note-active) .note-controls :is(button,input){display:none}
+body.direct-chat main .conversation span.note-disc:not(.note-active) .note-duration {padding:0}
+body.direct-chat main .conversation span.note-disc.note-active .note-controls {background:#12152bbb}
+body.direct-chat .note-float[hidden]{display:none}
+body.direct-chat .note-float {
+  position:fixed;z-index:65;right:max(14px,env(safe-area-inset-right));width:clamp(96px,27vw,120px);aspect-ratio:1;
+  margin:0;isolation:isolate;
+}
+.note-float button {display:grid;place-items:center;padding:0;border:none;border-radius:50%;color:white;background:#17192c;cursor:pointer}
+.note-float .note-return,.note-float canvas {display:block;width:100%;height:100%;border-radius:50%}
+.note-float .note-stop {position:absolute;right:-8px;top:-7px;width:40px;height:40px;font:22px/1 system-ui;background:radial-gradient(circle,#18192def 52%,transparent 55%)}
+body.direct-chat .circle-actions .dm-rail .dm-reactions {max-height:min(40dvh,260px);overflow-y:auto;overscroll-behavior:contain}
+@media(prefers-reduced-motion:no-preference){
+  body.direct-chat main .conversation span.note-disc {transition:scale .24s cubic-bezier(.2,.76,.3,1);transform-origin:center}
+  body.direct-chat main .conversation span.note-disc:has(.note-playback.playing){scale:1.055}
+  .note-float:not([hidden]){animation:note-arrive .2s ease-out}
+  @keyframes note-arrive {from{opacity:0;scale:.86;translate:0 7px}}
+}

@@ -10,7 +10,7 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
-python3.12 -m pip download --only-binary=:all: -d "$work" playwright==1.55.0
+python3.12 -m pip download --only-binary=:all: -d "$work" playwright==1.55.0 websockets==16.0
 # Only retry a failed base pull. A failing build or media check must still fail CI.
 base=python:3.12-slim-bookworm
 if ! docker pull "$base"; then
@@ -25,3 +25,5 @@ for protocol in tcp udp; do
     echo "Checking TURN over $protocol"
     docker run --rm --network "$network" --shm-size=512m "$tag" python e2e/turn_media.py --transport "$protocol"
 done
+echo "Checking sustained packet loss, latency and recovery over UDP"
+docker run --rm --network "$network" --shm-size=512m "$tag" python e2e/turn_media.py --transport udp --mobile

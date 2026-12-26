@@ -86,7 +86,9 @@ class DesignV22Test(unittest.TestCase):
         self.assertIn('class="hero-person"', body)
         self.assertIn('class="person-overlay"', body)
         # Watch: слайд зі скляним підписом і рейлом (потрібен допис).
-        status, _, body = other.post_json("/posts", {"body": "Відео-пост"})
+        status, _, body = other.post_multipart("/posts", fields={"body": "Відео-пост"},
+            file_field="image", filename="video.mp4", file_type="video/mp4",
+            file_bytes=b"\x00\x00\x00\x18ftypisom"+bytes(20))
         self.assertEqual(status, 201, body)
         status, _, body = viewer.request("GET", "/watch?mode=latest")
         self.assertEqual(status, 200, body[:200])

@@ -90,7 +90,7 @@ class ScrollRailsTest(unittest.TestCase):
         self.assertNotIn("Ефір рейки", body)    # live не дітям
 
         guest = Client(self.port)
-        status, _, body = guest.request("GET", "/")
+        status, _, body = guest.request("GET", "/?feed=all")
         self.assertEqual(status, 200)
         self.assertNotIn("Худі рейки", body)
         self.assertNotIn("Ефір рейки", body)

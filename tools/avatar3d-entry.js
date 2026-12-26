@@ -2,11 +2,21 @@
 // Лінивий чанк лише на геройських екранах. Частини тіла/одягу міняються
 // наживо через setConfig; моделі кешуються, кадр не блокується.
 import { eyeLandmarks, fitHeadwear, makeHeadwear } from './headwear.js';
+import { speechMorph, spring } from './speech-motion.js';
+import { rigPuppy } from './companion.js';
 import { fitPockets } from './cargo-pockets.js';
 import { setGarmentPrint } from './garment-print.js';
 import { fitStudioJacket } from './studio-jacket.js';
 import { studioMesh } from './studio-mesh.js';
 import * as THREE from 'three';
+import { canvasRenderer } from './canvas-renderer.js';
+
+function makeRenderer(canvas) {
+  const attributes = {antialias:true,alpha:true,stencil: false,powerPreference:'high-performance'};
+  const context = canvas.getContext('webgl2', attributes);
+  if (!context) return canvasRenderer(canvas);
+  return new THREE.WebGLRenderer({canvas,context,...attributes});
+}
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
@@ -15,7 +25,10 @@ const FILES = {
   hair: { short: 'hair-short', long: 'hair-long', bun: 'hair-bob',
           mohawk: 'hair-buzz', buzz: 'hair-buzz', ponytail: 'hair-ponytail' },
   top: { tshirt: 'top-tshirt', hoodie: 'top-hoodie', shirt: 'top-shirt',
-         jacket: 'top-jacket', sweater: 'top-hoodie', blazer: 'top-jacket' },
+         sofia_biker: 'top-jacket', sofia_bomber: 'top-jacket',
+         sofia_lilac: 'top-jacket', sofia_trench: 'top-jacket',
+         jacket: 'top-jacket', sweater: 'top-hoodie', blazer: 'top-jacket',
+         orysa_loop: 'top-tshirt', orysa_pulse: 'top-hoodie', orysa_grid: 'top-shirt' },
   bottoms: { jeans: 'bottoms-jeans', trousers: 'bottoms-jeans',
              shorts: 'bottoms-shorts', skirt: 'bottoms-skirt',
              cargo: 'bottoms-jeans' },
@@ -25,9 +38,7 @@ const FILES = {
 const SCENES = {
   studio: [0xffe3cf, 0xbcc8ff, 0xff9e7a],
   sunset: [0xffb37a, 0xff7a59, 0x8b6ff0],
-  forest: [0xd8ffd8, 0x6fbf8f, 0xffe3cf],
   neon: [0x8b6ff0, 0xff4fa3, 0x4fc3ff],
-  space: [0x9fc3ff, 0xff9e7a, 0xffffff],
 };
 
 // Only commit to a horizontal turn once the gesture leaves the tap area.
@@ -73,22 +84,21 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
               bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
               pose: 'idle', scene: 'studio', ...opts };
   const posterMode = !!opts.poster;
-  const reduced = posterMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const renderer = makeRenderer(canvas);
+  const reduced = renderer.cpu || posterMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const talking = !reduced && !!canvas.closest('.call-stage');
   const smallScreen = Math.min(innerWidth, innerHeight) < 760
     || navigator.connection?.saveData;
-  const renderer = new THREE.WebGLRenderer({
-    canvas, antialias: true, alpha: true, stencil: false,
-    powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.18;
   // Програмний рендер (SwiftShader/llvmpipe) ламає shadow-sampler:
   // людина ставала невидимою. Там тіні вимикаємо, контактна тінь лишається.
-  const glExt = renderer.getContext().getExtension(
+  const glExt = !renderer.cpu && renderer.getContext().getExtension(
     'WEBGL_debug_renderer_info');
   const glName = glExt ? String(renderer.getContext().getParameter(
     glExt.UNMASKED_RENDERER_WEBGL)) : '';
-  const softwareGl = /swiftshader|llvmpipe|software/i.test(glName);
+  const softwareGl = renderer.cpu || /swiftshader|llvmpipe|software/i.test(glName);
   renderer.shadowMap.enabled = !softwareGl;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   canvas.dataset.softwareGl = softwareGl ? '1' : '0';
@@ -118,9 +128,12 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   const envTex = new THREE.CanvasTexture(envCanvas);
   envTex.mapping = THREE.EquirectangularReflectionMapping;
   envTex.colorSpace = THREE.SRGBColorSpace;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromEquirectangular(envTex).texture;
-  pmrem.dispose(); envTex.dispose();
+  if (!renderer.cpu) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromEquirectangular(envTex).texture;
+    pmrem.dispose();
+  }
+  envTex.dispose();
   scene.environmentIntensity = 0.55;
 
   const face = opts.framing === 'face';
@@ -137,14 +150,14 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
 
   const key = new THREE.DirectionalLight(0xffe3cf, 3.0);
   key.position.set(2.4, 2.35, 2.0); key.castShadow = !softwareGl;
-  // Тінь 2048 на десктопі, 1024 на телефоні/Save-Data: різниця на
+  // Тінь 2048 на десктопі, 1536 на телефоні/Save-Data: різниця на
   // маленькому екрані непомітна, а кадр помітно легший.
-  const shadowSize = smallScreen ? 1024 : 2048;
+  const shadowSize = smallScreen ? 1536 : 2048;
   key.shadow.mapSize.set(shadowSize, shadowSize);
   key.shadow.camera.left = -1; key.shadow.camera.right = 1;
   key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -0.2;
   key.shadow.radius = 8; key.shadow.bias = -0.0003;
-  key.shadow.normalBias = 0.015;
+  key.shadow.normalBias = 0.008;
   scene.add(key);
   const fill = new THREE.DirectionalLight(0xbcc8ff, 0.75);
   fill.position.set(-2.2, 1.4, 1.8); scene.add(fill);
@@ -365,17 +378,17 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     }
     if (mat.name === 'Skin') {
       // Keep glancing highlights subtle and let the skin texture carry the colour.
-      p.roughness = 0.68; p.clearcoat = 0.045; p.clearcoatRoughness = 0.55;
+      p.roughness = 0.63; p.clearcoat = 0.022; p.clearcoatRoughness = 0.55;
       p.specularColor = new THREE.Color(0xffd9c4);
       if (!p.roughnessMap) p.roughnessMap = makeDetailRoughness();
       p.sheen = 0.08; p.sheenColor = new THREE.Color(0xffb08a);
       p.envMapIntensity = 0.5;  // менше пластикового відблиску середовища (people-skin P0)
       p.sheenRoughness = 0.6; p.specularIntensity = 0.55; p.ior = 1.4;
       p.emissiveIntensity = 0;
-      if (p.normalScale) p.normalScale.multiplyScalar(1.15);
+      if (p.normalScale) p.normalScale.multiplyScalar(1.03);
       if (!p.normalMap) {  // пори шкіри процедурно
         p.normalMap = makeDetailNormal();
-        p.normalScale = new THREE.Vector2(0.35, 0.35);
+        p.normalScale = new THREE.Vector2(0.22, 0.22);
       }
       addDawnRim(p, 0xff9e7a, 0.035, 3.0);
     } else if (/eyebrow|eyelash/i.test(mat.name)) {
@@ -447,6 +460,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     const mats = [];
     part.traverse(o => {
       if (o.userData.pocket) return;
+      if (talking && slot === 'body' && o.isSkinnedMesh) speechMorph(o, cfg.body);
       if (slot === 'bottoms' && o.isSkinnedMesh && !o.geometry.userData.hipEase) {
         // Leave room for the hips at the waist seam on fitted models.
         const pos = o.geometry.attributes.position;
@@ -526,6 +540,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     if (!hex || !mats) return;
     const want = new THREE.Color(hex);
     for (const mat of mats) {
+      if (renderer.cpu) mat.userData.previewColor = want;
       const baseColor = mat.userData.baseColor;
       if (!baseColor) continue;
       const def = mat.userData.tint?.default
@@ -569,6 +584,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     if (progress === 1) transition = null;
   }
   function syncHeadwear() {
+    if (renderer.cpu) renderer.dirty = true;
     if (zoom > 1) setZoom(zoom);
     const worn = accessoryGroup?.name === 'headwear';
     if (!face && !worn) return;
@@ -644,7 +660,31 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     }
     if (current.top !== fittedTop) {
       tint(slotMats.top, cfg.top_color);
-      for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
+      for (const mat of slotMats.top || []) {
+        setGarmentPrint(mat, cfg.top || 'tshirt');
+        mat.userData.initialFinish ??= [mat.roughness,mat.clearcoat];
+        const finish = {sofia_biker:[.39,.23],sofia_lilac:[.52,.14],
+          sofia_trench:[.96,0],sofia_bomber:[.66,.08]}[cfg.top] || mat.userData.initialFinish;
+        const compile = !!mat.clearcoat !== !!finish[1];
+        [mat.roughness,mat.clearcoat] = finish;
+        if (compile) mat.needsUpdate = true;
+      }
+      if (current.top?.userData.file === 'top-jacket') current.top.traverse(part => {
+        if (!part.isMesh || part.userData.cut === cfg.top) return;
+        const g = part.geometry, p = g.attributes.position;
+        const base = g.userData.originalJacket ||= p.array.slice();
+        for(let i=0; i<p.count; i++){
+          const x=base[i*3], y=base[i*3+1], z=base[i*3+2];
+          const hem = (1-THREE.MathUtils.smoothstep(y,.81,1.11))*
+                      (1-THREE.MathUtils.smoothstep(Math.abs(x),.2,.31));
+          const trench=cfg.top==='sofia_trench', cropped=cfg.top==='sofia_lilac'||cfg.top==='sofia_bomber';
+          const flare=1+hem*(trench ? .175 : cropped ? .045 : 0);
+          p.setXYZ(i,x*flare,y+hem*(trench ? -.13 : cropped ? .086 : 0),z*flare);
+        }
+        p.needsUpdate=true;
+        g.computeVertexNormals();
+        part.userData.cut=cfg.top;
+      });
     }
     for (const mat of slotMats.inner || []) {
       if (fittedTop) mat.color.copy(mat.userData.baseColor);
@@ -671,12 +711,13 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     key.color.set(lights[0]); fill.color.set(lights[1]); rim.color.set(lights[2]);
     buildAccessory();
     syncHeadwear();
+    if (renderer.cpu) renderer.dirty = true;
     canvas.dataset.avatarConfig = JSON.stringify(cfg);
   }
 
   const wantedFile = slot => {
     if (slot === 'inner')
-      return cfg.top === 'blazer' || cfg.top === 'jacket' ? FILES.top.tshirt : null;
+      return FILES.top[cfg.top] === 'top-jacket' ? FILES.top.tshirt : null;
     if (slot === 'body') return FILES.body[cfg.body] || FILES.body.male;
     if (slot === 'hair')
       return cfg.hair_style === 'bald' ? null
@@ -771,11 +812,13 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   }
   // Погляд за курсором/дотиком: людина дивиться на глядача, а не повз.
   let gazeX = 0, gazeY = 0, gazeTX = 0, gazeTY = 0, gazePointerAt = -1e9;
-  let speaking = 0, speakingTarget = 0;
+  const jawMotion = spring(48), nodMotion = spring(13);
+  let speakingTarget = 0, sampleAt = -Infinity;
   const onSpeaking = e => {
+    sampleAt = performance.now();
     speakingTarget = Math.max(0, Math.min(1, Number(e.detail) || 0));
   };
-  addEventListener('orysa:speaking', onSpeaking, sig);
+  if (talking) addEventListener('orysa:speaking', onSpeaking, sig);
   canvas.addEventListener('pointermove', e => {
     const r = canvas.getBoundingClientRect();
     gazeTX = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
@@ -801,7 +844,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     keyTurnAt = performance.now();
   }, sig);
 
-  let currentDpr = Math.min(devicePixelRatio || 1, 2);
+  let currentDpr = Math.min(devicePixelRatio || 1, 3);
   function resize() {
     const w = canvas.clientWidth || 360, h = canvas.clientHeight || 420;
     renderer.setPixelRatio(currentDpr);
@@ -879,25 +922,37 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     now = now || performance.now();
     if (!visible || document.hidden || contextLost) {
       lastFrameAt = now;
+      frames = fpsT = goodWindows = 0;
       return;
     }
+    if (renderer.cpu) {
+      // Reuse the last frame until pose, camera, slot, framing or rotation changes.
+      const tag = [targetY, camera.zoom, ...camera.position.toArray(), swapToken].join('/');
+      if (!renderer.dirty && renderer.tag === tag) return;
+      renderer.tag = tag;
+    }
     const turning = dragging || Math.abs(targetY - group.rotation.y) > 0.0001;
-    if (saveData || lowBattery) { frameSkip = !frameSkip; if (frameSkip) return; }
+    if (saveData || lowBattery) {
+      frameSkip = !frameSkip;
+      if (frameSkip && !renderer.cpu) return;
+    }
     // Спокійна сцена (без drag/spin/інтро) не потребує 60 FPS:
     // дихання й кліпання плавні й на 30, GPU/батарея відпочивають.
     const introDone = reduced
       || performance.now() - introStart > 950;
-    if (!turning && !transition && !spinMs && introDone
+    if (!renderer.cpu && !turning && !transition && !spinMs && introDone
         && now - lastRenderAt < 33) return;
     // Reduced-motion: сцена статична, рендер 5 кадрів/с вистачає для
     // повороту клавішами й економить батарею; drag/spin — без тротлінгу.
-    if (reduced && !turning && !spinMs
+    if (!renderer.cpu && reduced && !turning && !spinMs
         && now - keyTurnAt > 350 && now - lastRenderAt < 200) {
       return;
     }
     if (transition) updateZoom(THREE.MathUtils.clamp((now - transition.start) / 360, 0, 1));
     lastRenderAt = now;
-    const dt = THREE.MathUtils.clamp((now - lastFrameAt) / 1000, 0, 0.05);
+    // Keep simulation steps bounded, but measure throughput in real time.
+    const elapsed = Math.max(0, (now - lastFrameAt) / 1000);
+    const dt = Math.min(elapsed, 0.05);
     lastFrameAt = now;
     animT += dt;
     const t = animT;
@@ -961,8 +1016,13 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       gazeY += (gazeTY - gazeY) * Math.min(1, dt * gazeSpeed);
       // Lip-sync (talking-avatar ідея, власна реалізація): рівень
       // голосу з дзвінка рухає щелепу/голову, без запису аудіо.
-      speaking += (speakingTarget - speaking) * Math.min(1, dt * 18);
-      speakingTarget *= Math.pow(0.02, dt);
+      const target = now - sampleAt < 140 ? speakingTarget : 0;
+      const speaking = talking ? jawMotion(target, dt) : 0;
+      const nod = talking ? nodMotion(target, dt) : 0;
+      if (talking) for (const mesh of blinkMeshes) {
+        const index = mesh.morphTargetDictionary.jawOpen;
+        if (index !== undefined) mesh.morphTargetInfluences[index] = speaking;
+      }
       (bones.jaw || []).forEach((b, i) => {
         if (baseRot.jaw?.[i]) b.rotation.x = baseRot.jaw[i].x + speaking * 0.22;
       });
@@ -970,7 +1030,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
         if (!baseRot.head[i]) return;
         b.rotation.y = baseRot.head[i].y + Math.sin(t * 0.45) * 0.04 + gazeX * 0.14;
         b.rotation.x = baseRot.head[i].x + Math.sin(t * 0.8) * 0.01
-          + gazeY * 0.07 + microNod + speaking * 0.035;
+          + gazeY * 0.07 + microNod + nod * 0.035;
         // Нахил цікавості: голова ледь хилиться у бік погляду.
         b.rotation.z = (baseRot.head[i].z || 0) + Math.sin(t * 0.27) * 0.012
           + gazeX * 0.025;
@@ -1106,7 +1166,11 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       || cfg.pose === 'jump' || cfg.pose === 'dance'
       || shadowTick % 4 === 0;
     renderer.render(scene, camera);
-    frames++; fpsT += dt;
+    if (elapsed > 1 || renderer.cpu) {
+      frames = fpsT = goodWindows = 0;
+      return;
+    }
+    frames++; fpsT += elapsed;
     if (fpsT >= 2) {
       const fps = Math.round(frames / fpsT);
       canvas.dataset.fps = String(fps);
@@ -1118,13 +1182,14 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       // не слабкий GPU: роздільність за ними не знижуємо.
       const dpr = renderer.getPixelRatio();
       if (reduced || saveData) goodWindows = 0;
+      else if (lowBattery) goodWindows = 0;
       else if (fps < 24 && dpr > 1) {
         goodWindows = 0;
         currentDpr = Math.max(1, dpr - 0.5); resize();
-      } else if (fps > 50 && dpr < Math.min(devicePixelRatio || 1, 2)) {
+      } else if (fps >= (turning || spinMs || transition ? 51 : 28) && dpr < Math.min(devicePixelRatio || 1, 3)) {
         if (++goodWindows >= 3) {
           goodWindows = 0;
-          currentDpr = Math.min(devicePixelRatio || 1, 2, dpr + 0.5);
+          currentDpr = Math.min(devicePixelRatio || 1, 3, dpr + 0.5);
           resize();
         }
       } else goodWindows = 0;
@@ -1282,7 +1347,10 @@ function createItemControls(turn) {
 
 // Вітрина 3D-речі (Hyper3D): обертання, плавання, світанкове світіння.
 // Моделі без текстур — колір дає матеріал і світло сцени, чесно й гарно.
+// Опція textured: модель несе власні текстури (речі марки Orysa) —
+// матеріали НЕ замінюємо процедурними, світло нейтральне, тон без зсуву.
 export async function mountItem3D(canvas, opts = {}) {
+  const textured = !!opts.textured;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     || navigator.connection?.saveData;
   // A failed model download must not allocate a WebGL context on each retry.
@@ -1294,18 +1362,17 @@ export async function mountItem3D(canvas, opts = {}) {
     loader.setMeshoptDecoder(MeshoptDecoder);
     model = (await loader.loadAsync(opts.src)).scene;
   }
-  const renderer = new THREE.WebGLRenderer({
-    canvas, antialias: true, alpha: true, stencil: false });
+  const renderer = makeRenderer(canvas);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMapping = textured ? THREE.NeutralToneMapping : THREE.AgXToneMapping;
+  renderer.toneMappingExposure = textured ? 1.0 : 1.15;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
-  const key = new THREE.DirectionalLight(opts.useModelColors ? 0xffffff : 0xffe3cf, 2.6);
+  const key = new THREE.DirectionalLight(opts.useModelColors || textured ? 0xffffff : 0xffe3cf, 2.6);
   key.position.set(2.5, 3.5, 3); scene.add(key);
-  const rim = new THREE.DirectionalLight(opts.rim || 0x8b6ff0, 2.2);
+  const rim = new THREE.DirectionalLight(opts.rim || 0x8b6ff0, textured ? 1.1 : 2.2);
   rim.position.set(-3, 1.5, -2.5); scene.add(rim);
-  scene.add(new THREE.HemisphereLight(opts.useModelColors ? 0xffffff : 0xffd9c4, 0x241d3a, 0.9));
+  scene.add(new THREE.HemisphereLight(opts.useModelColors || textured ? 0xffffff : 0xffd9c4, 0x241d3a, 0.9));
   const tint = new THREE.Color(opts.color || 0xd9d2e8);
   const accent = new THREE.Color(opts.accent || opts.color || 0xd9d2e8);
   // Фініш речі з каталогу: тканина/хутро матові, глянець — clearcoat.
@@ -1317,7 +1384,7 @@ export async function mountItem3D(canvas, opts = {}) {
   const detailRough = makeItemDetailRoughness();
   let meshIndex = 0;
   model.traverse((obj) => {
-    if (obj.isMesh) {
+    if (obj.isMesh && !textured) {
       // Двотонове фарбування (dir-3d): детермінований хеш імені меша —
       // частина деталей іде в акцент, решта коливається ±5% світлоти:
       // сіра форма читається зібраною річчю, а не одним пластиком.
@@ -1366,6 +1433,8 @@ export async function mountItem3D(canvas, opts = {}) {
   scene.add(glow);
   let yaw = opts.yaw ?? 0.5, targetYaw = yaw, dragging = false;
   const lifecycle = new AbortController();
+  const puppy=!renderer.cpu && opts.src?.split('?')[0]==='/static/models/item-puppy.glb'
+    ? rigPuppy(model,canvas,lifecycle.signal,!reduced) : null;
   const initialYaw = yaw;
   let manual = false;
   const controls = createItemControls(direction => {
@@ -1385,7 +1454,7 @@ export async function mountItem3D(canvas, opts = {}) {
   });
   const resize = () => {
     const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
-    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(devicePixelRatio || 1, 2.5);
     renderer.setSize(w, h, false);
     renderer.setPixelRatio(dpr);
     camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -1410,13 +1479,16 @@ export async function mountItem3D(canvas, opts = {}) {
     const t = (now - t0) / 1000;
     const dt = THREE.MathUtils.clamp((now - lastFrame) / 1000, 0, 0.05);
     lastFrame = now;
-    const idle = !reduced && !manual && !dragging;
-    if (idle) targetYaw += 0.21 * dt;
-    yaw = reduced || Math.abs(targetYaw - yaw) < 0.001
+    if (renderer.cpu && !renderer.dirty && yaw === targetYaw && renderer.drawn) return;
+    renderer.drawn = true;
+    const idle = !renderer.cpu && !reduced && !manual && !dragging;
+    if (puppy) puppy(dt);
+    else if (idle) targetYaw += 0.21 * dt;
+    yaw = renderer.cpu || reduced || Math.abs(targetYaw - yaw) < 0.001
       ? targetYaw : THREE.MathUtils.damp(yaw, targetYaw, dragging ? 35 : 19, dt);
     holder.rotation.y = yaw;
-    holder.position.y = !idle ? 0 : Math.sin(t * 1.6) * fit * 0.02;
-    holder.rotation.z = !idle ? 0 : Math.sin(t * 0.9) * 0.015;
+    holder.position.y = !idle || puppy ? 0 : Math.sin(t * 1.6) * fit * 0.02;
+    holder.rotation.z = !idle || puppy ? 0 : Math.sin(t * 0.9) * 0.015;
     const pulse = !idle ? 0.2 : 0.18 + Math.sin(t * 2.2) * 0.07;
     glow.material.opacity = pulse;
     const s = 1 + (!idle ? 0 : Math.sin(t * 2.2) * 0.05);

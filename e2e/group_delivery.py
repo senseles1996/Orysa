@@ -40,7 +40,7 @@ def check(port):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.set_viewport_size({"width": 320, "height": 568})
         page.goto(chat)
-        field = page.locator(".group-composer input[name=body]")
+        field = page.locator(".group-composer textarea[name=body]")
         refresh = page.get_by_role("button", name="Оновити повідомлення")
         send = page.locator(".group-composer button[type=submit]")
         status = page.locator(".chat-status")
@@ -83,6 +83,16 @@ def check(port):
         expect(status).to_contain_text("не підтверджено")
         expect(page.locator(".mine p")).to_have_text("Текст для друзів")
         expect(field).to_have_value("Текст для друзів")
+        # Editing then restoring the same text must not silently permit a
+        # duplicate after the server committed but the response was lost.
+        field.fill("Текст для друзів!")
+        expect(status).to_be_empty()
+        field.fill("Текст для друзів")
+        expect(status).to_contain_text("не підтверджено")
+        field.press("Enter")
+        expect(confirm).to_be_visible()
+        confirm.locator(".btn-secondary").click()
+        assert len(sent) == 1
         page.reload()
         expect(status).to_contain_text("не підтверджено")
         expect(page.locator(".mine p")).to_have_text("Текст для друзів")
@@ -117,6 +127,21 @@ def check(port):
         assert page.evaluate("!!window.releasePost")
         assert len(sent) == 2
 
+        # Drop the acknowledgement while the next group draft is being typed.
+        page.route(chat + "/messages", lambda r: r.fulfill(status=503, body="Busy"), times=1)
+        page.evaluate("window.releasePost = null")
+        field.fill("Без підтвердження")
+        field.press("Enter")
+        page.wait_for_function("() => !!window.releasePost")
+        field.fill("Ще одна чернетка")
+        page.evaluate("releasePost()")
+        expect(status).to_contain_text("попереднього повідомлення")
+        expect(field).to_have_value("Ще одна чернетка")
+        assert len(sent) == 3
+        page.reload()
+        expect(field).to_have_value("Ще одна чернетка")
+        expect(status).to_be_empty()
+
         # A transient read failure can use the next successful connectivity
         # probe. Neither that probe nor the manual refresh should repeat a POST.
         page.set_viewport_size({"width": 320, "height": 568})
@@ -138,6 +163,7 @@ def check(port):
         incoming("<b>Останнє</b>")
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         jump = page.locator(".chat-jump")
+        expect(jump).to_contain_text("Нові повідомлення")
         expect(jump).to_be_in_viewport()
         assert page.evaluate("scrollY === 0 && document.documentElement.scrollWidth <= innerWidth")
         jump.click()
@@ -145,7 +171,7 @@ def check(port):
         expect(rows.last).to_have_text("<b>Останнє</b>")
         expect(rows.last.locator("b")).to_have_count(0)
         expect(field).to_have_value("Ще одна чернетка")
-        assert len(sent) == 2
+        assert len(sent) == 3
         options = page.locator(".group-options")
         page.locator(".chat-more").click()
         expect(options).to_be_visible()

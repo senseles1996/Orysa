@@ -1,7 +1,7 @@
 """Дизайн v21 (вимога власника 2026-12-14, glossy purple-neon
 референс): головний екран починається з ВЕЛИКИХ людей — картки 4:5
 (.hero-people угорі стрічки, постер 432×540, кнопка підписки);
-профіль — герой-аватар 432×540 на всю ширину сцени My World,
+профіль — кімната My World з вибором портрета власником,
 імʼя/статистика — скляною плашкою (.profile-meta поверх кімнати).
 Видимість людей у hero — та сама _people_visibility, що й на
 /people: гість і дорослий бачать лише публічних дорослих,
@@ -75,14 +75,20 @@ class DesignV21Test(unittest.TestCase):
             'class="feed-tabs"', 1)[0]
         self.assertNotIn("/profile/v21_viewer", hero)
 
-    def test_profile_hero_avatar_big(self):
+    def test_profile_room_offers_model_without_exposing_draft(self):
         viewer = Client(self.port)
         _register(viewer, "v21_owner")
         status, _, body = viewer.request("GET", "/profile/v21_owner")
         self.assertEqual(status, 200, body[:200])
         self.assertIn('id="world-room"', body)
-        self.assertIn(
-            '<canvas class="avatar-3d" width="432" height="540"', body)
+        self.assertIn('class="profile-avatar world-room"', body)
+        self.assertIn('class="loft-choose" href="#wardrobe"', body)
+        self.assertIn('data-studio=', body)
+        status, _, guest = Client(self.port).request("GET", "/profile/v21_owner")
+        self.assertEqual(status, 200)
+        self.assertIn('data-portrait=""', guest)
+        self.assertNotIn('data-studio=', guest)
+        self.assertNotIn('class="loft-choose"', guest)
 
     def test_css_v21_markers(self):
         for marker in (".hero-people-rail", ".hero-person-photo",

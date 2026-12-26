@@ -1,4 +1,10 @@
 "use strict";
+// A new page can run this script again while the radio keeps its document.
+// Keep the page's state private and expose the shared API at the end.
+(() => {
+const pageReferrer = window.OrysaNavigation?.referrer ?? document.referrer;
+const pageMain = document.querySelector("main");
+
 /* Orysa: інтерактивність стрічки + власний WebGL-рендер 3D-аватара.
    Без зовнішніх бібліотек: модель збирається з примітивів (сфери, циліндри,
    коробки, тори). Пізніше цей шар можна замінити на glTF-моделі. */
@@ -17,9 +23,11 @@ const T = (document.documentElement &&
   requestError: "Помилка запиту",
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
   following: "Ви підписані", follow: "Підписатися",
+  cancelFollowRequest: "Скасувати запит",
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
   chatActions: "Дії з повідомленням", chatReply: "Відповісти", chatOriginal: "Перейти до повідомлення", chatTyping: "Друкує…", newMessages: "Нові повідомлення",
   voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте чат.",
+  chatPreviousUnconfirmed: "Доставку попереднього повідомлення не підтверджено. Перевірте чат.",
   chatRefresh: "Оновити повідомлення", chatRefreshFailed: "Не вдалося оновити чат. Спробуйте ще раз.",
   chatResend: "Повідомлення могло дійти. Надіслати ще раз?",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
@@ -48,20 +56,20 @@ const T = (document.documentElement &&
   lookPublishFailed: "Не вдалося опублікувати — відео можна завантажити файлом.",
   avatarSaved: "Аватар збережено ✓",
   saveFailed: "Не вдалося зберегти: ",
-  crateOpened: "Ви відкрили: ", crateWear: "Вдягнути в гардеробі",
+  crateOpened: "Ви відкрили: ", crateWear: "Приміряти",
   timeReminder: (m) => `Ви вже ${m} хв в Orysa. Може, перерва? Світ зачекає 🙂`,
   close: "Закрити", cancel: "Скасувати", confirm: "Підтвердити",
   pushOff: "Вимкнути push", pushOn: "Увімкнути push",
   pushNotConfigured: "push не налаштовано на сервері",
-  voiceRecorded: "🎙 Записано — натисніть «Надіслати голосове»",
-  voiceStop: "⏹ Зупинити запис",
+  voiceStart: "Записати", voiceRecorded: "Запис готовий",
+  voiceStop: "Зупинити запис",
   voiceNoMic: "🎙 Немає доступу до мікрофона",
   cameraTracked: "Камера працює локально, обличчя відстежується на пристрої.",
   cameraManual: "Камера працює локально. Налаштуйте розмір і висоту вручну.",
   cameraFailed: "Камера недоступна. Спробуйте ще раз або виберіть фото.",
   cameraDenied: "Дозвольте камеру або виберіть фото.",
   cameraPending: "Очікуємо на камеру…",
-  fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Гардероб",
+  fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Примірка",
   fitPrivate: "Фото й відео залишаються на пристрої.", fitItems: "Речі", fitMode: "Об’ємна примірка", fitFallback: "3D недоступне. Примірка працює у 2D.",
   fitLoading: "Завантажуємо 3D…", fitHint: "Перетягніть річ. Змініть розмір двома пальцями або повзунком.",
   fitReset: "Скинути позицію", fitClear: "Прибрати фото", fitX: "По горизонталі",
@@ -83,9 +91,11 @@ const T = (document.documentElement &&
   requestError: "Request error",
   unsavePost: "Remove from saved", savePost: "Save post",
   following: "Following", follow: "Follow",
+  cancelFollowRequest: "Cancel request",
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
   chatActions: "Message actions", chatReply: "Reply", chatOriginal: "Go to original message", chatTyping: "Typing…", newMessages: "New messages",
   voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the chat.",
+  chatPreviousUnconfirmed: "Delivery of your previous message is unconfirmed. Check the chat.",
   chatRefresh: "Refresh messages", chatRefreshFailed: "Could not refresh chat. Try again.",
   chatResend: "This message may have arrived already. Send it again?",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
@@ -114,20 +124,20 @@ const T = (document.documentElement &&
   lookPublishFailed: "Could not publish — you can download the video file.",
   avatarSaved: "Avatar saved ✓",
   saveFailed: "Could not save: ",
-  crateOpened: "You opened: ", crateWear: "Wear it in the wardrobe",
+  crateOpened: "You opened: ", crateWear: "Try on",
   timeReminder: (m) => `You have been in Orysa for ${m} min. Maybe a break? The world will wait 🙂`,
   close: "Close", cancel: "Cancel", confirm: "Confirm",
   pushOff: "Turn off push", pushOn: "Turn on push",
   pushNotConfigured: "push is not configured on the server",
-  voiceRecorded: "🎙 Recorded — tap “Send voice message”",
-  voiceStop: "⏹ Stop recording",
+  voiceStart: "Record", voiceRecorded: "Recording ready",
+  voiceStop: "Stop recording",
   voiceNoMic: "🎙 No microphone access",
   cameraTracked: "The camera works locally; your face is tracked on the device.",
   cameraManual: "The camera works locally. Adjust size and height manually.",
   cameraFailed: "Camera unavailable. Try again or choose a photo.",
   cameraDenied: "Allow camera access in your browser or choose a photo.",
   cameraPending: "Waiting for camera…",
-  fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Wardrobe",
+  fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Fitting",
   fitPrivate: "Photos and video stay on this device.", fitItems: "Items", fitMode: "3D fitting", fitFallback: "3D unavailable. Using 2D fitting.",
   fitLoading: "Loading 3D…", fitHint: "Drag the item. Resize with two fingers or the slider.",
   fitReset: "Reset position", fitClear: "Remove photo", fitX: "Horizontal position",
@@ -141,7 +151,7 @@ const T = (document.documentElement &&
 };
 
 /* Тост замість нативного alert: скло/тема/мова застосунку, не блокує потік. */
-function showToast(message, kind) {
+function showToast(message, kind, action) {
   document.querySelectorAll(".app-toast").forEach((n) => n.remove());
   const toast = document.createElement("div");
   toast.className = "time-toast app-toast" + (kind === "error" ? " toast-error" : "");
@@ -153,9 +163,12 @@ function showToast(message, kind) {
   close.setAttribute("aria-label", T.close);
   close.textContent = "\u00d7";
   close.addEventListener("click", () => toast.remove());
-  toast.append(text, close);
+  if (action) toast.classList.add("chat-moved");
+  toast.append(text);
+  if (action) toast.append(action);
+  toast.append(close);
   document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 4500);
+  setTimeout(() => toast.remove(), action ? 7000 : 4500);
 }
 
 /* Динамічні значення оформлення без inline style (CSP style-src 'self'
@@ -178,6 +191,101 @@ const csrfToken = () => {
   return meta ? meta.getAttribute("content") : "";
 };
 
+function isWriteRefusal(response, data) {
+  return [400, 401, 403, 404, 413, 422, 429].includes(response.status) &&
+    data?.ok === false && typeof data.error === "string" && !!data.error.trim();
+}
+
+function chatExcerpt(node) {
+  return (node?.dataset.rawBody ?? node?.textContent ?? "")
+    .replace(/\|\|[\s\S]+?\|\|/g, "•••")
+    .replace(/(\*\*|__|\+\+|~~|\x60|>>)([\s\S]+?)\1/g, "$2");
+}
+
+function newMessageId() {
+  // getRandomValues also works on non-HTTPS development origins.
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// Lost acknowledgements are checked by sender, conversation and receipt.
+// Never replay a write or guess from the text, filename or arrival time.
+function watchChatReceipt(path, kind, id, status, onResult) {
+  if (!/^\/messages\/[a-zA-Z0-9_]{3,30}$/.test(path) || !id) return;
+  const events = new AbortController();
+  let request, timer, misses = 0, failures = 0;
+  function stop() {
+    events.abort();
+    request?.abort();
+    clearTimeout(timer);
+    status.removeAttribute("data-checking");
+  }
+  async function check(event) {
+    if (request || events.signal.aborted || document.hidden) return;
+    if (!navigator.onLine && event?.type !== "orysa:reachable") return;
+    clearTimeout(timer);
+    status.toggleAttribute("data-checking", true);
+    request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 6000);
+    let result;
+    try {
+      result = await postJson(path + "/receipt", {kind, client_message_id:id}, request.signal);
+    } catch (error) {
+      // Wait for a recovery signal, but bound requests if only this route is down.
+      if (error.rejected || ++failures >= 3) stop();
+      return;
+    } finally {
+      clearTimeout(timeout);
+      request = null;
+      if (!events.signal.aborted) status.removeAttribute("data-checking");
+    }
+    if (events.signal.aborted) return;
+    if (result?.ok !== true) return stop();
+    if (result.state === "unknown") {
+      // The server may still be receiving the original request.
+      if (++misses < 3) timer = setTimeout(check, misses * 2200);
+      else stop();
+      return;
+    }
+    if (!(["removed","failed"].includes(result.state) ||
+      (["sent","scheduled"].includes(result.state) && Number.isSafeInteger(result.id) && result.id > 0))) return stop();
+    stop();
+    onResult(result);
+  }
+  for (const type of ["online","pageshow","orysa:reachable"]) {
+    window.addEventListener(type, check, {signal:events.signal});
+  }
+  document.addEventListener("visibilitychange", check, {signal:events.signal});
+  window.addEventListener("pagehide", event => {
+    if (!event.persisted) stop();
+  }, {signal:events.signal});
+  check();
+  return stop;
+}
+
+function showChatReceipt(box, state) {
+  const t = (uk,en) => document.documentElement.lang === "uk" ? uk : en;
+  if (state === "scheduled") showToast(t("Повідомлення заплановано", "Message scheduled"));
+  else if (state === "failed") showToast(t("Не вдалося надіслати за розкладом", "Scheduled send failed"), "error");
+  else if (state === "removed") showToast(t("Повідомлення вже видалено або скасовано", "Message already deleted or cancelled"));
+  else showToast(t("Надсилання підтверджено", "Message sent"));
+  box?.dispatchEvent(new Event("chatrecovered"));
+}
+
+function lockConversation() {
+  if (pageMain && !pageMain.isConnected) return;
+  if (!document.querySelector("main.chat-inbox,.conversation,.chat-gallery")) return;
+  document.querySelector(".conversation")?.dispatchEvent(new Event("chatdenied"));
+  if (document.querySelector('meta[name="orysa-chat-until"]')) {
+    document.dispatchEvent(new Event("orysa:chat-locked"));
+  } else {
+    // A conversation open in this tab was hidden on another device.
+    document.body.hidden = true;
+    for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+    location.reload();
+  }
+}
+
 async function postJson(url, body, signal) {
   const response = await fetch(url, {
     signal, method: "POST",
@@ -192,11 +300,12 @@ async function postJson(url, body, signal) {
   let data = {};
   try { data = await response.json(); } catch (e) { /* порожня відповідь */ }
   if (!response.ok) {
+    if (response.status === 423 && data?.locked) lockConversation();
     const error = new Error(data?.error || T.requestError);
     // Only a structured refusal is evidence that a write was rejected.
     // A proxy timeout, network failure or 5xx may follow a committed write.
-    error.rejected = [400, 401, 403, 404, 413, 422, 429].includes(response.status) &&
-      data?.ok === false && typeof data.error === "string" && !!data.error.trim();
+    error.status = response.status;
+    error.rejected = isWriteRefusal(response, data);
     throw error;
   }
   return data;
@@ -300,15 +409,22 @@ async function guarded(button, fn) {
       text.textContent = data.body || body;
       wrap.append(author, meta, text);
       node.appendChild(wrap);
-      list.appendChild(node);
-      node.scrollIntoView({block: "nearest", behavior:
+      const thread = form.closest(".thread-card");
+      const origin = parent && form.closest(".comment");
+      if (origin && thread) {
+        let tail = origin;
+        while (tail.nextElementSibling?.dataset.depth === "1") tail = tail.nextElementSibling;
+        tail.after(node);
+      } else list.appendChild(node);
+      if (thread) thread.dispatchEvent(new CustomEvent("thread-sent", {detail:{count:data.comment_count,submitted,parent:parent?.value}}));
+      if (node.isConnected) node.scrollIntoView({block: "nearest", behavior:
         window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
     })
     .catch((e) => showToast(e.message, "error"))
     .finally(() => {
       delete form.dataset.busy;
       if (button) button.removeAttribute("aria-disabled");
-      input.focus();
+      if (input.isConnected && (!form.closest(".thread-card") || form.contains(document.activeElement))) input.focus();
     });
 });
 
@@ -316,10 +432,13 @@ async function guarded(button, fn) {
 
 (document.addEventListener ? document.addEventListener.bind(document) : () => {})("click", (event) => {
   const button = event.target.closest("[data-like]");
-  if (!button) return;
+  if (button) setPostLike(button);
+});
+
+function setPostLike(button, activeOnly = false, feedback) {
   guarded(button, async () => {
     try {
-      const data = await postJson(`/posts/${button.dataset.like}/like`);
+      const data = await postJson(`/posts/${button.dataset.like}/like`, activeOnly ? {active:true} : {});
       button.classList.toggle("liked", data.liked);
       button.setAttribute("aria-pressed", data.liked ? "true" : "false");
       if (data.liked && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -334,9 +453,58 @@ async function guarded(button, fn) {
         setTimeout(() => burst.remove(), 850);
       }
       button.querySelector("[data-like-count]").textContent = data.like_count;
+      if (data.liked) feedback?.();
     } catch (e) { showToast(e.message, "error"); }
   });
-});
+}
+
+function quickLike(button, x, y) {
+  if (!button) return;
+  const heart = () => {
+    if (!button.isConnected || document.hidden || document.querySelector("dialog[open]")) return;
+    const mark = document.createElement("span");
+    mark.className = "fluid-photo-like";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = "♥";
+    mark.style.left = x + "px";
+    mark.style.top = y + "px";
+    document.body.append(mark);
+    setTimeout(() => mark.remove(), 670);
+  };
+  if (button.getAttribute("aria-pressed") === "true") heart();
+  else setPostLike(button, true, heart);
+}
+
+// Touch browsers need not emit dblclick. Track actual taps, ignoring scroll,
+// pinch, long presses and controls. Keep mouse double-click support.
+function watchTapPair(root, targetFor, action) {
+  let down, first, lastTouch = -Infinity;
+  root.addEventListener("pointerdown", e => {
+    down = null;
+    if (!e.isPrimary || e.button || e.pointerType === "mouse") { first = null; return; }
+    const target = targetFor(e);
+    if (!target) { first = null; return; }
+    down = {target, id:e.pointerId, x:e.clientX, y:e.clientY, time:performance.now()};
+  },true);
+  root.addEventListener("pointercancel", () => { first = down = null; },true);
+  root.addEventListener("pointerup", e => {
+    const start = down;
+    down = null;
+    if (!start || start.id !== e.pointerId || start.target !== targetFor(e) ||
+        performance.now() - start.time > 380 || Math.hypot(e.clientX-start.x,e.clientY-start.y)>16) {
+      first = null;
+      return;
+    }
+    const previous = first;
+    first = start;
+    if (!previous || previous.target !== start.target || start.time - previous.time > 400 ||
+        Math.hypot(start.x-previous.x,start.y-previous.y)>42) return;
+    first = null;
+    lastTouch = performance.now();
+    action(e, start.target);
+  },true);
+  return () => performance.now() - lastTouch < 550;
+}
 
 (document.addEventListener ? document.addEventListener.bind(document) : () => {})("click", (event) => {
   const button = event.target.closest("[data-reaction]");
@@ -381,22 +549,35 @@ async function guarded(button, fn) {
   if (!button) return;
   guarded(button, async () => {
     try {
-      const data = await postJson(`/users/${encodeURIComponent(button.dataset.follow)}/follow`);
+      const intent = button.dataset.requested === "1" ? "cancel" :
+        button.dataset.following === "1" ? "unfollow" : "follow";
+      const data = await postJson(`/users/${encodeURIComponent(button.dataset.follow)}/follow`, {intent});
+      if (!data?.ok || typeof data.following !== "boolean") throw new Error(T.requestError);
+      const requested = data.requested === true && !data.following;
       button.dataset.following = data.following ? "1" : "0";
-      button.textContent = data.following ? T.following : T.follow;
-      button.className = data.following ? "btn btn-secondary" : "btn btn-primary";
-      const stats = button.closest(".person-card")?.querySelector(".person-sub br");
-      if (stats?.nextSibling && Number.isInteger(data.follower_count)) {
-        const n = data.follower_count;
-        const uk = document.documentElement.lang === "uk";
-        const words = uk ? {one: "підписник", few: "підписники", many: "підписників"}
-                         : {one: "follower", other: "followers"};
-        const unit = words[new Intl.PluralRules(uk ? "uk" : "en").select(n)];
-        stats.nextSibling.textContent = n + " " + unit;
+      button.dataset.requested = requested ? "1" : "0";
+      button.textContent = requested ? T.cancelFollowRequest : data.following ? T.following : T.follow;
+      button.classList.toggle("btn-secondary", requested || data.following);
+      button.classList.toggle("btn-primary", !requested && !data.following);
+      if (requested && intent === "follow") showToast(T.joinRequested);
+      const profile = button.closest(".profile-head");
+      if (profile && ((data.private && profile.id === "world-room") ||
+                      (data.following && profile.id !== "world-room"))) {
+        location.reload();
+        return;
       }
-      const counter = document.querySelector("[data-follower-count]");
-      if (counter && typeof data.follower_count === "number") {
-        counter.textContent = data.follower_count;
+      const n = data.follower_count;
+      if (!Number.isInteger(n) || n < 0) return;
+      const uk = document.documentElement.lang === "uk";
+      const words = uk ? {one: "підписник", few: "підписники", many: "підписників", other: "підписників"}
+                       : {one: "follower", other: "followers"};
+      const unit = words[new Intl.PluralRules(uk ? "uk" : "en").select(n)] || words.other;
+      const stats = button.closest(".person-card, .hero-person")?.querySelector(".person-sub br");
+      if (stats?.nextSibling) stats.nextSibling.textContent = n + " " + unit;
+      const counter = profile?.querySelector("[data-follower-count]");
+      if (counter) {
+        counter.textContent = n;
+        counter.parentElement.replaceChildren(counter, " " + unit);
       }
     } catch (e) { showToast(e.message, "error"); }
   });
@@ -404,7 +585,7 @@ async function guarded(button, fn) {
 
 /* Підтвердження — власний нижній шит у стилі застосунку, не системний
    confirm(). Без <dialog> — чесний fallback на confirm(). */
-function confirmSheet(message, actionLabel) {
+function confirmSheet(message, actionLabel, signal) {
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
     if (typeof dlg.showModal !== "function") { resolve(confirm(message)); return; }
@@ -422,10 +603,15 @@ function confirmSheet(message, actionLabel) {
     ok.textContent = actionLabel || T.confirm || "Confirm";
     row.append(cancel, ok); dlg.append(text, row);
     document.body.append(dlg);
-    const done = (value) => { dlg.close(); dlg.remove(); resolve(value); };
-    cancel.addEventListener("click", () => done(false));
+    const done = value => {
+      signal?.removeEventListener("abort", dismiss);
+      dlg.close(); dlg.remove(); resolve(value);
+    };
+    const dismiss = () => done(false);
+    signal?.addEventListener("abort", dismiss, {once:true});
+    cancel.addEventListener("click", dismiss);
     ok.addEventListener("click", () => done(true));
-    dlg.addEventListener("cancel", () => done(false));
+    dlg.addEventListener("cancel", dismiss);
     dlg.addEventListener("click", (e) => { if (e.target === dlg) done(false); });
     dlg.showModal(); cancel.focus();
   });
@@ -455,7 +641,7 @@ document.querySelectorAll("form[data-confirm]").forEach((form) => {
 function renderLookFrame({renderer, scene, camera}, ctx) {
   const source = renderer.domElement;
   const out = ctx.canvas;
-  if (renderer.getContext().isContextLost()) throw new Error("3D unavailable");
+  if (renderer.getContext().isContextLost?.()) throw new Error("3D unavailable");
   // Render the current camera and pose at photo resolution, then restore
   // the drawing buffer before yielding control back to the editor.
   const ratio = renderer.getPixelRatio();
@@ -600,6 +786,24 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     });
     picker.after(camera);
   }
+  if (window.Worker && window.DataTransfer && window.HTMLDialogElement && window.VideoEncoder) {
+    const edit = document.createElement("button");
+    const uk = document.documentElement.lang === "uk";
+    edit.type = "button";
+    edit.className = "btn btn-secondary";
+    edit.dataset.testid = "video-edit";
+    edit.textContent = uk ? "Монтаж відео" : "Edit video";
+    picker.after(edit);
+    edit.addEventListener("click", async () => {
+      edit.disabled = true;
+      try {
+        const {editVideo} = await import(versioned("/static/local-video.js"));
+        editVideo(input, uk, versioned("/static/local-video-worker.js"));
+      } catch {
+        edit.textContent = uk ? "Повторити запуск монтажу" : "Retry video editor";
+      } finally { edit.disabled = false; }
+    });
+  }
   const box = document.createElement("div");
   box.className = "attachment-preview";
   box.hidden = true;
@@ -683,7 +887,8 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
 });
 
 /* The picker only opens a local draft. Keep the original CSRF-protected form. */
-document.querySelectorAll("input[data-autosubmit-form]").forEach(input => {
+document.querySelectorAll("input[data-autosubmit-form]").forEach(bindStoryDraft);
+function bindStoryDraft(input) {
   const form = input.form;
   if (!form) return;
   const uk = document.documentElement.lang === "uk";
@@ -792,7 +997,7 @@ document.querySelectorAll("input[data-autosubmit-form]").forEach(input => {
     stage.append(media);
     send.disabled = false;
   });
-});
+}
 
 /* Виділення вмісту readonly-поля одним кліком (посилання-подарунок);
    inline onclick CSP теж блокує. */
@@ -951,9 +1156,7 @@ function buildAvatar(cfg, time) {
   const scenes = {
     studio: { podium: [0.86, 0.90, 0.98], accent: [0.72, 0.78, 0.90] },
     sunset: { podium: [0.98, 0.72, 0.45], accent: [0.85, 0.45, 0.35] },
-    forest: { podium: [0.45, 0.72, 0.45], accent: [0.25, 0.5, 0.3] },
     neon: { podium: [0.2, 0.15, 0.4], accent: [0.9, 0.25, 0.85] },
-    space: { podium: [0.12, 0.14, 0.3], accent: [0.55, 0.75, 1] },
   };
   if (!scenes[cfg.scene] && cfg.scene) {
     let h = 0; for (const ch of cfg.scene) h = (h * 31 + ch.charCodeAt(0)) % 360;
@@ -969,20 +1172,9 @@ function buildAvatar(cfg, time) {
   g.cylinder(0.62, 0.62, 0.012, scene.accent, { y: 0.006, sx: 1, sz: 0.72 });
   if (cfg.scene === "sunset") {
     g.sphere(0.42, [1, 0.62, 0.25], { x: -1.15, y: 2.6, z: -1.2 });
-  } else if (cfg.scene === "forest") {
-    for (const x of [-1.2, 1.25]) {
-      g.cylinder(0.07, 0.09, 0.7, [0.4, 0.28, 0.18], { x, y: 0.35, z: -0.7 });
-      g.sphere(0.42, [0.22, 0.55, 0.3], { x, y: 1.05, z: -0.7, sy: 1.25 });
-    }
   } else if (cfg.scene === "neon") {
     g.torus(1.05, 0.035, [0.25, 0.85, 1], { y: 1.9, z: -0.85 });
     g.torus(1.05, 0.03, [0.95, 0.3, 0.9], { y: 0.12, rx: Math.PI / 2 });
-  } else if (cfg.scene === "space") {
-    g.sphere(0.34, [0.65, 0.8, 1], { x: 1.2, y: 2.9, z: -1.1 });
-    g.torus(0.5, 0.045, [0.85, 0.75, 0.45], { x: 1.2, y: 2.9, z: -1.1, rx: 1.2 });
-    for (const [x, y] of [[-1.2, 3.2], [-0.8, 2.4], [0.9, 1.6], [-1.3, 1.4]]) {
-      g.sphere(0.045, [1, 1, 1], { x, y, z: -1.2 });
-    }
   }
 
   // Взуття
@@ -1044,7 +1236,7 @@ function buildAvatar(cfg, time) {
   // Торс (верхній одяг)
   g.cylinder(0.5, 0.43, 0.98, top, { y: 1.94, sz: 0.74 });
   g.sphere(0.5, top, { y: 2.4, sy: 0.55, sz: 0.74 }); // плечі
-  if (cfg.top === "jacket") {
+  if (cfg.top === "jacket" || cfg.top?.startsWith("sofia_")) {
     g.box(0.22, 0.9, 0.06, [0.96, 0.96, 0.96], { y: 1.94, z: 0.35 }); // футболка під курткою
     g.box(0.05, 0.9, 0.03, topDark, { x: -0.13, y: 1.94, z: 0.38 });
     g.box(0.05, 0.9, 0.03, topDark, { x: 0.13, y: 1.94, z: 0.38 });
@@ -1056,12 +1248,12 @@ function buildAvatar(cfg, time) {
     g.box(0.16, 0.5, 0.04, topDark, { x: 0.2, y: 2.18, z: 0.37, rz: -0.35 });
     g.sphere(0.04, [0.85, 0.7, 0.3], { y: 1.78, z: 0.39 });
     g.box(0.16, 0.05, 0.03, [0.96, 0.96, 0.96], { x: -0.3, y: 2.2, z: 0.36 });
-  } else if (cfg.top === "hoodie") {
+  } else if (cfg.top === "hoodie" || cfg.top === "orysa_pulse") {
     g.box(0.44, 0.26, 0.07, topDark, { y: 1.66, z: 0.34 });           // кишеня-кенгуру
     g.sphere(0.34, topDark, { y: 2.52, z: -0.3, sy: 0.8, sz: 0.7 });  // капюшон ззаду
     g.cylinder(0.025, 0.025, 0.3, [0.95, 0.95, 0.95], { x: -0.1, y: 2.24, z: 0.38, rz: 0.12 });
     g.cylinder(0.025, 0.025, 0.3, [0.95, 0.95, 0.95], { x: 0.1, y: 2.24, z: 0.38, rz: -0.12 });
-  } else if (cfg.top === "shirt") {
+  } else if (cfg.top === "shirt" || cfg.top === "orysa_grid") {
     for (let i = 0; i < 4; i++) {
       g.sphere(0.035, [0.98, 0.98, 0.98], { y: 2.26 - i * 0.24, z: 0.38 });
     }
@@ -1101,7 +1293,7 @@ function buildAvatar(cfg, time) {
     const foreDir = dir(foreAngle);
     const hand = [elbow[0] + foreDir[0] * 0.55, elbow[1] + foreDir[1] * 0.55];
     const sleeveColor = top;
-    const forearmColor = cfg.top === "tshirt" ? skin : top;
+    const forearmColor = ["tshirt", "orysa_loop"].includes(cfg.top) ? skin : top;
     g.cylinder(0.155, 0.14, 0.52, sleeveColor, {
       x: (shoulder[0] + elbow[0]) / 2, y: (shoulder[1] + elbow[1]) / 2,
       rz: Math.PI + side * angle });
@@ -1297,8 +1489,10 @@ function paintPosterFallback(canvas) {
   ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
   // У картці нижню частину займають імʼя та опис.
   const card = canvas.closest(".person-photo, .hero-person-photo");
-  const cx = w / 2, cy = h * (card ? 0.28 : 0.5);
-  const r = Math.min(w, h) * (card ? 0.23 : 0.33);
+  const compactCard = canvas.matches('.home-filters ~ .hero-people canvas[data-studio-preview="0"]:not([data-picture])');
+  const cx = w / 2, cy = h * (card && !compactCard ? 0.28 : 0.5);
+  const r = compactCard ? Math.min(w * 0.21, 31 * w / Math.max(canvas.clientWidth, 1))
+    : Math.min(w, h) * (card ? 0.23 : 0.33);
   const ring = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
   ring.addColorStop(0, "#8B6FF0"); ring.addColorStop(0.55, "#E86AA8");
   ring.addColorStop(1, "#FF9E7A");
@@ -1332,23 +1526,30 @@ const assetV = (() => {
 const versioned = (path) => assetV ? `${path}?v=${assetV}` : path;
 // Спільний запит для постерів і профілю, щоб обидва показували те саме обличчя.
 let heroChunk = null;
-// If one chunk fails, a fast retry must reuse its still-loading sibling.
-const pendingAvatarScripts = new Map();
+// A retry or a new page must reuse a still-loading chunk. face-morphs.js
+// declares globals and cannot be evaluated twice in the same document.
+const pendingAvatarScripts = window.orysaPendingAvatarScripts instanceof Map
+  ? window.orysaPendingAvatarScripts : (window.orysaPendingAvatarScripts = new Map());
+function loadScript(src) {
+  if (!pendingAvatarScripts.has(src)) {
+    const pending = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => {
+        s.remove();
+        reject(new Error("3D script unavailable"));
+      };
+      document.head.appendChild(s);
+    }).finally(() => pendingAvatarScripts.delete(src));
+    pendingAvatarScripts.set(src, pending);
+  }
+  return pendingAvatarScripts.get(src);
+}
 const loadAvatarChunks = () => {
   if (!heroChunk) {
     // Морфи обличчя потрібні лише разом із 3D-людиною: обидва чанки
     // ліниво й паралельно, звичайні сторінки їх не тягнуть.
-    const loadScript = (src) => {
-      if (!pendingAvatarScripts.has(src)) {
-        const pending = new Promise((resolve, reject) => {
-          const s = document.createElement("script");
-          s.src = src; s.onload = resolve; s.onerror = reject;
-          document.head.appendChild(s);
-        }).finally(() => pendingAvatarScripts.delete(src));
-        pendingAvatarScripts.set(src, pending);
-      }
-      return pendingAvatarScripts.get(src);
-    };
     heroChunk = Promise.all([
       window.OrysaAvatar3D
         ? Promise.resolve() : loadScript(versioned("/static/avatar3d.js")),
@@ -1441,7 +1642,58 @@ async function drainPosterQueue() {
   }
   posterBusy = false;
 }
+// Share the same cast between profile cards, the studio and the wardrobe.
+const studioRoster = [15,17,16,25];
+const studioNames = document.documentElement.lang === 'uk'
+  ? {15:'Марта',16:'Соломія',17:'Денис',25:'Максим'}
+  : {15:'Marta',16:'Solomiia',17:'Denys',25:'Maksym'};
+const retiredStudioModels = {
+  1:15,2:17,3:17,4:17,5:15,6:17,7:15,8:15,9:16,10:17,11:15,12:15,13:16,14:17,
+  18:25,19:17,20:17,21:17,22:16,23:15,24:16,26:15,27:17
+};
+const studioModelId = id => retiredStudioModels[id] ?? id;
+// SS27 numbers identify purchasable outfits, not the people showing them.
+const studioRunwayCast = Object.freeze({2:15,3:17,4:16,6:17});
+
+// A person's card uses their published studio portrait or their initials.
+// Never render the wardrobe mannequin or its cached image as their identity.
+function paintIdentity(canvas) {
+  paintPosterFallback(canvas);
+  canvas.classList.add("poster-ready");
+  const portrait = canvas.dataset.picture;
+  if (portrait) {
+    const image = new Image();
+    image.onload = () => {
+      if (canvas.isConnected && canvas.dataset.picture === portrait) paintPosterImage(canvas, image);
+    };
+    image.src = portrait;
+    return;
+  }
+  const number = studioModelId(Number(canvas.dataset.studioPreview));
+  if (!studioRoster.includes(number)) return;
+  const image = new Image();
+  image.onload = () => {
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !canvas.isConnected) return;
+    const w = canvas.width, h = canvas.height;
+    const glow = ctx.createRadialGradient(w/2, h*.25, 0, w/2, h*.3, h*.76);
+    glow.addColorStop(0, "#b99d9e");
+    glow.addColorStop(1, "#35253b");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+    const width = w*.9;
+    ctx.drawImage(image, (w-width)/2, h*.025, width, width*image.height/image.width);
+  };
+  image.src = versioned("/static/portrait-" + number + ".webp");
+}
 function initPosters(root = document) {
+  root.querySelectorAll("canvas[data-studio-preview], canvas[data-avatar-mini][data-initials]").forEach(canvas => {
+    if (canvas.dataset.posterInit) return;
+    canvas.dataset.posterInit = "1";
+    if (canvas.closest('.hero-person-photo[href="/profile/orysa_assistant"]') &&
+        canvas.parentElement.querySelector(".badge-ai")) return;
+    paintIdentity(canvas);
+  });
   const groups = new Map();
   const collect = (selector, framing) => {
     root.querySelectorAll(selector).forEach((canvas) => {
@@ -1450,8 +1702,6 @@ function initPosters(root = document) {
       let cfg;
       try { cfg = JSON.parse(canvas.dataset.avatarMini
         || canvas.dataset.avatarPoster); } catch (e) { return; }
-      if (framing === "cover" && canvas.closest('.hero-person-photo[href="/profile/orysa_assistant"]')
-          && canvas.parentElement.querySelector(".badge-ai")) return;
       paintPosterFallback(canvas);
       const sig = posterSig(cfg, framing);
       if (!groups.has(sig)) groups.set(sig, { cfg, framing, sig, canvases: [] });
@@ -1806,8 +2056,8 @@ function initLookStudio() {
   const save = document.querySelector('form[action="/looks/save"]')?.closest("section");
   if (!save || !entries.length) {
     const back = document.querySelector('main a[href="/looks"]');
-    if (back && document.referrer && history.length > 1) {
-      const from = new URL(document.referrer);
+    if (back && pageReferrer && history.length > 1) {
+      const from = new URL(pageReferrer, location.origin);
       if (from.origin === location.origin && from.pathname === "/looks") {
         back.addEventListener("click", event => {
           if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
@@ -1993,7 +2243,7 @@ function initLookStudio() {
 initLookStudio();
 function initFeedHome() {
   const tabs = document.querySelector("main > .feed-tabs");
-  const guest = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
+  const guest = document.querySelector("main > .guest-feed-title");
   if (!tabs && !guest) return;
   // Watch and search reuse feed tabs without the home layout.
   if (location.pathname !== "/") return;
@@ -2013,6 +2263,10 @@ function initFeedHome() {
     revealControl(tabs, link);
   });
   const uk = document.documentElement.lang === "uk";
+  if (tabs && document.getElementById("news-feed")) {
+    tabs.classList.add("home-filters");
+    return;
+  }
   const rail = document.createElement("nav");
   rail.className = "home-links";
   rail.setAttribute("aria-label", uk ? "Розділи Orysa" : "Explore Orysa");
@@ -2030,7 +2284,7 @@ function initFeedHome() {
     guest.after(rail);
   } else {
     const panels = [];
-    add("/studio", "Студія", "Studio", "M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5m-8 3 4 2-4 2z");
+    add("/studio", "Відеостудія", "Video studio", "M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5m-8 3 4 2-4 2z");
     panels.push(rail);
     tabs.classList.add("home-filters");
     const composer = document.querySelector("main > details.composer");
@@ -2174,6 +2428,12 @@ initPosters();
 
 /* 3D-переглядачі (профіль) та редактор гардероба */
 // The first sixteen entries follow the wardrobe sprite's row order.
+const studioCoats = [
+  ["sofia_biker","Шкіряна косуха","Biker jacket","#22252a"],
+  ["sofia_bomber","Графітовий бомбер","Graphite bomber","#444550"],
+  ["sofia_lilac","Лавандова куртка","Lilac jacket","#aa93cd"],
+  ["sofia_trench","Молочний тренч","Ivory trench","#e7dac6"]
+];
 const stylePieces = [
   ["tshirt","Футболка","T-shirt"], ["hoodie","Худі","Hoodie"],
   ["shirt","Сорочка","Shirt"], ["jacket","Куртка","Jacket"],
@@ -2185,15 +2445,37 @@ const stylePieces = [
   ["sandals","Сандалі","Sandals"], ["platform","Платформа","Platforms"],
   ["glasses","Окуляри","Glasses"], ["sunglasses","Сонцезахисні окуляри","Sunglasses"],
   ["cap","Кепка","Cap"], ["headphones","Навушники","Headphones"],
-  ["backpack","Рюкзак","Backpack"], ["watch","Годинник","Watch"]
+  ["backpack","Рюкзак","Backpack"], ["watch","Годинник","Watch"],
+  ["orysa_loop","Футболка Orysa Loop","Orysa Loop T-shirt"],
+  ["orysa_pulse","Худі Orysa Pulse","Orysa Pulse hoodie"],
+  ["orysa_grid","Сорочка Orysa Grid","Orysa Grid shirt"],
+  ...studioCoats
 ];
-function addGarmentPicture(parent, key) {
-  const index = stylePieces.findIndex(piece => piece[0] === key);
-  if (index < 0 || index >= 16) return;
+// All product cutouts are rendered from the same meshes and prints as the
+// owner preview. Keep separate editorial photography on the collection page.
+const garmentKeys = [
+  'tshirt','hoodie','shirt','jacket','sweater','blazer',
+  'jeans','trousers','shorts','skirt','cargo','sneakers','boots','shoes','sandals','platform',
+  'orysa_loop','orysa_pulse','orysa_grid',...studioCoats.map(c=>c[0])
+];
+function addGarmentPicture(parent, key, look, field) {
+  const index = garmentKeys.indexOf(key);
+  if (index < 0) return;
   const picture = document.createElement("span");
   picture.className = "garment-photo";
   picture.setAttribute("aria-hidden", "true");
-  picture.style.backgroundPosition = (index % 4 * 100 / 3) + "% " + (Math.floor(index / 4) * 100 / 3) + "%";
+  const slot = ["top", "bottoms", "shoes"].indexOf(field);
+  if (slot >= 0 && /^[1-6]$/.test(look)) {
+    // Same three columns and six rows as the runway and its receipt.
+    picture.style.backgroundImage = "url(" + versioned("/static/wardrobe-ss27.webp") + ")";
+    picture.style.backgroundSize = "300% 600%";
+    picture.style.backgroundPosition = (slot * 50) + "% " + ((Number(look) - 1) * 20) + "%";
+    parent.prepend(picture);
+    return;
+  }
+  picture.style.backgroundImage = "url(" + versioned("/static/wardrobe-collection.webp") + ")";
+  picture.style.backgroundSize = "500% 500%";
+  picture.style.backgroundPosition = (index % 5 * 25) + "% " + (Math.floor(index / 5) * 25) + "%";
   parent.prepend(picture);
 }
 
@@ -2316,8 +2598,10 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
     canvas.parentElement.prepend(skyline);
   }
   loadAvatarChunks()
-    .then(() => window.OrysaAvatar3D.mountAvatar3D(canvas, { ...cfg }))
+    .then(() => canvas.isConnected && window.OrysaAvatar3D.mountAvatar3D(canvas, { ...cfg }))
     .then((viewer) => {
+      if (!canvas.isConnected) return viewer?.stop?.();
+      if (viewer.stop) window.addEventListener("orysa:depart", viewer.stop, {once:true});
       window.OrysaApplyFaceShape(viewer, cfg);
       if (viewer.setConfig && !viewer._faceShapeWrapped) {
         viewer._faceShapeWrapped = true;
@@ -2327,6 +2611,7 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
           .catch(() => { /* старий образ лишається, сторінка робоча */ });
       }
       if (canvas.closest(".live-room")) viewer.setZoom?.(2);
+      if (canvas.closest(".call-stage")) viewer.setZoom?.(3);
       if (room) {
         viewer.camera.zoom = 0.9;
         viewer.camera.updateProjectionMatrix();
@@ -2390,7 +2675,10 @@ const initAvatarCanvas = (canvas) => {
         editorViewer = { setConfig() {} };
         bindWardrobeEditor();
       }
-      initHeroAvatar(canvas, cfg);
+      // A saved 3D cover has its own rig. Avoid a second hidden WebGL renderer.
+      if (!canvas.closest('#world-room[data-portrait]:not([data-portrait=""]), #world-room[data-preview-model]:not([data-preview-model=""])')) {
+        initHeroAvatar(canvas, cfg);
+      }
       return;
     }
     // Не-hero canvas: постер реальної людини, без примітивного WebGL.
@@ -2429,7 +2717,6 @@ if ("IntersectionObserver" in window) {
 /* Базові 3D-речі маркетплейсу: ліниво, лише видимі, рух — у чанку. */
 const itemCanvases = document.querySelectorAll("canvas[data-item-3d]");
 if (itemCanvases.length) {
-  let itemChunk = null;
   const startedItems = new WeakSet();
   const failedItems = new WeakMap();
   const posters = new WeakMap();
@@ -2456,21 +2743,8 @@ if (itemCanvases.length) {
     if (error) target.append(error);
   }
   function loadItemChunk() {
-    if (!itemChunk && window.OrysaAvatar3D?.mountItem3D) itemChunk = Promise.resolve();
-    if (!itemChunk) {
-      itemChunk = new Promise((resolve, reject) => {
-        const s = document.createElement("script");
-        s.src = versioned("/static/avatar3d.js");
-        s.onload = resolve;
-        s.onerror = () => {
-          s.remove();
-          itemChunk = null;
-          reject(new Error("3D script unavailable"));
-        };
-        document.head.appendChild(s);
-      });
-    }
-    return itemChunk;
+    return window.OrysaAvatar3D?.mountItem3D
+      ? Promise.resolve() : loadScript(versioned("/static/avatar3d.js"));
   }
   function dressAvatar(trigger, source) {
     const uk = document.documentElement.lang === "uk";
@@ -2600,9 +2874,14 @@ if (itemCanvases.length) {
     canvas.setAttribute("aria-busy", "true");
     loadItemChunk()
       .then(() => {
+        if (!canvas.isConnected) return;
         const item = JSON.parse(canvas.getAttribute("data-item-3d"));
         item.src = versioned(item.src);
         return window.OrysaAvatar3D.mountItem3D(canvas, item);
+      })
+      .then(viewer => {
+        if (!canvas.isConnected) return viewer?.stop?.();
+        if (viewer?.stop) window.addEventListener("orysa:depart", viewer.stop, {once:true});
       })
       .catch(() => {
         showPoster(canvas);
@@ -2753,14 +3032,14 @@ if (itemCanvases.length) {
         if (match) {
           const link = document.createElement("a");
           link.className = "btn btn-primary item-tryon";
-          link.href = "/tryon#" + new URLSearchParams({item:match[1], color:config.color, from:"market"});
-          link.textContent = T.fitCloth;
-          link.addEventListener("click", event => {
-            if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey ||
-                event.altKey || event.shiftKey) return;
-            try { history.replaceState({...history.state, fittingItem: config.src}, ""); }
-            catch { /* Browser history may be read-only. */ }
-          });
+          const uk = document.documentElement.lang === "uk";
+          if (match[1] === "dress") {
+            link.href = "/shop?slot=top";
+            link.textContent = uk ? "Сукня для огляду · До каталогу" : "Display dress · Browse catalogue";
+          } else {
+            link.href = "/shop?piece=" + match[1];
+            link.textContent = uk ? "Базова версія в каталозі" : "Base version in catalogue";
+          }
           dialog.append(link);
         }
         dialog.addEventListener("click", e => {
@@ -2860,9 +3139,9 @@ function setupEmptyWatch(feed) {
   const panel = document.createElement("div");
   panel.className = "watch-empty";
   const title = document.createElement("h2");
-  title.textContent = previous ? label("Більше дописів немає", "No more posts")
-    : subscriptions ? label("У підписках поки тихо", "No posts from people you follow yet")
-    : label("Тут ще немає дописів", "No posts yet");
+  title.textContent = previous ? label("Більше відео немає", "No more videos")
+    : subscriptions ? label("У підписках поки немає відео", "No videos from people you follow yet")
+    : label("Тут ще немає відео", "No videos yet");
   panel.append(title);
   function action(href, text) {
     const link = document.createElement("a");
@@ -2979,10 +3258,14 @@ if (watchFeed) {
   watchFeed.addEventListener("scroll", endHold, {passive: true});
   window.addEventListener("blur", endHold);
   document.addEventListener("visibilitychange", endHold);
-  watchFeed.addEventListener("dblclick", (e) => {
-    if (e.target.closest("a, button, .slide-rail, .slide-info")) return;
-    const slide = e.target.closest(".slide");
-    if (!slide) return;
+  const slideAt = e => e.target.closest("a, button, input, .slide-rail, .slide-info") ? null : e.target.closest(".slide");
+  const recentPair = watchTapPair(watchFeed, slideAt, watchPair);
+  watchFeed.addEventListener("dblclick", e => {
+    const slide = slideAt(e);
+    if (slide && !recentPair()) watchPair(e, slide);
+  });
+  function watchPair(e, slide) {
+    slide.dispatchEvent(new Event("watchdoubletap"));
     const rect = slide.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const video = slide.querySelector("video");
@@ -2996,9 +3279,8 @@ if (watchFeed) {
       showFeedback(slide, (delta > 0 ? "+" : "") + delta + " " + T.secondsUnit, x < 0.3 ? "left" : "right");
       return;
     }
-    const like = slide.querySelector("[data-like]");
-    if (like && like.getAttribute("aria-pressed") !== "true") like.click();
-  });
+    quickLike(slide.querySelector("[data-like]"), e.clientX, e.clientY);
+  }
 }
 
 // Keep the page still while revealing a selected control in a horizontal row.
@@ -3032,13 +3314,13 @@ function simplifyProfile(room, nav, customize) {
   }
 
   const grid = main.querySelector(".more-grid");
-  const avatar = grid?.querySelector('a[href="/avatar"]');
+  const avatar = grid?.querySelector('[data-profile-closet]');
   if (avatar && customize) {
     const actions = customize.parentElement;
     actions.classList.add("profile-editors");
     avatar.className = "btn btn-primary";
-    avatar.textContent = uk ? "Редагувати аватар" : "Edit avatar";
-    customize.textContent = uk ? "Кімната" : "Room";
+    avatar.textContent = uk ? "Гардероб" : "Wardrobe";
+    customize.textContent = uk ? "Гардероб" : "Wardrobe";
     customize.classList.replace("btn-primary", "btn-secondary");
     actions.prepend(avatar);
     const edit = main.querySelector('form[action="/profile/edit"]')?.closest("details");
@@ -3073,8 +3355,8 @@ function simplifyProfile(room, nav, customize) {
 function setupWorldNavigation() {
   const nav = document.querySelector(".world-head + .world-tabs");
   if (!nav) return;
-  const customize = document.querySelector('#world-room .world-customize[href="/avatar"]');
-  if (customize) customize.hash = "room";
+  const customize = document.querySelector('#world-room .world-customize[href="#wardrobe"]');
+
   const room = document.querySelector("#world-room.profile-head");
   if (room && nav.previousElementSibling.querySelector(".world-title")) {
     simplifyProfile(room, nav, customize);
@@ -3332,7 +3614,7 @@ function setupWardrobe(wardrobe) {
     trigger.type = "button";
     trigger.className = "btn btn-secondary showroom-open";
     trigger.setAttribute("aria-haspopup", "dialog");
-    trigger.textContent = uk ? "Шоурум" : "Showroom";
+    trigger.textContent = uk ? "Мої речі" : "My items";
     trigger.onclick = async () => {
       trigger.disabled = true;
       try {
@@ -3345,7 +3627,7 @@ function setupWardrobe(wardrobe) {
             revealControl(button.parentElement, button, true);
           }});
       } catch {
-        showToast(uk ? "Шоурум недоступний. Спробуйте ще раз." : "Showroom unavailable. Try again.");
+        showToast(uk ? "Не вдалося відкрити речі. Спробуйте ще раз." : "Items unavailable. Try again.");
       } finally {
         trigger.disabled = false;
       }
@@ -3377,7 +3659,7 @@ function setupWardrobe(wardrobe) {
     links.append(...actions.querySelectorAll("a.tool-btn"));
     for (const link of links.children) {
       const short = {
-        "/looks": uk ? "Студія" : "Studio",
+        "/looks": uk ? "Образи" : "Looks",
         "/tryon": uk ? "Примірка" : "Try on",
         "/photo3d": uk ? "З фото" : "From photo"
       }[link.pathname];
@@ -3514,6 +3796,7 @@ function bindWardrobeEditor() {
   const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const buildSlider = document.getElementById("avatar-build");
   let baseline = {...editorConfig};
+  let previous = JSON.parse(editorCanvas.dataset.avatarPrevious);
   let preferred;
   function updateFitLink(field) {
     if (!fitLink) return;
@@ -3577,12 +3860,24 @@ function bindWardrobeEditor() {
       const status = document.getElementById("avatar-status");
       if (button.dataset.locked === "1") {
         if (status) {
-          status.textContent = T.lockedItem;
+          const open=document.createElement("a");
+          open.href="/shop?piece="+encodeURIComponent(button.dataset.avatarValue);
+          open.textContent=document.documentElement.lang==="uk"?"Знайти в магазині":"Find in shop";
+          status.replaceChildren(open);
         }
         return;
       }
       const field = button.dataset.avatarField;
       editorConfig[field] = button.dataset.avatarValue;
+      const coat = field === "top" && studioCoats.find(c => c[0]===editorConfig.top);
+      if (coat) {
+        editorConfig.top_color = coat[3];
+        for (const choice of document.querySelectorAll('[data-avatar-field="top_color"]')) {
+          const on = choice.dataset.avatarValue === coat[3];
+          choice.classList.toggle('selected',on);
+          choice.setAttribute('aria-pressed',String(on));
+        }
+      }
       updateFitLink(field);
       document.querySelectorAll(`[data-avatar-field="${field}"]`)
         .forEach((b) => {
@@ -3796,7 +4091,8 @@ function bindWardrobeEditor() {
       saveButton.disabled = true;
       try {
         const submitted = { ...editorConfig };
-        await postJson("/avatar/save", { avatar: submitted });
+        const result = await postJson("/avatar/save", { avatar: submitted, previous });
+        previous = result.avatar;
         baseline = submitted;
         const changed = Object.keys(editorConfig).some(key => editorConfig[key] !== submitted[key]);
         if (status) status.textContent = changed ? T.unsaved : T.avatarSaved;
@@ -3832,7 +4128,7 @@ if (crateForm) {
         result.innerHTML =
           T.crateOpened + `<strong></strong> ` +
           `<span class="rarity-tag rarity-${rarity}"></span> ` +
-          `<a href="/avatar">${T.crateWear}</a>`;
+          `<a href="/me?tab=wardrobe">${T.crateWear}</a>`;
         result.querySelector("strong").textContent = reward.label;
         result.querySelector(".rarity-tag").textContent = reward.rarity_label;
         result.classList.add("crate-reveal");
@@ -3868,7 +4164,9 @@ if (reminderMeta) {
 }
 
 /* PWA: офлайн-оболонка */
-if ("serviceWorker" in navigator) {
+// Native clients provide recovery and back navigation. The marker is for UX only.
+const orysaNativeShell = /\bOrysa(?:IOS|Android)\/\d+/.test(navigator.userAgent || "");
+if (!orysaNativeShell && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
@@ -4070,8 +4368,38 @@ if ("serviceWorker" in navigator) {
   var fileInput = form.querySelector('input[type="file"][name="voice"]');
   var secondsInput = document.getElementById("voice-seconds");
   var recorder = null, attempt = 0;
-  var initial = button.textContent.trim();
+  var micIcon = button.querySelector("svg");
+  function showRecordButton() {
+    delete button.dataset.failed;
+    button.textContent = T.voiceStart;
+    if (micIcon) button.prepend(micIcon);
+  }
+  showRecordButton();
+  var voiceClock, voiceTick;
+  function recordingTime(active) {
+    clearInterval(voiceTick);
+    button.toggleAttribute("data-recording",active);
+    if (!active) {
+      if (voiceClock) voiceClock.hidden = true;
+      return;
+    }
+    if (!voiceClock) {
+      voiceClock = document.createElement("span");
+      voiceClock.className = "voice-clock";
+      voiceClock.setAttribute("role","timer");
+      button.after(voiceClock);
+    }
+    voiceClock.hidden = false;
+    function render() {
+      const seconds = Math.min(120, Math.max(0, Math.floor((Date.now()-startedAt)/1000)));
+      voiceClock.textContent = Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" / 2:00";
+      form.style.setProperty("--voice-progress", seconds / 120 * 100 + "%");
+    }
+    render();
+    voiceTick = setInterval(render,1000);
+  }
   function resetRecording() {
+    recordingTime(false);
     attempt++;
     clearTimeout(maxTimer);
     if (recorder) {
@@ -4081,7 +4409,7 @@ if ("serviceWorker" in navigator) {
     recorder = null;
     starting = stopping = false;
     chunks = [];
-    button.textContent = initial;
+    showRecordButton();
   }
   form.addEventListener("cancelrecording", resetRecording);
   fileInput.addEventListener("change", function () {
@@ -4092,45 +4420,71 @@ if ("serviceWorker" in navigator) {
   var stopping = false;
   var maxTimer = null;
   var chunks = [];
-  var startedAt = 0;
+  var startedAt = 0, stoppedAt = 0;
+  function finishRecording() {
+    if (!recorder || recorder.state !== "recording") return;
+    stoppedAt = Date.now();
+    recordingTime(false);
+    stopping = true;
+    recorder.stop();
+    // Release the mic even if the browser suspends the queued stop event.
+    recorder.stream.getTracks().forEach(function (track) { track.stop(); });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) return;
+    if (starting) resetRecording();
+    else finishRecording();
+  });
   button.addEventListener("click", function () {
+    if (document.hidden) return;
     if (recorder && recorder.state === "recording") {
-      stopping = true;
-      recorder.stop();
+      finishRecording();
       return;
     }
     if (starting || stopping) return; // другий дотик — не другий мікрофон
     var mine = ++attempt;
+    delete button.dataset.failed;
     starting = true;
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (mine === attempt && document.hidden) resetRecording();
       if (mine !== attempt) {
         stream.getTracks().forEach(function (track) { track.stop(); });
         return;
       }
       starting = false;
-      fileInput.value = "";
-      fileInput.dispatchEvent(new Event("recordstart"));
       chunks = [];
       var rec;
       try { rec = new MediaRecorder(stream); }
       catch (error) { stream.getTracks().forEach(function (track) { track.stop(); }); throw error; }
       recorder = rec;
+      stoppedAt = 0;
       startedAt = Date.now();
       rec.ondataavailable = function (event) { if (mine === attempt) chunks.push(event.data); };
       rec.onerror = function () {
         if (mine !== attempt) return;
         attempt++;
+        recordingTime(false);
         clearTimeout(maxTimer); maxTimer = null;
         stream.getTracks().forEach(function (track) { track.stop(); });
         if (recorder === rec) recorder = null;
         stopping = false;
+        button.dataset.failed = "1";
         button.textContent = T.voiceNoMic;
+        fileInput.dispatchEvent(new Event("recorderror"));
       };
       rec.onstop = function () {
         if (mine !== attempt) return;
+        recordingTime(false);
         clearTimeout(maxTimer); maxTimer = null;
         stream.getTracks().forEach(function (track) { track.stop(); });
-        var blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+        var blob = new Blob(chunks, { type: rec.mimeType || chunks[0]?.type || "audio/webm" });
+        if (!blob.size) {
+          resetRecording();
+          button.dataset.failed = "1";
+          button.textContent = T.voiceNoMic;
+          fileInput.dispatchEvent(new Event("recorderror"));
+          return;
+        }
         var ext = blob.type.indexOf("ogg") >= 0 ? "ogg"
           : blob.type.indexOf("mp4") >= 0 ? "m4a" : "webm";
         var file = new File([blob], "voice." + ext, { type: blob.type });
@@ -4138,24 +4492,34 @@ if ("serviceWorker" in navigator) {
         transfer.items.add(file);
         fileInput.files = transfer.files;
         if (secondsInput) {
-          secondsInput.value = String(Math.round((Date.now() - startedAt) / 1000));
+          secondsInput.value = String(Math.round(((stoppedAt || Date.now()) - startedAt) / 1000));
         }
         fileInput.dispatchEvent(new Event("recordready"));
         button.textContent = T.voiceRecorded;
         if (recorder === rec) recorder = null;
         stopping = false;
       };
+      for (const track of stream.getAudioTracks()) {
+        track.addEventListener("ended", () => {
+          if (mine === attempt && !stopping) finishRecording();
+        }, {once:true});
+      }
       rec.start();
+      fileInput.value = "";
+      fileInput.dispatchEvent(new Event("recordstart"));
       // Межа 2 хвилини: забутий запис не з'їдає мікрофон і трафік,
       // файл не впирається в серверний ліміт після довгого монологу.
       maxTimer = setTimeout(function () {
-        if (rec.state === "recording") { stopping = true; rec.stop(); }
+        if (mine === attempt) finishRecording();
       }, 120000);
       button.textContent = T.voiceStop;
+      recordingTime(true);
     }).catch(function () {
       if (mine !== attempt) return;
       resetRecording();
+      button.dataset.failed = "1";
       button.textContent = T.voiceNoMic;
+      fileInput.dispatchEvent(new Event("recorderror"));
     });
   });
   // Закриття/перехід зі сторінки не лишає мікрофон увімкненим.
@@ -4358,7 +4722,7 @@ function setupWearingFilter(results, uk) {
   const all = document.createElement("button");
   const worn = document.createElement("button");
   all.type = worn.type = "button";
-  all.textContent = (uk ? "У гардеробі" : "In wardrobe") + " · " + rows.length;
+  all.textContent = (uk ? "У колекції" : "In wardrobe") + " · " + rows.length;
   worn.textContent = (uk ? "На аватарі" : "Wearing") + " · " + wearing.length;
   bar.append(all, worn);
   results.before(bar, empty);
@@ -4452,7 +4816,7 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       const label = document.createElement("small");
       const worn = wearingPiece(row, key);
       row.classList.toggle("wearing-piece", worn);
-      const state = worn ? (uk ? "На аватарі" : "Wearing") : (uk ? "У гардеробі" : "Wardrobe");
+      const state = worn ? (uk ? "На аватарі" : "Wearing") : (uk ? "У колекції" : "Wardrobe");
       label.textContent = state + " · " + piece[lang];
       meta.after(label);
       addGarmentPicture(row, key);
@@ -4727,12 +5091,12 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   const market = params.get("from") === "market";
   const back = document.createElement("a");
   back.className = "tryon-back";
-  back.href = market ? "/marketplace?cat=items" : "/avatar";
+  back.href = market ? "/marketplace?cat=items" : "/me?tab=wardrobe";
   back.setAttribute("aria-label", market ? T.fitMarket : T.fitBack);
   back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   back.addEventListener("click", event => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !document.referrer) return;
-    const previous = new URL(document.referrer);
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !pageReferrer) return;
+    const previous = new URL(pageReferrer, location.origin);
     if (previous.origin === location.origin && previous.pathname === back.pathname && history.length > 1) {
       event.preventDefault();
       history.back();
@@ -5949,6 +6313,15 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
 (() => {
   if (!document.querySelector('meta[name="csrf-token"]')) return;
   let banner = null, expiry = null;
+  // Chat supplies a hint only. Confirm via the existing authenticated call
+  // endpoint before showing a banner, including after cancellation.
+  let lastHint = 0;
+  document.addEventListener("orysa:ring", ({detail}) => {
+    if (document.hidden || !Number.isSafeInteger(detail) || detail <= lastHint ||
+        pollInFlight || banner?.dataset.callId === String(detail)) return;
+    lastHint = detail;
+    poll();
+  });
   function clearBanner() {
     clearTimeout(expiry);
     banner?.remove();
@@ -6016,11 +6389,26 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   }
   // Backoff: офлайн або помилки сервера не мають бити запитами кожні
   // 5 с — інтервал росте до хвилини й скидається після успіху.
-  let pollDelay = 5000, pollTimer = null, pollInFlight = null;
+  let pendingCall = false, pollDelay = 5000, pollTimer = null, pollInFlight = null;
   const schedule = () => {
     clearTimeout(pollTimer);
     pollTimer = setTimeout(poll, pollDelay);
   };
+  function updateBadge(target, count) {
+    if (!target || !Number.isSafeInteger(count)) return;
+    const host = target.querySelector(".bn-icon") || target;
+    let badge = host.querySelector(".badge");
+    const label = (target.getAttribute("aria-label") || "").replace(/ \(\d+\)$/, "");
+    if (label) target.setAttribute("aria-label", label + (count ? " (" + count + ")" : ""));
+    if (!count) return badge?.remove();
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "badge";
+      badge.setAttribute("aria-hidden","true");
+      host.append(badge);
+    }
+    if (badge.textContent !== String(count)) badge.textContent = String(count);
+  }
   const poll = () => {
     // Прихована вкладка не поллить: економія батареї й навантаження;
     // при поверненні — миттєва перевірка нижче.
@@ -6028,7 +6416,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     if (document.hidden) return;
     const request = pollInFlight = new AbortController();
     const deadline = setTimeout(() => request.abort(), 8000);
-    fetch("/api/poll", { signal: request.signal, cache:"no-store", headers: { "Accept": "application/json" } })
+    const headers = {"Accept":"application/json"};
+    if (location.pathname === "/messages") headers["X-Orysa-Inbox"] = "1";
+    fetch("/api/poll", { signal: request.signal, cache:"no-store", headers })
       .then((r) => {
         if (!r.ok) throw new Error("poll");
         return r.json();
@@ -6038,9 +6428,13 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         pollDelay = 5000;
         // One successful read can resume chat even if the phone missed "online".
         window.dispatchEvent(new Event("orysa:reachable"));
+        const current = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+        if (data.viewer && current !== "/profile/" + data.viewer) return;
+        updateBadge(document.querySelector('.bottom-nav a[href="/messages"]'), data.unread_messages);
+        updateBadge(document.querySelector('header.topbar a[href="/notifications"]'), data.unread_notifications);
+        if (data.viewer) window.dispatchEvent(new CustomEvent("orysa:counts", {detail:data}));
         if (navigator.setAppBadge) {
-          const total = (data.unread_messages || 0) +
-            (data.unread_notifications || 0);
+          const total = data.unread_total ?? ((data.unread_messages || 0) + (data.unread_notifications || 0));
           if (total > 0) navigator.setAppBadge(total).catch(() => {});
           else if (navigator.clearAppBadge)
             navigator.clearAppBadge().catch(() => {});
@@ -6052,13 +6446,20 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         clearTimeout(deadline);
         if (request !== pollInFlight) return;
         pollInFlight = null;
-        schedule();
+        const repeat = pendingCall && pollDelay === 5000;
+        pendingCall = false;
+        if (repeat) poll();
+        else schedule();
       });
   };
-  function resume(event) {
+  function stopPoll() {
     clearTimeout(pollTimer);
     pollInFlight?.abort();
     pollInFlight = null;
+    pendingCall = false;
+  }
+  function resume(event) {
+    stopPoll();
     pollDelay = 5000;
     if (!document.hidden && event?.type !== "offline") poll();
     else {
@@ -6067,13 +6468,66 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     }
   }
   document.addEventListener("visibilitychange", resume);
+  addEventListener("pagehide", stopPoll);
   addEventListener("online", resume);
   addEventListener("offline", resume);
   addEventListener("pageshow", e => { if (e.persisted) resume(); });
+  // Wakeups only. Existing authenticated reads remain authoritative.
+  const endpoint = document.querySelector('meta[name="orysa-events"]')?.content;
+  if (endpoint && window.WebSocket) {
+    let socket, retry, deadline, backoff = 1000;
+    function stop() {
+      clearTimeout(retry);
+      clearTimeout(deadline);
+      const old = socket;
+      socket = null;
+      old?.close();
+    }
+    function connect() {
+      if (socket || document.hidden || !navigator.onLine) return;
+      clearTimeout(retry);
+      const url = new URL(endpoint, location.origin);
+      url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      let ws;
+      try { ws = socket = new WebSocket(url); }
+      catch { return; }
+      deadline = setTimeout(() => ws.close(), 7000);
+      ws.onopen = () => {
+        if (ws !== socket) return;
+        clearTimeout(deadline);
+        backoff = 1000;
+      };
+      ws.onmessage = ({data}) => {
+        if (ws !== socket || document.hidden) return;
+        if (data === "ring" || data === "call") {
+          if (pollInFlight) pendingCall = true;
+          else {
+            pollDelay = 5000;
+            poll();
+          }
+        }
+        if (["message", "signal", "call"].includes(data))
+          window.dispatchEvent(new Event("orysa:" + data));
+      };
+      ws.onclose = ({code}) => {
+        if (ws !== socket) return;
+        stop();
+        if (code === 1008) return;
+        retry = setTimeout(connect, backoff + Math.random() * 800);
+        backoff = Math.min(60000, backoff * 2);
+      };
+    }
+    document.addEventListener("visibilitychange", () => document.hidden ? stop() : connect());
+    addEventListener("pagehide", stop);
+    addEventListener("offline", stop);
+    addEventListener("pageshow", connect);
+    addEventListener("online", connect);
+    connect();
+  }
   poll();
 })();
 
-// Decode only visible, custom covers. Never seek the actual player: the
+// Decode only visible covers. Never seek the actual player: the
 // chosen frame belongs to the original, not the trimmed playback timeline.
 function bindVideoCover(video, at = Number(video.dataset.coverAt)) {
   const connection = navigator.connection;
@@ -6147,6 +6601,7 @@ function bindVideoCover(video, at = Number(video.dataset.coverAt)) {
         canvas.width = Math.max(1, Math.round(probe.videoWidth * scale));
         canvas.height = Math.max(1, Math.round(probe.videoHeight * scale));
         canvas.getContext("2d").drawImage(probe, 0, 0, canvas.width, canvas.height);
+        if (Number.isFinite(probe.duration) && probe.duration > 0) video.dataset.coverDuration = String(probe.duration);
         video.poster = canvas.toDataURL("image/jpeg", 0.82);
       } catch { /* Keep the server poster if canvas decoding is unavailable. */ }
       finally { finish(); }
@@ -6252,6 +6707,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   }
   let deferredInstall = null;
   const showInstallBar = (ios) => {
+    if (orysaNativeShell) return;
     try {
       const last = Number(localStorage.getItem("orysa-install-asked") || 0);
       const valued = localStorage.getItem("orysa-valued");
@@ -6510,6 +6966,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       if (!r.ok) throw new Error("http " + r.status);
       return r.text();
     }).then(function (htmlText) {
+      if (!pager.isConnected) return;
       var doc = new DOMParser().parseFromString(htmlText, "text/html");
       var added = 0;
       const watchFeed = feed;
@@ -6519,6 +6976,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
           if (document.getElementById(card.id)) return;
           var node = document.importNode(card, true);
           if (watchFeed && !card.classList.contains("slide")) return;
+          if (!watchFeed && location.pathname === "/") node.dataset.feedPage = url.searchParams.get("page") || "1";
           batch.appendChild(node);
           added += 1;
         });
@@ -6539,7 +6997,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       var newPager = doc.querySelector(".pager");
       pager.innerHTML = newPager ? newPager.innerHTML : "";
       if (!watchFeed) {
-        try { history.replaceState(null, "", url.pathname + url.search); }
+        try { history.replaceState(history.state, "", url.pathname + url.search); }
         catch (e) { /* адреса не критична */ }
       }
       loading = false;
@@ -6663,8 +7121,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   const peopleLabel = nav.dataset.peopleLabel;
 
   // A contextual return link preserves filters without hijacking Search.
-  if (path.startsWith("/profile/") && document.referrer) {
-    const source = new URL(document.referrer);
+  if (path.startsWith("/profile/") && pageReferrer) {
+    const source = new URL(pageReferrer, location.origin);
     if (source.origin === location.origin && source.pathname === "/people") {
       const back = document.createElement("a");
       back.className = "people-back";
@@ -6698,8 +7156,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
           event.shiftKey || event.altKey || active.href !== location.href) return;
       event.preventDefault();
       if (!window.scrollY) return;
-      window.scrollTo({top:0, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant" : "smooth"});
+      window.scrollTo({top:0, behavior:(window.orysaFluidStill?.() ??
+        matchMedia("(prefers-reduced-motion: reduce)").matches) ? "instant" : "smooth"});
     });
   }
 })();
@@ -6715,11 +7173,15 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   function transition(e) {
     const vt = e.viewTransition;
     if (!vt) return;
+    // A quick second navigation can cancel the first snapshot before it is
+    // ready, including on pages without a matching shared element.
+    vt.ready?.catch(() => {});
+    document.documentElement.dataset.moved = "1";
     // A snapshot of the collapsed form can obscure the focused editor.
     const destination = e.type === "pageswap" ? e.activation?.entry?.url : location.href;
     if (destination === location.origin + "/#compose" ||
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      vt.ready?.catch(() => {});
+        (window.orysaFluidStill ? window.orysaFluidStill() :
+         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)) {
       vt.skipTransition();
       return;
     }
@@ -6729,6 +7191,15 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     if (!other?.url) return;
     const url = new URL(other.url);
     if (url.origin !== location.origin) return;
+    // Only peer destinations slide across. Profiles of other users and
+    // individual conversations retain the shared portrait transition.
+    const tabs = Array.from(document.querySelectorAll("nav.bottom-nav:not([data-guest]) > a"), a => a.pathname);
+    const here = tabs.indexOf(location.pathname), there = tabs.indexOf(url.pathname);
+    if (here >= 0 && there >= 0 && here !== there) {
+      const delta = e.type === "pageswap" ? there - here : here - there;
+      vt.types?.add((delta > 0) !== (document.documentElement.dir === "rtl") ? "tab-next" : "tab-prev");
+      return;
+    }
     if (url.pathname === "/messages" || url.pathname.startsWith("/messages/")) {
       const avatar = url.pathname === "/messages"
         ? document.querySelector(".conversation-head .avatar-mini")
@@ -6816,7 +7287,56 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     const loss = received + lost ? 100 * lost / (received + lost) : null;
     return {relay, relayProtocol, direct, rtt, loss, sentAudio, receivedAudio, counters};
   }
-  async function update(panel, pc, labels) {
+  // Let WebRTC handle short fluctuations. Reduce outgoing video only after
+  // sustained congestion, using feedback from the receiver, not local loss.
+  const videoLimits = new WeakMap();
+  async function adaptVideo(pc, report, rtt) {
+    const sender = pc.getSenders?.().find(s => s.track?.kind === "video" && s.track.readyState === "live");
+    if (!sender?.getParameters || !sender.setParameters) return false;
+    let state = videoLimits.get(sender);
+    if (!state) {
+      state = {bad:0, good:0, limited:false, pending:false};
+      videoLimits.set(sender, state);
+    }
+    if (state.pending || pc.signalingState !== "stable") return state.limited;
+    let loss = null;
+    report.forEach(s => {
+      if (s.type === "remote-inbound-rtp" && Number.isFinite(s.fractionLost) &&
+          s.fractionLost >= 0 && s.fractionLost <= 1) loss = Math.max(loss ?? 0, s.fractionLost);
+    });
+    const poor = rtt >= 350 || loss >= .06;
+    const healthy = rtt !== null && rtt < 200 && (loss === null || loss < .02);
+    state.bad = poor ? state.bad + 1 : 0;
+    state.good = healthy ? state.good + 1 : 0;
+    if (state.limited ? state.good < 3 : state.bad < 2) return state.limited;
+    state.pending = true;
+    try {
+      const params = sender.getParameters();
+      if (params.encodings?.length !== 1) return state.limited;
+      const encoding = params.encodings[0];
+      if (!state.limited) {
+        if (encoding.maxBitrate <= 300000) return false;
+        state.original = encoding.maxBitrate;
+        encoding.maxBitrate = 300000;
+      } else {
+        if (encoding.maxBitrate !== 300000) {
+          videoLimits.delete(sender);
+          return false;
+        }
+        if (state.original == null) delete encoding.maxBitrate;
+        else encoding.maxBitrate = state.original;
+      }
+      await sender.setParameters(params);
+      state.limited = !state.limited;
+    } catch {
+      // Some browsers or codec configurations don't support bitrate limits.
+    } finally {
+      state.pending = false;
+      state.bad = state.good = 0;
+    }
+    return state.limited;
+  }
+  async function update(panel, pc, labels, optimizeVideo = false) {
     if (!panel || !pc) return;
     if (pc.connectionState !== "connected" || !pc.getStats) return reset(panel);
     const previous = samples.get(panel)?.counters;
@@ -6828,6 +7348,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       if (pc.connectionState !== "connected") return reset(panel);
       const stats = measure(report, previous);
       sample.counters = stats.counters;
+      const limited = optimizeVideo && await adaptVideo(pc, report, stats.rtt);
+      if (samples.get(panel) !== sample || pc.connectionState !== "connected") return;
       const uk = document.documentElement.lang === "uk";
       const {relay, direct, rtt, loss, sentAudio, receivedAudio} = stats;
       const route = relay ? "TURN" : direct ? (uk ? "Напряму" : "Direct") : (uk ? "З’єднання" : "Connection");
@@ -6840,6 +7362,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       if (!panel.firstChild) {
         panel.append(document.createElement("summary"), document.createElement("p"));
       }
+      if (limited) parts.push(uk ? "Пріоритет голосу" : "Voice priority");
       panel.firstChild.textContent = parts.join(" · ");
       const audio = uk ? "Аудіопакети за інтервал" : "Audio packets since last check";
       const incoming = uk ? "Отримано" : "Received";
@@ -6868,6 +7391,7 @@ window.orysaCallPlayback = (() => {
     bindings.delete(video);
     video.removeEventListener("playing", binding.playing);
     video.removeEventListener("pause", binding.paused);
+    document.removeEventListener("visibilitychange", binding.visibility);
     binding.playing();
     video.srcObject = null;
   }
@@ -6890,7 +7414,21 @@ window.orysaCallPlayback = (() => {
       };
     }
     const {button, blocked} = control;
+    let resumeOnReturn = false;
     const binding = {
+      visibility() {
+        // Only resume playback interrupted in the background. A stream
+        // already waiting for a gesture must still wait for that gesture.
+        if (document.hidden) {
+          resumeOnReturn = !video.paused && !video.muted && !blocked.has(binding);
+          return;
+        }
+        if (!resumeOnReturn) return;
+        resumeOnReturn = false;
+        if (video.srcObject === stream && stream.active && video.paused && !video.muted) {
+          binding.play();
+        }
+      },
       playing() {
         blocked.delete(binding);
         button.hidden = !blocked.size;
@@ -6910,6 +7448,7 @@ window.orysaCallPlayback = (() => {
       }
     };
     bindings.set(video, binding);
+    document.addEventListener("visibilitychange", binding.visibility);
     video.addEventListener("playing", binding.playing);
     video.addEventListener("pause", binding.paused);
     video.autoplay = false;
@@ -7069,61 +7608,370 @@ window.orysaCallPeer = function (turn) {
   list.before(controls, empty);
 })();
 
-// Filter the inbox already delivered to this viewer. Keep the original GET
-// form for server-filtered links, where part of the list is missing.
+// A new conversation after "Delete for me" must never revive an old tab's draft.
+function chatDraftSuffix(node) {
+  const floor = Number(node.dataset.clearedThrough);
+  return floor > 0 ? ":after-" + floor + ":" : ":";
+}
+
+// The same actions handle the inbox and the open conversation. The server
+// checks the participant and the last message observed before deletion.
 (function () {
   const form = document.querySelector("main > .screen-head + form.chat-search");
+  if (!form && !document.querySelector("main .message-form")) return;
+  const uk = document.documentElement.lang === "uk";
+  const t = (ua,en) => uk ? ua : en;
+  const viewerPath = () => document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  const shapes = {
+    hide: "M3 3l18 18M8 5.4a10.6 10.6 0 0 1 4-.8C18.2 4.6 22 12 22 12a20 20 0 0 1-3.1 4.1M15.9 18.6a10.4 10.4 0 0 1-3.9.8C5.8 19.4 2 12 2 12a20 20 0 0 1 3.1-4.1M10 10a3 3 0 0 0 4 4",
+    show: "M2 12S5.6 4.8 12 4.8 22 12 22 12s-3.6 7.2-10 7.2S2 12 2 12Zm13.2 0a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 1 1 6.4 0Z",
+    delete: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    back: "M15 5l-7 7 7 7",
+    more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
+    voice: "M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0m-7 7v3",
+    image: "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 16l5-5 4 4 3-3 6 5M15 9h.1",
+    circle: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM10 8.5l5.5 3.5-5.5 3.5Z",
+    file: "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"
+  };
+  function symbol(key) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    const shape = document.createElementNS(svg.namespaceURI,"path");
+    svg.setAttribute("aria-hidden","true");
+    svg.setAttribute("viewBox","0 0 24 24");
+    svg.setAttribute("class","inbox-glyph");
+    shape.setAttribute("d",shapes[key]);
+    svg.append(shape);
+    return svg;
+  }
+  function make(tag,css,label) {
+    const el = document.createElement(tag);
+    el.className = css;
+    if (label) el.textContent = label;
+    if (tag === "button") el.type = "button";
+    return el;
+  }
+  const showLabel = t("Повернути до чатів","Move back to chats");
+  const hideLabel = t("Приховати чат","Hide chat");
+  const deleteLabel = t("Видалити для себе","Delete for me");
+  const hiddenHint = t("Нові повідомлення залишаться в «Прихованих». Для входу потрібен пароль Orysa або ключ доступу.",
+    "New messages stay in Hidden. Enter your Orysa password or use a passkey to open it.");
+  const hiddenPage = new URLSearchParams(location.search).get("hidden") === "1";
+  const listPath = hiddenPage ? "/messages?hidden=1" : "/messages";
+  let editing = false;
+  function pickAction({name,kind,hidden,through}, confirm) {
+    return new Promise(resolve => {
+      const dialog = make("dialog","inbox-options" + (confirm ? " inbox-confirm" : ""));
+      const title = make("h2","inbox-options-title",confirm ? t("Видалити чат для себе?","Delete chat for me?") : name);
+      title.id = "inbox-options-title";
+      title.dir = "auto";
+      dialog.setAttribute("aria-labelledby",title.id);
+      dialog.append(title);
+      function button(action,label) {
+        const control = make("button","inbox-choice",label);
+        control.dataset.action = action;
+        if (action !== "cancel" && !confirm) control.prepend(symbol(action));
+        control.addEventListener("click", () => dialog.close(action));
+        dialog.append(control);
+        return control;
+      }
+      if (confirm) {
+        const person = make("strong","inbox-confirm-name",name);
+        person.dir = "auto";
+        const text = make("p","inbox-explanation",t("Відновити історію й чернетку не вдасться. У співрозмовника чат залишиться. Нове повідомлення, зокрема заплановане, поверне чат у загальний список.",
+          "Your history and draft can’t be restored. The other person keeps their copy. New messages, including scheduled ones, will bring the chat back to your main inbox."));
+        person.id = "inbox-confirm-name";
+        text.id = "inbox-confirm-description";
+        dialog.setAttribute("aria-describedby",person.id + " " + text.id);
+        dialog.append(person,text);
+        button("delete",deleteLabel);
+      } else {
+        const move = button(hidden ? "show" : "hide", hidden ? showLabel : hideLabel);
+        if (!hidden) {
+          const hint = make("p","inbox-explanation",hiddenHint);
+          hint.id = "inbox-move-hint";
+          move.setAttribute("aria-describedby",hint.id);
+          dialog.append(hint);
+        }
+        if (kind === "direct" && through > 0) button("delete",deleteLabel);
+      }
+      const cancel = button("cancel",t("Скасувати","Cancel"));
+      if (confirm) cancel.autofocus = true;
+      dialog.addEventListener("click",e => {
+        if (e.target !== dialog) return;
+        const r = dialog.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+      });
+      dialog.addEventListener("close",() => {
+        dialog.remove();
+        resolve(dialog.returnValue);
+      },{once:true});
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+  function forgetDraft(href) {
+    const viewer = viewerPath();
+    if (!viewer || !href) return;
+    const path = new URL(href,location.origin).pathname;
+    const prefix = "orysa-draft:" + viewer + ":" + path + ":";
+    try {
+      for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+      sessionStorage.removeItem("orysa:thread:" + path);
+    } catch {}
+  }
+  // The shortcut always goes through the lock. No contact name or message
+  // is kept in a notice, even when hiding from inside the conversation.
+  const movedKey = "orysa:inbox-moved";
+  function movedNotice() {
+    const open = make("a", "open-hidden", t("Відкрити","Open"));
+    open.href = "/messages?hidden=1";
+    open.setAttribute("aria-label",t("Відкрити приховані чати","Open hidden chats"));
+    showToast(t("Чат у «Прихованих»","Moved to Hidden"), null, open);
+  }
+  window.orysaChatActions = async options => {
+    if (editing || !options) return false;
+    const {kind,name,hidden,href,fromThread} = options;
+    const target = Number(options.target);
+    const through = Number(options.through);
+    if (!Number.isSafeInteger(target) || target < 1 || !["direct","group"].includes(kind)) return false;
+    editing = true;
+    try {
+      const action = options.action || await pickAction({name,kind,hidden,through},false);
+      if (action !== (hidden ? "show" : "hide") && action !== "delete") return false;
+      const payload = {kind,target,action};
+      if (action === "delete") {
+        if (kind !== "direct" || !Number.isSafeInteger(through) || through < 1) return false;
+        if (await pickAction(options,true) !== "delete") return false;
+        payload.through = through;
+      }
+      const result = await postJson("/messages/inbox/organize",payload,AbortSignal.timeout(10000));
+      if (result.ok !== true) throw new Error();
+      if (!pageMain?.isConnected) return true;
+      if (action === "delete") forgetDraft(href);
+      if (fromThread || !form || !main.classList.contains("chat-inbox")) {
+        if (action === "hide") {
+          try { sessionStorage.setItem(movedKey, String(Date.now())); } catch {}
+        }
+        location.replace(action === "delete" && hidden ? "/messages?hidden=1" : "/messages");
+      } else {
+        removeEntry(href);
+        if (action === "hide") movedNotice();
+        else showToast(action === "show" ? t("Чат повернуто","Chat restored") : t("Чат видалено для тебе","Deleted for you"));
+      }
+      return true;
+    } catch (e) {
+      if (!pageMain?.isConnected) return false;
+      if (e.status === 409) showToast(t("Є нові повідомлення. Онови чат і підтвердь видалення ще раз.",
+        "New messages arrived. Refresh the chat before confirming again."),"error");
+      else showToast(t("Зміну не підтверджено. Онови список чатів.","Change not confirmed. Refresh your chats."),"error");
+      return false;
+    } finally { editing = false; }
+  };
+  window.addEventListener("orysa:depart", () => { delete window.orysaChatActions; }, {once:true});
   if (!form) return;
   const input = form.querySelector('input[name="q"]');
   const main = form.parentElement;
-  const helper = main.querySelector('a.dialog[href="/messages/orysa_assistant"] .badge-ai')?.closest("a");
-  const assistant = helper?.closest("section");
-  const direct = assistant?.nextElementSibling;
+  let helper = main.querySelector('a.dialog[href="/messages/orysa_assistant"] .badge-ai')?.closest("a");
+  let assistant = helper?.closest("section");
+  let direct = main.querySelector("[data-direct-list]") || (hiddenPage ? main.querySelector(":scope > section.people-list") : assistant?.nextElementSibling);
   if (!input || !direct?.matches("section.people-list")) return;
-  const uk = document.documentElement.lang === "uk";
   if (new URLSearchParams(location.search).get("q")?.trim()) {
     const reset = document.createElement("a");
-    reset.href = "/messages";
+    reset.href = listPath;
     reset.textContent = uk ? "Усі чати" : "All chats";
     reset.className = "inbox-reset";
     form.after(reset);
     return;
   }
-  const groups = main.querySelector('a.dialog[href^="/chats/"]')?.closest("section");
-  if (groups) {
-    groups.classList.add("inbox-groups");
-    for (const link of groups.querySelectorAll("a.dialog")) {
-      const badge = link.querySelector(".badge");
-      if (badge) link.append(badge);
-      const icon = document.createElement("span");
-      icon.className = "group-symbol";
-      icon.setAttribute("aria-hidden", "true");
-      icon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 20a6 6 0 1 1 12 0M18 6q5 3 0 6m1 2q3 1 3 5M6 6q-5 3 0 6m-1 2q-3 1-3 5"/></svg>';
-      link.prepend(icon);
+  let secrets, groups;
+  function prepareLists() {
+    secrets = main.querySelector(".secret-list");
+    groups = main.querySelector('a.dialog[href^="/chats/"]')?.closest("section");
+    if (groups) {
+      groups.classList.add("inbox-groups");
+      for (const link of groups.querySelectorAll("a.dialog")) {
+        const badge = link.querySelector(".badge");
+        if (badge && !badge.closest(".dialog-side")) link.append(badge);
+        const icon = document.createElement("span");
+        icon.className = "group-symbol";
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 20a6 6 0 1 1 12 0M18 6q5 3 0 6m1 2q3 1 3 5M6 6q-5 3 0 6m-1 2q-3 1-3 5"/></svg>';
+        if (link.dataset.kind === "channel") {
+          icon.classList.add("channel-symbol");
+          icon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"><path d="M3 9h5l12-5v15L8 14H3zm5 5 2 6H6l-2-6M8 9v5"/></svg>';
+        }
+        link.prepend(icon);
+      }
+    }
+    if (hiddenPage || !helper) return;
+    const thread = direct.querySelector('a[href="/messages/orysa_assistant"]');
+    if (thread) {
+      thread.querySelector(".author-name").append(" ", helper.querySelector(".badge-ai"));
+      assistant.remove();
+    } else {
+      (groups || secrets || direct).after(assistant);
+      assistant.classList.add("inbox-helper");
+      const logo = document.createElement("span");
+      logo.className = "assistant-symbol";
+      logo.setAttribute("aria-hidden", "true");
+      helper.prepend(logo);
+      helper.querySelector(".dialog-preview").textContent = uk ? "Допомога з Orysa" : "Help with Orysa";
     }
   }
-  const thread = direct.querySelector('a[href="/messages/orysa_assistant"]');
-  if (thread) {
-    thread.querySelector(".author-name").append(" ", helper.querySelector(".badge-ai"));
-    assistant.remove();
-  } else {
-    (groups || direct).after(assistant);
-    assistant.classList.add("inbox-helper");
-    const logo = document.createElement("span");
-    logo.className = "assistant-symbol";
-    logo.setAttribute("aria-hidden", "true");
-    helper.prepend(logo);
-    helper.querySelector(".dialog-preview").textContent = uk ? "Допомога з Orysa" : "Help with Orysa";
-  }
+  prepareLists();
   const normalize = s => s.trim().toLowerCase();
-  const rows = Array.from(main.querySelectorAll("a.dialog"), link => {
-    const group = link.pathname.startsWith("/chats/");
-    const name = link.querySelector(".author-name").textContent;
-    const preview = link.querySelector(".dialog-preview")?.textContent || "";
-    return {link, group, unread: !!link.querySelector(".badge:not(.badge-ai)"),
-      text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
-  });
-  const unread = rows.filter(row => row.unread).length;
+  // Show only the presence of an unsent draft. Never index or display its text.
+  let favoriteRevision = 0;
+  function makeStar(link, group, name) {
+    const target = Number(link.dataset.inboxId);
+    if (!Number.isSafeInteger(target) || target < 1) return;
+    if (link.nextElementSibling?.matches(".inbox-star")) link.nextElementSibling.remove();
+    const button = document.createElement("button");
+    button.className = "inbox-star";
+    button.type = "button";
+    button.innerHTML = '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6"><path d="M12 2.8 15 9l6.8 1-4.9 4.8 1.2 6.7-6.1-3.2-6.1 3.2 1.2-6.7L2.2 10 9 9Z"/></svg>';
+    button.setAttribute("aria-label", (uk ? "Обране · " : "Favorites · ") + name.trim());
+    function sync() {
+      const selected = link.dataset.starred === "1";
+      button.setAttribute("aria-pressed", String(selected));
+      button.title = selected ? (uk ? "Вилучити з обраного" : "Remove from favorites")
+                              : (uk ? "Додати в обране" : "Add to favorites");
+    }
+    sync();
+    button.addEventListener("click", () => guarded(button, async () => {
+      const selected = link.dataset.starred !== "1";
+      favoriteRevision++;
+      try {
+        const result = await postJson("/messages/favorites/set",
+          {kind:group ? "group" : "direct",target,selected},AbortSignal.timeout(9000));
+        if (result.ok !== true || result.selected !== selected) throw new Error();
+        link.dataset.starred = selected ? "1" : "0";
+        sync();
+        const focused = document.activeElement;
+        rebuildFilters();
+        render();
+        if ((focused === button && button.hidden) || focused?.dataset.filter) {
+          filters.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+        }
+      } catch {
+        showToast(uk ? "Не вдалося оновити обране. Спробуй ще раз." : "Could not update favorites. Try again.", "error");
+      } finally { favoriteRevision++; }
+    }));
+    link.after(button);
+    return button;
+  }
+  function decoratePreview(link) {
+    const stamp = link.querySelector(".dialog-side .muted");
+    const raw = stamp?.dataset.sentAt || link.dataset.sentAt;
+    if (raw && stamp) {
+      const date = new Date(raw);
+      const today = new Date();
+      if (Number.isFinite(date.getTime())) {
+        const sameDay = date.toDateString() === today.toDateString();
+        const locale = t("uk-UA","en-GB");
+        stamp.textContent = sameDay ? date.toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit"}) :
+          date.toLocaleDateString(locale,{day:"2-digit",month:"2-digit"});
+        stamp.title = date.toLocaleString(locale);
+      }
+    }
+    const media = link.dataset.attachKind;
+    const preview = link.querySelector(".dialog-preview");
+    if (preview && ["image","voice","circle","file"].includes(media) && !preview.querySelector("svg")) {
+      preview.prepend(symbol(media));
+    }
+  }
+  function menuButton(link,star,group,name) {
+    if (!star) return;
+    const hidden = link.dataset.hidden === "1" || hiddenPage;
+    const options = {kind:group?"group":"direct",target:Number(link.dataset.inboxId),hidden,
+      through:Number(link.dataset.lastId),name:name.trim(),href:link.pathname};
+    const control = make("button","inbox-more");
+    control.append(symbol("more"));
+    control.setAttribute("aria-haspopup","dialog");
+    control.setAttribute("aria-label",t("Дії з чатом","Chat actions") + " · " + options.name);
+    control.addEventListener("click", () => window.orysaChatActions(options));
+    star.after(control);
+    if (link.dataset.menuBound) return control;
+    link.dataset.menuBound = "1";
+    // Do not capture scrolls, system-edge gestures or a long press on another link.
+    let gesture, suppress = false;
+    function clear() {
+      clearTimeout(gesture?.timer);
+      gesture = null;
+      link.classList.remove("inbox-hold");
+    }
+    function open() {
+      clear();
+      suppress = true;
+      if (link.isConnected && !link.hidden) window.orysaChatActions(options);
+    }
+    link.addEventListener("pointerdown", event => {
+      clear();
+      suppress = false;
+      if (event.button !== 0 || !event.isPrimary || event.pointerType === "mouse" ||
+          event.clientX < 22 || event.clientX > innerWidth - 22) return;
+      gesture = {id:event.pointerId,x:event.clientX,y:event.clientY,timer:setTimeout(open,510)};
+      link.classList.add("inbox-hold");
+    });
+    link.addEventListener("pointermove", event => {
+      if (!gesture || event.pointerId !== gesture.id) return;
+      const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+      if (Math.abs(dy) > 16) return clear();
+      if (Math.abs(dx) > 10) clearTimeout(gesture.timer);
+      if (dx < -74) open();
+    });
+    for (const key of ["pointercancel","pointerup","pointerleave"]) link.addEventListener(key,clear);
+    // Touch release can otherwise click through to a choice or the backdrop
+    // in the dialog that just opened under the finger.
+    link.addEventListener("touchend", event => {
+      if (suppress && event.cancelable) event.preventDefault();
+    },{passive:false});
+    link.addEventListener("contextmenu", event => {
+      if (gesture || suppress) event.preventDefault();
+    });
+    link.addEventListener("click", event => {
+      if (suppress && event.detail) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    },true);
+    return control;
+  }
+  function indexRows() {
+    for (const node of main.querySelectorAll(".inbox-more")) node.remove();
+    const viewer = viewerPath();
+    return Array.from(main.querySelectorAll("a.dialog"), link => {
+      link.querySelector(".inbox-draft")?.remove();
+      const group = link.pathname.startsWith("/chats/");
+      const name = link.querySelector(".author-name").textContent;
+      const preview = link.querySelector(".dialog-preview")?.textContent || "";
+      let draft = false, pending = false;
+      const key = "orysa-draft:" + viewer + ":" + link.pathname + (group ? "/messages" : "") + chatDraftSuffix(link);
+      if (viewer && link.dataset.reader !== "1") {
+        try {
+          draft = !!sessionStorage.getItem(key)?.trim();
+          pending = draft && !!sessionStorage.getItem(key + "unconfirmed");
+        } catch {}
+      }
+      if (draft) {
+        const marker = document.createElement("span");
+        marker.className = "inbox-draft";
+        marker.textContent = pending ? t("Не підтверджено · ","Unconfirmed · ") : t("Чернетка · ","Draft · ");
+        if (pending) marker.title = t("Надсилання не підтверджено","Sending hasn’t been confirmed");
+        link.querySelector(".person-meta > .muted")?.prepend(marker);
+      }
+      const star = makeStar(link, group, name);
+      decoratePreview(link);
+      const more = menuButton(link, star, group, name);
+      return {link, group, draft, star, more, unread: !!link.querySelector(".badge:not(.badge-ai)"),
+        text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
+    });
+  }
+  let rows = indexRows();
+  function unreadLabel() {
+    const count = rows.filter(row => row.unread).length + (secrets?.querySelectorAll(".sealed-link .badge").length || 0);
+    return (uk ? "Непрочитані" : "Unread") + (count ? " · " + count : "");
+  }
   const filters = document.createElement("div");
   filters.className = "inbox-filters";
   filters.setAttribute("role", "group");
@@ -7141,8 +7989,9 @@ window.orysaCallPeer = function (turn) {
   people.href = "/people";
   people.textContent = uk ? "Знайти людей" : "Find people";
   recovery.append(retry, people);
+  let matchesOutsideFilter = false;
   retry.addEventListener("click", () => {
-    if (people.hidden) {
+    if (matchesOutsideFilter) {
       mode = "all";
       render();
       filters.querySelector('[data-filter="all"]').focus();
@@ -7161,32 +8010,170 @@ window.orysaCallPeer = function (turn) {
     button.addEventListener("click", () => { mode = key; render(); });
     filters.append(button);
   }
-  filter("all", uk ? "Усі" : "All");
-  filter("unread", (uk ? "Непрочитані" : "Unread") + (unread ? " · " + unread : ""));
-  if (groups) filter("groups", uk ? "Групи" : "Groups");
+  function rebuildFilters() {
+    filters.replaceChildren();
+    filters.classList.remove("has-channels");
+    filter("all", uk ? "Усі" : "All");
+    filter("unread", unreadLabel());
+    const favorites = rows.filter(row => row.link.dataset.starred === "1").length;
+    if (favorites) {
+      filters.classList.add("has-channels");
+      filter("favorites", (uk ? "Обране · " : "Favorites · ") + favorites);
+    }
+    const drafts = rows.filter(row => row.draft).length;
+    if (drafts) {
+      filters.classList.add("has-channels");
+      filter("drafts", (uk ? "Чернетки · " : "Drafts · ") + drafts);
+    }
+    if (rows.some(row => row.link.dataset.kind === "group")) filter("groups", uk ? "Групи" : "Groups");
+    if (rows.some(row => row.link.dataset.kind === "channel")) {
+      filters.classList.add("has-channels");
+      filter("channels", uk ? "Канали" : "Channels");
+    }
+    if (!filters.querySelector('[data-filter="' + mode + '"]')) mode = "all";
+  }
+  rebuildFilters();
+  function notifyPrivateTabs() {
+    try {
+      const channel = new BroadcastChannel("orysa:chat-lock");
+      channel.postMessage("closed");
+      channel.close();
+    } catch {}
+  }
+  if (document.querySelector('meta[name="orysa-chat-closed"]')) notifyPrivateTabs();
+  window.addEventListener("pageshow", e => {
+    if (!e.persisted) return;
+    // A restored public inbox bypasses the normal GET that closes the
+    // private folder. Keep filters and scroll, but wait for that decision.
+    if (!hiddenPage) {
+      folder.inert = true;
+      postJson("/messages/lock/close", {}).then(() => {
+        notifyPrivateTabs();
+        folder.inert = false;
+      }).catch(() => location.reload());
+    }
+    rows = indexRows();
+    rebuildFilters();
+    render();
+  });
+  // Refresh only the conversation lists. Keep the open composer, keyboard
+  // focus, scroll position and local filter intact. Never cross sessions.
+  let version = form.dataset.snapshot, refreshing = null;
+  window.addEventListener("pagehide", () => {
+    refreshing?.abort();
+    refreshing = null;
+  });
+  function removeEntry(href) {
+    const row = rows.find(entry => entry.link.pathname === href);
+    if (!row) return location.replace(listPath);
+    for (const control of [row.link,row.star,row.more]) control?.remove();
+    rows = rows.filter(item => item !== row);
+    favoriteRevision++;
+    version = null;
+    rebuildFilters();
+    render();
+    filters.querySelector("[aria-pressed=true]")?.focus({preventScroll:true});
+    refreshLists("changed");
+  }
+  window.addEventListener("orysa:counts", ({detail}) => {
+    if (!editing) refreshLists(detail.inbox);
+  });
+  async function refreshLists(stamp) {
+    if (!main.isConnected || !stamp || stamp === version || refreshing || document.hidden ||
+        document.querySelector("dialog[open]")) return;
+    if (main.querySelector(".inbox-star[data-busy]")) return;
+    const revision = favoriteRevision;
+    const request = refreshing = new AbortController();
+    const deadline = setTimeout(() => request.abort(), 8000);
+    try {
+      const response = await fetch(listPath,{cache:"no-store",redirect:"error",headers:{"X-Requested-With":"fetch"},signal:request.signal});
+      if (request !== refreshing) return;
+      if (response.status === 423) return lockConversation();
+      if (!response.ok) return;
+      const next = new DOMParser().parseFromString(await response.text(),"text/html");
+      if (request !== refreshing) return;
+      const account = '.bottom-nav a[href^="/profile/"]';
+      const nextForm = next.querySelector("main .chat-search");
+      const nextVersion = nextForm?.dataset.snapshot;
+      if (revision !== favoriteRevision || !nextVersion || nextVersion === version || !csrfToken() ||
+          next.querySelector('meta[name="csrf-token"]')?.content !== csrfToken() ||
+          next.querySelector(account)?.pathname !== document.querySelector(account)?.pathname ||
+          document.querySelector("dialog[open]")) return;
+      const nextHelper = next.querySelector('main a.dialog .badge-ai')?.closest("a");
+      const nextAssistant = nextHelper?.closest("section");
+      const nextDirect = next.querySelector("[data-direct-list]") || (hiddenPage ?
+        next.querySelector("main > section.people-list") : nextAssistant?.nextElementSibling);
+      if (!nextDirect?.matches("section.people-list")) return;
+      const nextSecret = next.querySelector("main .secret-list");
+      const nextGroups = next.querySelector('main a.dialog[href^="/chats/"]')?.closest("section");
+      const active = document.activeElement;
+      const morePath = active?.matches(".inbox-more") && active.previousElementSibling?.previousElementSibling?.pathname;
+      const starPath = active?.matches(".inbox-star") && active.previousElementSibling?.pathname;
+      const path = active?.matches("a.dialog,.sealed-link") && active.pathname;
+      const key = active?.dataset.filter;
+      main.dispatchEvent(new Event("orysa:leave-empty"));
+      for (const part of [assistant,secrets,groups]) part?.remove();
+      direct.replaceWith(...[nextAssistant,nextDirect,nextSecret,nextGroups].filter(Boolean));
+      helper = nextHelper;
+      assistant = nextAssistant;
+      direct = nextDirect;
+      prepareLists();
+      rows = indexRows();
+      rebuildFilters();
+      render();
+      form.dataset.hasSaved = nextForm.dataset.hasSaved;
+      main.dispatchEvent(new Event("orysa:lists-updated"));
+      if (key) filters.querySelector('[data-filter="'+key+'"]')?.focus({preventScroll:true});
+      if (path) Array.from(main.querySelectorAll("a.dialog,.sealed-link")).find(a=>a.pathname===path)?.focus({preventScroll:true});
+      if (morePath) rows.find(r => r.link.pathname === morePath)?.more?.focus({preventScroll:true});
+      if (starPath) rows.find(r => r.link.pathname === starPath)?.star?.focus({preventScroll:true});
+      version = nextVersion;
+    } catch { /* Retry on the next successful poll. */ }
+    finally {
+      clearTimeout(deadline);
+      if (request === refreshing) refreshing = null;
+    }
+  }
   function render() {
     const query = normalize(input.value);
     let found = 0, matches = 0;
     for (const row of rows) {
-      const inScope = mode === "all" || (mode === "groups" ? row.group : row.unread);
+      const inScope = mode === "all" || (mode === "favorites" && row.link.dataset.starred === "1") ||
+        (mode === "drafts" && row.draft) || (mode === "groups" && row.link.dataset.kind === "group") ||
+        (mode === "channels" && row.link.dataset.kind === "channel") || (mode === "unread" && row.unread);
       const match = row.text.includes(query);
       if (match) matches++;
       row.link.hidden = !inScope || !match;
+      if (row.star) row.star.hidden = row.link.hidden;
+      if (row.more) row.more.hidden = row.link.hidden;
       if (!row.link.hidden) found++;
     }
+    if (secrets) {
+      for (const entry of secrets.querySelectorAll(".sealed-link")) {
+        const match = normalize(entry.textContent + " @" + entry.pathname.split("/")[2]).includes(query);
+        if (match) matches++;
+        entry.hidden = !match || !(mode === "all" || (mode === "unread" && entry.querySelector(".badge")));
+        if (!entry.hidden) found++;
+      }
+      secrets.hidden = !secrets.querySelector(".sealed-link:not([hidden])");
+    }
     const welcome = direct.querySelector(".empty-state");
-    if (welcome) welcome.hidden = !!query || mode !== "all" || !!groups;
+    if (welcome) welcome.hidden = !!query || mode !== "all" || !!groups || !!secrets;
     for (const section of [direct, groups, assistant]) {
       if (section) section.hidden = !section.querySelector(".dialog:not([hidden]),.empty-state:not([hidden])");
     }
     for (const button of filters.children) {
       button.setAttribute("aria-pressed", String(button.dataset.filter === mode));
     }
-    recovery.hidden = found > 0;
-    people.hidden = matches > 0;
-    if (found) {
+    const emptyFolder = hiddenPage && !rows.length;
+    recovery.hidden = found > 0 || emptyFolder;
+    matchesOutsideFilter = !found && matches > 0;
+    people.hidden = hiddenPage || matches > 0;
+    if (emptyFolder) {
+      status.textContent = t("Прихованих чатів поки немає","No hidden chats yet");
+    } else if (found) {
       status.textContent = "";
-    } else if (matches) {
+    } else if (matchesOutsideFilter) {
       status.textContent = query
         ? (uk ? "Збіги в інших чатах" : "Matches in other chats") + " · " + matches
         : (uk ? "Непрочитаних чатів немає" : "No unread chats");
@@ -7197,6 +8184,32 @@ window.orysaCallPeer = function (turn) {
     }
   }
   main.classList.add("chat-inbox");
+  const folder = make("a","inbox-folder");
+  folder.href = hiddenPage ? "/messages" : "/messages?hidden=1";
+  folder.dataset.filter = hiddenPage ? "visible" : "hidden";
+  folder.title = hiddenPage ? t("До чатів","Back to chats") : t("Приховані чати","Hidden chats");
+  folder.setAttribute("aria-label",folder.title);
+  folder.append(symbol(hiddenPage ? "back" : "hide"),make("span","",folder.title));
+  if (hiddenPage) {
+    main.classList.add("inbox-private");
+    const head = main.querySelector(".screen-head");
+    head.prepend(folder);
+    const setTitle = () => {
+      head.querySelector("h1").textContent = t("Приховані","Hidden chats");
+    };
+    if (document.readyState === "complete") setTitle();
+    else document.addEventListener("DOMContentLoaded", setTitle, {once:true});
+    const hint = make("p","inbox-hint",t("Чати залишаються тут і після нових повідомлень. Натисни замок, щоб закрити доступ.",
+      "These chats stay here when new messages arrive. Tap the lock to secure them."));
+    head.after(hint);
+  } else {
+    form.append(folder);
+    try {
+      const elapsed = Date.now() - Number(sessionStorage.getItem(movedKey));
+      sessionStorage.removeItem(movedKey);
+      if (elapsed >= 0 && elapsed < 15000) movedNotice();
+    } catch {}
+  }
   input.placeholder = uk ? "Ім’я, група, текст…" : "Name, group, text…";
   input.setAttribute("aria-label", uk ? "Пошук за іменем, групою або останнім повідомленням" : "Search names, groups or last messages");
   form.querySelector("button[type=submit]").hidden = true;
@@ -7211,9 +8224,53 @@ window.orysaCallPeer = function (turn) {
     event.preventDefault();
     render();
   });
-  window.addEventListener("pageshow", render);
+  window.addEventListener("pageshow",e => {
+    if (e.persisted) {
+      version = null;
+      refreshLists("restored");
+    }
+    render();
+  });
   render();
 })();
+
+// Progressive enhancement: keep server forms usable without JavaScript.
+function setupMessageComposer(original) {
+  if (!original || !original.form?.requestSubmit) return;
+  const field = document.createElement("textarea");
+  for (const {name,value} of original.attributes) {
+    if (!["type","value"].includes(name)) field.setAttribute(name,value);
+  }
+  field.rows = 1;
+  field.defaultValue = original.defaultValue;
+  field.value = original.value;
+  const focused = document.activeElement === original;
+  original.replaceWith(field);
+  const touch = matchMedia("(pointer: coarse)");
+  field.addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.key !== "Enter" || e.isComposing || e.keyCode === 229 ||
+        e.shiftKey || e.altKey || (touch.matches && !e.ctrlKey && !e.metaKey)) return;
+    e.preventDefault();
+    const send = field.form.querySelector('button[type="submit"]');
+    if (!e.repeat && field.value.trim() && send && !send.disabled &&
+        send.getAttribute("aria-busy") !== "true") field.form.requestSubmit(send);
+  });
+  if (!window.CSS?.supports("field-sizing","content")) {
+    const resize = () => {
+      const top = field.scrollTop;
+      field.style.height = "auto";
+      field.style.height = field.scrollHeight + "px";
+      field.scrollTop = top;
+    };
+    field.addEventListener("input", resize);
+    field.addEventListener("composerresize", resize);
+    window.addEventListener("resize", resize);
+    window.addEventListener("pageshow", resize);
+    requestAnimationFrame(resize);
+  }
+  if (focused) field.focus({preventScroll:true});
+}
+document.querySelectorAll('main > form.message-form input[type="text"][name="body"]').forEach(setupMessageComposer);
 
 // Place the call entry in a human conversation. The server checks mutual
 // follows and offers call modes before any device can be switched on.
@@ -7380,7 +8437,34 @@ window.orysaCallPeer = function (turn) {
     const results = document.createElement("div");
     results.className = "chat-people";
     direct.append(field, note, results);
+    // A link from Miso selects a person and opens a preview. No invite is sent here.
+    let challenge = location.hash === "#ricochet";
+    function personLink(url, displayName, username) {
+      if (challenge && url === "/messages/orysa_assistant") return;
+      const link = document.createElement("a");
+      link.href = url + (challenge ? "#ricochet" : "");
+      if (challenge) {
+        link.className = "duel-person";
+        const initial = document.createElement("span");
+        initial.setAttribute("aria-hidden", "true");
+        initial.textContent = Array.from(displayName.replace(/^@/, "").trim())[0]?.toUpperCase() || "•";
+        link.append(initial);
+      }
+      const name = document.createElement("strong");
+      name.textContent = displayName;
+      const handle = document.createElement("small");
+      handle.textContent = username;
+      link.append(name, handle);
+      results.append(link);
+    }
     group.classList.remove("card");
+    const kind = group.querySelector('[name="kind"]');
+    kind.onchange = () => {
+      const channel = kind.value === "channel";
+      group.querySelector(".channel-note").hidden = !channel;
+      group.querySelector("[type=submit]").textContent = channel
+        ? (uk ? "Створити канал" : "Create channel") : (uk ? "Створити чат" : "Create chat");
+    };
     dialog.append(modes, direct, group);
 
     let timer, pending;
@@ -7404,14 +8488,7 @@ window.orysaCallPeer = function (turn) {
         for (const item of data.suggestions) {
           if (item.type !== "user" || item.url === owner.pathname ||
               !/^\/profile\/[a-zA-Z0-9_]{3,30}$/.test(item.url)) continue;
-          const link = document.createElement("a");
-          link.href = item.url.replace("/profile/", "/messages/");
-          const name = document.createElement("strong");
-          name.textContent = item.hint || item.label;
-          const handle = document.createElement("small");
-          handle.textContent = item.label;
-          link.append(name, handle);
-          results.append(link);
+          personLink(item.url.replace("/profile/", "/messages/"), item.hint || item.label, item.label);
         }
         note.textContent = results.childElementCount
           ? (uk ? "Знайдено людей · " : "People found · ") + results.childElementCount
@@ -7427,6 +8504,15 @@ window.orysaCallPeer = function (turn) {
       cancelSearch();
       const q = field.value.trim();
       if (event?.isComposing) return;
+      if (challenge && !q) {
+        for (const row of document.querySelectorAll('main a.dialog[data-inbox-id][href^="/messages/"]')) {
+          if (results.childElementCount === 5) break;
+          personLink(row.pathname, row.querySelector(".author-name").textContent, "@" + row.pathname.split("/").pop());
+        }
+        note.textContent = uk ? "Обери суперника. Перед надсиланням побачиш умови гри."
+          : "Pick an opponent. Review the rules before sending.";
+        return;
+      }
       if (q.replace(/^[@#]+/, "").length < 2) {
         note.textContent = uk ? "Введіть хоча б два символи" : "Enter at least two characters";
         return;
@@ -7450,7 +8536,7 @@ window.orysaCallPeer = function (turn) {
       if (!isGroup) searchPeople();
       (isGroup ? group.elements.namedItem("title") : field).focus();
     }
-    for (const [label, isGroup] of [[uk ? "Особистий" : "Direct", false], [uk ? "Група" : "Group", true]]) {
+    for (const [label, isGroup] of [[uk ? "Особистий" : "Direct", false], [uk ? "Група / канал" : "Group / channel", true]]) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = label;
@@ -7476,28 +8562,33 @@ window.orysaCallPeer = function (turn) {
       cancelSearch();
       field.value = "";
     });
+    if (challenge) {
+      window.history.replaceState(window.history.state, "", location.pathname + location.search);
+      const heading = dialog.querySelector("h2");
+      const original = heading.textContent;
+      heading.textContent = uk ? "Перлинний рикошет" : "Pearl Ricochet";
+      dialog.setAttribute("aria-label", heading.textContent);
+      modes.remove();
+      const join = document.createElement("button");
+      join.type = "button";
+      join.className = "btn btn-secondary duel-friend";
+      join.textContent = uk ? "Запросити друга в Orysa" : "Invite a friend to Orysa";
+      join.onclick = () => { dialog.close(); invite.trigger.click(); };
+      dialog.append(join);
+      dialog.addEventListener("close", () => {
+        challenge = false;
+        heading.textContent = original;
+        dialog.setAttribute("aria-label", original);
+        direct.before(modes);
+        join.remove();
+      }, {once:true});
+      trigger.click();
+    }
   }
   const profile = document.querySelector("#world-room .profile-actions");
   if (profile?.querySelector('a[href^="/messages/"]')) profile.querySelector('a[href^="/calls/"]')?.remove();
   const head = document.querySelector(".conversation-head");
-  function setupChatLayout(field, back) {
-    // Mobile keyboards can shrink only the visual viewport. Ignore pinch zoom
-    // and keyboards belonging to a search sheet or another control.
-    const viewport = window.visualViewport;
-    if (viewport) {
-      const main = field.closest("main");
-      function positionComposer() {
-        const editing = field.form.contains(document.activeElement) && viewport.scale === 1;
-        const inset = editing ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
-        main.style.setProperty("--chat-inset", Math.ceil(inset) + "px");
-      }
-      viewport.addEventListener("resize", positionComposer);
-      viewport.addEventListener("scroll", positionComposer);
-      field.form.addEventListener("focusin", positionComposer);
-      field.form.addEventListener("focusout", event => {
-        if (!field.form.contains(event.relatedTarget)) positionComposer();
-      });
-    }
+  function setupChatLayout(back) {
     back.setAttribute("aria-label", back.textContent.trim());
     back.className = "chat-icon chat-back";
     back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>';
@@ -7505,13 +8596,13 @@ window.orysaCallPeer = function (turn) {
     head.prepend(back);
     wrapper.remove();
   }
-  const groupInput = document.querySelector('.message-form[action^="/chats/"] input[name=body]');
+  const groupInput = document.querySelector('.message-form[action^="/chats/"] textarea[name=body]');
   if (head && groupInput && window.HTMLDialogElement?.prototype.showModal) {
     const back = head.previousElementSibling?.querySelector('a[href="/messages"]');
     const members = head.querySelector(".muted");
     if (!back || !members) return;
     document.body.classList.add("group-chat");
-    setupChatLayout(groupInput, back);
+    setupChatLayout(back);
     const options = panel(uk ? "Учасники групи" : "Group members", "chat-more");
     options.trigger.textContent = "•••";
     head.append(options.trigger);
@@ -7524,54 +8615,84 @@ window.orysaCallPeer = function (turn) {
   }
   const box = document.querySelector(".conversation[data-poll-user]");
   if (!head || !box || !document.querySelector(".voice-form")) return;
-  const call = document.createElement("a");
-  call.href = "/calls/" + encodeURIComponent(box.dataset.pollUser);
-  call.className = "chat-icon chat-call";
-  call.title = uk ? "Дзвінок" : "Call";
-  call.setAttribute("aria-label", call.title);
-  call.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h4l2 5-3 2c1 3 4 6 7 7l2-3 5 2v4q0 2-3 1C10 20 4 14 3 6q-1-3 1-3Z"/></svg>';
-  head.append(call);
-  const callPath = call.getAttribute("href");
-  const callLabel = call.title;
-  function syncCallLink(event) {
-    // A successful read can arrive before the phone reports being online.
-    if (navigator.onLine || event?.type === "orysa:reachable") {
-      if (call.hasAttribute("href")) return;
-      call.setAttribute("href", callPath);
-      call.removeAttribute("aria-disabled");
-      call.removeAttribute("role");
-      call.title = callLabel;
-    } else {
-      call.removeAttribute("href");
-      call.setAttribute("role", "link");
-      call.setAttribute("aria-disabled", "true");
-      call.title = uk ? "Дзвінок недоступний без мережі" : "Calls unavailable offline";
+  const callPath = "/calls/" + encodeURIComponent(box.dataset.pollUser);
+  const calls = document.createElement("div");
+  calls.className = "call-pair";
+  calls.setAttribute("role", "group");
+  calls.setAttribute("aria-label", uk ? "Дзвінок" : "Call");
+  head.append(calls);
+  function callLink(kind, label, path) {
+    const link = document.createElement("a");
+    link.className = "chat-icon " + kind;
+    function sync(event) {
+      const online = navigator.onLine || event?.type === "orysa:reachable";
+      if (online) {
+        link.setAttribute("href", path);
+        link.removeAttribute("aria-disabled");
+        link.removeAttribute("role");
+      } else {
+        link.removeAttribute("href");
+        link.setAttribute("role", "link");
+        link.setAttribute("aria-disabled", "true");
+      }
+      link.title = online ? label : (uk ? "Дзвінок недоступний без мережі" : "Calls unavailable offline");
+      link.setAttribute("aria-label", link.title);
     }
-    call.setAttribute("aria-label", call.title);
+    for (const type of ["offline", "online", "pageshow", "orysa:reachable"]) {
+      window.addEventListener(type, sync);
+    }
+    sync();
+    calls.append(link);
   }
-  for (const type of ["offline", "online", "pageshow", "orysa:reachable"]) {
-    window.addEventListener(type, syncCallLink);
-  }
-  syncCallLink();
+  callLink("chat-call", uk ? "Голос" : "Voice", callPath);
+  callLink("chat-video", uk ? "Відео" : "Video", callPath + "?mode=video");
   const back = document.querySelector('.back-link a[href="/messages"]');
   const search = document.querySelector(".chat-search");
   const voice = document.querySelector(".voice-form");
-  const block = head.querySelector('a[href$="#block"]');
+  // Меню «+» вкладень ініціалізується окремо нижче: шит живе
+  // всередині форми повідомлення й власних форм не має.
+  const block = document.querySelector("main > a.chat-block-link");
   if (!window.HTMLDialogElement || !reply || !back || !voice || !search) return;
   document.body.classList.add("direct-chat");
-  setupChatLayout(reply, back);
+  setupChatLayout(back);
   const more = panel(uk ? "Дії в чаті" : "Chat options", "chat-more");
-  more.trigger.textContent = "•••";
+  // Search, saved messages and settings belong to the conversation.
+  // Keep the full text field available while typing, even on narrow devices.
   head.append(more.trigger);
-  if (!new URLSearchParams(location.search).get("q")) more.dialog.append(search);
+  more.trigger.title = more.trigger.getAttribute("aria-label");
+  more.dialog.classList.add("chat-tools");
+  more.dialog.append(search);
+  // Keep the action sheet inside the part of the page above the keyboard.
+  if (window.visualViewport) {
+    const viewport = window.visualViewport;
+    const moveTools = () => {
+      if (!more.dialog.open) return;
+      const inset = Math.max(0, innerHeight - viewport.height - viewport.offsetTop);
+      more.dialog.style.setProperty("--tools-inset", inset + "px");
+      more.dialog.style.setProperty("--tools-height", viewport.height + "px");
+      if (search.contains(document.activeElement)) {
+        const field = search.getBoundingClientRect();
+        const bottom = Math.min(viewport.offsetTop + viewport.height, more.dialog.getBoundingClientRect().bottom);
+        if (field.bottom > bottom - 8) more.dialog.scrollTop += field.bottom - bottom + 8;
+      }
+    };
+    more.trigger.addEventListener("click", () => {
+      moveTools();
+      viewport.addEventListener("resize", moveTools);
+      viewport.addEventListener("scroll", moveTools);
+    });
+    more.dialog.addEventListener("close", () => {
+      viewport.removeEventListener("resize", moveTools);
+      viewport.removeEventListener("scroll", moveTools);
+    });
+  }
   if (block) more.dialog.append(block);
   const audio = panel(T.voiceNote, "chat-audio");
   const record = voice.querySelector("#voice-record");
   const file = voice.querySelector('input[type="file"]');
   const submit = voice.querySelector('[type="submit"]');
   const pick = file.closest("label");
-  audio.trigger.append(record.querySelector("svg").cloneNode(true));
-  reply.before(audio.trigger);
+  reply.after(audio.trigger);
   audio.dialog.append(voice);
   record.hidden = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
   pick.tabIndex = 0;
@@ -7582,13 +8703,132 @@ window.orysaCallPeer = function (turn) {
   const player = document.createElement("audio");
   player.controls = true;
   player.setAttribute("aria-label", T.voiceNote);
-  submit.before(player);
+  const notice = document.createElement("small");
+  notice.setAttribute("role", "status");
+  const discard = document.createElement("button");
+  discard.type = "button";
+  discard.className = "voice-discard btn btn-secondary";
+  const canRecord = !record.hidden;
+  const progress = document.createElement("div");
+  progress.className = "voice-progress";
+  progress.setAttribute("aria-hidden", "true");
+  submit.before(progress, player, notice, discard);
+  discard.addEventListener("click", () => {
+    if (busy) return;
+    player.pause();
+    file.value = "";
+    // The existing change handler also revokes any pending recorder callbacks.
+    file.dispatchEvent(new Event("change"));
+    (canRecord ? record : pick).focus();
+  });
+  function voiceControls() {
+    const ready = !!file.files.length;
+    const live = record.hasAttribute("data-recording");
+    pick.hidden = ready || live;
+    record.hidden = ready || !canRecord;
+    progress.hidden = !live;
+    discard.hidden = !(ready || live);
+    discard.disabled = busy;
+    discard.textContent = ready ? T.removeFile : (uk ? "Скасувати" : "Cancel");
+  }
+  new MutationObserver(voiceControls).observe(record, {attributes:true,attributeFilter:["data-recording"]});
+  let busy = false, uncertain = false, failure = "", voiceId, stopChecking;
+  const sendLabel = submit.textContent;
+  const closeVoice = audio.dialog.querySelector(".sheet-head button");
+  audio.dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+  function syncVoiceSend() {
+    voiceControls();
+    const offline = navigator.onLine === false;
+    submit.disabled = busy || offline || !file.files.length;
+    record.disabled = closeVoice.disabled = busy;
+    submit.textContent = busy ? (uk ? "Надсилання…" : "Sending…") :
+      uncertain ? (uk ? "Повторити" : "Retry") : sendLabel;
+    let message = failure;
+    if (busy) message = "";
+    else if (offline) message = uk
+      ? "Без мережі. Залиште вікно відкритим і надішліть запис після підключення."
+      : "Offline. Keep this window open and send the recording when you reconnect.";
+    else if (uncertain) message = uk ? "Надсилання не підтверджено. Можна повторити без дублювання."
+      : "Delivery unconfirmed. You can retry without sending a duplicate.";
+    notice.hidden = !message || !file.files.length;
+    notice.textContent = notice.hidden ? "" : message;
+  }
+  for (const type of ["online", "offline", "pageshow"]) {
+    window.addEventListener(type, syncVoiceSend);
+  }
+  file.addEventListener("click", event => { if (busy) event.preventDefault(); });
+  voice.addEventListener("submit", async event => {
+    event.preventDefault();
+    syncVoiceSend();
+    if (submit.disabled) return;
+    const selected = file.files[0];
+    stopChecking?.();
+    busy = true;
+    syncVoiceSend();
+    const request = new AbortController();
+    const cancel = () => request.abort();
+    let deadline;
+    try {
+      if (!navigator.onLine || selected !== file.files[0]) return;
+      player.pause();
+      const body = new FormData(voice);
+      body.set("client_message_id", voiceId);
+      // Cancel a pending microphone grant before uploading the current preview.
+      voice.dispatchEvent(new Event("cancelrecording"));
+      deadline = setTimeout(cancel, 60000);
+      window.addEventListener("offline", cancel);
+      const response = await fetch(voice.action, {
+        method: "POST", credentials: "same-origin", redirect: "error",
+        headers: {Accept: "application/json"}, body, signal: request.signal
+      });
+      const result = await response.json();
+      if (isWriteRefusal(response, result) && !uncertain) {
+        if (selected === file.files[0]) {
+          failure = result.error;
+          uncertain = false;
+        }
+        return;
+      }
+      const replayed = response.status === 200 && result.replayed === true;
+      if ((!replayed && response.status !== 201) || result.ok !== true ||
+          !Number.isSafeInteger(result.id) || result.id <= 0) throw new Error(T.chatUnconfirmed);
+      if (selected === file.files[0]) {
+        file.value = "";
+        audio.dialog.close();
+      }
+      box.dispatchEvent(new CustomEvent("chatattachment", {detail: result.id}));
+    } catch {
+      if (selected === file.files[0] && audio.dialog.open) {
+        uncertain = true;
+        const path = voice.getAttribute("action").replace(/\/voice$/, "");
+        stopChecking = watchChatReceipt(path, "voice", voiceId, notice, result => {
+          if (selected !== file.files[0] || !audio.dialog.open) return;
+          file.value = "";
+          audio.dialog.close();
+          showChatReceipt(box, result.state);
+        });
+      }
+    } finally {
+      window.removeEventListener("offline", cancel);
+      clearTimeout(deadline);
+      busy = false;
+      syncVoiceSend();
+    }
+  });
   function showAudio() {
+    stopChecking?.();
+    uncertain = false;
+    failure = "";
     if (player.src) URL.revokeObjectURL(player.src);
     player.removeAttribute("src");
     const selected = file.files[0];
+    voiceId = selected ? newMessageId() : null;
     player.hidden = submit.hidden = !selected;
-    if (selected) player.src = URL.createObjectURL(selected);
+    syncVoiceSend();
+    if (selected) {
+      player.src = URL.createObjectURL(selected);
+      if (audio.dialog.open) player.focus({preventScroll:true});
+    }
     else player.load();
   }
   showAudio();
@@ -7600,12 +8840,459 @@ window.orysaCallPeer = function (turn) {
     voice.reset();
     showAudio();
   });
-  setupChatSendButton(reply.form.querySelector("button[type=submit]"));
 })();
+
+// Keep the local file and its receipt together until confirmed or discarded.
+// Never persist private media in the browser's draft storage.
+(() => {
+  const menu = document.querySelector(".attach-menu");
+  if (!menu) return;
+  const uk = document.documentElement.lang === "uk";
+  const t = (ua,en) => uk ? ua : en;
+  const box = document.querySelector(".conversation[data-poll-user]");
+  const dialog = document.createElement("dialog");
+  dialog.className = "attachment-review";
+  dialog.setAttribute("aria-labelledby","attachment-title");
+  dialog.innerHTML = '<h2 id="attachment-title"></h2><img alt="" hidden><strong dir="auto"></strong>' +
+    '<small></small><p role="status"></p><footer><button type="button"></button><button type="button"></button></footer>';
+  const image = dialog.querySelector("img");
+  const [cancel,send] = dialog.querySelectorAll("button");
+  const status = dialog.querySelector("p");
+  cancel.textContent = t("Скасувати","Cancel");
+  document.body.append(dialog);
+  let pending, busy = false;
+  function sync() {
+    if (!pending) return;
+    cancel.disabled = busy;
+    dialog.classList.toggle("preparing-photo",pending.preparing);
+    send.disabled = busy || pending.preparing || !navigator.onLine || !!pending.invalid;
+    send.textContent = busy ? t("Надсилання…","Sending…") :
+      pending.retry ? t("Повторити","Retry") : t("Надіслати","Send");
+    status.textContent = pending.preparing ?
+      t("Готуємо фото на пристрої…","Preparing photo on this device…") :
+      pending.invalid || (!navigator.onLine ?
+      t("Без мережі. Залиште вікно відкритим і повторіть після підключення.",
+        "Offline. Keep this window open and retry when connected.") : pending.notice);
+    status.hidden = !status.textContent;
+  }
+  function discard() {
+    pending?.stopChecking?.();
+    pending?.source?.removeAttribute("src");
+    if (pending?.url) URL.revokeObjectURL(pending.url);
+    pending = null;
+    image.removeAttribute("src");
+    image.hidden = true;
+    dialog.querySelector("strong").textContent = "";
+  }
+  dialog.addEventListener("close", () => {
+    discard();
+    menu.querySelector("summary")?.focus({preventScroll:true});
+  });
+  dialog.addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+  cancel.onclick = () => dialog.close();
+  for (const type of ["online","offline","pageshow"]) window.addEventListener(type,sync);
+  // Server limits apply to the final upload, not the camera original.
+  const maxPhoto = Number(menu.dataset.photoBytes) || 5 * 1048576;
+  const maxEdge = Number(menu.dataset.photoEdge) || 8000;
+  const maxPixels = Number(menu.dataset.photoPixels) || 25000000;
+  const maxFile = Number(menu.dataset.fileBytes) || 10 * 1048576;
+  const sizeLabel = dialog.querySelector("small");
+  function formatBytes(bytes) {
+    const mb = bytes >= 1048576;
+    return new Intl.NumberFormat(uk ? "uk-UA":"en", {
+      style:"unit", unit:mb ? "megabyte":"kilobyte", maximumFractionDigits:2
+    }).format(bytes / (mb ? 1048576 : 1024));
+  }
+
+  // Canvas exports a single frame. Check the container before converting.
+  async function animated(attempt) {
+    const file = attempt.file;
+    const header = new Uint8Array(await file.slice(0,32).arrayBuffer());
+    const tag = (offset,length) => String.fromCharCode(...header.slice(offset,offset+length));
+    if (tag(0,3) === "GIF") return true;
+    if (tag(8,4) === "WEBP") return tag(12,4) === "VP8X" && !!(header[20] & 2);
+    if (tag(1,3) !== "PNG") return false;
+    // acTL must precede the first IDAT. Skip metadata without reading its payload.
+    let offset = 8;
+    while (pending === attempt && offset + 8 <= file.size) {
+      const chunk = new DataView(await file.slice(offset,offset+8).arrayBuffer());
+      const type = chunk.getUint32(4);
+      if (type === 0x6163544c) return true; // acTL
+      if (type === 0x49444154) break; // IDAT
+      offset += chunk.getUint32(0) + 12;
+    }
+    return false;
+  }
+
+  function hasTransparency(ctx, width, height) {
+    // Only needed when WebP export falls back to PNG. Bound the scratch buffer.
+    for (let y=0; y<height; y+=64) {
+      const bytes = ctx.getImageData(0,y,width,Math.min(64,height-y)).data;
+      for (let a=3; a<bytes.length; a+=4) if (bytes[a] !== 255) return true;
+    }
+    return false;
+  }
+
+  async function fitPhoto(attempt, source) {
+    const {naturalWidth:w, naturalHeight:h} = source;
+    const canvas = document.createElement("canvas");
+    // Bound canvas memory on phones and draw from the original on each pass.
+    let scale = Math.min(1, Math.min(4096,maxEdge)/Math.max(w,h),
+      Math.sqrt(Math.min(12500000,maxPixels)/(w*h)));
+    let type = /\.jpe?g$/i.test(attempt.file.name) ? "image/jpeg" : "image/webp";
+    const encode = quality => new Promise(resolve => canvas.toBlob(resolve,type,quality));
+    try {
+      for (let pass=0; pass<5 && pending === attempt; pass++) {
+        canvas.width = Math.max(1,Math.floor(w*scale));
+        canvas.height = Math.max(1,Math.floor(h*scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) break;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(source,0,0,canvas.width,canvas.height);
+        let result = await encode(.94);
+        if (pending !== attempt) return;
+        if (type === "image/webp" && (!result || result.type !== type)) {
+          type = hasTransparency(ctx,canvas.width,canvas.height) ? "image/png" : "image/jpeg";
+          if (result?.type !== type) result = await encode(.94);
+        }
+        if (result?.size > maxPhoto && type !== "image/png" && pending === attempt) {
+          result = await encode(.85);
+        }
+        if (result?.size && result.size <= maxPhoto) {
+          const ext = {"image/webp":"webp","image/png":"png","image/jpeg":"jpg"}[result.type];
+          if (!ext) break;
+          const name = attempt.file.name.replace(/\.[^.]+$/,"") || "photo";
+          return {file:new File([result],name + "." + ext,{type:result.type}),
+                  width:canvas.width, height:canvas.height};
+        }
+        scale *= result?.size ? Math.min(.82,.93*Math.sqrt(maxPhoto/result.size)) : .65;
+      }
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  }
+
+  async function preparePhoto(attempt) {
+    const original = attempt.file;
+    const convert = /\.hei[cf]$/i.test(original.name);
+    const source = new Image();
+    attempt.source = source;
+    try {
+      source.src = attempt.url = URL.createObjectURL(original);
+      await source.decode();
+      if (pending !== attempt || !dialog.open) return;
+      const w = source.naturalWidth, h = source.naturalHeight;
+      if (!w || !h) throw new Error("Empty image");
+      if (convert || original.size > maxPhoto || Math.max(w,h) > maxEdge || w*h > maxPixels) {
+        if (await animated(attempt)) {
+          URL.revokeObjectURL(attempt.url);
+          attempt.url = null;
+          attempt.invalid = t("Анімація завелика. Виберіть меншу, щоб зберегти всі кадри.",
+                              "Animation too large. Choose a smaller one to keep all frames.");
+          return;
+        }
+        const copy = await fitPhoto(attempt,source);
+        if (pending !== attempt || !dialog.open) return;
+        if (!copy) throw new Error("Photo encoding failed");
+        URL.revokeObjectURL(attempt.url);
+        attempt.file = copy.file;
+        attempt.url = URL.createObjectURL(copy.file);
+        dialog.querySelector("strong").textContent = copy.file.name;
+        sizeLabel.textContent = formatBytes(original.size) + " → " + formatBytes(copy.file.size) +
+          " · " + copy.width + " × " + copy.height;
+      }
+      image.src = attempt.url;
+      image.hidden = false;
+    } catch {
+      if (attempt.url) URL.revokeObjectURL(attempt.url);
+      attempt.url = null;
+      attempt.invalid = convert ?
+        t("Браузер не зміг відкрити це фото. Виберіть JPEG або PNG.",
+          "This browser could not open the photo. Choose JPEG or PNG.") :
+        t("Не вдалося підготувати фото. Спробуйте інше зображення або меншу копію.",
+          "Could not prepare this photo. Try another image or a smaller copy.");
+    } finally {
+      source.removeAttribute("src");
+      attempt.source = null;
+      attempt.preparing = false;
+      if (pending === attempt) sync();
+    }
+  }
+
+  function preview(input) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || pending) return;
+    menu.open = false;
+    const photo = /\.(png|jpe?g|webp|gif|hei[cf])$/i.test(file.name);
+    const invalid = !file.size ? t("Файл порожній.","Empty file.") :
+      !photo && file.size > maxFile ? t("Ліміт для файлів — ","File limit is ") + formatBytes(maxFile) + "." :
+      /\.gif$/i.test(file.name) && file.size > maxPhoto ?
+        t("Виберіть GIF до ","Choose a GIF up to ") + formatBytes(maxPhoto) + "." : "";
+    pending = {file, id:newMessageId(), invalid, notice:"", preparing:photo && !invalid};
+    const who = document.querySelector(".conversation-head .author-name")?.textContent;
+    dialog.querySelector("h2").textContent = who ? t("Кому — ","To ") + who : t("Вкладення","Attachment");
+    dialog.querySelector("strong").textContent = file.name;
+    sizeLabel.textContent = formatBytes(file.size);
+    sync();
+    dialog.showModal();
+    if (pending.preparing) preparePhoto(pending);
+  }
+  send.onclick = async () => {
+    if (!pending || busy || pending.preparing || !navigator.onLine || pending.invalid) return;
+    const attempt = pending;
+    attempt.stopChecking?.();
+    busy = true;
+    attempt.notice = "";
+    sync();
+    const request = new AbortController();
+    const abort = () => request.abort();
+    const timeout = setTimeout(abort,60000);
+    window.addEventListener("offline",abort);
+    try {
+      const body = new FormData();
+      body.append("csrf_token", menu.dataset.csrf || "");
+      body.append("client_message_id",attempt.id);
+      body.append("file",attempt.file);
+      const response = await fetch(menu.dataset.action, {
+        method:"POST", credentials:"same-origin", redirect:"error", signal:request.signal,
+        headers:{Accept:"application/json"}, body
+      });
+      const result = await response.json();
+      if (pending !== attempt) return;
+      if (isWriteRefusal(response, result) && !attempt.uncertain) {
+        attempt.notice = result.error;
+        attempt.retry = true;
+        return;
+      }
+      if (!(response.status === 201 || (response.status === 200 && result.replayed === true)) ||
+          result.ok !== true || !Number.isSafeInteger(result.id) || result.id <= 0) throw new Error();
+      dialog.close();
+      if (box) box.dispatchEvent(new CustomEvent("chatattachment",{detail:result.id}));
+      else location.reload();
+    } catch {
+      if (!dialog.open || pending !== attempt) return;
+      attempt.retry = attempt.uncertain = true;
+      attempt.notice = t("Надсилання не підтверджено. Можна повторити без дублювання.",
+        "Delivery unconfirmed. You can retry without sending a duplicate.");
+      const path = menu.dataset.action.replace(/\/attach$/, "");
+      attempt.stopChecking = watchChatReceipt(path, "attach", attempt.id, status, result => {
+        if (pending !== attempt || !dialog.open) return;
+        dialog.close();
+        showChatReceipt(box, result.state);
+      });
+    } finally {
+      busy = false;
+      window.removeEventListener("offline",abort);
+      clearTimeout(timeout);
+      sync();
+    }
+  };
+  menu.querySelectorAll(".attach-input").forEach(input => {
+    input.addEventListener("change", () => preview(input));
+  });
+  // Закриття шита: дотик поза ним, Escape або свайп униз.
+  document.addEventListener("pointerdown", event => {
+    if (menu.open && !menu.contains(event.target)) {
+      menu.removeAttribute("open");
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && menu.open) {
+      menu.removeAttribute("open");
+    }
+  });
+  const sheet = menu.querySelector(".attach-options");
+  let touchY = null;
+  sheet?.addEventListener("touchstart", event => {
+    touchY = event.touches[0]?.clientY ?? null;
+  }, {passive: true});
+  sheet?.addEventListener("touchend", event => {
+    const endY = event.changedTouches[0]?.clientY;
+    if (touchY !== null && endY !== undefined && endY - touchY > 48) {
+      menu.removeAttribute("open");
+    }
+    touchY = null;
+  }, {passive: true});
+})();
+
+function setupPeerTyping(header, presence, box) {
+  const initialTyping = header.querySelector(".typing");
+  const typing = document.createElement("span");
+  typing.className = "peer-typing";
+  typing.setAttribute("role","status");
+  typing.innerHTML = '<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+  typing.append(document.documentElement.lang === "uk" ? "друкує" : "typing");
+  presence.after(typing);
+  let typingExpiry;
+  function setTyping(active) {
+    clearTimeout(typingExpiry);
+    typing.hidden = !active;
+    presence.hidden = active;
+    if (active) typingExpiry = setTimeout(() => setTyping(false), 5100);
+  }
+  setTyping(!!initialTyping);
+  initialTyping?.remove();
+  box.addEventListener("chatupdate", ({detail}) => setTyping(detail.typing === true));
+  window.addEventListener("offline", () => setTyping(false));
+  window.addEventListener("pagehide", () => setTyping(false));
+}
 
 function setupChatSendButton(send) {
   send.setAttribute("aria-label", send.textContent.trim());
-  send.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>';
+  send.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 9.8 14.2M21 3l-7 18-4.2-6.8L3 10Z"/></svg>';
+}
+
+// Keep the draft, focus and selection in the native textarea. All send paths
+// still go through the existing delivery and retry checks on the form.
+function setupChatEditor(input, send, nearLatest, showLatest) {
+  const form = input.form;
+  const uk = document.documentElement.lang === "uk";
+  const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!mobile) {
+    input.setAttribute("aria-description", uk ? "Enter надсилає, Shift + Enter додає рядок." :
+      "Enter to send, Shift + Enter for a new line.");
+  }
+  input.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.shiftKey || event.altKey || (mobile && !event.ctrlKey && !event.metaKey)) return;
+    event.preventDefault();
+    if (!event.repeat && !send.disabled && input.value.trim()) form.requestSubmit(send);
+  });
+
+  const counter = document.createElement("span");
+  counter.className = "chat-remaining";
+  counter.id = "chat-remaining";
+  input.setAttribute("aria-describedby", counter.id);
+  form.append(counter);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "chat-icon emoji-toggle";
+  toggle.title = uk ? "Додати емодзі" : "Insert emoji";
+  toggle.setAttribute("aria-label", toggle.title);
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-controls", "chat-emoji");
+  toggle.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8 14a4.8 4.8 0 0 0 8 0M9 9h.01M15 9h.01"/></svg>';
+  const picker = document.createElement("div");
+  picker.id = "chat-emoji";
+  picker.className = "chat-emoji";
+  picker.hidden = true;
+  picker.setAttribute("role", "group");
+  picker.setAttribute("aria-label", toggle.title);
+  if (form.querySelector(".chat-audio")) {
+    const field = document.createElement("div");
+    field.className = "chat-write";
+    input.before(field, picker);
+    field.append(input, toggle);
+  } else input.before(toggle, picker);
+  // Pointer users can tap the controls without dismissing the keyboard.
+  for (const target of [send, toggle, picker]) {
+    target.addEventListener("mousedown", event => {
+      if (document.activeElement === input) event.preventDefault();
+    });
+  }
+  function close() {
+    picker.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+  }
+  toggle.addEventListener("click", () => {
+    if (!picker.hidden) return close();
+    if (!picker.childElementCount) {
+      for (const symbol of "😊 😂 🥹 😍 🥰 😘 😎 🤔 🙌 👋 👍 🫶 💜 ❤️ 🔥 ✨ 🎉 🌻".split(" ")) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = symbol;
+        button.addEventListener("click", () => {
+          const start = input.selectionStart, end = input.selectionEnd;
+          close();
+          input.focus({preventScroll: true});
+          if (input.value.length - (end - start) + symbol.length > input.maxLength) return;
+          input.setRangeText(symbol, start, end, "end");
+          input.dispatchEvent(new Event("input", {bubbles: true}));
+        });
+        picker.append(button);
+      }
+    }
+    const free = input.maxLength - input.value.length + input.selectionEnd - input.selectionStart;
+    for (const button of picker.children) button.disabled = button.textContent.length > free;
+    const top = form.getBoundingClientRect().top - (window.visualViewport?.offsetTop || 0);
+    picker.style.maxHeight = Math.max(52, top - 80) + "px";
+    picker.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+  });
+  for (const type of ["pointerdown", "focusin"]) {
+    document.addEventListener(type, event => {
+      if (!picker.hidden && !picker.contains(event.target) && !toggle.contains(event.target)) close();
+    });
+  }
+  form.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || picker.hidden) return;
+    event.preventDefault();
+    close();
+    input.focus({preventScroll: true});
+  });
+
+  // Only follow the keyboard while editing at the end of the thread. A
+  // search sheet or a pinch gesture must not reposition the conversation.
+  const viewport = window.visualViewport;
+  if (viewport) {
+    const main = form.closest("main");
+    let previousInset = 0;
+    function positionComposer() {
+      const editing = form.contains(document.activeElement) && viewport.scale === 1;
+      const inset = editing ? Math.ceil(Math.max(0, innerHeight - viewport.height - viewport.offsetTop)) : 0;
+      if (inset === previousInset) return;
+      const follow = inset > previousInset && nearLatest();
+      previousInset = inset;
+      main.style.setProperty("--chat-inset", inset + "px");
+      if (follow) {
+        if (input.selectionEnd === input.value.length) input.scrollTop = input.scrollHeight;
+        showLatest(true);
+      }
+    }
+    viewport.addEventListener("resize", positionComposer);
+    viewport.addEventListener("scroll", positionComposer);
+    window.addEventListener("resize", positionComposer);
+    form.addEventListener("focusin", () => {
+      positionComposer();
+      // iOS повідомляє про клавіатуру із затримкою після фокуса:
+      // повторні перевірки не дають композеру лишитися під нею.
+      setTimeout(positionComposer, 60);
+      setTimeout(positionComposer, 300);
+    });
+    form.addEventListener("focusout", event => {
+      if (!form.contains(event.relatedTarget)) positionComposer();
+    });
+  }
+
+  function fit() {
+    const height = form.offsetHeight;
+    const follow = nearLatest();
+    const scroll = input.scrollTop;
+    const remaining = input.maxLength - input.value.length;
+    counter.hidden = remaining > 80;
+    counter.textContent = counter.hidden ? "" : (uk ? "Залишилось " : "Remaining ") + remaining;
+    form.classList.toggle("has-text", !!input.value.trim());
+    // Use the whole width on small screens for paragraphs and longer drafts.
+    const direct = form.querySelector(".chat-write");
+    // Expand only for multi-line drafts. Previously the entire toolbar
+    // jumped onto its own row after seven characters at 320px.
+    const limit = direct ? Math.max(22, Math.floor((form.clientWidth - 190) / 4.6)) : 48;
+    form.classList.toggle("chat-long", input.value.length > limit || /\n[^\n]*\n/.test(input.value));
+    input.style.height = "auto";
+    // While a send is pending both action buttons may still occupy space.
+    // Do not measure a wrapped placeholder as a second line of input.
+    if (input.value) input.style.height = input.scrollHeight + "px";
+    input.scrollTop = input.selectionEnd === input.value.length ? input.scrollHeight : scroll;
+    if (form.offsetHeight !== height && follow && document.activeElement === input) showLatest(true);
+  }
+  input.addEventListener("input", () => { close(); fit(); });
+  form.addEventListener("submit", close);
+  window.addEventListener("resize", fit);
+  document.fonts?.ready.then(fit);
+  fit();
+  return fit;
 }
 
 /* Shared delivery and draft protection. Only direct chats have a polling API. */
@@ -7614,7 +9301,7 @@ function setupChatSendButton(send) {
   const form = group || document.querySelector('.message-form[action^="/messages/"]');
   const box = document.querySelector(group ? ".conversation" : ".conversation[data-poll-user]");
   if (!form || !box || !window.fetch) return;
-  const input = form.querySelector('input[name="body"]');
+  const input = form.querySelector('textarea[name="body"]');
   const send = form.querySelector('button[type="submit"]');
   if (!input || !send) return;
   for (const actions of box.querySelectorAll(".bubble-actions")) {
@@ -7626,32 +9313,333 @@ function setupChatSendButton(send) {
     actions.before(details);
     details.append(toggle, actions);
   }
+  // The viewer uses the open conversation only. Loading a photo must not
+  // fetch the rest of a private album or change the chat's position.
+  if (window.HTMLDialogElement?.prototype.showModal) {
+    const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
+    const chatPhotos = () => [...box.querySelectorAll("img.chat-photo")];
+    let activePhoto, denied = false;
+    function markChatPhotos() {
+      for (const img of chatPhotos()) {
+        if (img.tabIndex < 0) {
+          const link = img.closest("a.chat-photo-link");
+          if (link) link.tabIndex = -1;
+          img.tabIndex = 0;
+          img.setAttribute("role", "button");
+          img.setAttribute("aria-label", t("Відкрити фото", "Open photo") + (img.alt ? " · " + img.alt : ""));
+          img.setAttribute("aria-haspopup", "dialog");
+        }
+      }
+    }
+    markChatPhotos();
+    box.addEventListener("chatupdate", markChatPhotos);
+    box.addEventListener("chatack", markChatPhotos);
+    box.addEventListener("chatdenied", () => {
+      denied = true;
+      activePhoto?.close();
+      for (const img of chatPhotos()) {
+        img.removeAttribute("src");
+        (img.closest("a.chat-photo-link") || img).remove();
+      }
+    });
+
+    box.addEventListener("galleryphoto", event => {
+      const img = event.detail;
+      if (!img?.matches?.(".gallery-item img")) return;
+      const gallery = img.closest("dialog.chat-gallery[open]");
+      if (gallery) openChatPhoto(img, gallery);
+    });
+    function openChatPhoto(startImg, gallery = null) {
+      if (denied || activePhoto || !(gallery || box).contains(startImg)) return;
+      const viewer = document.createElement("dialog");
+      activePhoto = viewer;
+      viewer.className = "post-viewer chat-photo-viewer";
+      viewer.setAttribute("aria-label", t("Фото з розмови", "Conversation photo"));
+      const lifetime = new AbortController();
+      const options = {signal: lifetime.signal};
+      function add(parent, tag, cls) {
+        const node = document.createElement(tag);
+        node.className = cls;
+        parent.append(node);
+        return node;
+      }
+      function control(parent, cls, label, path, action) {
+        const btn = add(parent, "button", cls);
+        btn.type = "button";
+        btn.setAttribute("aria-label", label);
+        btn.title = label;
+        btn.innerHTML = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>';
+        btn.onclick = action;
+        return btn;
+      }
+      const head = add(viewer, "div", "photo-top");
+      control(head, "viewer-close", T.close, "M6 6l12 12M6 18 18 6", () => viewer.close());
+      const meta = add(head, "div", "photo-from");
+      const sender = add(meta, "strong", "");
+      sender.dir = "auto";
+      const when = add(meta, "small", "");
+      const counter = add(head, "span", "viewer-counter");
+      counter.setAttribute("role", "status");
+      const stage = add(viewer, "div", "photo-stage");
+      const image = add(stage, "img", "");
+      image.draggable = false;
+      const error = add(stage, "span", "photo-failed");
+      error.setAttribute("role", "status");
+      error.textContent = t("Не вдалося відкрити фото", "Could not load the photo");
+      error.hidden = true;
+      const tools = add(viewer, "div", "photo-tools");
+      const prev = control(tools, "viewer-nav viewer-prev", t("Попереднє фото", "Previous photo"),
+        "M15 5l-7 7 7 7", () => show(-1));
+      const zoom = control(tools, "photo-zoom", "", "M17 17l4 4M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0M8 11h6", () => toggle(0, 0));
+      const mark = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      mark.setAttribute("d", "M11 8v6");
+      zoom.querySelector("svg").append(mark);
+      zoom.setAttribute("aria-keyshortcuts", "Plus - 0");
+      const percent = add(zoom, "span", "");
+      let current = startImg, jump = false;
+      const go = control(tools, "photo-jump", t("Перейти до повідомлення", "Go to message"),
+        "M5 17l-2 4 6-2h8a4 4 0 0 0 4-4V8a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v6q0 2 2 3M8 10h8M8 14h5",
+        () => { jump = true; viewer.close(); });
+      add(go, "span", "").textContent = t("До чату", "Message");
+      const next = control(tools, "viewer-nav viewer-next", t("Наступне фото", "Next photo"),
+        "M9 5l7 7-7 7", () => show(1));
+
+      // All gesture coordinates are relative to the center of the viewport.
+      // Fit the actual photo without treating its letterbox as part of it.
+      const pointers = new Map();
+      let scale = 1, x = 0, y = 0, width = 0, height = 0, fitW = 0, fitH = 0;
+      let start, previousTap, pinching;
+      const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
+      function paint() {
+        x = clamp(x, Math.max(0, (fitW * scale - width) / 2));
+        y = clamp(y, Math.max(0, (fitH * scale - height) / 2));
+        image.style.transform = "translate3d(" + x + "px," + y + "px,0) scale(" + scale + ")";
+        const value = Math.round(scale * 100) + "%";
+        const label = scale > 1 ? t("Повернути розмір", "Fit photo") : t("Збільшити фото", "Zoom in");
+        mark.style.display = scale > 1 ? "none" : "";
+        if (percent.textContent !== value) percent.textContent = value;
+        zoom.title = label;
+        zoom.setAttribute("aria-label", label + " · " + value);
+        stage.classList.toggle("zoomed", scale > 1);
+      }
+      function fit() {
+        width = stage.clientWidth;
+        height = stage.clientHeight;
+        const ratio = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+        fitW = image.naturalWidth * ratio || 0;
+        fitH = image.naturalHeight * ratio || 0;
+        pointers.clear();
+        start = previousTap = null;
+        scale = 1;
+        x = y = 0;
+        paint();
+      }
+      function magnify(value, fromX = 0, fromY = 0, toX = fromX, toY = fromY) {
+        if (zoom.disabled) return;
+        const nextScale = Math.max(1, Math.min(5, value));
+        x = toX - (fromX - x) * nextScale / scale;
+        y = toY - (fromY - y) * nextScale / scale;
+        scale = nextScale;
+        paint();
+      }
+      function toggle(cx, cy) {
+        magnify(scale > 1 ? 1 : 2.5, cx, cy);
+      }
+      image.onload = () => {
+        error.hidden = true;
+        zoom.disabled = false;
+        fit();
+        image.style.visibility = "";
+      };
+      image.onerror = () => {
+        error.hidden = false;
+        image.style.visibility = "hidden";
+        zoom.disabled = true;
+      };
+      function show(step) {
+        if (!viewer.open) return;
+        const photos = gallery ? [...gallery.querySelectorAll(".gallery-item img")] : chatPhotos();
+        const old = photos.indexOf(current);
+        if (old < 0) return viewer.close();
+        const index = (old + step + photos.length) % photos.length;
+        const selected = photos[index];
+        counter.textContent = (index + 1) + " / " + photos.length;
+        prev.hidden = next.hidden = photos.length < 2;
+        if (current === selected && image.hasAttribute("src")) return;
+        current = selected;
+        const row = current.closest(gallery ? ".gallery-item" : ".bubble-row");
+        sender.textContent = row.classList.contains("mine") ? t("Ти", "You") :
+          document.querySelector(".conversation-head .author-name")?.textContent.trim() || box.dataset.pollUser || "";
+        const date = new Date(gallery ? row.dataset.date : row.querySelector("time")?.dateTime);
+        when.textContent = Number.isFinite(date.getTime()) ? date.toLocaleString(document.documentElement.lang,
+          {day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit"}) : "";
+        zoom.disabled = true;
+        error.hidden = true;
+        image.style.visibility = "hidden";
+        image.alt = current.alt;
+        image.src = current.currentSrc || current.src;
+        fit();
+        if (gallery) gallery.dispatchEvent(new CustomEvent("gallerypreview",{detail:{viewer,row}}));
+      }
+
+      function pair() {
+        const [a, b] = pointers.values();
+        return {x:(a.x + b.x)/2, y:(a.y + b.y)/2, distance:Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))};
+      }
+      function point(event) {
+        const rect = stage.getBoundingClientRect();
+        return {x:event.clientX - rect.left - width/2, y:event.clientY - rect.top - height/2};
+      }
+      // Own the pan completely. A native fling can otherwise swallow the
+      // next tap on the controls even with touch-action set to none.
+      stage.addEventListener("touchmove", event => {
+        if (event.cancelable) event.preventDefault();
+      }, {passive:false});
+      stage.onpointerdown = event => {
+        if (event.button !== 0 || pointers.size >= 2) return;
+        const p = point(event);
+        pointers.set(event.pointerId, p);
+        stage.setPointerCapture(event.pointerId);
+        pinching = pointers.size === 2;
+        if (pinching) previousTap = null;
+        start = { ...p, at:performance.now(), zoomed:scale > 1 };
+      };
+      stage.onpointermove = event => {
+        const previous = pointers.get(event.pointerId);
+        if (!previous) return;
+        const before = pointers.size === 2 && pair();
+        const p = point(event);
+        pointers.set(event.pointerId, p);
+        if (before) {
+          const after = pair();
+          magnify(scale * after.distance / before.distance, before.x, before.y, after.x, after.y);
+        } else if (scale > 1) {
+          x += p.x - previous.x;
+          y += p.y - previous.y;
+          paint();
+        }
+      };
+      stage.onpointercancel = stage.onlostpointercapture = event => {
+        if (pointers.delete(event.pointerId)) previousTap = start = null;
+      };
+      stage.onpointerup = event => {
+        if (!pointers.delete(event.pointerId) || pointers.size || !start || pinching) return;
+        const p = point(event);
+        const dx = p.x - start.x, dy = p.y - start.y;
+        const now = performance.now();
+        if (!start.zoomed && Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+          previousTap = null;
+          show(dx < 0 ? 1 : -1);
+        } else if (Math.hypot(dx, dy) < 12 && now - start.at < 420) {
+          if (previousTap && now - previousTap.at < 350 && Math.hypot(previousTap.x - p.x, previousTap.y - p.y) < 42) {
+            previousTap = null;
+            toggle(p.x, p.y);
+          } else previousTap = {...p, at:now};
+        } else previousTap = null;
+      };
+      viewer.onkeydown = event => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const key = event.key;
+        if (key === "+" || key === "=") magnify(scale * 1.5);
+        else if (key === "-") magnify(scale / 1.5);
+        else if (key === "0") magnify(1);
+        else if (scale > 1 && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) {
+          x += key === "ArrowLeft" ? 64 : key === "ArrowRight" ? -64 : 0;
+          y += key === "ArrowUp" ? 64 : key === "ArrowDown" ? -64 : 0;
+          paint();
+        } else if (key === "ArrowLeft" || key === "ArrowRight") show(key === "ArrowLeft" ? -1 : 1);
+        else return;
+        event.preventDefault();
+      };
+      const resize = new ResizeObserver(fit);
+      resize.observe(stage);
+      box.addEventListener("chatupdate", () => show(0), options);
+      box.addEventListener("messagechange", () => show(0), options);
+      gallery?.addEventListener("close", () => viewer.close(), options);
+      window.addEventListener("pagehide", () => viewer.close(), options);
+      viewer.onclose = () => {
+        lifetime.abort();
+        resize.disconnect();
+        image.removeAttribute("src");
+        viewer.remove();
+        activePhoto = null;
+        if (denied) return;
+        const target = jump ? current : startImg;
+        if (gallery) {
+          if (gallery.open && gallery.contains(target)) {
+            const row = target.closest(".gallery-item");
+            row.focus({preventScroll:true});
+            if (jump) row.dispatchEvent(new Event("galleryjump",{bubbles:true}));
+          }
+        } else if (box.contains(target)) {
+          target.focus({preventScroll:true});
+          if (jump) target.scrollIntoView({block:"center", behavior:"instant"});
+        }
+      };
+      document.body.append(viewer);
+      viewer.showModal();
+      show(0);
+    }
+    function photoTarget(event) {
+      return event.target.closest?.("img.chat-photo") || event.target.closest?.("a.chat-photo-link")?.querySelector("img.chat-photo");
+    }
+    box.addEventListener("click", event => {
+      const img = photoTarget(event);
+      if (!img || !box.contains(img)) return;
+      event.preventDefault();
+      if (!box.classList.contains("msg-selecting")) openChatPhoto(img);
+    });
+    box.addEventListener("keydown", event => {
+      if (!["Enter", " "].includes(event.key)) return;
+      const img = photoTarget(event);
+      if (!img) return;
+      event.preventDefault();
+      if (!box.classList.contains("msg-selecting")) openChatPhoto(img);
+    });
+  }
   const params = new URLSearchParams(location.search);
-  const live = !group && !params.get("q") && !params.get("before");
+  const filtered = !!params.get("q") || !!params.get("before") || params.get("saved") === "1" ||
+    (!group && !!box.dataset.around);
+  const live = !group && !filtered;
   const path = form.getAttribute("action");
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const reply = form.elements.reply_to;
+  let fragment = "";
   // One draft follows the conversation when a quote is changed or cancelled.
-  const draftKey = "orysa-draft:" + account + ":" + path + ":";
-  // Keep one flag with the existing per-account draft. A reload while the
-  // POST is in flight must not turn it into a fresh, safe-to-send draft.
+  const topic = Number(box.dataset.topic) || 0;
+  const topicQuery = topic ? "?topic=" + topic : "";
+  const draftKey = "orysa-draft:" + account + ":" + path + topicQuery + chatDraftSuffix(box);
+  // A receipt travels only with this account's matching draft and quote.
   const uncertainKey = draftKey + "unconfirmed";
-  let uncertain = "", confirming = false, draftRevision = 0;
+  let receipt = null, uncertain = "", confirming, draftRevision = 0, replyRevision = 0, stopChecking;
+  function matchesUnconfirmed() {
+    return !!uncertain && input.value.trim() === uncertain;
+  }
   function markUncertain(body) {
     uncertain = body.trim();
+    if (!uncertain) receipt = null;
+    syncUncertainFlag();
+  }
+  // Keep the last attempt in memory until it is resolved or superseded.
+  // Persist no additional message text, even on reload or undo.
+  function syncUncertainFlag() {
     if (!account) return;
     try {
-      if (uncertain) sessionStorage.setItem(uncertainKey, "1");
+      if (matchesUnconfirmed()) sessionStorage.setItem(uncertainKey, receipt ? JSON.stringify(receipt) : "1");
       else sessionStorage.removeItem(uncertainKey);
     } catch {}
   }
   const replyKey = draftKey + "reply";
   function saveReply() {
-    if (!account || group) return;
+    if (!account) return;
     try {
       if (input.value.trim() && reply.value && messageRow(Number(reply.value))) {
         sessionStorage.setItem(replyKey, reply.value);
-      } else sessionStorage.removeItem(replyKey);
+        sessionStorage.setItem(replyKey + ":part", fragment);
+      } else {
+        sessionStorage.removeItem(replyKey);
+        sessionStorage.removeItem(replyKey + ":part");
+      }
     } catch {}
   }
   function saveDraft() {
@@ -7675,27 +9663,60 @@ function setupChatSendButton(send) {
   try {
     if (account && sessionStorage.getItem(uncertainKey)) {
       uncertain = input.value.trim();
+      const saved = JSON.parse(sessionStorage.getItem(uncertainKey));
+      if (typeof saved?.id === "string") receipt = saved;
       if (!uncertain) markUncertain("");
     }
   } catch {}
   let reachable = navigator.onLine;
-  let lastTyping = 0;
+  const header = document.querySelector(".conversation-head");
+  const presence = header?.querySelector(".chat-presence");
+  if (presence) setupPeerTyping(header, presence, box);
+
+  // Only send the flag. Keep start/stop ordered even on a slow connection.
+  let lastTyping = 0, typingTimer, postingTyping = false, queuedTyping;
+  async function sendTyping(active) {
+    queuedTyping = active;
+    if (postingTyping) return;
+    postingTyping = true;
+    while (queuedTyping !== undefined) {
+      const value = queuedTyping;
+      queuedTyping = undefined;
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 4000);
+      try { await postJson(path + "/typing", {active:value}, request.signal); }
+      catch {} finally { clearTimeout(timeout); }
+    }
+    postingTyping = false;
+  }
+  function stopTyping() {
+    clearTimeout(typingTimer);
+    if (lastTyping) sendTyping(false);
+    lastTyping = 0;
+  }
+  input.addEventListener("blur", stopTyping);
+  form.addEventListener("submit", stopTyping);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopTyping(); });
   input.addEventListener("input", () => {
     draftRevision++;
     if (status.dataset.refused) {
       delete status.dataset.refused;
       status.textContent = reachable ? "" : offline;
     }
-    if (uncertain && input.value.trim() !== uncertain) markUncertain("");
-    if (!uncertain && status.textContent === T.chatUnconfirmed) {
-      status.textContent = reachable ? "" : offline;
-    }
     saveDraft();
-    if (group) return;
+    if (uncertain) {
+      syncUncertainFlag();
+      if (!send.disabled && matchesUnconfirmed()) status.textContent = T.chatUnconfirmed;
+      else if (status.textContent === T.chatUnconfirmed) status.textContent = reachable ? "" : offline;
+    }
+    if (group || !reachable || document.hidden) return;
+    if (!input.value.trim()) return stopTyping();
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(stopTyping, 2800);
     const now = Date.now();
-    if (!input.value.trim() || now - lastTyping < 4000) return;
+    if (now - lastTyping < 2000) return;
     lastTyping = now;
-    postJson(path + "/typing", {}).catch(() => {});
+    sendTyping(true);
   });
 
   const status = document.createElement("span");
@@ -7707,21 +9728,42 @@ function setupChatSendButton(send) {
   const recovering = document.documentElement.lang === "uk"
     ? "Відновлюємо зв’язок…" : "Reconnecting…";
   form.addEventListener("submit", submitMessage);
+  if (!group) form.addEventListener("sendoptions", submitMessage);
   const jump = document.createElement("button");
   jump.className = "chat-jump";
   jump.type = "button";
   jump.hidden = true;
   form.prepend(status, jump);
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-  let unseen = 0;
-  function nearLatest() {
+  const unseen = new Set();
+  function nearLatest(tolerance = 72) {
     const bottom = Math.min(form.getBoundingClientRect().top, window.innerHeight);
-    return box.getBoundingClientRect().bottom <= bottom + 72;
+    return box.getBoundingClientRect().bottom <= bottom + tolerance;
   }
   function clearJump() {
-    unseen = 0;
+    unseen.clear();
     jump.hidden = true;
   }
+  function offerLatest() {
+    jump.textContent = document.documentElement.lang === "uk" ? "↓ До останніх" : "↓ Latest";
+    jump.hidden = false;
+  }
+  function rememberIncoming(ids) {
+    for (const id of ids) if (messageRow(id)) unseen.add(id);
+    if (!unseen.size) return;
+    // Group refresh rebuilds the rows. Resolve stable IDs again after deletions.
+    for (const id of unseen) if (!messageRow(id)) unseen.delete(id);
+    if (!unseen.size) {
+      if (nearLatest(8)) clearJump();
+      else offerLatest();
+      return;
+    }
+    jump.textContent = "↓ " + T.newMessages + " · " + unseen.size;
+    jump.hidden = false;
+  }
+  box.addEventListener("messagechange", ({detail}) => {
+    if (detail?.deleted) rememberIncoming([]);
+  });
   function showLatest(instant = false) {
     const row = box.querySelector(".bubble-row:last-of-type");
     if (!row) return;
@@ -7732,12 +9774,43 @@ function setupChatSendButton(send) {
     row.style.removeProperty("scroll-margin-bottom");
     clearJump();
   }
-  jump.addEventListener("click", () => showLatest());
-  window.addEventListener("scroll", () => {
-    if (unseen && nearLatest()) clearJump();
-  }, {passive: true});
+  jump.addEventListener("click", () => {
+    const first = messageRow(unseen.values().next().value);
+    if (!first) return showLatest();
+    const start = first.getBoundingClientRect().top;
+    const top = Math.max(0, header?.getBoundingClientRect().bottom || 0) + 14;
+    const end = Math.min(form.getBoundingClientRect().top, innerHeight) - 12;
+    first.tabIndex = -1;
+    first.focus({preventScroll:true});
+    first.classList.add("first-incoming");
+    setTimeout(() => first.classList.remove("first-incoming"), 2300);
+    if (box.getBoundingClientRect().bottom - start <= end - top) return showLatest();
+    // The batch spans several screens. A second tap takes the reader to the end.
+    unseen.clear();
+    offerLatest();
+    window.scrollBy({top:start - top, behavior: reduced?.matches ? "instant" : "smooth"});
+  });
+  function syncJump() {
+    if (!live && !group) return;
+    // Keep the target until the last row clears the composer. Browsers can
+    // scroll a focused sticky button into view before delivering the click.
+    if (nearLatest(8)) clearJump();
+    else if (!unseen.size && jump.hidden && box.getBoundingClientRect().bottom > innerHeight + 180) offerLatest();
+  }
+  window.addEventListener("scroll", syncJump, {passive: true});
+  // Restoring a chat at the very first unread message may cause no scroll event.
+  window.addEventListener("pageshow", () => requestAnimationFrame(syncJump));
+  setupChatSendButton(send);
+  const sendLabel = send.getAttribute("aria-label");
+  function deliveryLabel() {
+    const retry = matchesUnconfirmed() && (!receipt || receipt.target === (reply?.value || ""));
+    send.classList.toggle("chat-retry", retry);
+    if (!send.disabled) send.setAttribute("aria-label", retry ? T.itemRetry : sendLabel);
+  }
+  deliveryLabel();
+  input.addEventListener("input", deliveryLabel);
+  const fitComposer = setupChatEditor(input, send, nearLatest, showLatest);
   const refreshGroup = group && setupGroupHistory();
-  if (group) return;
   const preview = document.createElement("div");
   preview.className = "chat-reply";
   const quote = document.createElement("span");
@@ -7748,10 +9821,42 @@ function setupChatSendButton(send) {
   cancel.setAttribute("aria-label", T.cancel + " · " + T.chatReply);
   preview.append(quote, cancel);
   form.prepend(preview);
+  // Rebuild UTC day breaks in the reader's timezone. Use the same clock
+  // for history and live messages, keeping the server's read receipts.
+  const locale = document.documentElement.lang || undefined;
+  const clock = new Intl.DateTimeFormat(locale, {hour: "2-digit", minute: "2-digit"});
+  const calendar = new Intl.DateTimeFormat(locale, {day: "numeric", month: "long", year: "numeric"});
+  let lastDay = "", lastMine;
+  function localizeRow(row, time) {
+    const date = new Date(time.dateTime);
+    if (!Number.isFinite(date.getTime())) return;
+    time.textContent = clock.format(date);
+    const day = date.toDateString();
+    const mine = row.classList.contains("mine");
+    const unread = row.previousElementSibling?.id === "unread-divider";
+    row.classList.toggle("grouped", !unread && day === lastDay && mine === lastMine);
+    lastMine = mine;
+    if (day === lastDay) return;
+    lastDay = day;
+    const divider = document.createElement("p");
+    divider.className = "chat-day";
+    const label = document.createElement("span");
+    label.textContent = day === new Date().toDateString()
+      ? (locale === "uk" ? "Сьогодні" : "Today") : calendar.format(date);
+    divider.append(label);
+    (unread ? row.previousElementSibling : row).before(divider);
+  }
+  for (const divider of box.querySelectorAll(".chat-day")) divider.remove();
+  for (const time of box.querySelectorAll(".bubble-time time[datetime]")) {
+    localizeRow(time.closest(".bubble-row"), time);
+  }
   const sentQuotes = new Map();
   function excerpt(row) {
     const content = row?.querySelector(".bubble > p");
-    return content?.querySelector("audio") ? T.voiceNote : content?.textContent.slice(0, 120);
+    const note = content?.querySelector("video.chat-circle-video");
+    if (note) return note.getAttribute("aria-label");
+    if (content?.querySelector("audio[data-music]")) return content.querySelector("audio").dataset.music;
+    return content?.querySelector("audio") ? T.voiceNote : chatExcerpt(content).slice(0, 120);
   }
   function messageRow(id, batch) {
     if (!Number.isSafeInteger(id) || id <= 0) return null;
@@ -7759,15 +9864,47 @@ function setupChatSendButton(send) {
     const row = batch?.getElementById(key) || document.getElementById(key);
     return row?.matches(".bubble-row") && (box.contains(row) || batch?.contains(row)) ? row : null;
   }
+  function quotedAuthor(row) {
+    if (!row) return "";
+    return group ? row.querySelector(".bubble > span.muted")?.textContent :
+      (row.classList.contains("mine") ? box.dataset.selfName : box.dataset.peerName);
+  }
+  function quoteCard(target, author, label) {
+    const card = document.createElement("div");
+    card.className = "quote-preview";
+    if (author) {
+      const name = document.createElement("strong");
+      name.className = "quote-author";
+      name.dir = "auto";
+      name.textContent = author;
+      card.append(name);
+    }
+    const block = document.createElement("blockquote");
+    block.className = "bubble-quote";
+    block.dataset.replyTo = String(target);
+    block.textContent = label;
+    card.append(block);
+    return card;
+  }
   function linkQuote(container, original, label) {
+    const author = container.previousElementSibling?.matches(".quote-author") ?
+      container.previousElementSibling.textContent : "";
+    const description = [T.chatOriginal,author,label].filter(Boolean).join(" · ");
     if (!original) {
-      container.textContent = label;
+      const id = Number(container.dataset.replyTo);
+      if (!group && Number.isSafeInteger(id) && id > 0) {
+        const link = document.createElement("a");
+        link.href = path + "?around=" + id + "#msg-" + id;
+        link.textContent = label;
+        link.setAttribute("aria-label", description);
+        container.replaceChildren(link);
+      } else container.textContent = label;
       return;
     }
     const link = document.createElement("a");
     link.href = "#" + original.id;
     link.textContent = label;
-    link.setAttribute("aria-label", T.chatOriginal + " · " + label);
+    link.setAttribute("aria-label", description);
     link.addEventListener("click", event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
       event.preventDefault();
@@ -7780,15 +9917,20 @@ function setupChatSendButton(send) {
   // Server-rendered history can opt in without matching ambiguous text.
   for (const block of box.querySelectorAll(".bubble-quote[data-reply-to]")) {
     const original = messageRow(Number(block.dataset.replyTo));
-    if (original) linkQuote(block, original, block.textContent);
+    linkQuote(block, original, block.textContent);
   }
-  function selectReply(id, focus = true) {
+  function selectReply(id, focus = true, part = "") {
+    if (box.dataset.reader === "1" && id) return;
+    replyRevision++;
+    fragment = part;
     reply.value = id;
+    deliveryLabel();
     // Viewing a search or older page alone must not discard the live draft.
-    if (focus || live || id) saveReply();
+    if (focus || !filtered || id) saveReply();
     preview.hidden = !id;
     const original = messageRow(Number(id));
-    linkQuote(quote, original, id ? T.chatReply + " · " + (excerpt(original) || "#" + id) : "");
+    linkQuote(quote, original, id ? (quotedAuthor(original) || T.chatReply) + " · " +
+      (fragment || excerpt(original) || "#" + id) : "");
     const url = new URL(location.href);
     if (id) url.searchParams.set("reply", id);
     else url.searchParams.delete("reply");
@@ -7801,13 +9943,18 @@ function setupChatSendButton(send) {
   // Returning from a call opens the plain conversation URL. Restore only
   // the ID of a message still present in this account's loaded history.
   let selected = reply.value;
-  if (account && live && !params.has("reply") && input.value.trim()) {
+  if (account && !filtered && input.value.trim()) {
     try {
       const saved = sessionStorage.getItem(replyKey);
-      if (saved && messageRow(Number(saved))) selected = String(Number(saved));
+      if (saved && (!params.has("reply") || params.get("reply") === saved) && messageRow(Number(saved))) {
+        selected = String(Number(saved));
+        const part = sessionStorage.getItem(replyKey + ":part");
+        if (part && chatExcerpt(messageRow(Number(saved)).querySelector(".bubble > p")).includes(part)) fragment = part;
+      }
     } catch {}
   }
-  selectReply(selected, false);
+  selectReply(selected, false, fragment);
+  box.addEventListener("chatquote", ({detail}) => selectReply(detail.id, true, detail.part));
   cancel.addEventListener("click", () => selectReply(""));
   function answerRow(row) {
     const follow = nearLatest();
@@ -7819,21 +9966,22 @@ function setupChatSendButton(send) {
     const link = e.target.closest('a[href^="?reply="]');
     if (!link || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    if (!send.disabled) answerRow(link.closest(".bubble-row"));
+    answerRow(link.closest(".bubble-row"));
   });
 
   // Keep vertical scrolling, pinch zoom and the browser's back edge available.
   let drag;
   function resetDrag() {
     if (!drag) return;
-    drag.bubble.classList.remove("reply-drag");
+    drag.bubble.classList.remove("reply-drag","reply-ready");
     drag.bubble.style.translate = "";
+    drag.cue?.remove();
     drag = null;
   }
   box.addEventListener("pointerdown", e => {
     resetDrag();
-    if (e.pointerType !== "touch" || !e.isPrimary || e.clientX < 40 || send.disabled ||
-        e.target.closest("a,button,input,select,audio,details,form")) return;
+    if (e.pointerType !== "touch" || !e.isPrimary || e.clientX < 40 ||
+        e.target.closest("a,button,input,select,audio,video,details,form")) return;
     const bubble = e.target.closest(".bubble");
     if (bubble) drag = {bubble, id:e.pointerId, x:e.clientX, y:e.clientY};
   });
@@ -7843,9 +9991,19 @@ function setupChatSendButton(send) {
     if (dx < -8 || Math.abs(e.clientY - drag.y) > Math.max(10, dx * .6)) return resetDrag();
     if (dx < 6) {
       drag.bubble.style.translate = "";
+      drag.bubble.classList.remove("reply-ready");
       return;
     }
     if (reduced?.matches) return;
+    if (!drag.cue) {
+      const cue = document.createElement("span");
+      cue.setAttribute("aria-hidden","true");
+      cue.className = "reply-cue";
+      cue.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5-6 6 6 6M3 11h10c5 0 8 3 8 8"/></svg>';
+      drag.bubble.append(cue);
+      drag.cue = cue;
+    }
+    drag.bubble.classList.toggle("reply-ready",dx>=68);
     drag.bubble.classList.add("reply-drag");
     drag.bubble.style.translate = Math.min(dx * .75, 54) + "px 0";
   });
@@ -7855,19 +10013,22 @@ function setupChatSendButton(send) {
     const row = drag.bubble.closest(".bubble-row");
     const activate = e.clientX - drag.x >= 68 && Math.abs(e.clientY - drag.y) < 45;
     resetDrag();
-    if (activate && !send.disabled) answerRow(row);
+    if (activate) {
+      row.dataset.swiped = "1";
+      setTimeout(() => delete row.dataset.swiped, 350);
+      answerRow(row);
+    }
   });
-  function addQuote(row, id, replyId, batch) {
+  function addQuote(row, id, replyId, batch, part, remoteExcerpt, author) {
     const target = sentQuotes.get(id) ?? replyId;
     sentQuotes.delete(id);
     if (!Number.isSafeInteger(target) || target >= id || row.querySelector(".bubble-quote")) return;
     const original = messageRow(target, batch);
-    const label = excerpt(original);
+    const label = part || excerpt(original) || remoteExcerpt;
     if (!label) return;
-    const block = document.createElement("blockquote");
-    block.className = "bubble-quote";
-    linkQuote(block, original, label);
-    row.querySelector(".bubble").prepend(block);
+    const card = quoteCard(target,author || quotedAuthor(original),label);
+    linkQuote(card.lastElementChild, original, label);
+    row.querySelector(".bubble").prepend(card);
   }
   if (live && !location.hash && !params.get("reply") &&
       performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
@@ -7879,13 +10040,86 @@ function setupChatSendButton(send) {
     else if (box.getBoundingClientRect().bottom > innerHeight) showLatest(true);
   }
 
+  box.addEventListener("messagechange", event => {
+    const {id, deleted} = event.detail;
+    const original = messageRow(id);
+    for (const block of box.querySelectorAll('.bubble-quote[data-reply-to="' + id + '"]')) {
+      if (deleted) (block.closest(".quote-preview") || block).remove();
+      else if (original) linkQuote(block, original, excerpt(original));
+      else if (event.detail.edited) linkQuote(block, null, (event.detail.body || T.chatOriginal).slice(0,120));
+    }
+    if (Number(reply.value) === id) selectReply(deleted ? "" : String(id), false);
+  });
+  box.addEventListener("chatrefresh", () => {
+    if (live) tick();
+    else if (group && !filtered) refreshGroup();
+    else location.reload();
+  });
+  // A removed or unavailable photo leaves the original author's initial in place.
+  box.addEventListener("error", event => {
+    if (event.target.matches?.(".forwarded-avatar > img")) event.target.remove();
+  }, true);
+  for (const picture of box.querySelectorAll(".forwarded-avatar > img")) {
+    if (picture.complete && !picture.naturalWidth) picture.remove();
+  }
+  if (group) return;
   let last = Number(box.dataset.lastId) || 0;
+  // On a fresh Back navigation the DOM already contains the unread rows.
+  // Resume at their first ID after the user actually closes the gallery.
+  if (box.dataset.deferredRead) last = Number(box.dataset.deferredRead) - 1;
   let pendingId = 0, delay = 4000, timer, polling = null, again = false;
   let fastRetryUsed = false;
+  // Speed up short exchanges without running a permanent fast poll.
+  let activeUntil = 0;
+  function activeChat() { activeUntil = performance.now() + 12000; }
+  input.addEventListener("input", () => {
+    if (!live || !reachable || document.hidden) return;
+    if (performance.now() >= activeUntil && !polling && delay > 750 && delay <= 4000) schedule(750);
+    activeChat();
+  });
   function schedule(ms) {
     clearTimeout(timer);
-    if (live && !document.hidden && reachable) timer = setTimeout(tick, ms);
+    if (box.isConnected && !group && !document.hidden && reachable) timer = setTimeout(tick, ms);
   }
+  function refreshSent(id) {
+    activeChat();
+    pendingId = id;
+    if (last >= pendingId) { pendingId = 0; showLatest(); }
+    else tick();
+  }
+  box.addEventListener("chatattachment", event => {
+    if (live) refreshSent(event.detail);
+    else location.assign(path);
+  });
+  box.addEventListener("chatrecovered", () => {
+    // A late acknowledgement must not jump away from older history, a
+    // search or a different message the user has already started writing.
+    if (live) tick();
+  });
+  function reconcileDraft(revision, quotedRevision) {
+    if (group || !receipt?.id) return;
+    const attempt = receipt;
+    stopChecking = watchChatReceipt(path, "dm", attempt.id, status, result => {
+      if (receipt !== attempt) return;
+      confirming?.abort();
+      const same = revision === draftRevision && matchesUnconfirmed() &&
+        quotedRevision === replyRevision && attempt.target === (reply?.value || "") &&
+        (attempt.part || "") === fragment;
+      markUncertain("");
+      if (same && result.state !== "failed") {
+        input.value = "";
+        if (attempt.target) selectReply("", false);
+        fitComposer();
+        saveDraft();
+      }
+      if ([T.chatUnconfirmed, T.chatPreviousUnconfirmed, recovering, offline].includes(status.textContent)) {
+        status.textContent = "";
+      }
+      deliveryLabel();
+      showChatReceipt(box, result.state);
+    });
+  }
+  if (uncertain) reconcileDraft(draftRevision, replyRevision);
   function makeRow(m, batch) {
     const row = document.createElement("div");
     row.className = "bubble-row bubble-new" + (m.mine ? " mine" : "");
@@ -7893,89 +10127,177 @@ function setupChatSendButton(send) {
     const bubble = document.createElement("div");
     bubble.className = "bubble" + (m.mine ? " bubble-mine" : "");
     const p = document.createElement("p");
-    if (m.voice) {
+    if (m.attach && m.attach.kind === "image") {
+      // Той самий вигляд, що й серверний рендер: фото обгорнуте
+      // посиланням на /attach/<id> (фолбек без JS і гачок переглядача).
+      const link = document.createElement("a");
+      link.className = "chat-photo-link";
+      link.href = "/attach/" + m.id;
+      const img = document.createElement("img");
+      img.className = "chat-photo";
+      img.src = "/attach/" + m.id;
+      img.alt = m.attach.label || "";
+      img.loading = "lazy";
+      link.append(img);
+      p.append(link);
+    } else if (m.attach?.kind === "circle") {
+      const note = document.createElement("video");
+      const wrap = document.createElement("span");
+      wrap.className = "chat-circle";
+      note.className = "chat-circle-video";
+      note.controls = note.playsInline = true;
+      note.preload = "none";
+      note.setAttribute("aria-label", m.attach.label);
+      note.src = "/attach/" + m.id;
+      wrap.append(note);
+      p.append(wrap);
+    } else if (m.attach) {
+      const link = document.createElement("a");
+      link.className = "chat-file";
+      link.href = "/attach/" + m.id;
+      link.textContent = "📄 " + (m.attach.label || "Файл");
+      p.append(link);
+    } else if (m.voice) {
       const audio = document.createElement("audio");
       audio.controls = true;
       audio.preload = "none";
+      audio.dataset.seconds = String(m.seconds || 0);
       audio.src = "/voice/" + m.id;
-      audio.setAttribute("aria-label", T.voiceNote);
+      if (m.music) audio.dataset.music = m.music;
+      audio.setAttribute("aria-label", m.music || T.voiceNote);
       p.append(audio);
+    } else if (m.world && account) {
+      const world = document.createElement("a");
+      world.className = "world-invite";
+      world.href = (m.mine ? account : "/profile/" + encodeURIComponent(box.dataset.pollUser)) + "#world-room";
+      world.textContent = m.body;
+      p.append(world);
     } else {
       p.textContent = m.body || "";
     }
     const time = document.createElement("time");
     time.className = "bubble-time";
     const date = new Date(m.created_at);
-    if (Number.isFinite(date.getTime())) {
-      time.dateTime = date.toISOString();
-      time.textContent = date.toLocaleTimeString(document.documentElement.lang || undefined,
-        {hour: "2-digit", minute: "2-digit"});
-    }
+    if (Number.isFinite(date.getTime())) time.dateTime = date.toISOString();
     const answer = document.createElement("a");
     answer.className = "chat-answer";
     answer.href = "?reply=" + m.id + "#reply-box";
-    answer.textContent = T.chatReply;
+    answer.setAttribute("aria-label", T.chatReply);
+    answer.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 6 6 6M3 10h10q8 0 8 10"/></svg>';
+    if (m.forwarded) bubble.append(forwardCaption(m));
     bubble.append(p, time, answer);
     row.append(bubble);
-    addQuote(row, m.id, m.reply_to_id, batch);
+    addQuote(row, m.id, m.reply_to_id, batch, m.quote_text, m.original, m.original_author);
     return row;
+  }
+  function forwardCaption(m) {
+    const label = document.createElement("span");
+    label.className = "forwarded-from";
+    label.dir = "auto";
+    if (m.forwarded_initial) {
+      const avatar = document.createElement("span");
+      avatar.className = "forwarded-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = m.forwarded_initial;
+      // Rebuild only server-issued chat portraits, including sanitized group rows.
+      const previous = /^\/static\/(?:runway-(8|9|10|13|14)|portrait-(\d{2}))\.webp$/.exec(m.forwarded_picture);
+      const model = previous && studioModelId(Number(previous[1] || previous[2]));
+      const src = studioRoster.includes(model) ? "/static/portrait-" + model + ".webp" : m.forwarded_picture;
+      if (/^\/profile-photo\/[a-f0-9]{32}\.jpg$/.test(src) ||
+          /^\/media\/[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/.test(src) ||
+          studioRoster.includes(model)) {
+        const picture = document.createElement("img");
+        picture.alt = "";
+        picture.loading = "lazy";
+        picture.src = src;
+        avatar.append(picture);
+      }
+      label.append(avatar);
+    }
+    const name = document.createElement("span");
+    name.className = "forwarded-caption";
+    name.textContent = m.forwarded;
+    label.append(name);
+    return label;
   }
   function receive(data) {
     const follow = nearLatest();
     const batch = document.createDocumentFragment();
-    let incoming = 0;
+    const incoming = [];
     for (const m of data.messages || []) {
       if (!Number.isSafeInteger(m.id) || m.id <= last) continue;
       last = m.id;
       if (document.getElementById("msg-" + m.id)) continue;
-      batch.append(makeRow(m, batch));
-      if (!m.mine) incoming++;
+      const row = makeRow(m, batch);
+      batch.append(row);
+      localizeRow(row, row.querySelector(".bubble-time"));
+      if (!m.mine) incoming.push(m.id);
     }
-    const head = document.querySelector(".conversation-head");
-    let typing = head?.querySelector(".typing");
-    if (head && data.typing && !typing) {
-      typing = document.createElement("span");
-      typing.className = "typing";
-      typing.setAttribute("role", "status");
-      typing.setAttribute("aria-label", T.chatTyping);
-      typing.innerHTML = '<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
-      head.append(typing);
-    } else if (!data.typing) typing?.remove();
-    if (!batch.childElementCount) return;
-    box.querySelector(":scope > p.muted:only-child")?.remove();
-    box.append(batch);
+    const changed = batch.childElementCount > 0;
+    if (changed) {
+      box.querySelector(":scope > p.muted:only-child")?.remove();
+      box.append(batch);
+    }
+    box.dispatchEvent(new CustomEvent("chatupdate", {detail:data}));
+    if (!changed) return;
     box.dataset.lastId = String(last);
     const sent = pendingId && last >= pendingId;
     if (sent) pendingId = 0;
     if (follow || sent) showLatest();
-    else if (incoming) {
-      unseen += incoming;
-      jump.textContent = "↓ " + T.newMessages + " · " + unseen;
-      jump.hidden = false;
-    }
+    else rememberIncoming(incoming);
   }
   async function tick() {
-    if (document.hidden || !live || !reachable) return;
+    if (!box.isConnected || document.hidden || group || !reachable) return;
     if (polling) { again = true; return; }
     const request = polling = new AbortController();
     const deadline = setTimeout(() => request.abort(), 8000);
     clearTimeout(timer);
     try {
-      const response = await fetch(path + "/poll?after=" + last, {
+      const pollStart = performance.now();
+      const readOnly = !live || !!history.state?.chatGallery || !!document.querySelector("dialog.chat-gallery[open]");
+      const cursor = readOnly ? "changes_only=1" : "after=" + last;
+      const response = await fetch(path + "/poll?" + cursor + "&revision=" + (box.dataset.revision || 0), {
         signal: request.signal, cache:"no-store", credentials: "same-origin", headers: {"X-Requested-With": "fetch"}
       });
+      if (request !== polling) return;
+      if (response.status === 423) return lockConversation();
+      if (response.status === 401 || response.status === 403) box.dispatchEvent(new Event("chatdenied"));
       if (!response.ok) throw new Error(response.status);
       const data = await response.json();
       if (request !== polling) return;
+      if (Number(data.cleared_through) > Number(box.dataset.clearedThrough || 0)) {
+        // Another tab cleared this exact thread. Close any open attachment
+        // before navigating, including when viewing saved items or a search.
+        polling = null;
+        reachable = false;
+        box.dispatchEvent(new Event("chatdenied"));
+        for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+        box.replaceChildren();
+        try {
+          for (const key of [draftKey, replyKey, uncertainKey]) sessionStorage.removeItem(key);
+        } catch {}
+        location.replace("/messages");
+        return;
+      }
+      if ((box.dataset.hidden === "1") !== !!data.hidden) box.dataset.hidden = data.hidden ? "1" : "0";
       if (status.textContent === recovering || status.textContent === offline) status.textContent = "";
-      if (!document.hidden) receive(data);
+      if (!document.hidden) {
+        data.pollStart = pollStart;
+        if (!readOnly) receive(data);
+        else if (data.changes?.length) box.dispatchEvent(new CustomEvent("chatupdate", {detail:data}));
+        if (Number.isSafeInteger(data.revision)) box.dataset.revision = String(data.revision);
+        if (data.ringing) document.dispatchEvent(new CustomEvent("orysa:ring", {detail:data.ringing}));
+      }
       fastRetryUsed = false;
-      delay = data.messages?.length === 50 ? 250 : 4000;
+      if (data.messages?.length || data.typing || data.listening || data.apple_cue ||
+          data.together || document.querySelector(".four-panel[open]")) activeChat();
+      delay = data.messages?.length === 50 || data.changes?.length === 100 ? 0 :
+        readOnly ? 4000 : performance.now() < activeUntil ? 750 : data.online ? 2000 : 4000;
     } catch {
       if (request !== polling) return;
       if (!navigator.onLine) reachable = false;
       if (!status.textContent) status.textContent = reachable ? recovering : offline;
-      delay = Math.min(delay * 2, 30000);
+      delay = Math.min(Math.max(delay, 4000) * 2, 30000);
     } finally {
       clearTimeout(deadline);
       if (request === polling) {
@@ -7985,14 +10307,19 @@ function setupChatSendButton(send) {
       }
     }
   }
-  function reconnect() {
+  function stopPolling() {
+    clearTimeout(timer);
     polling?.abort();
     polling = null;
     again = false;
+  }
+  function reconnect() {
+    stopPolling();
     delay = 4000;
     fastRetryUsed = false;
     reachable = navigator.onLine;
-    if (!reachable && status.textContent !== T.chatUnconfirmed) status.textContent = offline;
+    if (!reachable && status.textContent !== T.chatUnconfirmed &&
+        status.textContent !== T.chatPreviousUnconfirmed) status.textContent = offline;
     if (reachable && status.textContent === offline) status.textContent = live ? recovering : "";
     schedule(0);
   }
@@ -8009,19 +10336,34 @@ function setupChatSendButton(send) {
     // Only refresh history. Sending still requires an explicit user action.
     schedule(0);
   });
+  window.addEventListener("orysa:message", () => {
+    if (group || !reachable || document.hidden) return;
+    if (delay > 4000) delay = 4000;
+    if (polling) again = true;
+    else schedule(25);
+  });
+  box.addEventListener("galleryclosed", () => { if (live) schedule(0); });
+  box.addEventListener("chatdenied", () => {
+    for (const media of box.querySelectorAll("audio,video")) {
+      media.pause();
+      media.removeAttribute("src");
+      media.load();
+    }
+    for (const file of box.querySelectorAll(".chat-file")) file.removeAttribute("href");
+  });
   document.addEventListener("visibilitychange", reconnect);
+  window.addEventListener("pagehide", stopPolling);
   window.addEventListener("pageshow", e => { if (e.persisted) reconnect(); });
   window.addEventListener("online", reconnect);
   window.addEventListener("offline", reconnect);
-  if (navigator.onLine) schedule(delay);
+  if (navigator.onLine) schedule(0);
   else reconnect();
 
   // Groups expose a server-rendered window of 100 messages, without row IDs.
   // Read it on recovery or user action only. Each GET marks the group as read.
   function setupGroupHistory() {
     group.classList.add("group-composer");
-    setupChatSendButton(send);
-    const url = path.slice(0, -"/messages".length);
+    const url = path.slice(0, -"/messages".length) + topicQuery;
     const refresh = document.createElement("button");
     refresh.type = "button";
     refresh.className = "chat-icon chat-refresh";
@@ -8041,51 +10383,97 @@ function setupChatSendButton(send) {
           page.querySelector('meta[name="csrf-token"]')?.content !== csrfToken()) throw new Error();
       const messages = next.querySelectorAll(":scope > .bubble-row");
       const current = box.querySelectorAll(":scope > .bubble-row");
-      if (messages.length < current.length || (!messages.length && (sent || !next.querySelector(":scope > p.muted")))) {
-        throw new Error();
+      if (!next.dataset.revision || next.dataset.group !== box.dataset.group ||
+          (!messages.length && !next.querySelector(":scope > p.muted"))) throw new Error();
+      if (next.dataset.topic !== box.dataset.topic) throw new Error();
+      if (next.dataset.reader !== box.dataset.reader || next.dataset.owner !== box.dataset.owner) {
+        location.reload();
+        return;
       }
-      // Compare positions, not a set of texts. The same words may occur twice.
-      // Build text-only nodes and leave the composer and unchanged prefix intact.
+      const menu = document.querySelector(".topic-picker");
+      const members = document.querySelector(".group-options > .muted, .conversation-head .muted");
+      const roster = page.querySelector(".conversation-head .muted");
+      if (members && roster && members.textContent !== roster.textContent) {
+        members.replaceChildren(...roster.childNodes);
+      }
+      const freshMenu = page.querySelector(".topic-picker");
+      if (menu && freshMenu && !menu.open) menu.replaceChildren(...freshMenu.childNodes);
+      const follow = sent || nearLatest();
+      const previousLast = Number(current[current.length-1]?.id.slice(4) || 0);
+      const appended = [...messages].filter(row => Number(row.id.slice(4)) > previousLast);
+      const selected = new Set([...current].filter(row => row.classList.contains("msg-selected")).map(row => row.id));
+      // Preserve the visible reading position even if edits or deletions above it change the height.
+      const top = head?.getBoundingClientRect().bottom || 0;
+      const anchor = !follow && scrollY > 0 && [...current].find(row =>
+        row.getBoundingClientRect().bottom > top && row.getBoundingClientRect().top < innerHeight && next.querySelector("#" + row.id));
+      const offset = anchor && anchor.getBoundingClientRect().top;
+      // Reconstruct only trusted elements. Never inject fetched message HTML.
       const fresh = document.createDocumentFragment();
-      const fields = [["span", "muted"], ["p", ""], ["span", "bubble-time"]];
-      const parts = row => fields.map(([tag, cls]) =>
-        row.querySelector(".bubble > " + tag + (cls ? "." + cls : "")).textContent);
-      let keep = 0;
       for (const row of messages) {
+        if (!/^msg-\d+$/.test(row.id)) throw new Error();
         const mine = row.classList.contains("mine");
-        const values = parts(row);
-        const old = current[keep];
-        if (!fresh.childElementCount && old && old.classList.contains("mine") === mine &&
-            parts(old).every((value, i) => value === values[i])) {
-          keep++;
-          continue;
-        }
         const item = document.createElement("div");
+        item.id = row.id;
         item.className = mine ? "bubble-row mine" : "bubble-row";
+        if (selected.has(row.id)) item.classList.add("msg-selected");
+        item.dataset.pinned = row.dataset.pinned;
+        item.dataset.saved = row.dataset.saved;
         const bubble = document.createElement("div");
         bubble.className = mine ? "bubble bubble-mine" : "bubble";
         item.append(bubble);
-        fields.forEach(([tag, cls], i) => {
+        for (const selector of ["span.muted","span.forwarded-from","div.quote-preview","p","span.msg-edited",
+                                 "span.bubble-time","span.bubble-reactions"]) {
+          const source = row.querySelector(".bubble > " + selector);
+          if (!source) continue;
+          const [tag, cls] = selector.split(".");
+          if (cls === "forwarded-from") {
+            const avatar = source.querySelector(".forwarded-avatar");
+            bubble.append(forwardCaption({
+              forwarded: source.querySelector(".forwarded-caption")?.textContent ?? source.textContent,
+              forwarded_initial: avatar?.textContent,
+              forwarded_picture: avatar?.querySelector("img")?.getAttribute("src")
+            }));
+            continue;
+          }
           const field = document.createElement(tag);
           if (cls) field.className = cls;
-          field.textContent = values[i];
+          if (cls === "quote-preview") {
+            const block = source.querySelector("blockquote");
+            if (block) bubble.append(quoteCard(block.dataset.replyTo,source.querySelector(".quote-author")?.textContent,block.textContent));
+            continue;
+          }
+          field.textContent = source.textContent;
           bubble.append(field);
-        });
+        }
         fresh.append(item);
       }
-      if (!fresh.childElementCount) {
-        if (sent) showLatest();
-        return;
+      if (!messages.length) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = next.querySelector(":scope > p.muted").textContent;
+        fresh.append(empty);
       }
-      const follow = sent || nearLatest();
-      box.querySelector(":scope > p.muted")?.remove();
-      for (let i = keep; i < current.length; i++) current[i].remove();
-      box.append(fresh);
-      if (follow) showLatest();
-      else {
-        unseen = 1;
-        jump.textContent = "↓ " + T.newMessages;
-        jump.hidden = false;
+      box.dataset.revision = next.dataset.revision;
+      box.dataset.owner = next.dataset.owner;
+      box.replaceChildren(fresh);
+      for (const block of box.querySelectorAll(".bubble-quote")) {
+        linkQuote(block, messageRow(Number(block.dataset.replyTo)), block.textContent);
+      }
+      if (reply.value) {
+        const original = messageRow(Number(reply.value));
+        const part = chatExcerpt(original?.querySelector(".bubble > p")).includes(fragment) ? fragment : "";
+        selectReply(original ? reply.value : "", false, part);
+      }
+      box.dispatchEvent(new CustomEvent("chatupdate", {detail:{group:true}}));
+      if (anchor) {
+        const delta = messageRow(Number(anchor.id.slice(4)))?.getBoundingClientRect().top - offset;
+        if (delta) window.scrollBy({top:delta,behavior:"instant"});
+      }
+      if (follow) {
+        if (appended.length || sent) showLatest();
+        else clearJump();
+      } else {
+        rememberIncoming(appended.filter(row => !row.classList.contains("mine")).map(row => Number(row.id.slice(4))));
       }
     }
     function pause() {
@@ -8093,17 +10481,20 @@ function setupChatSendButton(send) {
       pending = null;
       refresh.removeAttribute("aria-busy");
     }
-    async function read(sent = false, allowRetry = true) {
-      if (!reachable || document.hidden) return;
+    async function read(sent = false, allowRetry = true, background = false) {
+      if (!box.isConnected || !reachable || document.hidden || filtered) return;
       pause();
       retryOnRecovery = false;
       const request = pending = new AbortController();
       const timeout = setTimeout(() => request.abort(), 8000);
       refresh.setAttribute("aria-busy", "true");
       try {
-        const response = await fetch(url, {
-          cache:"no-store", redirect:"error", credentials:"same-origin", signal:request.signal
+        const response = await fetch(background ? url + (topic ? "&revision=" : "?revision=") + box.dataset.revision : url, {
+          cache:"no-store", redirect:"error", credentials:"same-origin", signal:request.signal, headers:{"X-Requested-With":"fetch"}
         });
+        if (request !== pending) return;
+        if (response.status === 423) return lockConversation();
+        if (response.status === 204) return;
         if (!response.ok) {
           allowRetry = allowRetry && response.status >= 500;
           throw new Error();
@@ -8111,6 +10502,7 @@ function setupChatSendButton(send) {
         const html = await response.text();
         if (request !== pending || document.hidden) return;
         allowRetry = false;
+        if (background && (document.querySelector("dialog[open]") || window.getSelection()?.toString())) return;
         render(html, sent);
         if (status.textContent === T.chatRefreshFailed) status.textContent = "";
       } catch {
@@ -8136,7 +10528,12 @@ function setupChatSendButton(send) {
       // The first group GET can fail while a phone switches networks.
       else if (!pending && retryOnRecovery && event.type === "orysa:reachable") read(false, false);
     }
+    refresh.hidden = filtered;
     refresh.addEventListener("click", () => { if (!pending) read(); });
+    if (!filtered) setInterval(() => {
+      if (!pending && !document.querySelector("dialog[open]") && !send.disabled &&
+          !window.getSelection()?.toString()) read(false, true, true);
+    }, 4000);
     // A sticky composer is already in view even at the top of a long thread.
     // Scroll to the actual last row, respecting history and explicit anchors.
     if (!location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
@@ -8162,36 +10559,61 @@ function setupChatSendButton(send) {
       if (status.textContent !== T.chatUnconfirmed) status.textContent = offline;
       return;
     }
-    const retrying = uncertain === body.trim();
+    const target = reply?.value || "";
+    const options = event.type === "sendoptions" ? event.detail : null;
+    const retrying = matchesUnconfirmed() && (!receipt ||
+      (receipt.target === target && (receipt.part || "") === fragment));
     if (retrying) {
       const quoted = reply?.value;
-      confirming = true;
+      const originalReceipt = receipt;
+      confirming = new AbortController();
       try {
-        if (!await confirmSheet(T.chatResend, T.itemRetry)) return;
-      } finally { confirming = false; }
-      if (!form.isConnected || input.value !== body || reply?.value !== quoted || !reachable) return;
+        const retryLabel = receipt?.send_at ? (document.documentElement.lang === "uk"
+          ? "Повторити початковий запит за розкладом?" : "Retry the original scheduled send?") : T.chatResend;
+        if (!await confirmSheet(retryLabel, T.itemRetry, confirming.signal)) return;
+      } finally { confirming = null; }
+      if (!form.isConnected || receipt !== originalReceipt || input.value !== body ||
+          reply?.value !== quoted || !reachable) return;
     }
-    const revision = draftRevision;
+    stopChecking?.();
+    const revision = draftRevision, sentReplyRevision = replyRevision;
     saveDraft();
+    if (!retrying || !receipt) receipt = {
+      id: newMessageId(), target, part:fragment, silent: options?.silent === true, send_at: options?.send_at
+    };
     markUncertain(body);
     delete status.dataset.refused;
     const outgoing = new AbortController();
     const timeout = setTimeout(() => outgoing.abort(), 15000);
     send.disabled = true;
+    send.classList.remove("chat-retry");
     send.setAttribute("aria-busy", "true");
+    const sending = document.documentElement.lang === "uk" ? "Надсилається…" : "Sending…";
+    send.setAttribute("aria-label", sending);
     status.textContent = "";
     try {
-      const target = reply?.value;
       const original = target && messageRow(Number(target));
-      const result = await postJson(path, {body, reply_to: target}, outgoing.signal);
+      const result = await postJson(path, {
+        body, topic: group ? topic : undefined, reply_to: target, quote_text: receipt.part || "", client_message_id: receipt.id, after: live ? last : undefined,
+        silent: receipt.silent, send_at: receipt.send_at
+      }, outgoing.signal);
+      if (!form.isConnected) return;
       if (!result.ok || !result.id) throw new Error(T.requestError);
       markUncertain("");
       if (revision === draftRevision && input.value === body) {
         input.value = "";
+        fitComposer();
         saveDraft();
       }
       if (group) {
+        if (target && replyRevision === sentReplyRevision) selectReply("", false);
+        if (filtered) return location.assign(path.slice(0, -"/messages".length) + topicQuery);
         refreshGroup(true);
+        return;
+      }
+      if (result.scheduled) {
+        if (target && replyRevision === sentReplyRevision) selectReply("", false);
+        showToast(document.documentElement.lang === "uk" ? "Повідомлення заплановано" : "Message scheduled");
         return;
       }
       if (target) {
@@ -8200,16 +10622,28 @@ function setupChatSendButton(send) {
           const existing = document.getElementById("msg-" + result.id);
           if (existing) addQuote(existing, result.id);
         }
-        selectReply("", false);
+        // A new draft may quote even the same message while we wait.
+        if (replyRevision === sentReplyRevision) selectReply("", false);
       }
       if (!live) {
         location.assign(path);
         return;
       }
-      pendingId = result.id;
-      if (last >= pendingId) { pendingId = 0; showLatest(); }
-      else tick();
+      if (result.message?.id === result.id && result.message.mine && result.id > last) {
+        // An acknowledgement isn't a presence or typing update.
+        const batch = document.createDocumentFragment();
+        const row = makeRow(result.message, batch);
+        batch.append(row);
+        localizeRow(row, row.querySelector(".bubble-time"));
+        box.querySelector(":scope > p.muted:only-child")?.remove();
+        box.append(batch);
+        last = result.id;
+        box.dataset.lastId = String(last);
+        box.dispatchEvent(new Event("chatack"));
+      }
+      refreshSent(result.id);
     } catch (error) {
+      if (!form.isConnected) return;
       const follow = live && nearLatest();
       // Refusing a retry says nothing about delivery of the original attempt.
       if (error?.rejected && !retrying) {
@@ -8219,8 +10653,9 @@ function setupChatSendButton(send) {
         if (follow) showLatest(true);
         return;
       }
-      if (input.value.trim() === body.trim()) markUncertain(body);
-      status.textContent = T.chatUnconfirmed;
+      // The composer may already contain a different, unsent draft.
+      status.textContent = matchesUnconfirmed() ? T.chatUnconfirmed : T.chatPreviousUnconfirmed;
+      reconcileDraft(revision, sentReplyRevision);
       if (follow) showLatest(true);
       // Refresh the history without replaying the write or inferring
       // delivery from a matching text (identical messages are valid).
@@ -8230,6 +10665,7 @@ function setupChatSendButton(send) {
       clearTimeout(timeout);
       send.disabled = false;
       send.removeAttribute("aria-busy");
+      deliveryLabel();
     }
   }
 })();
@@ -8281,7 +10717,7 @@ function setupChatSendButton(send) {
   document.addEventListener("touchstart", function (e) {
     start = null;
     // Safari already owns screen-edge navigation outside standalone mode.
-    if (navigator.standalone === false || e.touches.length !== 1 || window.history.length < 2 ||
+    if (orysaNativeShell || navigator.standalone === false || e.touches.length !== 1 || window.history.length < 2 ||
         window.navigation?.canGoBack === false) return;
     var t = e.touches[0];
     var atEdge = rtl ? t.clientX >= window.innerWidth - EDGE
@@ -8494,7 +10930,8 @@ function showChatInvite() {
   }
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]');
   const main = document.querySelector("main");
-  if (!account || !main || account.pathname.toLowerCase() === "/profile/" + chat.toLowerCase()) return;
+  const ownPath = account?.pathname || (main?.dataset?.tourOwner && "/profile/" + main.dataset.tourOwner);
+  if (!ownPath || !main || ownPath.toLowerCase() === "/profile/" + chat.toLowerCase()) return;
   // Opening a conversation can mark messages as read. Leave this to the recipient.
   const open = document.createElement("a");
   open.className = "btn btn-primary friend-open";
@@ -8527,7 +10964,7 @@ showChatInvite();
 if (typeof window !== "undefined") window.addEventListener?.("hashchange", showChatInvite);
 /* Жива перевірка username при реєстрації: вільне/зайняте + варіанти. */
 (() => {
-  const input = document.querySelector('form[action="/register"] input[name="username"], form[action="/settings/username"] input[name="username"]');
+  const input = document.querySelector('form[action^="/register"] input[name="username"], form[action="/settings/username"] input[name="username"]');
   if (!input) return;
   const hint = input.parentElement.querySelector(".field-hint");
   if (!hint) return;
@@ -8578,11 +11015,11 @@ if (typeof window !== "undefined") window.addEventListener?.("hashchange", showC
   if (input.value) checkName();
 
   const form = input.form;
-  if (form.getAttribute("action") !== "/register") return;
+  if (new URL(form.action).pathname !== "/register") return;
   const emailNote = form.elements.email.closest("label").querySelector(".muted");
   if (emailNote && ["uk", "en"].includes(document.documentElement.lang)) {
-    emailNote.textContent = uk ? "Необов’язково. Потрібен для відновлення пароля."
-      : "Optional. Needed to reset your password.";
+    emailNote.textContent = uk ? "· для відновлення пароля, необов’язково"
+      : "· optional, for password recovery";
   }
   const password = form.elements.password;
   const lengthHint = password.closest("label").querySelector(".field-hint");
@@ -8617,9 +11054,29 @@ if (typeof window !== "undefined") window.addEventListener?.("hashchange", showC
 /* Keep feed geometry intact, including cards appended by the pager. */
 // Home feed only. Preserve disclosure labels, polls, reposts and transcripts.
 function prepareFeedCards(root) {
-  if (!document.querySelector("main > .feed-tabs, main > .hero .btn-hero")) return;
+  if (!document.querySelector("main > .feed-tabs, main > .guest-feed-title")) return;
   const uk = document.documentElement.lang === "uk";
+  const home = document.querySelector("main > .home-filters");
   for (const post of root.querySelectorAll("article.card.post")) {
+    if (home) {
+      // Later prefetches advance the URL even if the reader scrolls back up.
+      post.dataset.feedPage ||= new URLSearchParams(location.search).get("page") || "1";
+      // The feed waits for a tap to play. Give visible clips without a
+      // server or Studio poster a still frame, including on subsequent pages.
+      for (const video of post.querySelectorAll("video.post-video")) {
+        video.playsInline = true;
+        if (!video.poster && !video.dataset.coverAt) {
+          bindVideoCover(video, Number(video.dataset.trimStart) || 0.001);
+        }
+      }
+      const group = post.querySelector(".post-meta > .group-chip");
+      if (group) {
+        group.title = (uk ? "Спільнота " : "Community ") + group.textContent.trim();
+        group.setAttribute("aria-label", group.title);
+      }
+      const reply = post.querySelector(":scope > .comment-form input[name=body]");
+      if (reply) reply.enterKeyHint = "send";
+    }
     const caption = post.querySelector(":scope > .post-body");
     const media = caption?.nextElementSibling;
     if (media?.matches("img.post-image, video.post-video, .video-wrap, .duet-pair")) {
@@ -8660,6 +11117,27 @@ function prepareFeedCards(root) {
 }
 prepareFeedCards(document);
 
+// Captions, text-only posts and video surfaces, including paged-in cards.
+(() => {
+  if (!document.addEventListener) return;
+  function surface(e) {
+    if (e.target.closest("a,button,summary,form,input,select,details,.slide")) return null;
+    const area = e.target.closest(".post-body,video.post-video");
+    if (!area?.closest("article.post")) return null;
+    if (area.controls && e.clientY > area.getBoundingClientRect().bottom - 54) return null;
+    return area;
+  }
+  function like(e,area) {
+    const button = area.closest("article.post").querySelector(".post-actions button[data-like]");
+    quickLike(button,e.clientX,e.clientY);
+  }
+  const recentPair = watchTapPair(document,surface,like);
+  document.addEventListener("dblclick",e => {
+    const area = surface(e);
+    if (area && !recentPair()) like(e,area);
+  });
+})();
+
 function bindPostPhotos(root) {
   if (typeof HTMLDialogElement === "undefined" || !HTMLDialogElement.prototype.showModal) return;
   root.querySelectorAll("article.post > img.post-image, article.post > .repost-embed > img.post-image").forEach(photo => {
@@ -8672,12 +11150,69 @@ function bindPostPhotos(root) {
       event.preventDefault();
       if (!event.repeat) photo.click();
     });
+    let tap, down, touchAt = -Infinity;
+    function cancelPhotoTap() {
+      clearTimeout(tap?.timer);
+      tap = down = null;
+    }
+    photo.addEventListener("pointerdown", event => {
+      touchAt = -Infinity;
+      if (!event.isPrimary || event.button) return cancelPhotoTap();
+      if (tap) {
+        clearTimeout(tap.timer);
+        tap.timer = setTimeout(cancelPhotoTap,420);
+      }
+      if (event.pointerType !== "mouse") {
+        down = {id:event.pointerId, x:event.clientX, y:event.clientY, time:performance.now()};
+      }
+    });
+    photo.addEventListener("pointercancel", cancelPhotoTap);
+    photo.addEventListener("pointerup", event => {
+      if (down?.id !== event.pointerId) return;
+      const start = down;
+      down = null;
+      touchAt = performance.now();
+      if (touchAt - start.time > 420 || Math.hypot(event.clientX-start.x,event.clientY-start.y)>15) {
+        return cancelPhotoTap();
+      }
+      photoTap(event);
+    });
     photo.addEventListener("click", event => {
+      if (event.isTrusted && performance.now()-touchAt < 700) {
+        // A focus change during the compatibility click may restart a smooth scroll.
+        if (tap && !event.defaultPrevented) window.scrollTo(tap.origin);
+        return;
+      }
+      photoTap(event);
+    });
+    function photoTap(event) {
+      clearTimeout(tap?.timer);
+      const first = tap;
+      tap = null;
       if (event.defaultPrevented) return; // Long press opened the share menu.
-      // A menu closing above the post may still be scrolling the document.
-      // Stop that movement before opening the viewer and restore after focus.
+      const like = photo.closest("article.post")?.querySelector(".post-actions button[data-like]");
       const origin = { left: window.scrollX, top: window.scrollY, behavior: "instant" };
       window.scrollTo(origin);
+      const x = event.clientX, y = event.clientY;
+      // Safari can deliver a plain MouseEvent for the synthesized click.
+      // Keyboard and assistive activations still open the viewer immediately.
+      if (!like || !(event.detail || x || y) || window.visualViewport?.scale > 1) return openPhoto(origin);
+      if (first && Math.hypot(x-first.x,y-first.y)<42 && performance.now()-first.time < 500) {
+        quickLike(like,x,y);
+        return;
+      }
+      tap = {x,y,origin,time:performance.now(),timer:setTimeout(() => {
+        tap = null;
+        // A canceled smooth scroll can still deliver its last few pixels
+        // after the touch click. Use the same tolerance as the viewer drag.
+        if (!document.hidden && Math.abs(scrollY-origin.top)<=6 && document.elementFromPoint(x,y) === photo &&
+            !document.querySelector("dialog[open]")) {
+          if (scrollY !== origin.top) window.scrollTo(origin);
+          openPhoto(origin);
+        }
+      },350)};
+    }
+    function openPhoto(origin) {
       const viewer = document.createElement("dialog");
       viewer.className = "post-viewer";
       viewer.setAttribute("aria-label", T.photoPreview);
@@ -8712,8 +11247,18 @@ function bindPostPhotos(root) {
       close.addEventListener("click", dismiss);
       viewer.addEventListener("click", e => { if (e.target === viewer) dismiss(); });
       if (!reduced.matches && image.animate) {
-        image.animate([{opacity: 0, scale: ".96"}, {opacity: 1, scale: "1"}],
-          {duration: 220, easing: "ease-out"});
+        const reveal = () => {
+          if (closing || !viewer.open || reduced.matches) return;
+          const a = photo.getBoundingClientRect(), b = image.getBoundingClientRect();
+          if (!a.width || !b.width || !b.height) return;
+          const x = a.left - b.left + (a.width - b.width) / 2;
+          const y = a.top - b.top + (a.height - b.height) / 2;
+          const scale = Math.min(a.width / b.width, a.height / b.height);
+          image.animate([{opacity: .6, transform: `translate(${x}px,${y}px) scale(${scale})`},
+            {opacity: 1, transform: "none"}], {duration: 360, easing: "cubic-bezier(.2,.78,.22,1)"});
+        };
+        if (image.complete) reveal();
+        else image.addEventListener("load", reveal, {once:true});
       }
 
       // Leave pinch zoom to the browser. Never dismiss a magnified view.
@@ -8746,52 +11291,10 @@ function bindPostPhotos(root) {
         else restore();
       });
       viewer.addEventListener("pointercancel", restore);
-    });
+    }
   });
 }
 bindPostPhotos(document);
-
-// The hero submits a native GET. Keep other sign-up links in sync, including
-// after restoring a selected radio from the browser's back/forward cache.
-(() => {
-  const form = document.querySelector("form.hero[action='/register']");
-  if (!form) return;
-  const links = document.querySelectorAll('.topbar a[href="/register"], .bottom-nav a[href="/register"]');
-  function syncLook() {
-    const selected = form.querySelector('input[name="starter_look"]:checked');
-    if (!selected) return;
-    for (const link of links) link.search = new URLSearchParams({starter_look:selected.value});
-  }
-  // Swiping the large portrait follows the same native choice as a tap.
-  // Leave vertical scrolling, pinch zoom and browser edge gestures alone.
-  const choices = [...form.querySelectorAll('input[name="starter_look"]')];
-  let swipe;
-  form.addEventListener("pointerdown", event => {
-    swipe = null;
-    if (event.pointerType === "mouse" || !event.isPrimary || choices.length < 2 ||
-        event.target.closest("a, button, input, label") ||
-        event.clientX < 24 || event.clientX > innerWidth - 24) return;
-    const portrait = form.querySelector("input:checked ~ .hero-poster")?.getBoundingClientRect();
-    if (!portrait || event.clientX < portrait.left || event.clientX > portrait.right ||
-        event.clientY < portrait.top || event.clientY > portrait.bottom) return;
-    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    form.setPointerCapture(event.pointerId);
-  });
-  form.addEventListener("pointercancel", () => { swipe = null; });
-  form.addEventListener("lostpointercapture", () => { swipe = null; });
-  form.addEventListener("pointerup", event => {
-    if (!swipe || swipe.id !== event.pointerId) return;
-    const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
-    swipe = null;
-    if (Math.abs(dx) < 40 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
-    const step = (dx < 0) === (getComputedStyle(form).direction === "ltr") ? 1 : -1;
-    const index = choices.findIndex(option => option.checked);
-    choices[(index + step + choices.length) % choices.length].click();
-  });
-  form.addEventListener("change", syncLook);
-  window.addEventListener("pageshow", syncLook);
-  syncLook();
-})();
 
 // A guest arriving from the marketplace goes through /tryon → /login.
 // Keep the selection in the fragment across the form POST and its redirect.
@@ -8808,7 +11311,7 @@ bindPostPhotos(document);
     : "#" + new URLSearchParams({ item: kind, color, from: "market" });
   if (location.pathname === "/") {
     if (document.querySelector('.bottom-nav a[href^="/profile/"]')) {
-      location.replace(kind === "triposr" ? "/marketplace?cat=items#wear=triposr" : "/tryon" + fragment);
+      location.replace(kind === "triposr" ? "/marketplace?cat=items#wear=triposr" : "/me?tab=wardrobe&piece=" + kind);
     }
     return;
   }
@@ -8908,10 +11411,6 @@ bindPostPhotos(document);
   next.className = "btn btn-primary";
   next.textContent = uk ? "Далі" : "Next";
   finish.prepend(next);
-  const write = panels[2].querySelector('a[href="/"]');
-  write.href = "/#compose";
-  write.textContent = uk ? "Написати допис" : "Write a post";
-  write.className = "btn btn-primary";
   const tabs = names.map((name, i) => {
     const tab = document.createElement("button");
     tab.type = "button";
@@ -8950,8 +11449,11 @@ bindPostPhotos(document);
     submit.textContent = index === 2 ? done : (uk ? "Пропустити" : "Skip");
     if (!initial) {
       const url = new URL(location.href);
-      url.hash = "step-" + (index + 1);
-      history.replaceState(history.state, "", url);
+      // Keep a pending wardrobe, model or runway destination through the tour.
+      if (!url.hash || /^#step-[123]$/.test(url.hash)) {
+        url.hash = "step-" + (index + 1);
+        history.replaceState(history.state, "", url);
+      }
       tabs[index].focus({preventScroll: true});
       rail.scrollIntoView({block: "nearest", behavior: "instant"});
     }
@@ -8965,7 +11467,7 @@ bindPostPhotos(document);
 (() => {
   if (typeof location === "undefined") return;
   const uk = document.documentElement.lang === "uk";
-  if (document.querySelector("main > .hero .btn-hero")) {
+  if (document.querySelector("main > .guest-feed-title")) {
     document.querySelectorAll(".stories-list a.story-ring").forEach(link => {
       const match = /^\/stories\/([A-Za-z0-9_]{3,30})$/.exec(link.pathname);
       if (!match) return;
@@ -9068,59 +11570,426 @@ if (document.querySelector(".live-room")) {
   document.head.append(script);
 }
 
-// Keep the original forms and URLs, including the non-JS fallback.
+// Both Live entry points use #new-live. Keep the form in document flow:
+// no modal, autofocus, or script is required for the first tap to work.
 (() => {
   const grid = document.querySelector(".live-grid");
   if (!grid) return;
-  const header = grid.parentElement.querySelector(".screen-head");
-  const rings = grid.parentElement.querySelector(".live-rings");
-  const uk = document.documentElement.lang === "uk";
-  const tr = (a, b) => uk ? a : b;
-  const cards = grid.querySelectorAll(".live-card .person-photo");
-  for (const link of cards) {
-    const sub = link.querySelector(".person-sub");
-    if (!sub) continue;
-    const parts = sub.textContent.trim().match(/^(@\S+)\s+·\s+(\d+)/);
-    if (!parts) continue;
-    const name = rings?.querySelector('a[href="' + link.getAttribute("href") + '"] > span:last-child')?.textContent;
-    const title = link.querySelector(".author-name").textContent;
-    const count = document.createElement("span");
-    count.className = "live-chat-count";
-    count.textContent = parts[2];
-    count.setAttribute("aria-hidden", "true");
-    link.append(count);
-    link.setAttribute("aria-label", [title, name, sub.textContent, link.querySelector(".badge-ai")?.textContent]
-      .filter(Boolean).join(", "));
-    sub.textContent = parts[1];
+  if (grid.querySelector(".live-card")) grid.parentElement.querySelector(".live-rings")?.remove();
+  const open = document.querySelector(".live-directory-head .live-open");
+  const panel = document.querySelector("#new-live.live-setup");
+  const form = panel?.querySelector("form");
+  if (!open || !form) return;
+  const expanded = () => location.hash === "#new-live";
+  function sync() {
+    open.setAttribute("aria-expanded", String(expanded()));
+    if (location.hash === "#live-directory") open.focus({preventScroll:true});
   }
-  if (cards.length) rings?.remove();
-  const controls = grid.nextElementSibling;
-  const form = controls?.querySelector('form[action="/live/start"],form[action="/live/stop"]');
-  if (!header || !form || !window.HTMLDialogElement) return;
-  const active = form.getAttribute("action") === "/live/stop";
-  const open = document.createElement("button");
-  open.type = "button";
-  open.className = "btn btn-primary live-open";
-  open.textContent = active ? tr("Мій ефір", "My live") : tr("+ Ефір", "+ Go live");
-  open.setAttribute("aria-haspopup", "dialog");
-  const sheet = document.createElement("dialog");
-  sheet.className = "broadcast-sheet live-setup";
-  const head = document.createElement("div");
-  head.className = "sheet-head";
-  const title = controls.querySelector("h2") || document.createElement("h2");
-  if (active) title.textContent = open.textContent;
-  sheet.setAttribute("aria-label", title.textContent);
-  const close = document.createElement("button");
-  close.type = "button";
-  close.className = "broadcast-icon";
-  close.setAttribute("aria-label", tr("Закрити", "Close"));
-  close.textContent = "×";
-  close.addEventListener("click", () => sheet.close());
-  open.addEventListener("click", () => sheet.showModal());
-  head.append(title, close);
-  sheet.append(head, ...controls.childNodes);
-  controls.remove();
-  document.body.append(sheet);
-  header.classList.add("live-directory-head");
-  header.append(open);
+  sync();
+  window.addEventListener("hashchange", sync);
+  window.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || !expanded() ||
+        document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    panel.querySelector(".live-collapse").click();
+  });
+  // iOS reduces the visual viewport while the keyboard is up. Scroll just
+  // enough to expose the action without moving the title above the header.
+  const input = form.querySelector("input[name=title]");
+  const submit = form.querySelector("button[type=submit]");
+  function fit() {
+    const view = window.visualViewport;
+    if (!expanded() || !input || !view || document.activeElement !== input ||
+        !submit || view.scale !== 1) return;
+    const bottom = view.offsetTop + view.height;
+    const nav = document.querySelector("body > .bottom-nav")?.getBoundingClientRect();
+    const limit = nav && nav.height && nav.top > view.offsetTop ? Math.min(bottom, nav.top) : bottom;
+    const top = document.querySelector("body > .topbar")?.getBoundingClientRect().bottom || 0;
+    const delta = Math.min(submit.getBoundingClientRect().bottom + 10 - limit,
+                           input.getBoundingClientRect().top - Math.max(top, view.offsetTop) - 8);
+    if (delta > 1) window.scrollBy({top:Math.ceil(delta), behavior:"instant"});
+  }
+  input?.addEventListener("focus", () => requestAnimationFrame(fit));
+  window.visualViewport?.addEventListener("resize", fit);
+  window.addEventListener("pageshow", event => {
+    // Reload start/stop state after a form submission restored from bfcache.
+    if (event.persisted && form.dataset.submitting) location.reload();
+    else sync();
+  });
+})();
+
+// Fixed destinations only. Pass the fragment through sign-in, passkeys and onboarding.
+(() => {
+  if (typeof location === "undefined") return;
+  const {pathname,hash} = location;
+  // Keep only a public clip id and, for an isolated trial, its opaque code.
+  // Fragments survive the auth redirect without becoming a server-side next URL.
+  const watch = /^#watch=([1-9][0-9]{0,17})(?:\.([A-Za-z0-9_-]{32}))?$/.exec(hash);
+  if (watch) {
+    const target = "/watch?clip=" + watch[1] + (watch[2] ? "#ticket=" + watch[2] : "");
+    if ((pathname === "/" || pathname === "/welcome") &&
+        document.querySelector('meta[name="csrf-token"]')?.content) {
+      location.replace(target);
+    } else if (pathname === "/login" || pathname === "/register") {
+      const form = document.querySelector(".auth-card form");
+      if (!form) return;
+      form.action = pathname + hash;
+      const info = document.createElement("p");
+      info.className = "return-info";
+      info.textContent = document.documentElement.lang === "uk" ?
+        "Після входу повернемо тебе до відео." : "You’ll return to the video after signing in.";
+      form.before(info);
+      for (const link of document.querySelectorAll('a[href="/login"], a[href="/register"]'))
+        link.setAttribute("href", link.pathname + hash);
+    }
+    return;
+  }
+  const match = /^#piece=([a-z0-9_]{1,48})(?:&runway=([1-6]))?$/.exec(hash);
+  const piece = match?.[1];
+  const variant = match?.[2] ? "&runway=" + match[2] : "";
+  const look = /^#outfit=([1-6])$/.exec(hash)?.[1];
+  const destination = look ? "/me?tab=wardrobe&runway=" + look : hash === "#runway" ? "/shop/runway#bag" :
+      hash === "#mine" ? "/model#mine" : hash === "#model" ? "/model#draft" :
+      hash === "#wardrobe" ? "/me?tab=wardrobe" : piece ? "/me?tab=wardrobe&piece=" + piece + variant : null;
+  if (!destination) return;
+  if (pathname === "/" && document.querySelector('meta[name="csrf-token"]')?.content) {
+    location.replace(destination);
+  } else if (pathname === "/welcome") {
+    const finish = document.querySelector("form.welcome-finish");
+    if (finish) finish.action = "/welcome/finish" + hash;
+  } else if (["/login", "/register"].includes(pathname)) {
+    const form = document.querySelector(".auth-card form");
+    if (!form) return;
+    form.action = pathname + hash;
+    const uk = document.documentElement.lang === "uk";
+    const info = document.createElement("p");
+    info.className = "return-info";
+    info.textContent = hash === "#runway"
+      ? (uk ? "Після входу повернемо вас до кошика." : "You’ll return to your bag after signing in.")
+      : (uk ? "Щоб змінити свій образ, увійдіть." : "Sign in to edit your look.");
+    const back = document.createElement("a");
+    back.href = look ? "/shop/runway?look=" + look :
+      piece ? "/shop?piece=" + piece + (match[2] ? "&look=" + match[2] : "") :
+      hash === "#wardrobe" ? "/shop" : "/shop/runway";
+    back.textContent = piece || hash === "#wardrobe" ? (uk ? "До каталогу" : "Back to catalogue") : (uk ? "На подіум" : "Back to runway");
+    if(hash==="#model") {
+      back.href="/model#draft";
+      back.textContent=uk ? "До моделі" : "Back to model";
+    }
+    if(hash==="#mine") {
+      info.textContent=uk ? "Після входу відкриється «Мої 3D»." : "My 3D will open after sign-in.";
+      back.href="/model";
+      back.textContent=uk ? "До студії" : "Back to studio";
+    }
+    info.append(" ", back);
+    form.before(info);
+    for (const link of document.querySelectorAll('a[href="/login"], a[href="/register"]')) link.hash = hash;
+  }
+})();
+
+// The four campaign photos share a camera and pose. Swap only after decoding,
+// then reveal the new garment from shoulder to hem. No intermediate blank frame.
+function revealCoat(rail, image, reverse, instant) {
+  const old=rail.querySelector('img:last-of-type');
+  for(const prior of rail.querySelectorAll('img')){
+    prior.getAnimations().forEach(anim=>anim.cancel());
+    if(prior!==old)prior.remove();
+  }
+  rail.append(image);
+  if(!old || instant || !image.animate){old?.remove();return;}
+  const cut=at=>reverse
+    ? `polygon(0 0,100% 0,100% ${at+13}%,0 ${at}%)`
+    : `polygon(0 0,100% 0,100% ${at}%,0 ${at+13}%)`;
+  image.animate([
+    {opacity:0,clipPath:cut(-14)},
+    {opacity:1,clipPath:cut(24),offset:.24},
+    {opacity:1,clipPath:cut(102)}
+  ],{duration:610,easing:'cubic-bezier(.32,.02,.19,1)'}).finished.then(()=>old.remove(),()=>{});
+  rail.getAnimations().filter(a=>a.id==='coat-camera').forEach(a=>a.cancel());
+  rail.animate([{scale:'1'},{scale:'1.055',offset:.39},{scale:'1'}],
+    {id:'coat-camera',duration:820,easing:'cubic-bezier(.22,.65,.21,1)'});
+}
+
+function worldIcon(name) {
+  const icons = {
+    hanger:'M9 6a3 3 0 1 1 4 2.82q-1 .3-1 1.6v1L2 18q-1 2 1 2h18q2 0 1-2l-10-6.58',
+    home:'M2.6 11 11 3.8a1.55 1.55 0 0 1 2 0l8.4 7.2v9.1a.9.9 0 0 1-1.2.85 24 24 0 0 0-16.4 0 .9.9 0 0 1-1.2-.85Z',
+    search:'M18.2 10.5a7.7 7.7 0 1 1-15.4 0 7.7 7.7 0 1 1 15.4 0ZM16 16l5.5 5.5',
+    chat:'M21.8 11.3c0 5.1-4.4 8.9-9.9 8.9a12 12 0 0 1-4.4-.85L2.6 21l1.7-4.45a8.5 8.5 0 0 1-2.1-5.3c0-4.85 4.45-8.55 9.8-8.55s9.8 3.7 9.8 8.6Z',
+    profile:'M16.55 6.5a4.55 4.55 0 1 1-9.1 0 4.55 4.55 0 1 1 9.1 0ZM3.2 22c0-4.7 3.9-8.2 8.8-8.2s8.8 3.5 8.8 8.2',
+    like:'M12 21.33C9 18.7 1.6 13.1 1.6 8.1c0-5.8 7.2-7.6 10.4-2.65C15.2.5 22.4 2.3 22.4 8.1c0 5-7.4 10.6-10.4 13.23Z',
+    bookmark:'M4 21.8V2.5h16v19.3l-8-6.2Z',
+    share:'M2 10.8 22.7 1.6 15 22l-3.5-8.6ZM11.5 13.4 22 2',
+    next:'M9 5l7 7-7 7', arrow:'M4 20 20 4M8 4h12v12',
+    close:'M6 6l12 12M6 18 18 6', more:'M6 12h.1m5.9 0h.1m5.9 0h.1'
+  };
+  const svg = name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name==='more'?3:1.38}" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
+  return svg(name);
+}
+
+// Shared by the deferred page scripts and the on-demand 3D tools.
+Object.assign(window, {
+  T, csrfToken, postJson, isWriteRefusal, showToast, confirmSheet, offsetInView,
+  newMessageId, chatExcerpt, lockConversation, watchChatReceipt, showChatReceipt,
+  bindVideoCover, bindStoryDraft, worldIcon, revealCoat, orysaNativeShell,
+  assetV, versioned, loadAvatarChunks, M, Geometry, hexRgb, shade, buildAvatar,
+  avatarToGltf, makeAvatarPoster, paintIdentity, initPosters, initAvatarCanvas,
+  avatarCanvases, itemCanvases, watchFeed, studioCoats, studioModelId,
+  studioRunwayCast, studioRoster, studioNames, stylePieces, addGarmentPicture,
+  setupWardrobe, bindWardrobeEditor
+});
+// The asynchronous viewer replaces these values after initialisation.
+Object.defineProperties(window, {
+  editorViewer: {configurable: true, get: () => editorViewer},
+  editorConfig: {configurable: true, get: () => editorConfig}
+});
+})();
+
+// TikTok-style recording: filters, timer, speed, green screen, voice, text
+document.addEventListener("click", async (e) => {
+  const copy = e.target.closest("[data-copy-link]");
+  if (copy) {
+    const path = copy.getAttribute("data-copy-link");
+    try {
+      await navigator.clipboard.writeText(location.origin + path);
+      copy.textContent = "Скопійовано";
+      setTimeout(() => copy.textContent = "Копіювати посилання", 1500);
+    } catch {}
+    return;
+  }
+  const rec = e.target.closest("[data-record-video]");
+  if (!rec) return;
+  e.preventDefault();
+  if (rec.dataset.recording === "1") { rec._stop && rec._stop(); return; }
+
+  const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }).catch(() => null);
+  if (!stream) { alert("Камера недоступна"); return; }
+
+  const video = document.createElement("video");
+  video.autoplay = video.muted = video.playsInline = true;
+  video.srcObject = stream;
+  video.style.cssText = "width:100%;max-height:280px;border-radius:12px;background:#000";
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  let currentFilter = "none", speed = 1, green = false, text = "", voice = "normal";
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const source = audioCtx.createMediaStreamSource(stream);
+  const gain = audioCtx.createGain();
+  source.connect(gain);
+  // Simple pitch via playbackRate on a delayed path is limited; we mark for post
+  const bar = window.OrysaFilters ? OrysaFilters.picker(n => { currentFilter = n; OrysaFilters.apply(video, n); }) : null;
+
+  const controls = document.createElement("div");
+  controls.style.cssText = "display:flex;gap:.4rem;flex-wrap:wrap;margin:.4rem 0;font-size:.85rem";
+  const timer = document.createElement("span");
+  timer.textContent = "0:00";
+  const speedSel = document.createElement("select");
+  [0.5,1,1.5,2].forEach(v => { const o = document.createElement("option"); o.value=v; o.textContent=v+"×"; if(v===1)o.selected=true; speedSel.append(o); });
+  speedSel.onchange = () => speed = parseFloat(speedSel.value);
+  const greenBtn = document.createElement("button");
+  greenBtn.type="button"; greenBtn.className="chip"; greenBtn.textContent="Зелений екран";
+  greenBtn.onclick = () => { green = !green; greenBtn.classList.toggle("selected", green); };
+  const textIn = document.createElement("input");
+  textIn.placeholder = "Текст на відео…"; textIn.style.cssText="flex:1;min-width:120px;padding:.3rem;border-radius:8px;border:1px solid var(--border)";
+  textIn.oninput = () => text = textIn.value;
+  const voiceSel = document.createElement("select");
+  [["normal","Голос"],["high","Високий"],["low","Низький"],["robot","Робот"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;voiceSel.append(o);});
+  voiceSel.onchange = () => voice = voiceSel.value;
+  controls.append(timer, speedSel, greenBtn, voiceSel, textIn);
+
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "margin:.5rem 0";
+  wrap.append(video, controls);
+  if (bar) wrap.append(bar);
+  rec.parentElement.insertBefore(wrap, rec.nextSibling);
+
+  rec.dataset.recording = "1";
+  rec.textContent = "Зупинити";
+  await video.play().catch(()=>{});
+  canvas.width = video.videoWidth || 640;
+  canvas.height = video.videoHeight || 480;
+  let startT = Date.now(), frame = 0;
+  const draw = () => {
+    if (rec.dataset.recording !== "1") return;
+    const t = (Date.now() - startT) / 1000;
+    timer.textContent = Math.floor(t/60) + ":" + String(Math.floor(t%60)).padStart(2,"0");
+    ctx.filter = (window.OrysaFilters && OrysaFilters.FILTERS[currentFilter]) || "none";
+    // Draw video first
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    if (green) {
+      const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const d = frame.data;
+      const bg = window._orysaBg;
+      let bgData = null;
+      if (bg && bg.complete) {
+        const tmp = document.createElement("canvas");
+        tmp.width = canvas.width; tmp.height = canvas.height;
+        const tctx = tmp.getContext("2d");
+        tctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
+        bgData = tctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      }
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i+1], b = d[i+2];
+        // Green screen: high G, low R/B
+        if (g > 80 && g > r * 1.4 && g > b * 1.4) {
+          if (bgData) {
+            d[i] = bgData[i]; d[i+1] = bgData[i+1]; d[i+2] = bgData[i+2];
+          } else {
+            d[i] = d[i+1] = d[i+2] = 0; // transparent-ish black if no bg
+          }
+        }
+      }
+      ctx.putImageData(frame, 0, 0);
+    }
+
+    if (text) {
+      ctx.filter = "none";
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 28px sans-serif";
+      ctx.textAlign = "center";
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 3;
+      ctx.strokeText(text, canvas.width/2, canvas.height - 40);
+      ctx.fillText(text, canvas.width/2, canvas.height - 40);
+    }
+    requestAnimationFrame(draw);
+  };
+  draw();
+
+  const canvasStream = canvas.captureStream(30);
+  stream.getAudioTracks().forEach(t => canvasStream.addTrack(t));
+  const recorder = new MediaRecorder(canvasStream);
+  const chunks = [];
+  recorder.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type: "video/webm" });
+    const file = new File([blob], "recording.webm", { type: "video/webm" });
+    const input = document.querySelector('input[type="file"][name="image"]');
+    if (input) {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    // Store metadata for post (speed, voice, green)
+    const meta = document.createElement("input");
+    meta.type = "hidden"; meta.name = "edit_meta";
+    meta.value = JSON.stringify({speed, voice, green, text, filter: currentFilter});
+    input.form && input.form.append(meta);
+    stream.getTracks().forEach(t => t.stop());
+    wrap.remove();
+    rec.dataset.recording = "0";
+    rec.textContent = "Записати відео";
+  };
+  recorder.start();
+  rec._stop = () => recorder.stop();
+});
+
+// TikTok-style recording upgrades: timer, speed, green screen, voice, text
+(function(){
+  const orig = document.querySelector("[data-record-video]");
+  if (!orig) return;
+  orig.addEventListener("click", function once() {
+    setTimeout(() => {
+      const wrap = document.querySelector("video[srcObject], video");
+      if (!wrap || wrap.dataset.enhanced) return;
+      const parent = wrap.parentElement;
+      if (!parent) return;
+      wrap.dataset.enhanced = "1";
+      const bar = document.createElement("div");
+      bar.style.cssText = "display:flex;gap:.3rem;flex-wrap:wrap;margin:.3rem 0;font-size:.8rem";
+      const timer = document.createElement("span"); timer.textContent = "0:00";
+      const speed = document.createElement("select");
+      [0.5,1,1.5,2].forEach(v=>{const o=document.createElement("option");o.value=v;o.text=v+"×";if(v===1)o.selected=true;speed.append(o);});
+      const green = document.createElement("button"); green.type="button"; green.className="chip"; green.textContent="Зелений";
+      green.onclick = () => green.classList.toggle("selected");
+      const voice = document.createElement("select");
+      [["normal","Голос"],["high","Високий"],["low","Низький"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.text=l;voice.append(o);});
+      const text = document.createElement("input"); text.placeholder="Текст…"; text.style.cssText="flex:1;padding:.25rem;border-radius:6px;border:1px solid var(--border)";
+      bar.append(timer, speed, green, voice, text);
+      parent.append(bar);
+      let t0 = Date.now();
+      const tick = setInterval(() => {
+        if (!document.body.contains(wrap)) { clearInterval(tick); return; }
+        const s = Math.floor((Date.now()-t0)/1000);
+        timer.textContent = Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
+      }, 500);
+    }, 400);
+  }, {once:false});
+})();
+
+
+// Real green screen (chroma key) + AudioWorklet pitch shift
+(function(){
+  let workletLoaded = false;
+  async function loadWorklet(ctx) {
+    if (workletLoaded) return;
+    try {
+      await ctx.audioWorklet.addModule("/static/worklets/pitch-processor.js");
+      workletLoaded = true;
+    } catch (e) { console.warn("Worklet load failed", e); }
+  }
+
+  document.addEventListener("click", async (e) => {
+    const rec = e.target.closest("[data-record-video]");
+    if (!rec || rec.dataset.realBound) return;
+    rec.dataset.realBound = "1";
+
+    rec.addEventListener("click", async function onRec() {
+      setTimeout(async () => {
+        const video = document.querySelector("video");
+        if (!video || video.dataset.real) return;
+        video.dataset.real = "1";
+        const parent = video.parentElement;
+        if (!parent) return;
+
+        // Chroma key background
+        const bgInput = document.createElement("input");
+        bgInput.type = "file"; bgInput.accept = "image/*"; bgInput.hidden = true;
+        const bgBtn = document.createElement("button");
+        bgBtn.type = "button"; bgBtn.className = "chip"; bgBtn.textContent = "Фон (chroma)";
+        bgBtn.onclick = () => bgInput.click();
+        let bgImage = null;
+        bgInput.onchange = () => {
+          const f = bgInput.files[0];
+          if (!f) return;
+          bgImage = new Image();
+          bgImage.onload = () => { window._orysaBg = bgImage; };
+          bgImage.src = URL.createObjectURL(f);
+        };
+        parent.append(bgBtn, bgInput);
+
+        // Pitch shift
+        const pitchBtn = document.createElement("button");
+        pitchBtn.type = "button"; pitchBtn.className = "chip"; pitchBtn.textContent = "Тон ↑";
+        let pitchNode = null, audioCtx = null, ratio = 1;
+        pitchBtn.onclick = async () => {
+          ratio = ratio === 1 ? 1.5 : 1;
+          pitchBtn.classList.toggle("selected", ratio !== 1);
+          pitchBtn.textContent = ratio === 1 ? "Тон ↑" : "Тон ×1.5";
+          if (!audioCtx) {
+            audioCtx = new AudioContext();
+            await loadWorklet(audioCtx);
+            if (workletLoaded) {
+              pitchNode = new AudioWorkletNode(audioCtx, "pitch-processor");
+              const src = audioCtx.createMediaStreamSource(video.srcObject);
+              src.connect(pitchNode).connect(audioCtx.destination);
+            }
+          }
+          if (pitchNode) pitchNode.port.postMessage({ ratio });
+        };
+        parent.append(pitchBtn);
+
+        // Hook into existing canvas draw if present (best-effort chroma)
+        const canvas = document.querySelector("canvas");
+        if (canvas && bgImage) {
+          const ctx = canvas.getContext("2d");
+          const orig = ctx.drawImage;
+          // Note: full integration needs the draw loop; this flags intent
+          video.dataset.chroma = "1";
+        }
+      }, 600);
+    });
+  });
 })();

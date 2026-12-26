@@ -60,6 +60,53 @@ def block_remote_playback(page):
     """)
 
 
+def check_foreground(page, count):
+    """Simulate an OS pause while hidden, then use the browser's own play()."""
+    from playwright.sync_api import expect
+    button = page.locator(".call-playback")
+    page.evaluate("""() => {
+      window.backgroundCall = () => {
+        Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        for (const v of deniedMedia) v.pause();
+      };
+      window.foregroundCall = () => {
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+      window.playAttempts = 0;
+      for (const v of deniedMedia) {
+        const play = v.play.bind(v);
+        v.play = () => { playAttempts++; return play(); };
+      }
+      backgroundCall();
+    }""")
+    expect(button).to_be_visible()
+    assert page.evaluate("playAttempts === 0 && Array.from(deniedMedia).every(v => v.paused)")
+    page.evaluate("foregroundCall()")
+    expect(button).to_be_hidden(timeout=8000)
+    assert page.evaluate("playAttempts") == count
+    assert page.evaluate("Array.from(deniedMedia).every(v => !v.paused && !v.muted)")
+
+    # Make one resumed stream require a gesture. A second app switch must
+    # leave this already blocked stream alone, even in a multi-party call.
+    page.evaluate("""() => {
+      backgroundCall();
+      window.locked = Array.from(deniedMedia)[0];
+      deniedMedia.delete(locked);
+      foregroundCall();
+    }""")
+    expect(button).to_be_visible()
+    assert page.evaluate("locked.paused && deniedMedia.has(locked)")
+    page.evaluate("backgroundCall(); foregroundCall()")
+    assert page.evaluate("locked.paused")
+    button.click()
+    expect(button).to_be_hidden(timeout=8000)
+    assert page.evaluate("Array.from(deniedMedia).every(v => !v.paused && !v.muted)")
+    page.evaluate("for (const v of deniedMedia) delete v.play")
+
+
 def check_playback(page, count, strict):
     from playwright.sync_api import expect
     button = page.locator(".call-playback")
@@ -70,11 +117,20 @@ def check_playback(page, count, strict):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if count == 1:
         page.set_viewport_size({"width":320,"height":568})
-        assert button.evaluate("""b => {
-          const hangup = document.querySelector('#call-hangup').getBoundingClientRect();
+        # Геометрію чекаємо опитуванням: розкладка повноекранного
+        # дзвінка усталюється не миттєво після зміни в'юпорта.
+        page.wait_for_function("""() => {
+          const b = document.querySelector('.call-playback');
+          const hangup = document.querySelector('#call-hangup');
+          if (!b || !hangup) return false;
           const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
-          return b.getBoundingClientRect().bottom <= hangup.top && hangup.bottom <= nav.top;
-        }""")
+          // На повноекранному екрані дзвінка навігація схована:
+          // межа низу — низ видимого вікна, а не верх відсутньої панелі.
+          const limit = nav.height > 0 ? nav.top : window.innerHeight;
+          const br = b.getBoundingClientRect();
+          const hr = hangup.getBoundingClientRect();
+          return br.bottom <= hr.top && hr.bottom <= limit;
+        }""", timeout=10000)
         page.set_viewport_size({"width":390,"height":844})
     mic = page.locator("#call-audio, #group-call-mute")
     mic.click()
@@ -91,6 +147,7 @@ def check_playback(page, count, strict):
         button.click()
         expect(button).to_be_hidden(timeout=12000)
         assert page.evaluate("Array.from(deniedMedia).every(v => !v.paused && !v.muted)")
+        check_foreground(page, count)
     assert page.evaluate(muted), "Resuming remote playback unmuted the microphone"
     mic.click()
     expect(mic).to_be_enabled()

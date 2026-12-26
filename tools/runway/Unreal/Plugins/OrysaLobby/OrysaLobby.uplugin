@@ -1,0 +1,13 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "0.1",
+    "FriendlyName": "Orysa Lobby",
+    "Description": "Direct touch and camera controls in the Orysa single-model showroom",
+    "Category": "Gameplay",
+    "EnabledByDefault": false,
+    "CanContainContent": false,
+    "Modules": [
+        {"Name": "OrysaLobby", "Type": "Runtime", "LoadingPhase": "Default"}
+    ]
+}

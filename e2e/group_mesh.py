@@ -38,6 +38,45 @@ def check(port, *, relay=False):
             install_peer(page, relay)
             if user is owner:
                 block_remote_playback(page)
+                # One pair fails before sending any SDP. The other pair
+                # must negotiate normally, using the original microphone.
+                page.add_init_script("""
+                  const create = RTCPeerConnection.prototype.createOffer;
+                  window.localOffers = new Map();
+                  RTCPeerConnection.prototype.createOffer = function(options) {
+                    if (!options?.iceRestart) {
+                      const count = 1 + (localOffers.get(this) || 0);
+                      localOffers.set(this, count);
+                      if (localOffers.size === 1 && count === 1) {
+                        window.firstMic = this.getSenders()[0].track;
+                        return Promise.reject(new DOMException('Network changing', 'OperationError'));
+                      }
+                    }
+                    return create.call(this, options);
+                  };
+                """)
+            if user is users[2]:
+                # Lose the first local answer on one link. Even a redelivered
+                # offer must not cause the remote description to be reapplied.
+                page.add_init_script("""
+                  const proto = RTCPeerConnection.prototype;
+                  const apply = proto.setRemoteDescription, answer = proto.createAnswer;
+                  window.remoteOffers = 0;
+                  window.answers = new Map();
+                  proto.setRemoteDescription = function(desc) {
+                    if (desc.type === 'offer') window.remoteOffers++;
+                    return apply.call(this, desc);
+                  };
+                  proto.createAnswer = function(...args) {
+                    const count = 1 + (answers.get(this) || 0);
+                    answers.set(this, count);
+                    if (answers.size === 1 && count === 1) {
+                      window.answerMic = this.getSenders()[0].track;
+                      return Promise.reject(new DOMException('Network changing', 'OperationError'));
+                    }
+                    return answer.apply(this, args);
+                  };
+                """)
             page.add_init_script("""
               window.current = () => allPeers.filter(pc => pc.signalingState !== 'closed');
               window.received = async pc => Array.from((await pc.getStats()).values())
@@ -102,6 +141,18 @@ def check(port, *, relay=False):
                 sent.length === 2 && sent[0] === sent[1]);
             }"""), "Expected one retry per peer and no duplicated answers"
         first, second, third = pages
+        assert first.evaluate("""() => {
+          const [failed, healthy] = localOffers.keys();
+          return localOffers.size === 2 && localOffers.get(failed) === 2 &&
+            localOffers.get(healthy) === 1 && firstMic.readyState === 'live' &&
+            current().every(pc => pc.getSenders()[0].track === firstMic);
+        }"""), "Retry only the failed pair, without reopening the microphone"
+        assert third.evaluate("""() => {
+          const [failed, healthy] = answers.keys();
+          return remoteOffers === 2 && answers.size === 2 && answers.get(failed) === 2 &&
+            answers.get(healthy) === 1 && answerMic.readyState === 'live' &&
+            current().every(pc => pc.getSenders()[0].track === answerMic);
+        }"""), "Retry only the failed answer without reapplying an offer or reopening the microphone"
         check_playback(first, 2, strict)
         # Only the last participant reports one failed link. Keep the other
         # link and both remote browsers' connection state untouched.

@@ -6,7 +6,7 @@
  * підтверджує вручну (тон, волосся, пропорції обличчя).
  *
  * Якщо поруч лежить локальний чанк MediaPipe Face Landmarker
- * (/static/vendor/mediapipe-face.js, без CDN), пропорції рахуються з
+ * (/static/mediapipe-face.js, без CDN), пропорції рахуються з
  * 478 лендмарків; лендмарки теж не зберігаються й не надсилаються.
  * Без чанка працює власна оцінка пропорцій за областю шкіри.
  */
@@ -597,7 +597,7 @@ if (typeof document !== "undefined") {
           detectorLoad ??= Promise.race([
             new Promise((resolve, reject) => {
               const s = document.createElement("script");
-              s.src = "/static/vendor/mediapipe-face.js";
+              s.src = "/static/mediapipe-face.js";
               s.onload = resolve; s.onerror = reject;
               document.head.appendChild(s);
             }),
@@ -607,7 +607,7 @@ if (typeof document !== "undefined") {
           await detectorLoad;
         }
         if (valid() && window.OrysaFaceLandmarker) {
-          return await detectWithin(() => window.OrysaFaceLandmarker.detect(bitmap), 5000);
+          return await detectWithin(() => window.OrysaFaceLandmarker.detect(bitmap), 24000);
         }
       } catch (e) { /* чанка немає — власна оцінка */ }
       return null;

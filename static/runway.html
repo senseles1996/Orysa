@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="@LANG@">
+<head>
+  <meta charset="utf-8">
+  <style>@view-transition{navigation:auto}</style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>@BRAND@ — SS27 Runway</title>
+  <link rel="icon" href="/static/orbit.svg">
+  <link rel="stylesheet" href="/static/runway.css?v=@VERSION@">
+  <link rel="preload" as="image" href="/static/portrait-15.webp?v=@VERSION@">
+  <script type="module" src="/static/runway.js?v=@VERSION@"></script>
+</head>
+<body data-runway="@DATA@">
+  <header>
+    <a class="brand" href="/"><img src="/static/orbit.svg" alt="">@BRAND@</a>
+    <nav>
+      <a href="/shop/runway?studio=1" data-uk="Огляд">Preview</a>
+      <a href="/shop" data-uk="Каталог">Catalogue</a>
+      <a href="/shop/runway" aria-current="page" data-uk="Подіум">Runway</a>
+    </nav>
+    <button id="bag" aria-haspopup="dialog" title="Bag">
+      <svg viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+        <path d="M4 8h16l1.6 16H2.4L4 8ZM8 8V6a4 4 0 0 1 8 0v2"/>
+      </svg><span>0</span>
+    </button>
+  </header>
+  <main>
+    <section class="stage" aria-label="SS27">
+      <div class="grid intro" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="copy intro">
+        <span>ORYSA &nbsp;/&nbsp; SS27</span>
+        <h1>Never Basic</h1>
+        <p data-uk="Торкніться моделі, щоб обрати річ.">Tap the model to explore.</p>
+      </div>
+      <div class="technical intro">
+        <b id="index">01</b> / 04
+        <span id="name" hidden></span><span id="fit"></span>
+      </div>
+      <div class="axis intro">
+        <button type="button" id="rotate" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7c-7 1.3-7 8 0 10 6 1.8 14-1 14-5 0-2-2-4-5-5M6 3l3 4-4 3"/></svg>
+          <span>360°</span>
+        </button>
+      </div>
+      <div id="cast"></div>
+      <div class="pins"></div>
+      <div id="focus" hidden>
+        <div class="caption"><span></span><strong></strong></div>
+        <button class="close" title="Close"></button>
+        <a class="pin-link"></a>
+        <div class="hint"></div>
+      </div>
+      <div class="controls intro">
+        <button id="prev"><span class="arrow"></span></button>
+        <div class="ticks"></div>
+        <button id="play" aria-pressed="false"></button>
+        <button id="next"><span class="arrow"></span></button>
+      </div>
+      <noscript><a href="/shop">Open catalogue · Каталог</a></noscript>
+    </section>
+    <aside>
+      <div class="list-head">
+        <h2><a id="outfit" data-uk="Гардероб ›">Wardrobe ›</a></h2>
+        <a id="wear" data-uk="У 3D-студію">3D studio</a>
+        <button class="credits-open" aria-haspopup="dialog" aria-controls="credits" type="button" data-uk="Порівняти">Compare</button>
+      </div>
+      <small class="collection-note" data-uk="Модель ілюструє образ. У комплект входять речі зі списку. Примірка доступна в «Мої 3D».">The model illustrates the look. The set includes the pieces listed here. Try them on in My 3D.</small>
+      <div class="products"></div>
+      <footer>
+        <div class="summary"><div><div data-uk="Повний образ">Complete the look</div><small></small></div>
+          <div class="price"></div>
+        </div>
+        <button id="bundle" class="primary"></button>
+      </footer>
+    </aside>
+  </main>
+  <dialog aria-labelledby="bagTitle">
+    <div class="dialog-head"><h2 id="bagTitle" data-uk="Кошик">Shopping bag</h2><button class="close"></button></div>
+    <div class="lines"></div>
+    <div class="bill"></div>
+    <p role="status"></p>
+    <button class="primary" id="checkout"></button>
+  </dialog>
+  <div class="sr" aria-live="polite"></div>
+  <div popover id="credits" role="dialog" aria-labelledby="credits-title">
+    <div class="dialog-head"><h2 id="credits-title"></h2>
+      <button class="close" type="button" title="Close"></button></div>
+    <div class="comparison">
+      <strong data-uk="На подіумі">On the runway</strong>
+      <strong data-uk="У гардеробі">In the wardrobe</strong>
+      <a class="compare-model"><img alt=""><span>360°</span></a>
+      <div class="compare-pieces"></div>
+    </div>
+    <p class="compare-note" data-uk="Крій, колір і візерунок можуть відрізнятися. До колекції потраплять речі праворуч.">Cut, colour and pattern can differ. The pieces on the right are the ones added to your collection.</p>
+    <p class="fit-info"><a href="/static/portrait-AvatarSDK-LICENSE.txt" target="_blank" rel="noopener">3D · Avatar SDK · BSD-3-Clause</a></p>
+    <a class="primary compare-all" data-uk="Відкрити образ у гардеробі">Open look in wardrobe</a>
+    <p class="fit-info" data-uk="Для примірки виберіть сумісну модель у «Мої 3D». Після покупки натисніть «Одягнути».">To try on pieces, choose a compatible model in My 3D. After purchase, choose Wear.</p>
+  </div>
+  <section id="studio" hidden aria-labelledby="studio-name">
+    <div class="studio-copy">
+      <h1 id="studio-name" data-uk="Огляд 360°">360° preview</h1>
+      <a class="studio-me" href="/me?tab=wardrobe" data-uk="Гардероб">Wardrobe</a>
+      <p data-uk="Обертайте модель пальцем або мишею. Для наближення оберіть ракурс.">Drag to turn the model. Pick a view to zoom in.</p>
+      <div class="studio-switch">
+        <div class="studio-picker"><select aria-label="Model"></select></div>
+        <a class="studio-draft" data-uk="У 3D-студію">Edit model</a>
+      </div>
+      <div class="frames" role="group" aria-label="Camera">
+        <button data-uk="На весь зріст">Full length</button>
+        <button data-uk="Портрет">Portrait</button>
+        <button data-uk="Одяг">Outfit</button>
+        <button data-uk="Взуття">Shoes</button>
+      </div>
+    </div>
+    <div class="studio-view">
+      <div class="studio-figure"><img src="/static/portrait-15.webp?v=@VERSION@" alt="" loading="lazy" draggable="false"></div>
+    </div>
+    <div class="studio-machine">
+      <div class="spin-control">
+        <button id="spin" aria-pressed="false">360°</button>
+        <input type="range" min="-180" max="180" value="0" step="1" dir="ltr" aria-label="Rotation">
+        <output>0°</output>
+        <button id="reset-angle" data-uk="Скинути">Reset</button>
+      </div>
+      <span role="status" class="studio-status"></span>
+    </div>
+    <a class="studio-exit" href="/shop/runway"><span data-uk="На подіум">View runway</span><i class="arrow"></i></a>
+  </section>
+</body>
+</html>

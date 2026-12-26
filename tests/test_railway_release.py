@@ -1,5 +1,7 @@
 import io
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 from scripts import railway_release as release
 
@@ -9,6 +11,20 @@ class Response(io.BytesIO):
 
 
 class RailwayReleaseTest(TestCase):
+    def test_split_release_file_matches_docker(self):
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            parts = base / "assets-b64/static"
+            parts.mkdir(parents=True)
+            (parts / "example.glb.b64.part002").write_bytes(b"sbG8=")
+            first = parts / "example.glb.b64.part001"
+            first.write_bytes(b"aGV")
+            with mock.patch.object(release, "Path", return_value=base / "assets-b64"):
+                self.assertEqual(release.client_bytes("static/example.glb"), b"hello")
+                first.unlink()
+                with self.assertRaises(ValueError):
+                    release.client_bytes("static/example.glb")
+
     @mock.patch.dict(os.environ, {}, clear=True)
     @mock.patch.object(release, "urlopen")
     def test_missing_credentials_do_not_touch_service(self, request):
@@ -19,7 +35,7 @@ class RailwayReleaseTest(TestCase):
                                   "RAILWAY_ENVIRONMENT_ID": "env", "GITHUB_SHA": "abc"}, clear=True)
     @mock.patch.object(release.time, "sleep")
     @mock.patch.object(release, "urlopen")
-    @mock.patch.object(release.Path, "read_bytes", return_value=b"abc")
+    @mock.patch.object(release, "client_bytes", return_value=b"abc")
     def test_waits_for_exact_release(self, read, request, sleep):
         healthy = b'{"ok":true,"commit":"abc"}'
         version = b'{"commit":"abc"}'
@@ -37,7 +53,7 @@ class RailwayReleaseTest(TestCase):
 
     @mock.patch.dict(os.environ, {"GITHUB_SHA": "abc"})
     @mock.patch.object(release, "urlopen")
-    @mock.patch.object(release.Path, "read_bytes", return_value=b"new")
+    @mock.patch.object(release, "client_bytes", return_value=b"new")
     def test_stale_showroom_blocks_release(self, read, request):
         def public_file(url, timeout):
             if url == release.BASE + "/static/showroom.js?release=abc":
@@ -49,6 +65,18 @@ class RailwayReleaseTest(TestCase):
         request.side_effect = public_file
         self.assertFalse(release.current())
         request.assert_any_call(release.BASE + "/static/showroom.js?release=abc", timeout=10)
+
+    def test_stale_radio_or_shared_player_blocks_release(self):
+        for stale in ("radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js", "radio.css", "chat-together.js", "chat-together.css",
+                      "together-music.js", "together-video.js"):
+            def respond(url, timeout):
+                if "/static/" in url:
+                    return Response(b"old" if url.endswith("/" + stale + "?release=abc") else b"new")
+                return Response(b'{"ok":true,"commit":"abc","disk_free_mb":2048}')
+            with self.subTest(stale=stale), mock.patch.dict(os.environ, {"GITHUB_SHA":"abc"}), \
+                    mock.patch.object(release, "client_bytes", return_value=b"new"), \
+                    mock.patch.object(release, "urlopen", side_effect=respond):
+                self.assertFalse(release.current())
 
     @mock.patch.dict(os.environ, {"GITHUB_SHA": "abcdef0" + "1" * 33})
     @mock.patch.object(release, "urlopen")

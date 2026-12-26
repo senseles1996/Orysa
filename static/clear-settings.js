@@ -7,7 +7,7 @@
   const label = (a, b) => uk ? a : b;
   const list = [
     [label("Обліковий запис", "Account"), ["username", "privacy", "close-friends", "age"]],
-    [label("Застосунок", "App"), ["appearance", "language", "notifications", "push", "interests"]],
+    [label("Застосунок", "App"), ["install-app", "appearance", "motion", "language", "notifications", "push", "interests"]],
     [label("Вхід і безпека", "Sign-in and security"), ["security", "two-factor", "passkeys", "sessions"]],
     [label("Додаткові можливості", "More tools"), ["business", "student", "tokens"]],
     [label("Керування даними", "Manage data"), ["data", "delete"]]
@@ -16,6 +16,7 @@
     username: label("Ім’я користувача", "Username"),
     security: label("Пошта й пароль", "Email and password"),
     appearance: label("Тема", "Theme"),
+    motion: label("Анімації Fluid", "Fluid motion"),
     "two-factor": label("Двоетапний вхід", "Two-step verification"),
     passkeys: label("Ключі доступу", "Passkeys"),
     interests: label("Рекомендації у стрічці", "Feed recommendations"),
@@ -77,7 +78,8 @@
       }
       if (key === "two-factor") note = panel.dataset.enabled === "1"
         ? label("Увімкнено", "On") : label("Вимкнено", "Off");
-      if (note) toggle.append(make("span", "setting-note", note));
+      if (key === "appearance" && note === name) note = label("Системна", "System");
+      if (note && note!==name) toggle.append(make("span", "setting-note", note));
       row.append(toggle, panel);
       rows.set(key, {row, index:[name, initial, note, title, key].join(" ").toLocaleLowerCase()});
       group.append(row);
@@ -92,6 +94,13 @@
     empty.hidden = groups.some(g => !g.hidden);
   }
   search.addEventListener("input",filter);
+  main.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const panel = event.target.closest("details.setting[open]");
+    if (!panel) return;
+    panel.open = false;
+    panel.querySelector("summary").focus();
+  });
   function reveal() {
     const selected = rows.get(location.hash.slice(1))?.row;
     if (!selected) return;
@@ -103,4 +112,6 @@
   }
   window.addEventListener("hashchange", reveal);
   reveal();
+  const version = main.querySelector(".app-version");
+  if (version) main.append(version);
 })();

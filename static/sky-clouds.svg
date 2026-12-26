@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 200" preserveAspectRatio="none">
+  <defs>
+    <filter id="mist" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".008 .027" numOctaves="4" seed="37" result="height"/>
+      <feColorMatrix in="height" type="matrix" values="0 0 0 0 1  0 0 0 0 .84  0 0 0 0 .83  3 1 0 0 -1.92"/>
+      <feComposite in2="SourceGraphic" operator="in"/>
+    </filter>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".55" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="200" fill="url(#edge)" filter="url(#mist)"/>
+</svg>

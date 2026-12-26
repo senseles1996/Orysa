@@ -15,6 +15,8 @@ MVP власної соціальної мережі для всіх, де в к
 
 [Відкрити Orysa на Railway](https://orysa-production.up.railway.app/). На головній можна вибрати стартовий образ перед створенням акаунта.
 
+[Мобільні збірки iOS та Android](docs/MOBILE.md) · [Перевірки та артефакти](https://github.com/senseles1996/Orysa/actions/workflows/mobile.yml)
+
 ## Що вже вміє
 
 - Реєстрація, вхід, вихід. Паролі — PBKDF2-HMAC-SHA256 з окремою сіллю для
@@ -68,6 +70,29 @@ MVP власної соціальної мережі для всіх, де в к
   (чуже редагувати/видаляти не можна, гості не можуть писати), обмеження
   довжини полів і розміру запиту, заголовки безпеки (CSP тощо).
 
+
+
+## Architecture
+
+The HTTP handler is split into domain mixins under `mixins/`:
+
+- `auth.py` — login, register, password recovery
+- `feed.py` — feed, watch, posts
+- `avatar.py` — 3D avatar, model studio
+- `messages.py` — direct messages
+- `moderation.py` — reports, appeals
+- `live.py` — live rooms, gifts
+- `settings.py` — user settings
+- `groups.py` — groups, city, channels
+- `helpers.py` — shared private methods
+- `api.py` — API endpoints
+- `pages.py` — remaining pages
+- `misc.py` — uncategorized actions
+
+`SocialHandler` inherits from all mixins. Method resolution follows Python MRO (left to right). Run `python3 scripts/verify_mixins.py` to check for name conflicts.
+
+Routes are registered in the `Router` (see `routes.py`) and dispatched before the legacy if-chain.
+
 ## Як запустити локально
 
 Потрібен лише **Python 3.12** (жодних пакетів встановлювати не треба —
@@ -78,6 +103,8 @@ cd Orysa
 python3 scripts/decode_assets.py
 python3 app.py
 ```
+
+Щоб прискорити доставку повідомлень і сигналів особистих дзвінків, перед запуском можна встановити `python3 -m pip install websockets==16.0`. Образ Docker уже містить цей пакет. Проксі має підтримувати WebSocket на `/api/events` з тим самим доменом. Канал працює в одному процесі на одній репліці, до 64 одночасних підключень і до 4 на користувача. При масштабуванні на кілька реплік встановіть `ORYSA_REALTIME=0`. За відсутності пакета, при `WORKERS>1` або недоступності каналу клієнт продовжує періодичні HTTP-запити.
 
 Відкрийте у браузері: <http://localhost:8000>
 
@@ -101,6 +128,12 @@ python3 app.py
 | `TRUST_PROXY` | — | `1`, щоб брати IP клієнта з `X-Forwarded-For` (лише за власним проксі) |
 
 Приклад: `PORT=9000 DATABASE_PATH=/tmp/orysa.db python3 app.py`
+
+### Новини з Telegram
+
+Додаткове джерело вимкнено за замовчуванням. Для публічних каналів із дозволом на передрук додайте до них окремого бота без вебхука. У секретах сервісу задайте `ORYSA_NEWS_TELEGRAM_TOKEN` і список каналів `ORYSA_NEWS_TELEGRAM_CHANNELS` у форматі `@public_name:-1001234567890:uk,@second_channel:-1009876543210:en`. Потрібен одночасний збіг імені й числового ID каналу.
+
+Використовуйте один процес читання. Bot API віддає нові дописи та редагування через `getUpdates`, яке споживає чергу цього бота. Стрічка зберігає до 12 дописів за останню добу в пам’яті. Переслані та захищені дописи пропускаються. Після перезапуску попередні дописи не відновлюються з архіву.
 
 ## Тести
 
@@ -180,3 +213,8 @@ social-network/
 
 Проєкт поки приватний. Файл бази `social.db` містить дані користувачів —
 не комітьте його в git (він уже в `.gitignore`) і не публікуйте.
+
+
+## Відеоредактор
+
+Сторінка `/video-editor` відкриває OpenCut у iframe. Користувач може відредагувати відео локально і потім опублікувати результат через звичайний пост.

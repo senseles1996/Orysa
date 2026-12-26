@@ -68,9 +68,13 @@ def check(port):
         filters.last.click()
         expect(rows.locator('a[href^="/messages/"]')).to_have_attribute("aria-label", "Написати lilia_demo (@lilia_demo)")
         rows.locator('a[href^="/calls/"]').click()
-        expect(page.locator("[data-call-mode]")).to_have_count(3)
-        assert not page.evaluate("devicesRequested")
-        assert base + "/calls" not in requests
+        # Проміжної сторінки більше немає: перехід із журналу одразу
+        # починає дзвінок — сервер створює виклик, а стаб пристроїв
+        # відповідає відмовою, і екран чесно показує «немає доступу».
+        page.wait_for_url(base + "/calls/lilia_demo")
+        page.wait_for_function("devicesRequested")
+        assert base + "/calls" in requests
+        expect(page.locator("#call-status")).to_contain_text("Немає доступу")
         page.goto(base + "/calls")
         rows.first.locator('a[href^="/messages/"]').click()
         page.wait_for_url(base + "/messages/lilia_demo")

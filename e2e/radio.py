@@ -1,0 +1,126 @@
+"""Private radio on mobile with real audio decoding and no external traffic."""
+from pathlib import Path
+from shutil import which
+import subprocess
+import tempfile
+import threading
+from unittest.mock import patch
+
+from playwright.sync_api import expect, sync_playwright
+from chat_flow import register, social_app
+
+STREAM = "https://radio.midnightradio.cloud/listen/midnight-radio/radio.mp3"
+STATION = {"name": "Radio <b>Test</b>", "country": "UA", "tags": "rock",
+           "id": "01234567-89ab-cdef-0123-456789abcdef"}
+
+
+def run(port):
+    base = f"http://127.0.0.1:{port}"
+    a, b = [register(port, name) for name in ("radio_owner", "radio_friend")]
+    assert b.post_json("/messages/radio_owner", {"body": "Привіт!"})[0] == 201
+    audio = subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i",
+                                     "sine=frequency=220:duration=60","-f","mp3","pipe:1"])
+    requests, errors = [], []
+    deny = False
+
+    def intercept(route):
+        url = route.request.url
+        if url.startswith(base + "/"):
+            return route.continue_()
+        if url != STREAM:
+            errors.append("Unexpected request")
+            return route.abort()
+        requests.append(route.request.headers)
+        if deny:
+            return route.abort()
+        return route.fulfill(content_type="audio/mpeg",body=audio)
+
+    with sync_playwright() as pw, patch("radio_directory.directory") as directory, \
+            patch("radio_directory.now_playing",return_value={"title":"Night walk"}) as now:
+        directory.return_value = {"stations":[STATION],"stale":False}
+        browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
+                                     args=["--disable-webgl"])
+        page = browser.new_page(viewport={"width":320,"height":660}, has_touch=True,
+                                is_mobile=True, locale="uk-UA", service_workers="block", reduced_motion="reduce")
+        page.context.add_cookies([{"name":k,"value":v,"url":base} for k,v in a.cookies.items()])
+        page.context.route("**/*", intercept)
+        page.on("pageerror",lambda e: errors.append(str(e)))
+        page.set_default_timeout(10000)
+        page.goto(base + "/")
+        mini = page.locator(".radio-mini")
+        sheet = page.locator(".radio-sheet")
+        close = sheet.locator(".radio-titlebar button").last
+        play = sheet.locator(".radio-toggle")
+        page.locator(".radio-launch").tap()
+        expect(sheet).to_be_visible()
+        assert sheet.evaluate("el => el.scrollWidth <= el.clientWidth+1")
+        assert not requests and not now.called and not directory.called
+        play.tap()
+        expect(mini).to_have_attribute("data-state","playing")
+        expect(sheet.locator(".radio-track")).to_have_text("Night walk")
+        page.wait_for_function("() => document.querySelector('.radio-audio').currentTime > .1")
+        sheet.locator(".radio-browse").tap()
+        expect(page.locator(".radio-results a")).to_have_attribute(
+            "href","https://www.radio-browser.info/history/"+STATION["id"])
+        expect(page.locator(".radio-results b")).to_have_count(0)
+        query = page.locator(".radio-search")
+        query.fill("jazz")
+        expect(page.locator(".radio-results a")).to_have_count(0)
+        query.fill("rock")
+        expect(page.locator(".radio-results a")).to_have_count(1)
+        directory.assert_called_once_with("UA")
+        directory.return_value = {"stations":[],"stale":True}
+        page.locator(".radio-country").select_option("PL")
+        expect(page.locator(".radio-retry")).to_be_visible()
+        expect(mini).to_have_attribute("data-state","playing")
+        close.tap()
+        page.set_viewport_size({"width":390, "height":740})
+        for selector in ('.bottom-nav a[href="/messages"]','a.dialog[href="/messages/radio_friend"]'):
+            with page.expect_navigation():
+                page.locator(selector).tap()
+            expect(mini).to_have_attribute("data-state","playing")
+            expect(page.locator(".radio-audio")).to_have_count(1)
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        assert all("referer" not in headers and "cookie" not in headers for headers in requests)
+        page.wait_for_function("() => window.OrysaRadio && document.querySelector('.radio-mini')?.dataset.state === 'playing'")
+        page.locator("#reply-box").fill("Моя чернетка")
+        page.evaluate('document.dispatchEvent(new Event("orysa:ring"))')
+        expect(mini).to_have_attribute("data-state","paused")
+        expect(page.locator(".radio-audio")).to_have_count(0)
+        deny = True
+        page.locator(".radio-mini-toggle").tap()
+        expect(mini).to_have_attribute("data-state","error")
+        page.locator(".radio-remove").tap()
+        expect(mini).to_be_hidden()
+        page.locator(".chat-more").tap()
+        page.locator(".radio-shortcut").tap()
+        page.locator("[data-sound=dusk]").tap()
+        expect(mini).to_have_attribute("data-state","playing")
+        close.tap()
+        page.locator(".chat-more").tap()
+        page.locator(".together-open:visible").tap()
+        page.locator("[data-activity=radio]").tap()
+        expect(sheet).to_be_visible()
+        close.tap()
+        expect(page.locator("#reply-box")).to_have_value("Моя чернетка")
+        page.evaluate('document.querySelector(".voice-form input[type=file]").dispatchEvent(new Event("recordstart"))')
+        expect(mini).to_have_attribute("data-state","paused")
+        page.locator(".radio-mini-toggle").tap()
+        expect(mini).to_have_attribute("data-state","playing")
+        page.evaluate('document.dispatchEvent(new Event("orysa:chat-locked"))')
+        expect(mini).to_be_hidden()
+        expect(page.locator(".radio-audio")).to_have_count(0)
+        assert not errors, errors
+        browser.close()
+        print("Radio consent, audio, search, navigation, failures, chat, calls and lock verified")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp)/"chat.db"), str(Path(tmp)/"media"))
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            run(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

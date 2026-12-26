@@ -31,6 +31,10 @@
   const articleIDs = new Set(root.dataset.coverOptions.split(" ").filter(Boolean));
   const nav = document.querySelector(".topbar .nav");
   const roomLink = actions.querySelector('[href="#world-room"]');
+  roomLink.querySelector("svg").innerHTML = `
+    <circle cx="12" cy="12" r="7.35" fill="currentColor" fill-opacity=".13"/>
+    <path d="M5 12C-8 24 32 8 19 9M9 9l1-1"/>
+    <path d="M18 1v5m-2.5-2.5h5" stroke="#fff"/>`;
   const customize = root.querySelector(".world-customize");
   const account = main.querySelector(".profile-options:has(.more-grid)");
   const editor = main.querySelector(".profile-edit");
@@ -141,6 +145,77 @@
     originalActions.append(roomLink);
     actions.remove();
   }
+  // Keep the two primary destinations and the identity in the same row.
+  // The editor stays outside the hero so long forms never cover the model.
+  const identity = make("div", "loft-idbar");
+  const copy = make("div", "loft-idcopy");
+  const portrait = meta.querySelector(".profile-picture");
+  meta.prepend(identity);
+  if (portrait) identity.append(portrait);
+  const publish = document.getElementById("profile-publish");
+  if (publish && owner) {
+    const editor = publish.querySelector("details.composer");
+    const form = editor.querySelector("form.composer-form");
+    const fields = form.elements;
+    const plus = (cls, name, action) => {
+      const button = make("button", cls, "+");
+      button.type = "button";
+      button.title = name;
+      button.setAttribute("aria-label", name);
+      button.addEventListener("click", action);
+      return button;
+    };
+    const chooser = make("dialog", "loft-create");
+    chooser.setAttribute("aria-label", label("Додати", "Create"));
+    const option = (name, action) => {
+      const item = make("button", "", name);
+      item.type = "button";
+      item.onclick = () => { chooser.close(); action(); };
+      chooser.append(item);
+    };
+    option(label("Новий допис","New post"), () => {
+      editor.open = true;
+      publish.showModal();
+      if (!fields.image.files.length && !fields.body.value && !fields.poll_question.value) fields.image.click();
+    });
+    option(label("Додати історію","Add story"), () => document.querySelector("#profile-story input[type=file]").click());
+    option(label("Скасувати","Cancel"), () => {});
+    chooser.onclick = event => { if (event.target === chooser) chooser.close(); };
+    publish.after(chooser);
+    publish.querySelector("header button").onclick = () => publish.close();
+    const add = plus("loft-story-add", label("Додати допис або історію","Create post or story"), () => chooser.showModal());
+    add.setAttribute("aria-haspopup","dialog");
+    const frame = make("div", "loft-story-frame");
+    if (portrait) portrait.replaceWith(frame);
+    else identity.prepend(frame);
+    if (portrait) frame.append(portrait);
+    frame.append(add);
+    const updateStatus = () => {
+      const scheduled = fields.status.value === "scheduled";
+      fields.publish_at.required = scheduled;
+      fields.publish_at.disabled = !scheduled;
+      fields.publish_at.closest("label").hidden = !scheduled;
+      form.querySelector("button[type=submit]").textContent = scheduled ? label("Запланувати","Schedule")
+        : fields.status.value === "draft" ? label("Зберегти чернетку","Save draft") : label("Опублікувати","Publish");
+    };
+    fields.status.addEventListener("change", updateStatus);
+    fields.publish_at.addEventListener("invalid", () => fields.publish_at.closest("details").open = true);
+    updateStatus();
+    form.addEventListener("formdata", event => {
+      if (fields.image.files[0]?.type.startsWith("video/")) {
+        event.formData.set("duets_allowed", fields.duets_allowed.checked ? "1" : "0");
+      }
+      if (fields.status.value === "scheduled" && fields.publish_at.value) {
+        const date = new Date(fields.publish_at.value);
+        if (Number.isFinite(date.getTime())) event.formData.set("publish_at", date.toISOString());
+      }
+    });
+  }
+  identity.append(copy);
+  copy.append(name);
+  if (handle) copy.append(handle);
+  if (owner) identity.append(actions);
+
   for (const item of filters.children) {
     const text = item.getAttribute("aria-label");
     item.title = text;
@@ -281,25 +356,184 @@
     dialog.querySelectorAll("video, audio").forEach(media => media.pause());
     cards.forEach(card => {card.hidden = true;});
   });
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  let activeKind;
   const select = kind => {
+    if (activeKind === kind) return;
+    const animate = activeKind && !reduceMotion.matches;
+    activeKind = kind;
     filters.querySelectorAll("button").forEach(button =>
       button.setAttribute("aria-pressed", String(button.dataset.kind === kind)));
     for (const tile of grid.children) tile.hidden = kind !== "all" && tile.dataset.kind !== kind;
     empty.textContent = grid.querySelector("button:not([hidden])") ? "" : kind === "video"
       ? label("Відео ще немає", "No videos yet") : label("Дописів ще немає", "No posts yet");
+    if (animate) {
+      const ink = kind === "video" ? 1 : -1;
+      const direction = document.dir === "rtl" ? -ink : ink;
+      const content = empty.textContent ? empty : grid;
+      content.animate?.([{opacity:.45, transform:"translateX("+direction*16+"px)"},
+        {opacity:1, transform:"none"}], {duration:210,easing:"cubic-bezier(.2,.7,.25,1)"});
+    }
   };
   filters.querySelectorAll("button").forEach(button => button.addEventListener("click", () => select(button.dataset.kind)));
+  // Only switch local filters. Saved posts are a separate private destination.
+  const directionalKind = right => right !== (document.dir === "rtl") ? "video" : "all";
+  filters.addEventListener("keydown",event=>{
+    if(!event.target.matches("button") || !["ArrowRight","ArrowLeft"].includes(event.key)) return;
+    event.preventDefault();
+    const kind = directionalKind(event.key==="ArrowRight");
+    select(kind);
+    filters.querySelector('[data-kind="'+kind+'"]').focus({preventScroll:true});
+  });
+  let swipe, suppressTap=0;
+  shelf.addEventListener("pointerdown",event=>{
+    suppressTap=0;
+    swipe=event.isPrimary && !event.button && event.clientX>24 && event.clientX<innerWidth-24
+      ? {id:event.pointerId,x:event.clientX,y:event.clientY} : null;
+  });
+  shelf.addEventListener("pointercancel",()=>{swipe=null;});
+  shelf.addEventListener("pointerup",event=>{
+    const start=swipe;
+    swipe=null;
+    if(!start || start.id!==event.pointerId)return;
+    const x=event.clientX-start.x, y=event.clientY-start.y;
+    if(Math.abs(x)<44 || Math.abs(x)<1.65*Math.abs(y))return;
+    suppressTap=performance.now()+380;
+    select(directionalKind(x<0));
+  });
+  shelf.addEventListener("click",event=>{
+    if(event.detail && performance.now()<suppressTap){
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  },true);
   select("all");
   main.querySelector("#world-posts + .empty")?.remove();
   main.querySelector("#world-posts")?.remove();
   function inside() { return location.hash === "#world-room"; }
+  // Only traverse entries created by our own controls. A shared link may
+  // have an unrelated site, or no page at all, behind it.
+  let returning = false;
+  const ownStep = step => step?.hash === location.hash && step.page === performance.timeOrigin;
+  function changePanel(hash, push) {
+    const oldURL = location.href;
+    const {loftStep, ...state} = history.state || {};
+    if (push) {
+      const from = location.hash;
+      state.loftStep = {from, hash, page:performance.timeOrigin,
+        viaRoom:inside() && ownStep(loftStep) && loftStep.from === ""};
+      history.pushState(state, "", hash);
+    } else {
+      history.replaceState(state, "", location.pathname + location.search + hash);
+    }
+    window.dispatchEvent(new HashChangeEvent("hashchange", {oldURL, newURL:location.href}));
+  }
+  root.openLoftPanel = hash => {
+    if (returning || location.hash === hash) return;
+    try { changePanel(hash, true); }
+    catch { location.hash = hash; }
+  };
+  root.closeLoftPanel = hash => {
+    if (returning) return;
+    const step = history.state?.loftStep;
+    if (ownStep(step) && (step.from === hash || (!hash && step.viaRoom))) {
+      returning = true;
+      history.go(step.from === hash ? -1 : -2);
+    } else changePanel(hash, false);
+  };
+  // Keep modified clicks and opening in a new tab native.
+  main.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+        event.altKey || event.shiftKey) return;
+    const link = event.target.closest('a.loft-wardrobe, a.loft-room-closet, a.pm-garments, a[href="#world-room"]');
+    if (!link || link.target || link.hasAttribute("download")) return;
+    if (!["#wardrobe","#world-room"].includes(link.getAttribute("href"))) return;
+    event.preventDefault();
+    root.openLoftPanel(link.hash);
+  });
+  // Keep the avatar, camera and clothing in place. Only the scenery moves.
+  const shade = make("div", "loft-depth");
+  shade.setAttribute("aria-hidden", "true");
+  hero.append(shade);
+  let previousRoom, motion = [];
+  // One visit can preview a room, without editing the saved outfit.
+  // Consume the deep link once, so Back after a save cannot replay it.
+  const entry = new URL(location.href);
+  const requested = entry.searchParams.get('room');
+  if (owner && inside() && ['penthouse','riviera'].includes(requested)) {
+    if (stage.dataset.scene !== requested) stage.dataset.preview = requested;
+    entry.searchParams.delete('room');
+    history.replaceState(history.state, '', entry);
+  }
+  // Only the owner's penthouse has a private, per-device arrangement.
+  let furniture, companion;
+  function arrange() {
+    if (owner && inside() && !furniture && (stage.dataset.preview || stage.dataset.scene) === 'penthouse') {
+      furniture = import(versioned('/static/penthouse.js')).then(module =>
+        module.install(root, hero, stage, label)).catch(() => { furniture = null; });
+    }
+  }
+  if (owner) new MutationObserver(arrange).observe(stage, {attributes:true,attributeFilter:['data-scene','data-preview']});
+  let aura;
+  function showInterior() {
+    if (!owner || aura) return;
+    // The profile and wardrobe do not need the room assets.
+    aura = import(versioned("/static/aura-room.js")).then(module =>
+      module.interior(root, hero, versioned, label)).catch(() => { aura = null; });
+  }
   function route() {
+    returning = false;
     const open = inside();
+    if (!open && !/^#(?:piece=|wardrobe|outfit=)/.test(location.hash)) delete stage.dataset.preview;
+    const changing = previousRoom !== undefined && previousRoom !== open;
+    // The actor's own transform belongs to the camera. Match the outer
+    // plane at the shoulders so a change in stage height never stretches it.
+    const plane = changing && (document.querySelector(".wc-studio-host .pm-plane") ||
+      hero.querySelector(".pm-plane"));
+    const before = plane && plane.getBoundingClientRect();
     document.body.classList.toggle("in-loft", open);
+    if (changing) {
+      motion.forEach(animation => animation.cancel());
+      motion = [];
+      if (shade.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const options = {duration:open ? 420 : 300, easing:"cubic-bezier(.23,.74,.26,1)"};
+        if (before?.height && plane.animate) {
+          requestAnimationFrame(() => {
+            if (previousRoom !== open || !hero.contains(plane)) return;
+            const after = plane.getBoundingClientRect();
+            if (!after.height) return;
+            const x = before.left - after.left + (before.width - after.width) / 2;
+            const y = before.top - after.top + (before.height - after.height) * .18;
+            const scale = Math.max(.65, Math.min(1.5, before.height / after.height));
+            motion.push(plane.animate([
+              {transformOrigin:"50% 18%", transform:`translate(${x}px,${y}px) scale(${scale})`},
+              {transformOrigin:"50% 18%", transform:"none"}
+            ], options));
+          });
+        }
+        const scenery = hero.querySelector(".pm-land") || (!open && photo);
+        if (scenery && scenery.animate) motion.push(scenery.animate([
+          {transform:open ? "scale(1)" : "scale(1.085)"},
+          {transform:open ? "scale(1.055)" : "scale(1.015)", offset:.48},
+          {transform:"scale(1)"}
+        ], options));
+        motion.push(shade.animate([{opacity:0},{opacity:.68,offset:.33},{opacity:0}], options));
+      }
+    }
+    previousRoom = open;
+    if(owner && !companion && root.dataset.collection && JSON.parse(root.dataset.collection).daily) {
+      companion=Promise.all([import(versioned('/static/companion.js')),import(versioned('/static/penthouse.js'))])
+        .then(([pet,art])=>pet.install(root,hero,label,art.paintDecor))
+        .catch(()=>{companion=null;});
+    }
     if (open) {
+      arrange();
+      showInterior();
       menu.open = false;
       window.scrollTo(0,0);
       back.focus({preventScroll:true});
+    } else if (changing && !location.hash) {
+      roomLink.focus({preventScroll:true});
     } else if (location.hash === "#block" && block) {
       menu.open = true;
       window.scrollTo(0,0);
@@ -309,12 +543,7 @@
       shelf.scrollIntoView();
     }
   }
-  back.addEventListener("click", () => {
-    history.replaceState(null, "", location.pathname + location.search);
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-    roomLink.focus({preventScroll:true});
-    window.scrollTo(0,0);
-  });
+  back.addEventListener("click", () => root.closeLoftPanel(""));
   window.addEventListener("hashchange", route);
   window.addEventListener("pageshow", route);
   document.addEventListener("keydown", event => {
@@ -322,4 +551,263 @@
   });
   document.body.classList.add("loft-ready");
   route();
+})();
+
+// The profile picture is separate from the pinned cover, avatar and local
+// collection. Only a 512px square leaves the device, after explicit approval.
+(() => {
+  const button = document.querySelector("#world-room .profile-picture");
+  if (!button || !window.HTMLDialogElement?.prototype.showModal) return;
+  const room = button.closest("#world-room");
+  const form = document.querySelector('form[action="/profile/edit"]');
+  const owner = !!form && !!room.querySelector(".loft-closet");
+  const uk = document.documentElement.lang === "uk";
+  const t = (ua,en) => uk ? ua : en;
+  const add = (parent, tag, cls, text) => {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (tag === "button") el.type = "button";
+    if (text) el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  const letters = room.querySelector(".loft-identity > span");
+  let src = button.querySelector("img")?.getAttribute("src") || "";
+  const edit = owner && add(form,"button","picture-edit",t("Фото профілю","Profile photo"));
+  if (edit) form.prepend(edit);
+
+  function showPortrait(path) {
+    src = path;
+    for (const host of [button, letters]) {
+      if (!host) continue;
+      const old = host.querySelector("img");
+      if (!path) { old?.remove(); continue; }
+      const image = old || add(host,"img","");
+      image.alt = "";
+      image.onerror = () => image.remove();
+      if (image.getAttribute("src") !== path) image.src = path;
+      else if (image.complete && !image.naturalWidth) image.remove();
+    }
+    if (owner) {
+      const label = path ? t("Змінити фото профілю","Change profile photo") :
+        t("Додати фото профілю","Add profile photo");
+      button.setAttribute("aria-label",label);
+      edit.textContent = label;
+    }
+  }
+  showPortrait(src);
+  const dialog = add(document.body,"dialog","picture-dialog");
+  dialog.setAttribute("aria-labelledby","picture-label");
+  const top = add(dialog,"header","picture-head");
+  add(top,"h2","",t("Фото профілю","Profile photo")).id = "picture-label";
+  const cancel = add(top,"button","picture-close","×");
+  cancel.setAttribute("aria-label",t("Закрити","Close"));
+  const preview = add(dialog,"img","picture-preview");
+  preview.alt = "";
+  const note = add(dialog,"p","picture-hint");
+  const status = add(dialog,"p","picture-status");
+  status.setAttribute("role","status");
+  preview.onerror = () => {
+    if (!preview.hidden && dialog.open) {
+      preview.hidden = true;
+      status.textContent = t("Фото недоступне. Оновіть сторінку.","Photo unavailable. Refresh the page.");
+    }
+  };
+  cancel.onclick = () => dialog.close();
+  dialog.onclick = e => {
+    if (e.target !== dialog || cancel.disabled) return;
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+      dialog.close();
+  };
+  function open() {
+    if (dialog.open) return;
+    preview.hidden = !src;
+    if (src) preview.src = src;
+    status.textContent = "";
+    dialog.showModal();
+  }
+  button.onclick = open;
+  if (!owner) return;
+
+  const input = add(dialog,"input","picture-input");
+  input.type = "file";
+  input.accept = "image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif";
+  input.hidden = true;
+  const crop = add(dialog,"canvas","picture-crop");
+  crop.width = crop.height = 512;
+  crop.tabIndex = 0;
+  crop.setAttribute("aria-label",t("Посуньте фото або скористайтеся стрілками","Drag the photo or use arrow keys"));
+  const zoom = add(dialog,"input","picture-zoom");
+  zoom.type = "range";
+  zoom.min = "100"; zoom.max = "300"; zoom.step = "1";
+  zoom.setAttribute("aria-label",t("Масштаб фото","Zoom"));
+  note.before(crop,zoom);
+  const controls = add(dialog,"div","picture-actions");
+  const pick = add(controls,"button","picture-pick",t("Вибрати фото","Choose photo"));
+  const save = add(controls,"button","picture-save",t("Зберегти","Save"));
+  const remove = add(controls,"button","picture-remove",t("Видалити фото","Remove photo"));
+  const ctx = crop.getContext("2d");
+  let image = null, dx = 0, dy = 0, factor = 1, busy = false, operation = 0, pending;
+  const touches = new Map();
+  const limit = (v,max) => Math.max(-max,Math.min(max,v));
+  function render() {
+    if (!image) return;
+    const scale = 512 / Math.min(image.naturalWidth,image.naturalHeight) * factor;
+    const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+    dx = limit(dx,Math.max(0,(w-512)/2)); dy = limit(dy,Math.max(0,(h-512)/2));
+    ctx.fillStyle = "#231d31";
+    ctx.fillRect(0,0,512,512);
+    ctx.drawImage(image,(512-w)/2+dx,(512-h)/2+dy,w,h);
+  }
+  zoom.oninput = () => {
+    const next = zoom.valueAsNumber / 100;
+    dx *= next/factor; dy *= next/factor; factor = next;
+    render();
+  };
+  crop.onkeydown = e => {
+    const delta = {ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];
+    if (!delta || busy) return;
+    e.preventDefault(); dx += delta[0]; dy += delta[1]; render();
+  };
+  crop.onpointerdown = e => {
+    if (busy || e.button !== 0 || touches.size >= 2) return;
+    crop.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId,e);
+  };
+  crop.onpointermove = e => {
+    const last = touches.get(e.pointerId);
+    if (!last || busy) return;
+    touches.set(e.pointerId,e);
+    if (touches.size === 2) {
+      const other = [...touches.values()].find(p => p.pointerId !== e.pointerId);
+      const distance = p => Math.hypot(p.clientX-other.clientX,p.clientY-other.clientY);
+      zoom.value = Math.round(zoom.valueAsNumber * distance(e) / Math.max(1,distance(last)));
+      zoom.oninput();
+    } else {
+      const ratio = 512 / crop.clientWidth;
+      dx += (e.clientX-last.clientX)*ratio; dy += (e.clientY-last.clientY)*ratio;
+      render();
+    }
+  };
+  crop.onlostpointercapture = crop.onpointerup = crop.onpointercancel = e => touches.delete(e.pointerId);
+  const visibility = t("Фото бачитимуть ті, кому доступний повний профіль.",
+    "People with access to your full profile can see this photo.");
+  function reset() {
+    operation++;
+    image = null;
+    input.value = "";
+    touches.clear();
+    ctx.clearRect(0,0,512,512);
+    preview.hidden = !src;
+    preview.removeAttribute("src");
+    crop.hidden = zoom.hidden = save.hidden = true;
+    remove.hidden = !src;
+    remove.textContent = t("Видалити фото","Remove photo");
+    note.textContent = visibility;
+    status.textContent = "";
+  }
+  reset();
+  function editPicture() {
+    open();
+    if (!src) input.click();
+  }
+  button.onclick = edit.onclick = editPicture;
+  pick.onclick = () => input.click();
+  const invalid = t("Не вдалося відкрити фото. Спробуйте JPEG або PNG.",
+    "Cannot open this photo. Try a JPEG or PNG.");
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || busy) return;
+    const ticket = ++operation;
+    if (file.size > 32*1024*1024 || !/^image\/(jpeg|png|webp|heic|heif|avif)$/i.test(file.type)) {
+      status.textContent = t("Оберіть фото до 32 МБ у форматі JPEG, PNG, WebP, AVIF або HEIC.",
+        "Choose a JPEG, PNG, WebP, AVIF or HEIC photo up to 32 MB.");
+      return;
+    }
+    const candidate = new Image();
+    const url = URL.createObjectURL(file);
+    status.textContent = t("Відкриваємо фото…","Opening photo…");
+    try {
+      candidate.src = url;
+      await candidate.decode();
+      if (ticket !== operation || !dialog.open) return;
+      image = candidate;
+      status.textContent = "";
+      preview.hidden = remove.hidden = true;
+      crop.hidden = zoom.hidden = save.hidden = false;
+      note.textContent = t("Перетягуйте фото та змінюйте масштаб. ","Drag and zoom to adjust the crop. ") + visibility;
+      factor = 1; dx = dy = 0; zoom.value = 100;
+      render();
+    } catch {
+      if (ticket === operation) status.textContent = invalid;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+  function lock(value) {
+    busy = value;
+    for (const el of [save,remove,cancel,pick,zoom]) el.disabled = value;
+  }
+  async function submit(deleting) {
+    if (busy || !button.isConnected) return;
+    lock(true);
+    const ticket = ++operation;
+    pending = new AbortController();
+    const timeout = setTimeout(() => pending.abort(),18000);
+    status.textContent = t("Зберігаємо…","Saving…");
+    try {
+      const body = deleting ? null : await new Promise(resolve => crop.toBlob(resolve,"image/jpeg",.91));
+      if (!deleting && !body) throw Error();
+      if (ticket !== operation || !button.isConnected) return;
+      const headers = {"Accept":"application/json","X-CSRF-Token":csrfToken(),
+        "X-Photo-Revision":src ? src.split("/").pop().split(".")[0] : "new"};
+      if (body) headers["Content-Type"] = "image/jpeg";
+      const response = await fetch("/settings/profile-photo"+(deleting?"/remove":""),{
+        method:"POST",body,headers,credentials:"same-origin",cache:"no-store",redirect:"error",signal:pending.signal
+      });
+      const result = await response.json();
+      if (ticket !== operation || !button.isConnected) return;
+      if (!response.ok || !result.ok) {
+        const errors = {
+          401:t("Увійдіть у свій акаунт.","Sign in to your account."),
+          403:t("Перевірте доступ та оновіть сторінку.","Check permissions and refresh the page."),
+          409:t("Фото вже змінилося. Оновіть сторінку.","The photo changed elsewhere. Refresh the page."),
+          429:t("Забагато спроб. Спробуйте за хвилину.","Too many attempts. Try again in a minute."),
+          503:t("Не вдалося обробити фото. Спробуйте пізніше.","Cannot process this photo. Try again later."),
+          507:t("Недостатньо місця для збереження.","Not enough storage.")
+        };
+        status.textContent = errors[response.status] || invalid;
+        return;
+      }
+      showPortrait(deleting ? "" : "/profile-photo/"+result.revision+".jpg");
+      for (const canvas of document.querySelectorAll("canvas[data-person]")) {
+        if (canvas.dataset.person !== button.dataset.person) continue;
+        canvas.dataset.picture = src;
+        paintIdentity(canvas);
+      }
+      dialog.close();
+    } catch {
+      if (ticket === operation) status.textContent = t("Не вдалося зберегти. Спробуйте ще раз.","Could not save. Try again.");
+    } finally {
+      clearTimeout(timeout);
+      lock(false);
+    }
+  }
+  save.onclick = () => submit(false);
+  remove.onclick = () => {
+    if (remove.dataset.confirmed) return submit(true);
+    remove.dataset.confirmed = "1";
+    remove.textContent = t("Так, видалити","Yes, remove");
+    note.textContent = t("Видалити фото профілю? Дописи й обкладинка залишаться.",
+      "Remove your profile photo? Posts and cover will remain.");
+  };
+  dialog.oncancel = e => { if (busy) e.preventDefault(); };
+  dialog.onclose = () => { delete remove.dataset.confirmed; reset(); };
+  window.addEventListener("pagehide", () => {
+    pending?.abort();
+    dialog.close();
+    reset();
+  });
 })();
