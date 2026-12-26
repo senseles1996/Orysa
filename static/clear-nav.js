@@ -293,7 +293,7 @@
 // a conversation or archive. A fresh link still has its ordinary href.
 document.addEventListener("click", event => {
   if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
-  const link = event.target.closest('a.chat-back[href="/messages"],.saved-index > a[href="/messages"]');
+  const link = event.target.closest('a.chat-back[href="/messages"],.saved-index > a[href="/messages"],a.watch-exit[href="/?feed=all"],.screen-head > a[href="/search"]');
   if (!link || link.target || link.hasAttribute("download")) return;
   const nav = window.navigation;
   if (!nav?.canGoBack) return;
@@ -301,6 +301,7 @@ document.addEventListener("click", event => {
   if (!entry?.url) return;
   const from = new URL(entry.url);
   if (from.origin !== location.origin || from.pathname !== link.pathname) return;
+  if (link.matches(".watch-exit") && (from.hash || [...from.searchParams.keys()].some(key => !["feed","page"].includes(key)))) return;
   event.preventDefault();
   nav.back().finished.catch(() => {
     if (document.visibilityState === "visible" && location.pathname !== link.pathname) location.assign(link.href);

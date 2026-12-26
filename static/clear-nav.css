@@ -494,3 +494,7 @@ header.topbar .logo:not([href]){cursor:default}
 .collection-frame .collection-model{cursor:pointer}
 
 main.container a.dock-redundant {display:none!important}
+
+/* Keep the server links as fallbacks when the guest shortcuts are absent. */
+main.container:has(.home-links a[href="/people"]) .hero-people-head a[href="/people"],
+main.container:has(.home-links a[href="/people"]) .empty-state p:has(> a:only-child[href="/people"]) {display:none}

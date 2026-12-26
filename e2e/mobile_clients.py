@@ -902,7 +902,7 @@ def verify_page_routes(port):
                 for target, locations, same_nav in duplicates:
                     print("Repeated route", member, path, target, locations[:4], flush=True)
                     if same_nav or (path, target) in {
-                        ("/calls","/messages"), ("/saved","/"), ("/stories/route_owner","/"),
+                        ("/?feed=all","/people"), ("/calls","/messages"), ("/saved","/"), ("/stories/route_owner","/"),
                         ("/looks","/me?tab=wardrobe"), ("/settings","/pricing"), ("/studio","/drafts"), ("/live","/watch"),
                         ("/marketplace","/shop"), ("/watch","/watch?mode=channels"),
                         ("/watch?mode=following","/watch?mode=foryou"),
@@ -915,6 +915,14 @@ def verify_page_routes(port):
             print("Browser audit", "member" if member else "guest", "errors", js_errors, "overflow", overflow, flush=True)
             errors.extend(js_errors)
             if member:
+                page.goto(base + "/?feed=news")
+                page.goto(base + "/watch")
+                page.locator(".watch-exit").tap()
+                expect(page).to_have_url(base + "/?feed=news")
+                page.goto(base + "/search?q=route_owner")
+                page.goto(base + "/people")
+                page.locator('.screen-head a[href="/search"]').tap()
+                expect(page).to_have_url(base + "/search?q=route_owner")
                 failures = []
                 page.on("pageerror", lambda exc: failures.append(str(exc)))
                 page.goto(base + "/profile/route_owner")
