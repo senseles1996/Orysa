@@ -9990,7 +9990,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _post_composer(self, viewer, lang, *, editing=False):
         t = lambda key: self._t(key, lang)
         return f"""
-            <details class="card composer composer-collapsed"{" open" if editing else ""}>
+            <details class="card composer composer-collapsed{' studio-compose' if editing else ''}"{" open" if editing else ""}>
               <summary class="composer-open">{self._mini_avatar(viewer, "avatar-mini-sm")}
                 <span class="composer-prompt">{t("whats_new")}?</span>
                 {icon("camera", "icon composer-cam")}</summary>
@@ -32300,11 +32300,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             </section>"""
             return self._send_html(self._page(title, content, viewer))
         title = "Відеостудія" if uk else "Video studio"
-        hint = ("Натисніть «Монтаж відео», щоб вибрати файл і фільтр. Для збереження без публікації виберіть «Чернетка» в додаткових параметрах."
-                if uk else "Choose Edit video to select a file and a filter. To save without publishing, choose Draft under more options.")
-        content = (f'<h1>{title}</h1><p class="muted">{hint}</p>'
-                   + self._post_composer(viewer, lang, editing=True)
-                   + f'<p><a href="/drafts">{"Мої чернетки" if uk else "My drafts"}</a></p>')
+        hint = ("Виберіть відео або запишіть нове. Після монтажу поверніться сюди, додайте підпис і опублікуйте."
+                if uk else "Choose or record a video. After editing, return here to add a caption and publish.")
+        content = (f'<div class="studio-heading"><h1>{title}</h1><a href="/drafts">{"Чернетки" if uk else "Drafts"}</a></div><p class="studio-help">{hint}</p>'
+                   + self._post_composer(viewer, lang, editing=True))
         self._send_html(self._page(title, content, viewer))
 
     def action_stitch(self, post_id: int) -> None:

@@ -844,9 +844,44 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     edit.dataset.testid = "video-edit";
     edit.textContent = uk ? "Монтаж відео" : "Edit video";
     if (location.pathname === "/video-editor") {
-      edit.className = "btn btn-primary cut-open";
-      if (answering) picker.after(edit);
-      else form.prepend(edit);
+      const launch=document.createElement("div");
+      launch.className="studio-launch";
+      const full=document.createElement("button");
+      full.type="button";
+      full.className="btn studio-start";
+      full.textContent=uk?"Відкрити OpenCut":"Open OpenCut";
+      edit.className="btn btn-secondary cut-open";
+      edit.textContent=uk?"Інші інструменти":"More tools";
+      const note=document.createElement("small");
+      note.setAttribute("role","status");
+      note.textContent=uk?"OpenCut для повного монтажу. Для фільтрів і стиснення виберіть «Інші інструменти».":"OpenCut for full editing. Choose More tools for filters and compression.";
+      const resume=document.createElement("button");
+      resume.type="button";
+      resume.className="btn studio-resume";
+      resume.textContent=uk?"Продовжити попередній монтаж":"Resume last edit";
+      const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+      const draftKey=profile&&"orysa.oc:"+profile+":"+location.search;
+      const refresh=()=>{
+        resume.hidden=true;
+        try{resume.hidden=!draftKey||!sessionStorage.getItem(draftKey)}catch{}
+      };
+      refresh();
+      launch.append(full,edit,resume,note);
+      if(answering)picker.after(launch);
+      else form.prepend(launch);
+      full.onclick=resume.onclick=async event=>{
+        const restore=event.currentTarget===resume;
+        full.disabled=resume.disabled=true;
+        form.querySelector("video.composer-preview")?.pause();
+        try{
+          const {startClassic}=await import(versioned("/static/local-video.js"));
+          startClassic(input,uk,()=>{
+            note.textContent=uk?(answering?"Відео готове. Перевірте його й натисніть «Опублікувати відповідь».":"Відео готове. Перевірте його, додайте підпис і опублікуйте."):"Video ready. Review it before publishing.";
+            form.querySelector(".attachment-preview")?.scrollIntoView({block:"center"});
+          },restore?sessionStorage.getItem(draftKey):null,refresh);
+        }catch{note.textContent=uk?"Не вдалося відкрити монтаж. Спробуйте ще раз.":"Cannot load the editor. Try again."}
+        finally{full.disabled=resume.disabled=false;}
+      };
     } else picker.after(edit);
     edit.addEventListener("click", async () => {
       edit.disabled = true;
