@@ -1,4 +1,6 @@
+import ast
 import io
+from pathlib import Path
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -65,6 +67,30 @@ class RailwayReleaseTest(TestCase):
         request.side_effect = public_file
         self.assertFalse(release.current())
         request.assert_any_call(release.BASE + "/static/showroom.js?release=abc", timeout=10)
+
+    def test_game_release_tracks_the_full_live_catalog(self):
+        root = Path(__file__).resolve().parents[1]
+        module = ast.parse((root / "app.py").read_text(encoding="utf-8"))
+        groups = [ast.literal_eval(stmt.value) for stmt in module.body
+                  if isinstance(stmt, ast.Assign)
+                  and any(isinstance(t, ast.Name) and t.id == "_CHAT_EXTRAS" for t in stmt.targets)]
+        self.assertEqual(len(groups), 1)
+        expected = {f"{name}.{ext}" for name in groups[0] for ext in ("js", "css")}
+        self.assertCountEqual(release.GAME_FILES, expected)
+        for name in expected:
+            self.assertEqual(release.CLIENT_FILES.count(name), 1)
+            self.assertTrue((root / "static" / name).is_file(), name)
+
+    @mock.patch.dict(os.environ, {"GITHUB_SHA": "abc"})
+    @mock.patch.object(release, "client_bytes", return_value=b"new")
+    def test_mixed_game_release_is_rejected(self, read):
+        for name in ("sports-core.js", "chat-pool.js", "chat-rally.css", "chat-play.js"):
+            def respond(url, timeout):
+                if "/static/" in url:
+                    return Response(b"old" if url.endswith("/" + name + "?release=abc") else b"new")
+                return Response(b'{"ok":true,"commit":"abc","disk_free_mb":2048}')
+            with self.subTest(name=name), mock.patch.object(release, "urlopen", side_effect=respond):
+                self.assertFalse(release.current())
 
     def test_stale_radio_or_shared_player_blocks_release(self):
         for stale in ("radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js", "radio.css", "chat-together.js", "chat-together.css",

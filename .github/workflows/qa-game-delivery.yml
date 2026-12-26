@@ -1,0 +1,48 @@
+name: Orysa game delivery
+on:
+  push:
+    branches: ['qa/game-delivery']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exercise stale-file checks without using deployment credentials
+        run: python3 -m unittest discover -s tests -p test_railway_release.py
+      - name: Check published game files against the release checkout
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          from scripts import railway_release as release
+
+          # A QA push contains only checks on top of the verified release.
+          ref = "HEAD^" if os.environ["GITHUB_REF"] == "refs/heads/qa/game-delivery" else "HEAD"
+          sha = subprocess.check_output(["git", "rev-parse", ref], text=True).strip()
+          subprocess.run(["git", "diff", "--quiet", sha, "HEAD", "--", "app.py", "static", "assets-b64"], check=True)
+          def verify_revision():
+              with release.urlopen(release.BASE + "/version", timeout=12) as response:
+                  if response.status != 200 or json.load(response).get("commit") != sha:
+                      raise SystemExit("The public revision does not match " + sha)
+          verify_revision()
+          for name in release.GAME_FILES:
+              path = "static/" + name
+              expected = release.client_bytes(path)
+              with release.urlopen(release.BASE + "/" + path + "?release=" + sha, timeout=12) as response:
+                  if response.status != 200 or response.read(len(expected) + 1) != expected:
+                      raise SystemExit("Public game file differs: " + name)
+              print(name, len(expected), hashlib.sha256(expected).hexdigest()[:12])
+          verify_revision()
+          print("Verified", len(release.GAME_FILES), "game files for", sha)
+          PY
