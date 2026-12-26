@@ -270,6 +270,28 @@
     !window.AbortController||!window.fetch)return;
   const uk=document.documentElement.lang==='uk';
   const t=(ua,en)=>uk?ua:en;
+  const clips='.thread-card video[id^="video-"]';
+  const pauseClips=(root,except)=>root.querySelectorAll(clips).forEach(v=>{
+    if(v!==except&&!v.paused)v.pause();
+  });
+  document.addEventListener('play',e=>{
+    if(!e.target.matches?.(clips))return;
+    pauseClips(document,e.target);
+    document.querySelectorAll('article.post > video,.slide video,article.post .post-media video').forEach(v=>{
+      if(!v.paused && !v.closest('.thread-card'))v.pause();
+    });
+  },true);
+  window.addEventListener('pagehide',()=>pauseClips(document));
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseClips(document);});
+  const reveal=video=>{
+    video.preload='metadata';
+    video.focus({preventScroll:true});
+    video.scrollIntoView({block:'center',behavior:'instant'});
+  };
+  if(/^#video-\d+$/.test(location.hash)){
+    const video=document.querySelector('.thread-card video'+location.hash);
+    if(video)reveal(video);
+  }
   const drafts=new Map();
   if(/^#comment-\d+$/.test(location.hash)){
     const reply=document.querySelector('.thread-card '+location.hash+' .reply-box');
@@ -353,6 +375,7 @@
     };
     const hide=()=>{if(panel.open)close();};
     panel.onclose=()=>{
+      pauseClips(panel);
       stop.abort();save();
       window.removeEventListener('pagehide',hide);
       document.body.style.removeProperty('--thread-height');
@@ -392,7 +415,11 @@
       const list=card.querySelector('.comments');
       const target=/^#comment-\d+$/.test(link.hash) && card.querySelector(link.hash);
       const reply=target && target.querySelector('details.reply-box');
-      if(reply){
+      const video=/^#video-\d+$/.test(link.hash)&&card.querySelector('video'+link.hash);
+      if(video){
+        resize(2);
+        reveal(video);
+      }else if(reply){
         reply.open=true;
         resize(2);
         reply.querySelector('input[name=body]')?.focus({preventScroll:true});

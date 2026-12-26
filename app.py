@@ -7945,7 +7945,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         def comment_html(r, depth=0):
             media = ""
             if viewer and r["grade"] is not None:
-                media = (f'<video id="video-{r["id"]}" controls playsinline preload="none" '
+                media = (f'<video id="video-{r["id"]}" controls playsinline preload="none" tabindex="0" '
                          f'style="display:block;width:100%;max-width:360px;max-height:55vh;border-radius:16px;background:#111" '
                          f'class="filter-{esc(r["grade"])}" src="/comments/{r["id"]}/video"></video>')
                 target = r["target_id"]
@@ -8122,6 +8122,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <a class="author-name" href="/profile/{quote(comment["username"])}">{esc(comment["display_name"])}</a>{self._ai_badge(comment)}
                 <span class="muted">@{esc(comment["username"])} · {esc(relative_time(comment["created_at"], lang))}</span>
                 <p>{linkify_hashtags(comment["body"])}</p>
+                {f'<a class="btn btn-secondary comment-watch" href="/posts/{post["id"]}/comments#video-{comment["id"]}">▶ {"Переглянути відео" if lang == "uk" else "Watch video"}</a>' if viewer is not None and "has_clip" in comment.keys() and comment["has_clip"] else ""}
                 {self._video_reply_link(comment["id"], viewer)}
                 {f'<a class="muted" href="/posts/{post["id"]}/comments#comment-{comment["id"]}">{self._p("↩ Відповісти")}</a>' if viewer is not None else ""}
               </div>{delete_comment}
@@ -8775,6 +8776,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f"""
                 SELECT * FROM (
                     SELECT c.*, u.username, u.display_name, u.avatar_config, u.is_ai,
+                           EXISTS(SELECT 1 FROM comment_videos cv WHERE cv.comment_id=c.id) AS has_clip,
                            ROW_NUMBER() OVER (
                                PARTITION BY c.post_id ORDER BY c.id DESC
                            ) AS rn
@@ -11402,6 +11404,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     SELECT * FROM (
                         SELECT c.*, u.username, u.display_name,
                                u.avatar_config,
+                               EXISTS(SELECT 1 FROM comment_videos cv WHERE cv.comment_id=c.id) AS has_clip,
                                ROW_NUMBER() OVER (
                                    PARTITION BY c.post_id ORDER BY c.id DESC
                                ) AS rn
