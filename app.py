@@ -7742,10 +7742,17 @@ class SocialHandler(BaseHTTPRequestHandler):
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
 <a href="/pricing">{self._p('Як Orysa заробляє')}</a></footer>
 {bottom_nav}
+<<<<<<< HEAD
 {before_app}<script src="/static/filters.js?v={static_version()}" defer></script>
 <script src="/static/app.js?v={static_version()}" defer></script>
 <script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
 <script src="/static/fluid-motion.js?v={static_version()}" defer></script>
+=======
+<script src="/static/fluid-motion.js?v={static_version()}" defer></script>
+{before_app}{"" if current_path not in ("/", "/watch", "/studio", "/live") and not current_path.startswith("/live/") else f'<script src="/static/filters.js?v={static_version()}" defer></script>'}
+<script src="/static/app.js?v={static_version()}" defer></script>
+{"" if current_path not in ("/", "/watch", "/studio") else f'<script src="/static/phone-video.js?v={static_version()}" defer></script>'}{js}
+>>>>>>> 972698a (Keep radio playing across pages again)
 </body>
 </html>"""
 
