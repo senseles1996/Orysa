@@ -145,10 +145,7 @@
         link.textContent = uk ? "Повернутися до примірки" : "Back to fitting";
       }
       main.querySelector("h1")?.after(link);
-      if (back) {
-        back.href = link.href;
-        back.setAttribute("aria-label",link.textContent);
-      }
+      if (back && link.isConnected) back.remove();
       // Preserve the same fragment on a normal POST followed by a 303.
       for (const form of main.querySelectorAll('.mission form[action^="/missions/"]')) {
         form.action = new URL(form.action).pathname+hash;
@@ -156,8 +153,7 @@
       return;
     }
   }
-  back?.addEventListener("click", event => {
-    returnTo(event, back, (previous, hasHistory) => {
+  function matchesParent(previous, hasHistory) {
       // A different explicit tab or anchor is not the requested destination.
       if (back.search && back.search !== previous.search) return false;
       if (back.hash && back.hash !== previous.hash) return false;
@@ -175,8 +171,29 @@
       };
       const prior=/^\/profile\/[a-zA-Z0-9_]+$/.test(previous.pathname)?"/profile":previous.pathname;
       return parents[path]?.includes(prior);
-    });
-  });
+  }
+  back?.addEventListener("click", event => returnTo(event, back, matchesParent));
+  // A real return preserves the list position. On a direct visit the dock
+  // already offers the same destination, including its accessible label.
+  if (path === "/people" || (back && !back.classList.contains("creator-return"))) {
+    const syncParent = () => {
+      // The people module creates its link after this script runs.
+      const parentLink = path === "/people" ? main.querySelector('.screen-head > a[href="/search"]') : back;
+      if (!parentLink) return;
+      const previous = previousDestination();
+      const contextual = previous && previous.url.origin === location.origin &&
+        previous.url.pathname !== path && (parentLink === back
+          ? matchesParent(previous.url, !!previous.nav)
+          : previous.url.pathname === parentLink.pathname);
+      const duplicate = !contextual && [...document.querySelectorAll("nav.bottom-nav a[href]")].some(item =>
+        item.href === parentLink.href && item.getClientRects().length && getComputedStyle(item).visibility === "visible");
+      parentLink.classList.toggle("dock-redundant", duplicate);
+    };
+    syncParent();
+    document.addEventListener("DOMContentLoaded", syncParent);
+    window.addEventListener("pageshow", syncParent);
+    window.addEventListener("resize", syncParent);
+  }
   if (path === "/groups") {
     const panel = main.querySelector("#new-community");
     if (panel && location.hash === "#new-community") panel.open = true;
