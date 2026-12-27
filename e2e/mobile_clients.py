@@ -934,6 +934,23 @@ def verify_page_routes(port):
                 page.goto(base + "/people")
                 page.locator('.screen-head a[href="/search"]').tap()
                 expect(page).to_have_url(base + "/search?q=route_owner")
+                # Older Safari has no Navigation API. A real browser still
+                # returns to the correct feed/search URL using the referrer.
+                fallback = browser.new_page(viewport={"width":360,"height":780},
+                    has_touch=True, is_mobile=True, reduced_motion="reduce", service_workers="block")
+                fallback.context.add_cookies([{"name":k,"value":v,"url":base}
+                                              for k,v in owner.cookies.items()])
+                fallback.add_init_script("Object.defineProperty(window,'navigation',{value:undefined,configurable:true})")
+                for source, target, selector in [
+                    ("/?feed=news", "/watch", ".watch-exit"),
+                    ("/search?q=route_owner", "/people", '.screen-head a[href="/search"]'),
+                ]:
+                    fallback.goto(base + source)
+                    fallback.goto(base + target, referer=base + source)
+                    assert fallback.evaluate("document.referrer") == base + source
+                    fallback.locator(selector).tap()
+                    expect(fallback).to_have_url(base + source)
+                fallback.context.close()
                 failures = []
                 page.on("pageerror", lambda exc: failures.append(str(exc)))
                 page.goto(base + "/profile/route_owner")
