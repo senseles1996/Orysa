@@ -937,6 +937,29 @@ def verify_page_routes(port):
             errors.extend(js_errors)
             errors.extend((member, path, "horizontal overflow", width) for path, width in overflow)
             if member:
+                # Live search replaces the bar. Rotate with the last tab active.
+                original_size = page.viewport_size
+                page.set_viewport_size({"width":740,"height":360})
+                page.goto(base + "/connections?tab=requests")
+                page.locator(".cx-directory input[type=search]").fill("route_owner")
+                expect(page).to_have_url(base + "/connections?tab=requests&q=route_owner")
+                page.locator(".cx-tabs a[aria-current=page]").evaluate("""a => {
+                    const badge = a.querySelector('.cx-count') || a.appendChild(document.createElement('span'));
+                    badge.className = 'cx-count';
+                    badge.textContent = '99+';
+                }""")
+                for width in (430,390,370,360,320):
+                    page.set_viewport_size({"width":width,"height":780})
+                    page.wait_for_function("""() => {
+                        const bar = document.querySelector('.cx-tabs');
+                        const current = bar.querySelector('[aria-current=page]');
+                        const r = bar.getBoundingClientRect(), a = current.getBoundingClientRect();
+                        const c = current.querySelector('.cx-count').getBoundingClientRect();
+                        return a.left >= r.left - 1 && a.right <= r.right + 1 && a.height >= 44 &&
+                            c.width > 0 && c.top >= a.top && c.right <= a.right &&
+                            document.documentElement.scrollWidth <= innerWidth;
+                    }""", timeout=3000)
+                page.set_viewport_size(original_size)
                 # Switch before the 260ms search debounce has fired.
                 page.goto(base + "/connections?tab=followers")
                 with page.expect_navigation():
