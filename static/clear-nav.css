@@ -533,3 +533,8 @@ main.container:has(.home-links a[href="/people"]) .empty-state p:has(> a:only-ch
 @media(max-width:760px) {
   #main .screen-head a:is(.shop-closet,.inbox-play) {min-height:44px;min-width:44px}
 }
+
+@media(max-width:760px) {
+  #main nav.mobile-tab-row.feed-tabs:not(.watch-tabs) > a.chip {padding-inline:13px}
+  body.watch-page nav.mobile-tab-row.watch-tabs > a.chip[href*="mode=latest"] {padding-inline:9px}
+}
