@@ -896,9 +896,17 @@ def verify_page_routes(port):
                         [...groups].filter(([,sites])=>sites.length>1).map(([key,sites])=>[
                             key,sites.map(el=>el.parentElement.className||el.parentElement.tagName),
                             sites.some(el=>sites.some(other=>other!==el && el.closest('nav') && el.closest('nav')===other.closest('nav')))
-                        ])];
+                        ]),
+                        [...document.querySelectorAll('header.topbar a,nav a,nav button,.screen-head a,.feed-tabs a,.activity-filters button')]
+                        .filter(visible).flatMap(el=>{
+                            const {width:w,height:h}=el.getBoundingClientRect();
+                            const clipped=el.clientWidth && el.scrollWidth>el.clientWidth+2;
+                            return Math.min(w,h)<39 || clipped ? [[el.parentElement.className,el.className,el.innerText.slice(0,18),Math.round(w),Math.round(h),!!clipped]] : [];
+                        })];
                 }""")
-                width, duplicates = width
+                width, duplicates, targets = width
+                if targets:
+                    print("Touch audit", member, path, targets[:8], flush=True)
                 for target, locations, same_nav in duplicates:
                     print("Repeated route", member, path, target, locations[:4], flush=True)
                     if same_nav or (path, target) in {
