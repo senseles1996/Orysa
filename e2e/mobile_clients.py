@@ -892,6 +892,13 @@ def verify_page_routes(port):
             page.on("pageerror", lambda exc: js_errors.append((urlsplit(page.url).path, str(exc)[:160])))
             for path in statuses.get(200, []):
                 page.goto(base + path, wait_until="domcontentloaded")
+                if member and path in ("/", "/search", "/messages", "/profile/route_owner"):
+                    dock = page.locator('body > nav.bottom-nav:has(.fluid-plus)')
+                    expect(dock).to_be_visible()
+                    box = dock.bounding_box()
+                    gap = page.viewport_size["height"] - box["y"] - box["height"]
+                    print("Dock", path, box, gap, flush=True)
+                    assert abs(box["height"] - 62) <= 1 and abs(gap - 8) <= 1, (path, box, gap)
                 width = page.evaluate("""async () => {
                     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
                     const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
