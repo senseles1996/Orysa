@@ -67,6 +67,24 @@ def check(port):
         assert watch and watch["after"] == "none" and "underline" not in watch["deco"], watch
         assert watch["h"] >= 44 and watch["bg"] not in ("rgba(0, 0, 0, 0)", "transparent"), watch
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for path in ("/watch", "/", "/search", "/messages", "/messages/tab_friend", "/profile/tab_owner"):
+            page.goto(base + path)
+            expect(page.locator(".bottom-nav .fluid-plus")).to_be_visible()
+            for width in (320, 390, 430):
+                page.set_viewport_size({"width": width, "height": 844})
+                page.wait_for_function("""() => {
+                  const bar = document.querySelector("nav.bottom-nav");
+                  const b = bar.getBoundingClientRect();
+                  return Math.abs(b.bottom - innerHeight) < 1 && b.left === 0 &&
+                    b.width === innerWidth && b.height === 58 &&
+                    [...bar.querySelectorAll(":scope > a")].every(a => {
+                      const r = a.getBoundingClientRect();
+                      const label = a.lastElementChild.getBoundingClientRect();
+                      return r.height >= 44 && r.width >= 44 && label.height > 0 &&
+                        label.bottom <= b.bottom && label.top >= b.top &&
+                        a.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                    });
+                }""", timeout=3500)
         assert not errors, errors
         browser.close()
 
