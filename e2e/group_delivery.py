@@ -159,6 +159,13 @@ def check(port):
             incoming(f"{i} " + "я" * 80)
         refresh.click()
         expect(rows).to_have_count(9)
+        # On short screens the preceding batch can span multiple viewports.
+        # Read it through the latest row before checking a single new arrival.
+        page.evaluate("window.scrollTo({top:document.documentElement.scrollHeight, behavior:'instant'})")
+        expect(rows.last).to_be_in_viewport()
+        expect(page.locator(".chat-jump")).to_be_hidden()
+        assert rows.last.evaluate("""row => row.getBoundingClientRect().bottom <=
+            document.querySelector('.group-composer').getBoundingClientRect().top + 1""")
         page.evaluate("window.scrollTo({top:0, behavior:'instant'})")
         incoming("<b>Останнє</b>")
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
