@@ -951,6 +951,7 @@ def verify_page_routes(port):
                 fallback.context.add_cookies([{"name":k,"value":v,"url":base}
                                               for k,v in owner.cookies.items()])
                 fallback.add_init_script("Object.defineProperty(window,'navigation',{value:undefined,configurable:true})")
+                fallback.add_init_script("Object.defineProperty(AbortSignal,'timeout',{value:undefined,configurable:true})")
                 for source, target, selector in [
                     ("/?feed=news", "/watch", ".watch-exit"),
                     ("/search?q=route_owner", "/people", '.screen-head a[href="/search"]'),
@@ -960,6 +961,15 @@ def verify_page_routes(port):
                     assert fallback.evaluate("document.referrer") == base + source
                     fallback.locator(selector).tap()
                     expect(fallback).to_have_url(base + source)
+                assert fallback.evaluate("""async () => {
+                    const slow = AbortSignal.timeout(5000);
+                    const fast = AbortSignal.timeout(10);
+                    const expired = new Promise(resolve => fast.addEventListener('abort', () => resolve(true)));
+                    const limit = new Promise(resolve => setTimeout(() => resolve(false), 1500));
+                    return await Promise.race([expired, limit]) && fast.aborted &&
+                        fast.reason.name === 'TimeoutError' && !slow.aborted &&
+                        (await fetch('/health', {signal:slow})).ok;
+                }""")
                 fallback.context.close()
                 # A direct archive visit already has Chats in the dock; a
                 # return from the actual inbox still preserves that context.
