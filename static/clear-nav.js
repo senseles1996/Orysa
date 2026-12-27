@@ -1,3 +1,35 @@
+// Use an actual history entry when available; otherwise keep the matching
+// same-origin list URL. Older Safari can restore filters without guessing history.
+(() => {
+  function previousDestination() {
+    const nav = window.navigation;
+    if (nav?.canGoBack && nav.currentEntry) {
+      const entry = nav.entries()[nav.currentEntry.index - 1];
+      if (entry?.url) return {url: new URL(entry.url), nav};
+    }
+    if (nav) return null;
+    const referrer = window.OrysaNavigation?.referrer ?? document.referrer;
+    if (!referrer) return null;
+    try { return {url: new URL(referrer)}; } catch { return null; }
+  }
+  function returnTo(event, link, match) {
+    if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey ||
+        event.shiftKey || event.metaKey || link.target || link.hasAttribute("download")) return;
+    const previous = previousDestination();
+    if (!previous || previous.url.origin !== location.origin ||
+        previous.url.pathname === location.pathname || !match(previous.url, !!previous.nav)) return;
+    if (!previous.nav) {
+      // Let the native link (or the portable radio router) handle navigation.
+      // This is deliberately not history.back(): the referrer need not be the
+      // preceding entry after a reload, redirect, or opening another tab.
+      link.href = previous.url.href;
+      return;
+    }
+    event.preventDefault();
+    previous.nav.back().finished.catch(() => {
+      if (document.visibilityState === "visible") location.assign(link.href);
+    });
+  }
 (() => {
   const main = document.querySelector("main.container");
   if (!main) return;
@@ -42,9 +74,21 @@
   // Keep the wordmark, without a second link to the same home screen.
   const logo=document.querySelector('header.topbar .logo[href="/"]');
   const home=document.querySelector('body > .bottom-nav a[href="/"]');
-  if (logo && (back?.pathname==="/" || home?.getClientRects().length)) {
-    logo.removeAttribute("href");
-    logo.setAttribute("role","img");
+  if (logo) {
+    const visible = link => link?.getClientRects().length && getComputedStyle(link).visibility === "visible";
+    const syncLogo = () => {
+      // Keep the same wordmark, but restore its desktop Home link when the dock hides.
+      if ((back?.pathname === "/" && !back.search && !back.hash && visible(back)) || visible(home)) {
+        logo.removeAttribute("href");
+        logo.setAttribute("role","img");
+      } else {
+        logo.setAttribute("href","/");
+        logo.removeAttribute("role");
+      }
+    };
+    syncLogo();
+    window.addEventListener("pageshow",syncLogo);
+    window.addEventListener("resize",syncLogo);
   }
   // Hide only generic shortcuts while their exact destination is in the dock.
   // Preserve the keyboard/desktop fallback when the dock disappears.
@@ -108,31 +152,25 @@
     }
   }
   back?.addEventListener("click", event => {
-    if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
-    const nav = window.navigation;
-    if (!nav?.canGoBack) return;
-    const entry = nav.entries()[nav.currentEntry.index - 1];
-    if (!entry?.url) return;
-    const previous = new URL(entry.url);
-    if (previous.origin !== location.origin) return;
-    // A different tab on the same page is not the requested destination.
-    if (back.search && back.search !== previous.search) return;
-    if (back.hash && back.hash !== previous.hash) return;
-    const parents={
-      "/video-editor":["/studio","/series","/profile","/"],
-      "/studio":["/video-editor","/","/profile"],
-      "/drafts":["/video-editor","/studio","/profile"],
-      "/live":["/watch","/"],
-      "/marketplace":["/shop","/search"],
-      "/shop":["/marketplace","/search"],
-      "/settings":["/notifications","/profile"],
-      "/notifications":["/settings","/"]
-    };
-    const prior=/^\/profile\/[a-zA-Z0-9_]+$/.test(previous.pathname)?"/profile":previous.pathname;
-    if (previous.pathname!==back.pathname && (!parents[path]?.includes(prior)||back.classList.contains("creator-return"))) return;
-    if (previous.pathname===path) return;
-    event.preventDefault();
-    nav.back().finished.catch(() => location.assign(back.href));
+    returnTo(event, back, (previous, hasHistory) => {
+      // A different explicit tab or anchor is not the requested destination.
+      if (back.search && back.search !== previous.search) return false;
+      if (back.hash && back.hash !== previous.hash) return false;
+      if (previous.pathname === back.pathname) return true;
+      if (!hasHistory || back.classList.contains("creator-return")) return false;
+      const parents={
+        "/video-editor":["/studio","/series","/profile","/"],
+        "/studio":["/video-editor","/","/profile"],
+        "/drafts":["/video-editor","/studio","/profile"],
+        "/live":["/watch","/"],
+        "/marketplace":["/shop","/search"],
+        "/shop":["/marketplace","/search"],
+        "/settings":["/notifications","/profile"],
+        "/notifications":["/settings","/"]
+      };
+      const prior=/^\/profile\/[a-zA-Z0-9_]+$/.test(previous.pathname)?"/profile":previous.pathname;
+      return parents[path]?.includes(prior);
+    });
   });
   if (path === "/groups") {
     const panel = main.querySelector("#new-community");
@@ -309,18 +347,12 @@
 // Reuse the previous same-origin list when it is the actual parent of
 // a conversation or archive. A fresh link still has its ordinary href.
 document.addEventListener("click", event => {
-  if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
-  const link = event.target.closest('a.chat-back[href="/messages"],.saved-index > a[href="/messages"],a.watch-exit[href="/?feed=all"],.screen-head > a[href="/search"]');
-  if (!link || link.target || link.hasAttribute("download")) return;
-  const nav = window.navigation;
-  if (!nav?.canGoBack) return;
-  const entry = nav.entries()[nav.currentEntry.index - 1];
-  if (!entry?.url) return;
-  const from = new URL(entry.url);
-  if (from.origin !== location.origin || from.pathname !== link.pathname) return;
-  if (link.matches(".watch-exit") && (from.hash || [...from.searchParams.keys()].some(key => !["feed","page"].includes(key)))) return;
-  event.preventDefault();
-  nav.back().finished.catch(() => {
-    if (document.visibilityState === "visible" && location.pathname !== link.pathname) location.assign(link.href);
+  const link = event.target.closest?.('a.chat-back[href="/messages"],.saved-index > a[href="/messages"],a.watch-exit[href="/?feed=all"],.screen-head > a[href="/search"]');
+  if (!link) return;
+  returnTo(event, link, from => {
+    if (from.pathname !== link.pathname) return false;
+    return !link.matches(".watch-exit") ||
+      (!from.hash && [...from.searchParams.keys()].every(key => ["feed","page"].includes(key)));
   });
-});
+}, true);
+})();
