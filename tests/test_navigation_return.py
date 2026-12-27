@@ -25,13 +25,13 @@ class NavigationReturnTests(unittest.TestCase):
                 hasAttribute:()=>false, matches:()=>watch,
                 getClientRects:()=>visible?[{}]:[],
                 addEventListener:(type,fn)=>listeners[type]=fn,
-                classList:{contains:()=>creator}
+                classList:{contains:()=>creator,toggle:(name,value)=>{if(name==="dock-redundant")parentHidden=value;}}
               });
               let dockShown=dock, visits=0, assigned=null;
               const home={getClientRects:()=>dockShown?[{}]:[]};
               const logo={setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
               const back=makeLink(backPath);
-              let archiveHidden=false;
+              let archiveHidden=false, parentHidden=false;
               const archive=makeLink('/messages');
               archive.classList.toggle=(name,value)=>{if(name==='dock-redundant') archiveHidden=value;};
               const dockChat=makeLink('/messages');
@@ -68,7 +68,7 @@ class NavigationReturnTests(unittest.TestCase):
                 return event.defaultPrevented;
               }
               return {click,back,makeLink,attrs,resize(show){dockShown=show;listeners.resize()},
-                get visits(){return visits},get assigned(){return assigned},get archiveHidden(){return archiveHidden}};
+                get visits(){return visits},get assigned(){return assigned},get parentHidden(){return parentHidden},get archiveHidden(){return archiveHidden}};
             }
             // Without Navigation API, use the safe exact list URL rather than
             // guessing that the referrer is the immediately preceding entry.
@@ -99,6 +99,11 @@ class NavigationReturnTests(unittest.TestCase):
             assert.equal(v.attrs.has('href'),false);
             v.resize(false);assert.equal(v.attrs.get('href'),'/');assert.equal(v.attrs.has('role'),false);
             v.resize(true);assert.equal(v.attrs.has('href'),false);
+            v=view({path:'/groups',backPath:'/messages',dock:true});
+            assert.equal(v.parentHidden,true);
+            v.resize(false);assert.equal(v.parentHidden,false);
+            v=view({path:'/groups',backPath:'/messages',dock:true,ref:origin+'/messages?q=abc'});
+            assert.equal(v.parentHidden,false);
             // The archive only needs its separate Back link for a real inbox return, or without the dock.
             v=view({path:'/messages/saved/all',dock:true,ref:origin+'/profile/me'});
             assert.equal(v.archiveHidden,true);
