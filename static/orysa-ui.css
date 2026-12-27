@@ -432,7 +432,7 @@ main nav.home-filters:has(a[aria-current][href$="feed=all"]) + .tab-meaning:not(
     --dock-height:calc(58px + env(safe-area-inset-bottom,0px));
     --nav-clear:calc(var(--dock-height) + 8px)
   }
-  body:has(> nav.bottom-nav):not(.broadcast,.call-page,.ow-full):not(:has(.watch-framed)) > nav.bottom-nav.bottom-nav {
+  body:has(> nav.bottom-nav):not(.broadcast,.call-page,.ow-full,.solo-page):not(:has(.watch-framed)) > nav.bottom-nav.bottom-nav {
     position:fixed;inset:auto 0 0;transform:none;translate:none;
     box-sizing:border-box;width:100%;max-width:none;margin:0;
     height:var(--dock-height);min-height:0;max-height:none;
@@ -441,7 +441,7 @@ main nav.home-filters:has(a[aria-current][href$="feed=all"]) + .tab-meaning:not(
     background:#17151ef5;box-shadow:none;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
     align-items:center;gap:0;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)
   }
-  body:is(.direct-chat,.group-chat,.watch-page):not(.broadcast,.call-page):not(:has(.watch-framed)) > nav.bottom-nav:not([hidden]) {
+  body:is(.direct-chat,.group-chat,.watch-page):not(.broadcast,.call-page,.solo-page):not(:has(.watch-framed)) > nav.bottom-nav:not([hidden]) {
     display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))
   }
   body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav:has(.fluid-plus) {
@@ -465,6 +465,8 @@ main nav.home-filters:has(a[aria-current][href$="feed=all"]) + .tab-meaning:not(
   body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav > a[aria-current]:not(.bn-center) {
     background:#c2a3ff12;color:#e0ceff;box-shadow:none;text-shadow:none;font-weight:650
   }
+  /* showLatest already includes the measured composer and bar in scroll-margin. */
+  html:has(> body:is(.direct-chat,.group-chat)) {scroll-padding-bottom:0}
   body:is(.direct-chat,.group-chat):has(>nav.bottom-nav) main#main.container {
     --compose-gap:max(var(--nav-clear),var(--chat-inset,0px));
     padding-bottom:var(--compose-gap)
