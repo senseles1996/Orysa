@@ -48,6 +48,13 @@
       if (!next) throw Error();
       history.replaceState(history.state, "", url);
       results.replaceChildren(...next.childNodes);
+      const tabs = results.querySelector(".cx-tabs");
+      tabs?.classList.add("mobile-tab-row");
+      const selected = tabs?.querySelector("[aria-current=page]");
+      if (selected && tabs.scrollWidth > tabs.clientWidth) {
+        const a = selected.getBoundingClientRect(), b = tabs.getBoundingClientRect();
+        if (a.right > b.right || a.left < b.left) tabs.scrollLeft += a.left - b.left - (b.width-a.width)/2;
+      }
       results.querySelectorAll("canvas[data-studio-preview]").forEach(canvas => paintIdentity(canvas));
       status.textContent = notice;
       const count = results.querySelectorAll(".cx-person").length;

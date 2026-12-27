@@ -898,15 +898,18 @@ def verify_page_routes(port):
                             sites.some(el=>sites.some(other=>other!==el && el.closest('nav') && el.closest('nav')===other.closest('nav')))
                         ]),
                         [...document.querySelectorAll('header.topbar a,nav a,nav button,.screen-head a,.feed-tabs a,.activity-filters button')]
-                        .filter(visible).flatMap(el=>{
+                        .filter(el=>visible(el) && !el.closest('details:not([open]) .more-grid,[inert]')).flatMap(el=>{
                             const {width:w,height:h}=el.getBoundingClientRect();
                             const clipped=el.clientWidth && el.scrollWidth>el.clientWidth+2;
-                            return Math.min(w,h)<39 || clipped ? [[el.parentElement.className,el.className,el.innerText.slice(0,18),Math.round(w),Math.round(h),!!clipped]] : [];
+                            return Math.min(w,h)<43 || clipped ? [[el.parentElement.className,el.className,el.innerText.slice(0,18),Math.round(w),Math.round(h),!!clipped]] : [];
                         })];
                 }""")
                 width, duplicates, targets = width
                 if targets:
                     print("Touch audit", member, path, targets[:8], flush=True)
+                    for row, _, label, w, h, clipped in targets:
+                        if "mobile-tab-row" in row and clipped:
+                            errors.append((member, path, "clipped tab", label, w, h))
                 for target, locations, same_nav in duplicates:
                     print("Repeated route", member, path, target, locations[:4], flush=True)
                     if same_nav or (path, target) in {

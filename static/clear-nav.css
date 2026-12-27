@@ -512,9 +512,20 @@ main.container:has(.home-links a[href="/people"]) .empty-state p:has(> a:only-ch
   }
   body nav.mobile-tab-row:is(.feed-tabs,.cx-tabs) > a.chip,
   body nav.mobile-tab-row.cx-tabs > a {
-    min-width:max-content; padding-inline:9px; font-size:.875rem;
+    min-width:44px; width:max-content; padding-inline:9px; font-size:.875rem;
   }
   body nav.mobile-tab-row > a:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
   body.watch-page nav.mobile-tab-row.watch-tabs {max-width:calc(100vw - 12px);gap:2px}
   body.watch-page nav.mobile-tab-row.watch-tabs > a.chip {padding-inline:6px}
+}
+
+@media(max-width:760px) {
+  #main .cx-results nav.cx-tabs, #main nav.market-categories {
+    display:flex; gap:4px; justify-content:safe center; flex-wrap:nowrap;
+    overflow-x:auto; max-width:100%; overscroll-behavior-x:contain;
+  }
+  #main .cx-results nav.cx-tabs > a, #main nav.market-categories > a.chip {
+    flex:none!important; min-width:max-content!important; max-width:none!important;
+    width:max-content!important; padding-inline:9px; white-space:nowrap;
+  }
 }
