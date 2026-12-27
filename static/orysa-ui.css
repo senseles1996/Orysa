@@ -432,7 +432,7 @@ main nav.home-filters:has(a[aria-current][href$="feed=all"]) + .tab-meaning:not(
     --dock-height:calc(58px + env(safe-area-inset-bottom,0px));
     --nav-clear:calc(var(--dock-height) + 8px)
   }
-  body:has(> nav.bottom-nav):not(.broadcast,.call-page,.ow-full,.solo-page):not(:has(.watch-framed)) > nav.bottom-nav.bottom-nav {
+  :is(body,body.loft-ready:has(#world-room)):has(> nav.bottom-nav):not(.broadcast,.call-page,.ow-full,.solo-page):not(:has(.watch-framed)) > nav.bottom-nav.bottom-nav {
     position:fixed;inset:auto 0 0;transform:none;translate:none;
     box-sizing:border-box;width:100%;max-width:none;margin:0;
     height:var(--dock-height);min-height:0;max-height:none;
@@ -441,6 +441,7 @@ main nav.home-filters:has(a[aria-current][href$="feed=all"]) + .tab-meaning:not(
     background:#17151ef5;box-shadow:none;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
     align-items:center;gap:0;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)
   }
+  body.loft-ready:has(#world-room) nav.bottom-nav a[aria-current]::after {content:none}
   body:is(.direct-chat,.group-chat,.watch-page):not(.broadcast,.call-page,.solo-page):not(:has(.watch-framed)) > nav.bottom-nav:not([hidden]) {
     display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))
   }
