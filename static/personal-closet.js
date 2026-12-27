@@ -11,11 +11,27 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
   const labels=t(['Оригінал','Стріт','Денім','Спорт'],['Original','Street','Denim','Sport']);
   const detail=t(['Оригінальний одяг','Вітрівка','Світлий верх','Спортивний топ'],
                  ['Original outfit','Windbreaker','Light top','Sport top']);
+  // Atelier outfits use only pieces the wearer already owns. Save the
+  // resolved fit, never a catalogue index that could change with inventory.
+  const presets=[0,1,2,3];
+  const owned=(slot,options)=>options.find(id=>items.some(([s,k,,ok])=>s===slot&&k===id&&ok===true));
+  function atelier(name,topOptions,bottomOptions,shoeOptions,tones) {
+    const top=owned('top',topOptions),bottoms=owned('bottoms',bottomOptions),shoes=owned('shoes',shoeOptions);
+    if(!top||!bottoms||!shoes)return;
+    const [top_color,bottom_color,shoe_color]=tones;
+    presets.push({look:1,fit:{top,top_color,bottoms,bottom_color,shoes,shoe_color}});
+    labels.push(name);
+    detail.push('Andrii Atelier · '+name);
+  }
+  atelier(t('Графіт','Graphite'),['jacket','hoodie','tshirt'],['cargo','jeans'],['boots','sneakers'],['#30323e','#171925','#dbdce1']);
+  atelier(t('Шавлія','Sage'),['shirt','sweater','tshirt'],['trousers','jeans'],['shoes','sneakers'],['#849d88','#e7d9c2','#674738']);
+  atelier(t('Вишня','Cherry'),['blazer','hoodie','tshirt'],['trousers','jeans'],['platform','sneakers'],['#8d2343','#242133','#f9eadb']);
   let current=shelf.active;
   const ids=current.partner?[current.id,current.partner]:[current.id];
   const names=ids.map(id=>shelf.items.find(item=>item.id===id)?.name||'');
   const keys=ids.map((_,i)=>i?'partnerLook':'look');
   const looks=ids.map((_,i)=>costume(current,i,items));
+  const match=value=>presets.findIndex(p=>JSON.stringify(p)===JSON.stringify(value));
   let original=looks.slice();
   const model=(current.partner?renderer.duoViewer:renderer.viewer)({preview:true});
   const people=document.createElement('div');
@@ -35,7 +51,7 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
     model.pose(mode,current.gesture,current.emotes);
   }
   let field=fitting?null:'top';
-  const preset=()=>typeof looks[active]==='number'?looks[active]:looks[active].look;
+  const preset=()=>match(looks[active])>=0?match(looks[active]):looks[active].look;
   const controller=new AbortController();
   const listen=(event,fn)=>display.addEventListener(event,fn,{signal:controller.signal});
   const resize=new ResizeObserver(place);
@@ -87,10 +103,10 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
     }
     commit.textContent=busy?t('Зберігаю…','Saving…'):changed?t('Зберегти','Save'):t('Збережено','Saved');
     for(const [i,b] of [...rack.querySelectorAll('button')].entries()) {
-      b.setAttribute('aria-pressed',String(looks[active]===i));
+      b.setAttribute('aria-pressed',String(match(looks[active])===i));
       b.disabled=busy;
     }
-    const label=typeof looks[active]==='number'?detail[looks[active]]:t('Мій комплект','Custom outfit');
+    const label=match(looks[active])>=0?detail[preset()]:t('Мій комплект','Custom outfit');
     mark(supported[active]?label:t('Власний одяг','Original outfit'));
   }
   function wear(outfits) {
@@ -106,8 +122,8 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
     place();
   }
   function choose(value) {
-    if(!ready||busy||!supported[active]||value===looks[active])return;
-    looks[active]=value;
+    if(!ready||busy||!supported[active]||value===match(looks[active]))return;
+    looks[active]=match(original[active])===value?original[active]:presets[value];
     wear(looks);
     sync();
   }
@@ -118,7 +134,7 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
     const next=cards[active].findIndex(c=>!c.width);
     if(next<0)return;
     const canvas=cards[active][next];
-    try {model.thumbnail(canvas,next,active);}
+    try {model.thumbnail(canvas,presets[next],active);}
     catch {canvas.width=1;canvas.hidden=true;}
     renderJob=requestAnimationFrame(paint);
   }
@@ -280,8 +296,10 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
     const next={...current};
     keys.forEach((key,i)=>{
       if(looks[i]===original[i])return;
-      next[key]=looks[i];
-      delete next[i?'partnerFit':'fit'];
+      const fitKey=i?'partnerFit':'fit';
+      next[key]=looks[i].look??looks[i];
+      if(looks[i].fit)next[fitKey]={...looks[i].fit};
+      else delete next[fitKey];
     });
     busy=true;
     sync();

@@ -344,7 +344,8 @@ function software(canvas,model,limit=Infinity) {
 // Render only the garment in its bind pose. The rack uses the exact cut
 // and texture from the fitting, without a second GL context or portrait.
 function garmentCard(model,canvas,value) {
-  const parts=dress(model,value).filter(p=>/^Arm\.[LR]$|^Tee$/.test(p.tag));
+  const {look,fit}=typeof value==='number'?{look:value}:value;
+  const parts=dress(model,look,fit).filter(p=>/^Arm\.[LR]$|^Tee$/.test(p.tag));
   const top=parts.find(p=>p.tag==='Tee');
   if(!top||parts.length!==3)return;
   let low=Infinity, high=-Infinity, radius=0;
@@ -352,7 +353,7 @@ function garmentCard(model,canvas,value) {
     low=min(low,top.xyz[i+1]);high=max(high,top.xyz[i+1]);
     radius=max(radius,Math.abs(top.xyz[i]));
   }
-  const long=value===1;
+  const long=fit ? ['hoodie','sweater','jacket','blazer','shirt'].includes(fit.top) : look===1;
   // The arm mesh also carries skin below each cuff. Clip the thumbnail
   // inside the seam so only the cloth appears on the rack.
   for(const p of parts)if(p!==top) {
