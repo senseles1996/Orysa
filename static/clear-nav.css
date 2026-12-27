@@ -498,3 +498,23 @@ main.container a.dock-redundant {display:none!important}
 /* Keep the server links as fallbacks when the guest shortcuts are absent. */
 main.container:has(.home-links a[href="/people"]) .hero-people-head a[href="/people"],
 main.container:has(.home-links a[href="/people"]) .empty-state p:has(> a:only-child[href="/people"]) {display:none}
+
+@media(max-width: 760px) {
+  body nav.mobile-tab-row:is(.feed-tabs,.cx-tabs) {
+    flex-wrap:nowrap; justify-content:safe center; gap:4px;
+    max-width:100%; min-width:0; box-sizing:border-box;
+    overflow-x:auto; overscroll-behavior-x:contain; scroll-padding-inline:8px;
+    scrollbar-width:none;
+  }
+  body nav.mobile-tab-row:is(.feed-tabs,.cx-tabs) > a {
+    flex:0 0 auto; min-width:44px; width:auto;
+    min-height:44px; white-space:nowrap; overflow-wrap:normal; justify-content:center;
+  }
+  body nav.mobile-tab-row:is(.feed-tabs,.cx-tabs) > a.chip,
+  body nav.mobile-tab-row.cx-tabs > a {
+    min-width:max-content; padding-inline:9px; font-size:.875rem;
+  }
+  body nav.mobile-tab-row > a:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+  body.watch-page nav.mobile-tab-row.watch-tabs {max-width:calc(100vw - 12px);gap:2px}
+  body.watch-page nav.mobile-tab-row.watch-tabs > a.chip {padding-inline:6px}
+}
