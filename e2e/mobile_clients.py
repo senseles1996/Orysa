@@ -937,6 +937,20 @@ def verify_page_routes(port):
             errors.extend(js_errors)
             errors.extend((member, path, "horizontal overflow", width) for path, width in overflow)
             if member:
+                # Switch before the 260ms search debounce has fired.
+                page.goto(base + "/connections?tab=followers")
+                with page.expect_navigation():
+                    page.evaluate("""() => {
+                        const field = document.querySelector('.cx-directory input[type=search]');
+                        field.value = 'route_owner';
+                        field.dispatchEvent(new Event('input', {bubbles:true}));
+                        document.querySelector('.cx-tabs a[href*="tab=following"]').click();
+                    }""")
+                expect(page).to_have_url(base + "/connections?tab=following&q=route_owner")
+                page.go_back()
+                expect(page).to_have_url(base + "/connections?tab=followers&q=route_owner")
+                expect(page.locator(".cx-directory input[type=search]")).to_have_value("route_owner")
+                expect(page.locator('.cx-tabs a[aria-current=page][href*="tab=followers"]')).to_be_visible()
                 page.goto(base + "/?feed=news")
                 page.goto(base + "/watch")
                 page.locator(".watch-exit").tap()

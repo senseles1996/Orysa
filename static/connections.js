@@ -124,9 +124,29 @@
   });
   form.addEventListener("submit", event => { event.preventDefault(); search(); });
   root.addEventListener("click", event => {
-    const tab = event.target.closest(".cx-tabs a");
-    if (tab) tab.href = target(new URL(tab.href).searchParams.get("tab"));
-    if (event.target.closest("a")) cancel();
+    const link = event.target.closest("a[href]");
+    if (!link || event.defaultPrevented) return;
+    const tab = link.closest(".cx-tabs");
+    const term = input.value.trim();
+    const pending = term !== (new URL(location.href).searchParams.get("q") || "");
+    if (tab) link.href = target(new URL(link.href).searchParams.get("tab"));
+    if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || link.target) return;
+    // Results still belong to the previous query during debounce or a slow fetch.
+    // Its page numbers are invalid for the new query.
+    if (pending && link.closest(".cx-pages")) {
+      event.preventDefault();
+      search();
+      return;
+    }
+    if (pending && (tab || link.closest(".cx-person"))) {
+      history.replaceState(history.state, "", target(form.elements.tab.value));
+    }
+    if (tab && link.href === location.href) {
+      event.preventDefault();
+      if (pending) search();
+      return;
+    }
+    cancel();
   });
   window.addEventListener("pagehide", cancel);
   window.addEventListener("pageshow", event => {
