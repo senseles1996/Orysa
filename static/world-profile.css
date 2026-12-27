@@ -426,11 +426,25 @@ body:not(.in-loft) :is(.aura-art,.aura-pins,.aura-choice),
 .aura-power[aria-pressed=true]::before {background:#ffe2a1;box-shadow:0 0 0 5px #81482666,0 0 0 6px #fff9,0 0 20px 12px #ffc96e88}
 .aura-pins .aura-inspect {left:56%;top:69%;font-size:13px}
 html:has(.aura-detail[open]) {overflow:hidden}
+@property --aura-dialog-glow {syntax:"<color>";inherits:false;initial-value:#746071}
+@property --aura-dialog-edge {syntax:"<color>";inherits:false;initial-value:#211927}
 dialog.aura-detail {position:fixed;inset:0;margin:auto;padding:20px;overflow:auto;color:white;
   max-height:calc(100dvh - 26px - env(safe-area-inset-top) - env(safe-area-inset-bottom));width:min(94vw,480px);
-  background:radial-gradient(ellipse at 50% 38%,#746071,#211927 68%);border-radius:30px;border:1px solid #ffffff42;
+  --aura-dialog-glow:#746071;--aura-dialog-edge:#211927;
+  background:radial-gradient(ellipse at 50% 38%,var(--aura-dialog-glow),var(--aura-dialog-edge) 68%);border-radius:30px;border:1px solid #ffffff42;
   text-align:center;box-shadow:0 24px 90px #13091991}
-.aura-detail.aura-lit {background:radial-gradient(ellipse at 50% 38%,#986547,#2b202d 68%)}
+.aura-detail.aura-lit {--aura-dialog-glow:#986547;--aura-dialog-edge:#2b202d}
+.aura-detail :is(button,a):focus-visible,.aura-pins button:focus-visible,#world-room .aura-choice:focus-visible {
+  outline:2px solid #ffe2a1;outline-offset:3px
+}
+@media (prefers-reduced-motion:no-preference) {
+  dialog.aura-detail {transition:--aura-dialog-glow .22s,--aura-dialog-edge .22s}
+  dialog.aura-detail[open] {animation:aura-dialog-enter .18s cubic-bezier(.2,.75,.2,1)}
+  @keyframes aura-dialog-enter {from {opacity:.65;transform:translateY(7px) scale(.985)} to {opacity:1;transform:none}}
+}
+@media (prefers-reduced-motion:reduce) {
+  .aura-furniture::after {transition:none}
+}
 .aura-detail::backdrop {background:#0c0813bd;backdrop-filter:blur(9px)}
 .aura-detail header,.aura-controls {display:flex;align-items:center;justify-content:space-between;text-align:start;gap:12px}
 .aura-detail small {font:600 11px system-ui;letter-spacing:.13em;color:#ffdfb5}
@@ -439,6 +453,7 @@ dialog.aura-detail {position:fixed;inset:0;margin:auto;padding:20px;overflow:aut
 .aura-detail button:disabled {visibility:hidden}
 .aura-orbit {position:relative;margin:auto;width:min(100%,max(152px,100dvh - 290px));aspect-ratio:1}
 .aura-orbit.aura-live {touch-action:none;cursor:grab}
+.aura-orbit.aura-dragging {cursor:grabbing}
 .aura-orbit.aura-live img {display:none}
 .aura-detail p {font-size:14px;color:#ede6ed;margin:6px auto 16px}
 .aura-controls {justify-content:center}

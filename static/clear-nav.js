@@ -93,6 +93,7 @@
   // Hide only generic shortcuts while their exact destination is in the dock.
   // Preserve the keyboard/desktop fallback when the dock disappears.
   const shortcut = path === "/calls" ? '.personal-history > a[href="/messages"]'
+    : path === "/messages/saved/all" ? '.saved-index > a[href="/messages"]'
     : path === "/saved" ? '.card.empty > a[href="/"]'
     : path.startsWith("/stories/") ? ':scope > p:last-child > a[href="/"]' : null;
   function syncShortcut() {
@@ -100,7 +101,11 @@
     if (!link) return;
     const visible = [...document.querySelectorAll("nav.bottom-nav a[href]")].some(item =>
       item.href === link.href && item.getClientRects().length && getComputedStyle(item).visibility === "visible");
-    link.classList.toggle("dock-redundant", visible);
+    // Keep an actual archive return (including its inbox filter/scroll) but
+    // don't show a second generic Chats link when reached from elsewhere.
+    const previous = path === "/messages/saved/all" && previousDestination()?.url;
+    const contextual = previous && previous.origin === location.origin && previous.pathname === "/messages";
+    link.classList.toggle("dock-redundant", visible && !contextual);
   }
   if (shortcut) {
     syncShortcut();
