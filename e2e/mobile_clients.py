@@ -229,8 +229,18 @@ def verify_aura(browser, server, account, name, device, gpu):
         expect(canvas).to_be_visible(timeout=18000)
         page.wait_for_function("() => document.querySelector('.aura-orbit canvas')?.width > 300")
         first = canvas.screenshot()
+        # Exercise the eased button rotation at normal motion, then verify
+        # that the full-resolution frame returns when the transition settles.
+        page.emulate_media(reduced_motion="no-preference")
         dialog.locator(".aura-rotate").last.tap()
+        start = page.evaluate("performance.now()")
+        page.wait_for_function("""start => {
+          const c=document.querySelector('.aura-orbit canvas'), parent=c?.parentElement;
+          return c && performance.now()-start>=220 && c.width===
+            Math.min(1440,Math.ceil(parent.clientWidth*Math.min(3,devicePixelRatio||1)));
+        }""",arg=start)
         assert first != canvas.screenshot(), "Rotation did not repaint the model"
+        page.emulate_media(reduced_motion="reduce")
         # A real touch sequence in the Chromium device emulator exercises pointer
         # capture, rather than dispatching artificial DOM mouse events.
         session = page.context.new_cdp_session(page)
@@ -951,6 +961,17 @@ def verify_page_routes(port):
                     fallback.locator(selector).tap()
                     expect(fallback).to_have_url(base + source)
                 fallback.context.close()
+                # A direct archive visit already has Chats in the dock; a
+                # return from the actual inbox still preserves that context.
+                page.goto(base + "/settings")
+                page.goto(base + "/messages/saved/all")
+                archive_back = page.locator('.saved-index > a[href="/messages"]')
+                expect(archive_back).to_be_hidden()
+                page.goto(base + "/messages")
+                page.goto(base + "/messages/saved/all")
+                expect(archive_back).to_be_visible()
+                archive_back.tap()
+                expect(page).to_have_url(base + "/messages")
                 failures = []
                 page.on("pageerror", lambda exc: failures.append(str(exc)))
                 page.goto(base + "/profile/route_owner")

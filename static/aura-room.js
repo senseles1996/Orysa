@@ -1,6 +1,8 @@
 // Aura is an owner-only preview. The room uses two renders of the original
 // meshes. Allocate an interactive 3D view only while the inspector is open.
 export function interior(root, hero, url, t) {
+  // A lazy import can finish after the portable radio router has left the profile.
+  if (!root.isConnected || !hero.isConnected) return;
   const stage = root.querySelector('.world-room');
   const key = 'orysa:aura:v1:' + location.pathname;
   const read = (name, fallback) => {
@@ -73,14 +75,26 @@ export function interior(root, hero, url, t) {
     link.textContent = t('Завантажити 3D-модель · GLB','Download 3D model · GLB');
   }
   dialog.append(link);
-  let display, task, origin, yaw = 0;
+  let display, task, origin, yaw = 0, retired = false;
+  const pictures = {
+    on: url('/static/aura-on.webp'), off: url('/static/aura-off.webp')
+  };
+  let prefetched;
   function light() {
     for (const button of [power,toggle]) button.setAttribute('aria-pressed',String(lit));
-    const src = url('/static/aura-' + (lit ? 'on' : 'off') + '.webp');
-    art.querySelector('img').src = orbit.querySelector('img').src = src;
+    const src = pictures[lit ? 'on' : 'off'];
+    for (const img of [art.querySelector('img'), orbit.querySelector('img')]) {
+      if (img.getAttribute('src') !== src) img.src = src;
+    }
+    // The second lighting state is fetched only after Aura is shown. It is
+    // cached before the first tap in the room or the still-image fallback.
+    if (!prefetched) {
+      prefetched = new Image();
+      prefetched.src = pictures[lit ? 'off' : 'on'];
+    }
     art.classList.toggle('aura-lit',lit);
     dialog.classList.toggle('aura-lit',lit);
-    display?.draw(yaw,lit);
+    display?.draw(yaw,lit,{animateLight:true});
   }
   function switchLight() {
     lit = !lit;
@@ -111,23 +125,31 @@ export function interior(root, hero, url, t) {
       switchLight();
     };
   }
-  const turn = delta => {
-    yaw = (yaw + delta) % (2*Math.PI);
-    display?.draw(yaw,lit);
+  const turn = (delta, animateAngle = true) => {
+    // Keep the unwrapped target: a turn crossing 360° must follow the short arc.
+    yaw += delta;
+    display?.draw(yaw,lit,{animateAngle});
   };
   left.onclick = () => turn(-Math.PI/6);
   right.onclick = () => turn(Math.PI/6);
   orbit.onpointerdown = e => {
     if (!display || !e.isPrimary || e.button !== 0) return;
     orbit.setPointerCapture(e.pointerId);
+    // Interrupt a button turn from its current visual position, not its target.
+    yaw = display.angle();
+    display.draw(yaw,lit);
     origin = e.clientX;
+    orbit.classList.add('aura-dragging');
   };
   orbit.onpointermove = e => {
-    if (origin == null || !orbit.hasPointerCapture(e.pointerId)) return;
-    turn((e.clientX - origin)*5/orbit.clientWidth);
+    if (origin == null || !orbit.hasPointerCapture(e.pointerId) || !orbit.clientWidth) return;
+    turn((e.clientX - origin)*5/orbit.clientWidth, false);
     origin = e.clientX;
   };
-  orbit.onlostpointercapture = () => { origin = null; };
+  orbit.onlostpointercapture = () => {
+    origin = null;
+    orbit.classList.remove('aura-dragging');
+  };
   dialog.onkeydown = e => {
     if (display && ['ArrowLeft','ArrowRight'].includes(e.key)) {
       e.preventDefault();
@@ -141,7 +163,7 @@ export function interior(root, hero, url, t) {
     display = null;
     yaw = 0;
     origin = null;
-    orbit.classList.remove('aura-live');
+    orbit.classList.remove('aura-live','aura-dragging');
     left.disabled = right.disabled = true;
   }
   function fallback() {
@@ -149,18 +171,19 @@ export function interior(root, hero, url, t) {
     status.textContent = t('Показано зображення. 3D-модель доступна за посиланням нижче.',
                            'Showing a still. The 3D model is available below.');
   }
-  close.onclick = () => dialog.close();
+  close.onclick = () => { dispose(); dialog.close(); };
   dialog.addEventListener('close', () => {
     if (!dialog.open) dispose();
   });
   inspect.onclick = async () => {
-    if (dialog.open) return;
+    if (dialog.open || retired || !root.isConnected) return;
     dispose();
     if (quick) link.querySelector('img').src = url('/static/aura-on.webp');
     dialog.showModal();
     status.textContent = t('Завантажуємо 3D…','Loading 3D…');
     const job = task = new AbortController();
     const timeout = setTimeout(() => { if (job === task) fallback(); }, 15000);
+    let model;
     try {
       const api = await import(url('/static/runway-3d.js'));
       if (job.signal.aborted) return;
@@ -169,19 +192,25 @@ export function interior(root, hero, url, t) {
       const data = await response.arrayBuffer();
       if (job.signal.aborted) return;
       const {scene} = await new api.GLTFLoader().parseAsync(data,'');
-      if (job.signal.aborted || !dialog.open) return;
-      display = renderer(api,scene,orbit,fallback);
+      model = scene;
+      if (job.signal.aborted || !dialog.open || retired || !root.isConnected) return;
+      display = renderer(api,model,orbit,fallback,lit);
+      model = null; // Ownership passes to the renderer only after it is ready.
       display.draw(0,lit);
       orbit.classList.add('aura-live');
       left.disabled = right.disabled = false;
-      status.textContent = t('Проведіть пальцем, щоб обернути','Swipe to rotate');
+      status.textContent = t('Проведіть пальцем або скористайтеся стрілками','Swipe or use the arrows to rotate');
     } catch {
       if (job === task) fallback();
-    } finally { clearTimeout(timeout); }
+    } finally {
+      if (model) releaseModel(model);
+      clearTimeout(timeout);
+    }
   };
 
   const inside = () => location.hash === '#world-room';
   function update() {
+    if (retired || !root.isConnected) return;
     const actor = hero.querySelector('.pm-set:not([hidden])');
     const visible = inside() && !root.hidden && !['penthouse','riviera'].includes(stage.dataset.preview) &&
       (!['penthouse','riviera'].includes(stage.dataset.scene) || new URLSearchParams(location.search).get('room') === 'aura');
@@ -231,70 +260,155 @@ export function interior(root, hero, url, t) {
   window.addEventListener('storage', event => {
     if (event.key === key + ':light') restoreLight();
   });
-  window.addEventListener('pageshow',() => { restoreLight(); update(); });
+  window.addEventListener('pageshow',() => { if (!retired) { restoreLight(); update(); } });
   window.addEventListener('pagehide',() => { if (dialog.open) dialog.close(); dispose(); });
+  window.addEventListener('orysa:depart',() => {
+    retired = true;
+    observer.disconnect();
+    if (dialog.open) dialog.close();
+    dispose();
+    dialog.remove();
+    prefetched = null;
+  },{once:true});
   update();
 }
 
-// Share Orysa's GLTFLoader and shaders. Render only on input, never a second
-// animation loop. This context belongs to the dialog and is released on close.
-function renderer(api, model, host, fallback) {
+// A short, retargetable easing track, independent of frame rate. A gesture
+// can interrupt it at the exact sampled position; an unchanged target never
+// restarts an animation when the other track changes.
+export function auraTrack(initial) {
+  let from = initial, target = initial, started = 0, duration = 0;
+  const sample = now => {
+    const p = duration ? Math.max(0,Math.min(1,(now-started)/duration)) : 1;
+    const progress = 1-Math.pow(1-p,3);
+    return {value:from+(target-from)*progress, active:p<1};
+  };
+  return {
+    sample,
+    aim(next,now,ms = 0) {
+      if (next === target && ms) return;
+      from = sample(now).value;
+      target = next;
+      started = now;
+      duration = next === from ? 0 : ms;
+    },
+    finish() { from = target; duration = 0; }
+  };
+}
+
+// Aborted GLTF parses and failed WebGL allocation still own CPU-side
+// geometry, materials and textures. Dispose each resource exactly once.
+export function releaseModel(model) {
+  const geometries = new Set(), materials = new Set(), textures = new Set();
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    if (o.geometry) geometries.add(o.geometry);
+    for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!material || materials.has(material)) continue;
+      materials.add(material);
+      for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+    }
+  });
+  for (const texture of textures) texture.dispose();
+  for (const material of materials) material.dispose();
+  for (const geometry of geometries) geometry.dispose();
+}
+
+// Share Orysa's GLTFLoader and shaders. Render while input or the short
+// transition is active, then stop; no permanent animation loop.
+export function renderer(api, model, host, fallback, initialLight) {
   const glow = model.getObjectByName('Aura_glow');
   const bulb = model.getObjectByName('Aura_light');
   if (!glow || !bulb?.isPointLight) throw Error();
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'});
   if (!context) throw Error();
-  const engine = new api.WebGLRenderer({canvas,context,alpha:true,antialias:true});
-  const scene = new api.Scene();
-  const camera = new api.PerspectiveCamera(32,1,.05,15);
-  camera.position.set(-1.12,1.57,4.28);
-  camera.lookAt(0,.93,0);
-  scene.add(model);
-  for (const [color, intensity, x,y,z] of [
-    [0xffefd9,2.2,-3,5,4], [0xd7d9ff,1.25,4,2,2], [0xffbb89,2.1,1,4,-4],
-    [0xffdecf,.48,-2,-2,2]]) {
-    const sun = new api.DirectionalLight(color,intensity);
-    sun.position.set(x,y,z);
-    scene.add(sun);
+  let engine, resize, frame = null, disposed = false;
+  const angle = auraTrack(0), intensity = auraTrack(initialLight ? 1 : 0);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let angleTarget = 0, renderedAngle = 0, lightTarget = initialLight;
+  function stop() {
+    if (disposed) return;
+    disposed = true;
+    resize?.disconnect();
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    canvas.removeEventListener('webglcontextlost',fallback);
+    canvas.remove();
+    engine?.dispose();
+    if (engine) engine.forceContextLoss();
+    else context.getExtension('WEBGL_lose_context')?.loseContext();
   }
-  model.traverse(o => {
-    if (o.isMesh && o.material.metalness > .7) {
-      // Approximate a softbox without downloading an environment map.
-      o.material.metalness = .53;
-      o.material.roughness = .36;
+  try {
+    engine = new api.WebGLRenderer({canvas,context,alpha:true,antialias:true});
+    const scene = new api.Scene();
+    const camera = new api.PerspectiveCamera(32,1,.05,15);
+    camera.position.set(-1.12,1.57,4.28);
+    camera.lookAt(0,.93,0);
+    scene.add(model);
+    for (const [color, intensity, x,y,z] of [
+      [0xffefd9,2.2,-3,5,4], [0xd7d9ff,1.25,4,2,2], [0xffbb89,2.1,1,4,-4],
+      [0xffdecf,.48,-2,-2,2]]) {
+      const sun = new api.DirectionalLight(color,intensity);
+      sun.position.set(x,y,z);
+      scene.add(sun);
     }
-  });
-  let frame;
-  function schedule() {
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const size = Math.min(1440,Math.ceil(host.clientWidth*Math.min(3,devicePixelRatio || 1)));
-      if (!size || !canvas.isConnected) return;
-      if (canvas.width !== size || canvas.height !== size) engine.setSize(size,size,false);
-      try { engine.render(scene,camera); } catch { fallback(); }
+    model.traverse(o => {
+      for (const material of o.isMesh ? (Array.isArray(o.material) ? o.material : [o.material]) : []) {
+        if (material?.metalness > .7) {
+          // Approximate a softbox without downloading an environment map.
+          material.metalness = .53;
+          material.roughness = .36;
+        }
+      }
     });
-  }
-  const resize = new ResizeObserver(schedule);
-  resize.observe(host);
-  canvas.addEventListener('webglcontextlost',fallback);
-  host.append(canvas);
-  return {
-    draw(angle,lit) {
-      model.rotation.y = angle;
-      glow.visible = bulb.visible = lit;
-      bulb.intensity = lit ? 2.25 : 0;
-      schedule();
-    },
-    dispose() {
-      resize.disconnect();
-      cancelAnimationFrame(frame);
-      canvas.removeEventListener('webglcontextlost',fallback);
-      canvas.remove();
-      model.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
-      engine.dispose();
-      engine.forceContextLoss();
+    function schedule() {
+      if (disposed || frame !== null) return;
+      frame = requestAnimationFrame(now => {
+        frame = null;
+        if (disposed || !canvas.isConnected) return;
+        if (reduced.matches) { angle.finish(); intensity.finish(); }
+        const a = angle.sample(now), b = intensity.sample(now);
+        const moving = a.active || b.active;
+        const size = Math.min(moving ? 768 : 1440,
+          Math.ceil(host.clientWidth*Math.min(moving ? 1.5 : 3,devicePixelRatio || 1)));
+        if (!size) return;
+        try {
+          if (canvas.width !== size || canvas.height !== size) engine.setSize(size,size,false);
+          model.rotation.y = a.value;
+          glow.visible = bulb.visible = b.value > .015;
+          bulb.intensity = b.value * 2.25;
+          engine.render(scene,camera);
+          renderedAngle = a.value;
+          if (moving) schedule();
+        } catch { fallback(); }
+      });
     }
-  };
+    resize = new ResizeObserver(schedule);
+    resize.observe(host);
+    canvas.addEventListener('webglcontextlost',fallback);
+    host.append(canvas);
+    return {
+      angle() { return renderedAngle; },
+      draw(next,lit,{animateAngle=false,animateLight=false}={}) {
+        const now = performance.now();
+        if (next !== angleTarget) {
+          angleTarget = next;
+          angle.aim(next,now,animateAngle && !reduced.matches ? 200 : 0);
+        }
+        if (lit !== lightTarget) {
+          lightTarget = lit;
+          intensity.aim(lit ? 1 : 0,now,animateLight && !reduced.matches ? 220 : 0);
+        }
+        schedule();
+      },
+      dispose() {
+        if (disposed) return;
+        try { stop(); } finally { releaseModel(model); }
+      }
+    };
+  } catch (error) {
+    stop();
+    throw error;
+  }
 }

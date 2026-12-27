@@ -31,10 +31,15 @@ class NavigationReturnTests(unittest.TestCase):
               const home={getClientRects:()=>dockShown?[{}]:[]};
               const logo={setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
               const back=makeLink(backPath);
-              const main={classList:{add(){}},querySelector:()=>null};
+              let archiveHidden=false;
+              const archive=makeLink('/messages');
+              archive.classList.toggle=(name,value)=>{if(name==='dock-redundant') archiveHidden=value;};
+              const dockChat=makeLink('/messages');
+              dockChat.getClientRects=()=>dockShown?[{}]:[];
+              const main={classList:{add(){}},querySelector:s=>s.startsWith('.saved-index')?archive:null};
               const document={
                 referrer:ref,visibilityState:'visible',documentElement:{lang:'uk'},
-                querySelectorAll:()=>[],
+                querySelectorAll:s=>s==='nav.bottom-nav a[href]'?[dockChat]:[],
                 querySelector(s){
                   if(s==='main.container') return main;
                   if(s==='a.section-back')return back;
@@ -44,7 +49,9 @@ class NavigationReturnTests(unittest.TestCase):
                 },
                 addEventListener:(type,fn)=>docListeners[type]=fn
               };
-              const window={addEventListener:(type,fn)=>listeners[type]=fn};
+              const window={addEventListener:(type,fn)=>{
+                const prior=listeners[type];listeners[type]=prior?()=>{prior();fn()}:fn;
+              }};
               if(hasNavigation)window.navigation={
                 canGoBack:!!historyUrl,currentEntry:{index:1},
                 entries:()=>[{url:historyUrl}],
@@ -61,7 +68,7 @@ class NavigationReturnTests(unittest.TestCase):
                 return event.defaultPrevented;
               }
               return {click,back,makeLink,attrs,resize(show){dockShown=show;listeners.resize()},
-                get visits(){return visits},get assigned(){return assigned}};
+                get visits(){return visits},get assigned(){return assigned},get archiveHidden(){return archiveHidden}};
             }
             // Without Navigation API, use the safe exact list URL rather than
             // guessing that the referrer is the immediately preceding entry.
@@ -92,4 +99,13 @@ class NavigationReturnTests(unittest.TestCase):
             assert.equal(v.attrs.has('href'),false);
             v.resize(false);assert.equal(v.attrs.get('href'),'/');assert.equal(v.attrs.has('role'),false);
             v.resize(true);assert.equal(v.attrs.has('href'),false);
+            // The archive only needs its separate Back link for a real inbox return, or without the dock.
+            v=view({path:'/messages/saved/all',dock:true,ref:origin+'/profile/me'});
+            assert.equal(v.archiveHidden,true);
+            v.resize(false);assert.equal(v.archiveHidden,false);
+            v.resize(true);assert.equal(v.archiveHidden,true);
+            v=view({path:'/messages/saved/all',dock:true,ref:origin+'/messages?q=test'});
+            assert.equal(v.archiveHidden,false);
+            v=view({path:'/messages/saved/all',dock:true,hasNavigation:true,historyUrl:origin+'/messages'});
+            assert.equal(v.archiveHidden,false);
         """], check=True)
