@@ -3,6 +3,23 @@
   if (!main) return;
   const uk = document.documentElement.lang === "uk";
   const path = location.pathname;
+  // Keep horizontal navigation local to its row, without moving the page.
+  if (["/search","/connections","/studio","/watch"].includes(path)) {
+    for (const row of document.querySelectorAll("nav.feed-tabs,nav.cx-tabs")) {
+      row.classList.add("mobile-tab-row");
+      const reveal = () => {
+        const selected = row.querySelector('a[aria-current]:not([aria-current="false"]),a.selected');
+        if (!selected || !row.clientWidth || row.scrollWidth <= row.clientWidth) return;
+        const r = row.getBoundingClientRect(), a = selected.getBoundingClientRect();
+        const dx = a.left < r.left ? a.left-r.left-8 : a.right > r.right ? a.right-r.right+8 : 0;
+        if (dx) row.scrollBy({left:dx,behavior:"instant"});
+      };
+      requestAnimationFrame(reveal);
+      document.fonts?.ready.then(reveal);
+      window.addEventListener("pageshow",reveal);
+      window.addEventListener("resize",reveal);
+    }
+  }
   if (document.querySelector("nav.bottom-nav[data-guest]") &&
       ["/","/shop","/marketplace","/search","/login","/register"].includes(path)) {
     document.body.classList.add("public-shop");

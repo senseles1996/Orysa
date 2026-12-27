@@ -272,3 +272,5 @@ main.clear-shop.shop-focus .shop-looks .shop-outfit {min-width:42px}
   main.clear-shop:has(.shop-feedback:not([hidden])) > h2 {display:none}
   main.clear-shop:has(.shop-feedback:not([hidden])) .item-rail:not([hidden]) {margin-bottom:1rem}
 }
+
+main:is(.clear-shop,.clear-market) .store-tabs a {min-height:44px}

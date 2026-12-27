@@ -627,3 +627,5 @@ dialog p {font-size:13px}
 .move-picker select {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:16px}
 .move-picker:focus-within {outline:2px solid white;outline-offset:2px}
 .motion-tools {align-items:center}
+
+@media(max-width:760px){ header nav a {min-width:44px;justify-items:center} header nav {gap:6px} }
