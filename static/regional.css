@@ -59,3 +59,11 @@ body:is(.regional-page,.meet-page) main#main {
 .meet-page .meet-bio {max-height:4.5em;overflow:auto;overflow-wrap:anywhere}
 .meet-page .meet-gate .btn {width:100%}
 @media(forced-colors:active){.intent input:checked + span {outline:2px solid Highlight}}
+
+.rt .rt-modes {display:flex;gap:4px;padding:3px;background:var(--rt-paper);border-radius:24px}
+.rt .rt-modes a {flex:1;color:var(--muted);border-radius:21px;font-size:.91rem}
+.rt .rt-modes [aria-current] {background:color-mix(in srgb,var(--surface-solid) 80%,#b097f0);color:var(--text)}
+.meet-page .meet-pair {display:grid;grid-template-columns:minmax(0,1fr) auto;padding:10px;background:var(--rt-paper);border-radius:18px;margin-block:6px;gap:4px}
+.meet-page .meet-pair :is(button,a),.meet-page .meet-together {min-height:44px;display:flex;align-items:center;text-decoration:none}
+.meet-page .meet-pair .meet-pair-name {overflow-wrap:anywhere;white-space:normal}
+.meet-page .meet-together {border-radius:16px;padding:0 10px;background:var(--fluid-tint);color:var(--text);justify-content:center;text-align:center}
