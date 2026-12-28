@@ -20,7 +20,7 @@ export function editVideo(input, uk, workerUrl) {
   const title=make("h2",t("Інструменти монтажу","Editing tools"));
   dialog.setAttribute("aria-label",title.textContent);
   if(location.pathname==="/video-editor"){
-    const full=button(t("Повний монтаж в OpenCut","OpenCut Classic · full editor"),true);
+    const full=button(t("Повний монтаж в OpenCut","OpenCut Classic · full editor"));
     full.classList.add("oc-full");
     const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
     const key=profile&&"orysa.oc:"+profile+":"+location.search;
@@ -40,7 +40,7 @@ export function editVideo(input, uk, workerUrl) {
     resume.onclick=()=>launch(last);
   }
   if(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream){
-    const pro=button(t("Рух і субтитри","Studio with OpenCut · motion & captions"),true);
+    const pro=button(t("Рух і субтитри","Studio with OpenCut · motion & captions"));
     pro.classList.add("oc-pro");
     pro.onclick=async()=>{
       video.pause();pro.disabled=true;
@@ -52,7 +52,7 @@ export function editVideo(input, uk, workerUrl) {
       }catch{pro.textContent=t("Повторити запуск OpenCut","Retry OpenCut tools");}
       finally{pro.disabled=false;}
     };
-    const multi=button(t("З’єднати кліпи","✦ Studio · multiple clips"),true);
+    const multi=button(t("З’єднати кліпи","✦ Studio · multiple clips"));
     multi.classList.add("oc-open");
     multi.onclick=()=>{video.pause();timelineStudio(input,result||original,t,close)};
   }

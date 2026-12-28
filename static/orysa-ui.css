@@ -34,11 +34,49 @@ body:has(.ui-dialog[open]) {overflow:hidden;}
   --orysa-button-gap:8px;--orysa-focus-width:2px;--orysa-gutter:16px;--orysa-sheet-radius:24px;
   --orysa-icon-size:21px;--orysa-icon-hit:44px;--orysa-icon-radius:22px;
   --orysa-on-orbit:#261632;--orysa-lavender:#ab98ff;--orysa-lilac:#dfadfa;--orysa-blush:#ffb9bf;
-  --fluid-orbit:linear-gradient(125deg,var(--orysa-lavender) 2%,var(--orysa-lilac) 55%,var(--orysa-blush));
+  --fluid-orbit:linear-gradient(144.14477deg,var(--orysa-lavender) 10%,var(--orysa-lilac) 54.167%,var(--orysa-blush) 91.667%);
+  /* Figma action palette. Keep the existing immersive scene/canvas palette separate. */
+  --orysa-action-surface:#272a30;--orysa-action-text:#f6f7f8;
+  --orysa-action-link:#dfe5f0;--orysa-action-danger:#ff6b81;--orysa-action-focus:#b2cbfa;
+  --orysa-action-disabled:.42;--orysa-label-size:1rem;--orysa-label-line:1.25;--orysa-label-weight:600;
   --fluid-paper:color-mix(in srgb,var(--surface-solid) 91%,transparent);
   --fluid-tint:color-mix(in srgb,var(--text) 6%,transparent);
   --fluid-edge:color-mix(in srgb,var(--text) 12%,transparent);
   --fluid-depth:0 16px 56px #09041e42,inset 0 1px #fff2;
+}
+html[data-theme="light"] {
+  --orysa-action-surface:#ebedf0;--orysa-action-text:#17191d;
+  --orysa-action-link:#33476a;--orysa-action-danger:#c81e42;--orysa-action-focus:#335b96;
+}
+@media(prefers-color-scheme:light) {
+  html[data-theme="system"] {
+    --orysa-action-surface:#ebedf0;--orysa-action-text:#17191d;
+    --orysa-action-link:#33476a;--orysa-action-danger:#c81e42;--orysa-action-focus:#335b96;
+  }
+}
+/* The default text-action component everywhere. Specific, compact media,
+   game, chat and call controls keep their own layouts/semantic states. */
+:where(main#main,dialog) :is(.btn-primary,.btn-secondary,.btn-danger):where(.btn:not([hidden],[aria-label],.btn-icon,.btn-price,.btn-voice,.btn-send,.btn-small,.btn-sm)) {
+  min-height:var(--orysa-button-height);border-radius:var(--orysa-button-radius);
+  padding-block:10px;padding-inline:var(--orysa-button-pad);gap:var(--orysa-button-gap);
+  font-size:var(--orysa-label-size);line-height:var(--orysa-label-line);font-weight:var(--orysa-label-weight);
+  border:0;box-shadow:none;text-shadow:none;
+}
+:where(main#main,dialog) .btn-primary:where(.btn:not([hidden],[aria-label],.btn-icon,.btn-price,.btn-voice,.btn-send,.btn-small,.btn-sm)) {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+}
+:where(main#main,dialog) .btn-secondary:where(.btn:not([hidden],[aria-label],.btn-icon,.btn-price,.btn-voice,.btn-send,.btn-small,.btn-sm)) {
+  background:var(--orysa-action-surface);color:var(--orysa-action-text);
+}
+:where(main#main,dialog) .btn-danger:where(.btn:not([hidden],[aria-label],.btn-icon,.btn-price,.btn-voice,.btn-send,.btn-small,.btn-sm)) {
+  background:transparent;color:var(--orysa-action-danger);
+}
+:where(main#main,dialog) .btn:where(:not([hidden],[aria-label],.btn-icon,.btn-price,.btn-voice,.btn-send,.btn-small,.btn-sm)):focus-visible {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:2px;
+}
+:where(main#main,dialog) button.btn:where(:disabled) {opacity:var(--orysa-action-disabled);cursor:not-allowed}
+@media (forced-colors:active) {
+  :where(main#main,dialog) .btn:where(:not([hidden])) {border:1px solid ButtonText}
 }
 html[data-fluid="calm"] {
   --fluid-quick:260ms;--fluid-tab:420ms;--fluid-sheet:560ms;
@@ -581,9 +619,9 @@ main .local-links a:first-child {background:color-mix(in srgb,var(--surface-soli
   min-height:var(--orysa-button-height);min-width:var(--orysa-icon-hit);max-width:100%;
   border:0;border-radius:var(--orysa-button-radius);box-shadow:none;text-shadow:none;
   padding:10px var(--orysa-button-pad);font-family:inherit;
-  font-size:1rem;font-weight:600;line-height:1.25;text-align:center;text-decoration:none;
+  font-size:var(--orysa-label-size);font-weight:var(--orysa-label-weight);line-height:var(--orysa-label-line);text-align:center;text-decoration:none;
   white-space:normal;overflow-wrap:anywhere;cursor:pointer;touch-action:manipulation;
-  color:var(--text);background:var(--surface-2);
+  color:var(--orysa-action-text);background:var(--orysa-action-surface);
 }
 :is(main#main,#profile-publish) :is(.auth-card,.settings-group,.studio-ready,.composer-actions,.meet-gate,.meet-match,.intent-panel,.rt-compose,.empty-state) :is(.btn-primary,.rt-compose button,.intent-panel .btn):not([hidden],.btn-danger) {
   background:var(--fluid-orbit);color:var(--orysa-on-orbit)
@@ -592,14 +630,14 @@ main#main :is(.meet-match,.intent-panel) .btn {width:100%}
 main#main .meet-match .meet-together {margin-top:8px;min-height:var(--orysa-button-height)}
 main#main :is(.meet-actions button,.meet-pair button,.rt button,.intent-panel button,.btn-primary,.btn-secondary,.local-links a):focus-visible,
 :is(#fluid-create,#profile-publish) button:focus-visible {
-  outline:var(--orysa-focus-width) solid var(--focus);outline-offset:2px
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:2px
 }
 :is(#fluid-create,#profile-publish) > header button {
   width:var(--orysa-icon-hit);height:var(--orysa-icon-hit);border-radius:var(--orysa-icon-radius);flex:none
 }
 :is(#fluid-create,#profile-publish) > header button svg {width:var(--orysa-icon-size);height:var(--orysa-icon-size)}
 main#main :is(.meet-actions,.rt-compose,.intent-panel,.auth-card,.composer-actions,.settings-group) button:disabled {
-  opacity:.48;cursor:not-allowed;transform:none;filter:none
+  opacity:var(--orysa-action-disabled);cursor:not-allowed;transform:none;filter:none
 }
 @media(prefers-reduced-motion:no-preference) {
   main#main :is(.meet-actions,.rt,.intent-panel,.auth-card,.composer-actions,.settings-group) :is(button,.btn) {
@@ -617,5 +655,608 @@ main#main :is(.meet-actions,.rt-compose,.intent-panel,.auth-card,.composer-actio
 @media(forced-colors:active) {
   main#main :is(.rt,.meet-actions,.intent-panel,.auth-card,.meet-gate,.composer-actions,.settings-group) button:not([hidden]) {
     outline:1px solid ButtonText
+  }
+}
+
+/* Figma components · chat and feed.
+   Keep the individual screen geometry (including composer/keyboard, media and
+   watch overlay), but share action roles, targets, corner and focus tokens. */
+
+/* Text actions have the same Orbit primary treatment as other product areas. */
+body main#main.chat-inbox.inbox-first .empty-state button.chat-start.btn.btn-primary:not([hidden]),
+body.direct-chat main#main .chat-sheet .voice-form #voice-record:not([data-recording],[hidden]),
+body.direct-chat main#main .chat-sheet .voice-form button[type=submit]:not([hidden]),
+body.direct-chat dialog.music-invite .music-invite-content .music-send:not([hidden]),
+main#main > .home-filters ~ .following-start .btn-primary:not([hidden]),
+main#main #news-feed .news-play[aria-expanded=false]:not([hidden]),
+main#main > .feed-arrivals .feed-fresh:not([hidden]) {
+  min-height:var(--orysa-button-height);min-width:var(--orysa-icon-hit);
+  border:0;border-radius:var(--orysa-button-radius);
+  padding-inline:var(--orysa-button-pad);gap:var(--orysa-button-gap);
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+  box-shadow:none;text-shadow:none;
+}
+main#main #news-feed .news-play[aria-expanded=true]:not([hidden]) {
+  min-height:var(--orysa-button-height);border-radius:var(--orysa-button-radius);
+  padding-inline:var(--orysa-button-pad);gap:var(--orysa-button-gap);
+  background:var(--orysa-action-surface);color:var(--orysa-action-text);box-shadow:none;
+}
+
+/* Icon buttons stay compact; media recording and active call states keep
+   their existing signals. Do not change composer flex, padding or visibility. */
+body main#main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start,.inbox-play):not([hidden]),
+body:is(.direct-chat,.group-chat) main#main .conversation-head :is(.chat-icon,.chat-radio):not([hidden]),
+body:is(.direct-chat,.group-chat) main#main > .message-form :is(button.btn-primary[type=submit],button.chat-audio):not([hidden]),
+main#main.chat-inbox .screen-head .chat-start:not([hidden]) {
+  min-width:var(--orysa-icon-hit);min-height:var(--orysa-icon-hit);
+  border-radius:var(--orysa-icon-radius);
+}
+body main#main.chat-inbox .screen-head .chat-start:not([hidden]) {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+}
+body main#main.chat-inbox .screen-head .chat-start svg,
+body:is(.direct-chat,.group-chat) main#main > .message-form button.btn-primary[type=submit] svg,
+body:is(.direct-chat,.group-chat) main#main .conversation-head .chat-radio svg {
+  width:var(--orysa-icon-size);height:var(--orysa-icon-size);
+}
+body:is(.direct-chat,.group-chat) main#main > .message-form:has(textarea[name=body]) button.btn-primary[type=submit]:not([hidden]) {
+  color:var(--orysa-on-orbit);background:var(--fluid-orbit);
+}
+body.direct-chat main#main > .message-form:not(.has-text):has(#reply-box) button.chat-audio:not([hidden],[data-recording],[aria-pressed=true]) {
+  color:var(--orysa-on-orbit);background:var(--fluid-orbit);
+}
+body main#main.chat-inbox .chat-search input[type=search],
+body main#main.calls-log .personal-history .call-search {
+  min-height:var(--orysa-button-height);
+  border-radius:var(--orysa-button-radius);
+}
+body main#main.chat-inbox .inbox-folder:not([hidden]) {
+  min-height:var(--orysa-icon-hit);border-radius:var(--orysa-icon-radius);
+  background:var(--orysa-action-surface);color:var(--orysa-action-text);
+}
+body main#main:is(.chat-inbox,.calls-log) .inbox-filters button:not([hidden]) {
+  min-width:var(--orysa-icon-hit);min-height:var(--orysa-icon-hit);
+  border-radius:var(--orysa-button-radius);
+}
+body main#main:is(.chat-inbox,.calls-log) .inbox-filters button[aria-pressed=true] {
+  background:var(--surface-solid);color:var(--orysa-action-text);
+}
+dialog.inbox-options {
+  border-radius:var(--orysa-sheet-radius);
+}
+dialog.inbox-options .inbox-choice:not([hidden]) {
+  min-height:var(--orysa-button-height);border-radius:var(--orysa-button-radius);
+}
+dialog.inbox-options .inbox-choice[data-action=cancel] {
+  background:var(--orysa-action-surface);color:var(--orysa-action-text);
+}
+dialog.inbox-options:not(.inbox-confirm) .inbox-choice[data-action=delete] {
+  color:var(--orysa-action-danger);
+}
+/* Keep the explicit confirmation's solid red contrast and call-stop colors. */
+
+/* Feed controls remain compact and never alter image/video dimensions. */
+main#main.container .home-filters ~ article.post .post-actions > :is(.like-btn,.bookmark-btn),
+main#main.container .home-filters ~ article.post .post-actions > details > summary,
+main#main.container .home-filters ~ article.post > button.feed-read:not([hidden]),
+main#main.container .home-filters ~ article.post > .comment-form button.btn-send,
+main#main #news-feed :is(.news-share,.news-follow):not([hidden]),
+main#main #news-feed .news-modes :is(button,a):not([hidden]) {
+  min-height:var(--orysa-icon-hit);min-width:var(--orysa-icon-hit);
+  border-radius:var(--orysa-button-radius);
+}
+main#main.container .home-filters ~ article.post .post-actions > :is(.like-btn,.bookmark-btn) .icon,
+main#main.container .home-filters ~ article.post .post-actions > details > summary .icon,
+main#main.container .home-filters ~ article.post > .comment-form button.btn-send svg,
+main#main #news-feed :is(.news-share,.news-follow) svg {
+  width:var(--orysa-icon-size);height:var(--orysa-icon-size);
+}
+main#main.container .home-filters ~ article.post > .comment-form button.btn-send,
+main#main #news-feed :is(.news-share,.news-follow):not([hidden]) {
+  border-radius:var(--orysa-icon-radius);
+}
+main#main.container .home-filters ~ article.post > .comment-form:not(:focus-within) input:valid + button.btn-send,
+main#main.container .home-filters ~ article.post > .comment-form:focus-within input:valid + button.btn-send {
+  background:var(--fluid-orbit) content-box;color:var(--orysa-on-orbit);
+}
+main#main.container .home-filters ~ article.post > .comment-form:focus-within {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:1px;
+}
+body.watch-page .watch-feed .slide .slide-rail .rail-btn,
+body.watch-page .watch-feed .slide :is(.watch-sound,.watch-gift) {
+  min-height:var(--orysa-icon-hit);min-width:var(--orysa-icon-hit);
+}
+/* White overlay controls deliberately retain contrast and large media icons. */
+
+/* Shared focus feedback follows actual interactive targets. */
+body main#main.chat-inbox :is(.chat-start,.invite-friend,.chat-icon,.inbox-folder,.inbox-play,.inbox-filters button,.people-list > a.dialog,.inbox-more,.inbox-star,.chat-search input):focus-visible,
+body:is(.direct-chat,.group-chat) main#main .conversation-head :is(.chat-radio,.chat-icon):focus-visible,
+body:is(.direct-chat,.group-chat) main#main > .message-form :is(button.chat-icon,button.btn-primary[type=submit],.attach-menu > summary):focus-visible,
+body.direct-chat dialog.music-invite .music-send:focus-visible,
+body.direct-chat .chat-sheet .voice-form .btn:focus-visible,
+dialog.inbox-options .inbox-choice:focus-visible,
+main#main.container .home-filters ~ article.post :is(.like-btn,.bookmark-btn,.post-actions > details > summary,.feed-read,.btn-send):focus-visible,
+main#main > .feed-arrivals .feed-fresh:focus-visible,
+main#main > .home-filters ~ .following-start .btn-primary:focus-visible,
+main#main #news-feed :is(.news-share,.news-follow,.news-play,.news-modes > button,.news-modes > a):focus-visible {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:-2px;
+}
+body:is(.direct-chat,.group-chat) main#main > .message-form:has(textarea[name=body]:focus):not(:has(.chat-write)) {
+  box-shadow:inset 0 0 0 var(--orysa-focus-width) var(--orysa-action-focus);
+}
+body.direct-chat main#main .message-form:not(.chat-long) .chat-write:focus-within {
+  box-shadow:inset 0 0 0 var(--orysa-focus-width) var(--orysa-action-focus);
+}
+body.watch-page .watch-feed .slide :is(.rail-btn,.watch-sound,.watch-play,.watch-gift):focus-visible {
+  outline:var(--orysa-focus-width) solid white;outline-offset:-2px;
+}
+@media (forced-colors:active) {
+  body main#main.chat-inbox .screen-head .chat-start,
+  body main#main.chat-inbox .empty-state .chat-start,
+  body:is(.direct-chat,.group-chat) main#main > .message-form button.btn-primary[type=submit],
+  main#main #news-feed .news-play,
+  main#main > .feed-arrivals .feed-fresh {
+    border:1px solid ButtonText;
+  }
+}
+
+/* Figma Orysa · profile and Aura
+   Standard actions follow the common system. Photo overlays and room
+   controls retain their compact geometry and a dark, legible media surface.
+   Do not restyle the avatar, drag targets, lamp glow or 3D canvas. */
+.loft-ready #world-room .loft-visitor > :is(.btn,a) {
+  box-sizing:border-box;min-height:var(--orysa-button-height);
+  min-width:var(--orysa-icon-hit);border-radius:var(--orysa-button-radius);
+  gap:var(--orysa-button-gap);background:var(--orysa-action-surface);color:var(--orysa-action-text);
+  font-weight:600;line-height:1.25;box-shadow:none;text-shadow:none;
+}
+.loft-ready #world-room .loft-visitor > :is([data-following="0"],[href="/login"]) {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+}
+.loft-ready #world-room .loft-visitor > a.profile-call {
+  color:var(--orysa-action-link);background:transparent;
+}
+.loft-ready #world-room .loft-visitor > :is(.btn,a) .icon {
+  width:var(--orysa-icon-size);height:var(--orysa-icon-size);flex:none;
+}
+.loft-ready #world-room .loft-visitor > :is(.btn,a):focus-visible,
+.loft-ready :is(.profile-edit,.loft-menu) > summary:focus-visible,
+.loft-ready .loft-panel :is(a,button,summary):focus-visible,
+.loft-ready .loft-filters :is(a,button):focus-visible,
+.loft-ready .loft-dialog :is(a,button):focus-visible {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:-2px;
+}
+.loft-ready .loft-menu .loft-panel :is(.more-grid a,button,.post-menu summary),
+.loft-ready .loft-dialog .loft-close {
+  min-height:var(--orysa-button-height);border-radius:var(--orysa-button-radius);
+}
+.loft-ready .loft-menu .loft-panel,
+.loft-ready .loft-dialog {
+  background:var(--surface-solid);color:var(--orysa-action-text);
+  border-radius:var(--orysa-sheet-radius);
+}
+.loft-ready .profile-edit > summary,
+.loft-ready .loft-menu > summary {
+  width:var(--orysa-icon-hit);height:var(--orysa-icon-hit);
+  border-radius:var(--orysa-icon-radius);
+}
+.loft-ready .profile-edit > summary {background:var(--orysa-action-surface);color:var(--orysa-action-text)}
+.loft-ready .profile-edit > summary .icon,
+.loft-ready .loft-menu > summary .icon,
+.loft-ready .loft-top button svg,
+.loft-ready #world-room .loft-idbar .loft-actions a svg {
+  width:var(--orysa-icon-size);height:var(--orysa-icon-size);
+}
+.loft-ready .profile-edit .form .btn:not(.btn-danger,[hidden]) {
+  min-height:var(--orysa-button-height);border-radius:var(--orysa-button-radius);
+  padding-inline:var(--orysa-button-pad);font-weight:600;
+}
+.loft-ready .profile-edit .form .btn-primary:not([hidden]) {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+}
+.loft-ready .profile-edit .form .btn-secondary:not([hidden]) {
+  background:var(--orysa-action-surface);color:var(--orysa-action-text);
+}
+.loft-ready .profile-edit .form .btn-danger:not([hidden]) {
+  min-height:var(--orysa-button-height);border-radius:var(--orysa-button-radius);
+  background:none;color:var(--orysa-action-danger);border:0;box-shadow:none;
+}
+.loft-ready .profile-edit .form :is(.btn,input,textarea,select):focus-visible {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:2px;
+}
+/* Owner shortcuts overlay photos/avatars; never apply an opaque sheet
+   or a theme-dependent light foreground here. */
+.loft-ready #world-room .loft-idbar .loft-actions a {
+  min-height:var(--orysa-icon-hit);border-radius:var(--orysa-button-radius);
+  gap:4px;
+}
+.loft-ready .topbar :is(.loft-top button,.loft-menu > summary):focus-visible,
+.loft-ready #world-room .loft-idbar .loft-actions a:focus-visible,
+.loft-ready #world-room .profile-picture:focus-visible,
+.loft-ready #world-room .loft-story-add:focus-visible {
+  outline:var(--orysa-focus-width) solid #b2cbfa;outline-offset:-2px;
+}
+/* Small floating plus remains visually attached to the portrait. The
+   pseudo-element makes the existing 26px control a 44px hit target. */
+#world-room .loft-story-frame .loft-story-add {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit)
+}
+#world-room .loft-story-frame .loft-story-add::after {inset:-9px}
+
+/* Photo editing and the post/story chooser are normal, theme-aware sheets. */
+dialog.picture-dialog,.loft-create {
+  background:var(--surface-solid);color:var(--orysa-action-text);
+  border-radius:var(--orysa-sheet-radius);border:1px solid var(--fluid-edge);
+}
+.picture-dialog .picture-head h2 {font-weight:700;line-height:1.25}
+.picture-dialog .picture-actions button,.loft-create button {
+  box-sizing:border-box;min-height:var(--orysa-button-height);
+  min-width:var(--orysa-icon-hit);border-radius:var(--orysa-button-radius);
+  padding:10px var(--orysa-button-pad);border:0;box-shadow:none;
+  color:var(--orysa-action-text);background:var(--orysa-action-surface);
+  font-family:inherit;font-size:1rem;font-weight:600;line-height:1.25;
+  white-space:normal;overflow-wrap:anywhere;
+}
+.loft-create button + button {margin-top:var(--orysa-button-gap)}
+.picture-dialog .picture-actions .picture-save,
+.picture-dialog .picture-actions:has(.picture-save[hidden]) .picture-pick,
+.loft-create button:first-child {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+}
+.picture-dialog .picture-actions .picture-remove {
+  background:transparent;color:var(--orysa-action-danger);
+}
+.loft-create button:last-child {
+  background:transparent;color:var(--orysa-action-link);
+}
+.picture-dialog button.picture-close,
+#profile-publish > header button {
+  box-sizing:border-box;min-width:var(--orysa-icon-hit);width:var(--orysa-icon-hit);
+  min-height:var(--orysa-icon-hit);height:var(--orysa-icon-hit);
+  border:0;border-radius:var(--orysa-icon-radius);padding:0;
+  color:var(--orysa-action-text);background:var(--orysa-action-surface);
+}
+.picture-dialog :is(button,input):focus-visible,
+.loft-create button:focus-visible,
+#profile-publish :is(button,a,input,textarea,select,summary):focus-visible {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:2px;
+}
+#profile-publish {border-radius:var(--orysa-sheet-radius)}
+#profile-publish .composer-media .btn:not([hidden]) {
+  min-height:var(--orysa-button-height);border-radius:var(--orysa-button-radius);
+  background:var(--orysa-action-surface);color:var(--orysa-action-text);
+  gap:var(--orysa-button-gap);padding-inline:10px;font-weight:600;
+}
+#profile-publish .composer-media .btn svg {
+  width:var(--orysa-icon-size);height:var(--orysa-icon-size);flex:none;
+}
+
+/* Aura is a scene, not a document: preserve the warm lighting states and
+   the exact pin/canvas/room coordinates. Controls on the media use the
+   Figma dark palette even when the rest of the app is in light mode. */
+#world-room .aura-choice,.aura-pins,.aura-detail,#world-room .ph-enter,.ph-editor {
+  --media-control:#272a30;--media-control-ink:#f6f7f8;--media-control-focus:#b2cbfa;
+  --media-control-link:#dfe5f0;
+}
+#world-room .aura-choice,.aura-pins .aura-inspect,
+.aura-detail :is(.aura-lamp,.aura-close,.aura-rotate),#world-room .ph-enter,
+.ph-editor :is(.ph-save,.ph-cancel) {
+  box-sizing:border-box;gap:var(--orysa-button-gap);
+  min-width:var(--orysa-icon-hit);min-height:var(--orysa-icon-hit);
+  border-radius:var(--orysa-button-radius);
+  color:var(--media-control-ink);background:var(--media-control);
+  border:1px solid #ffffff24;box-shadow:none;
+}
+.aura-pins .aura-power {
+  /* Full touch target around the tiny physical light switch. */
+  width:var(--orysa-icon-hit);height:var(--orysa-icon-hit);
+  min-width:var(--orysa-icon-hit);min-height:var(--orysa-icon-hit);
+  border-radius:var(--orysa-icon-radius);
+}
+.aura-pins .aura-inspect,.ph-editor .ph-save {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);border:0;
+}
+.ph-editor .ph-save,.aura-detail .aura-lamp {
+  min-height:var(--orysa-button-height);
+  padding-inline:var(--orysa-button-pad);font-size:1rem;font-weight:600;line-height:1.25;
+}
+.aura-detail :is(.aura-close,.aura-rotate),.ph-editor .ph-cancel {
+  width:var(--orysa-icon-hit);height:var(--orysa-icon-hit);
+  border-radius:var(--orysa-icon-radius);padding:0;flex:none
+}
+.aura-detail .aura-lamp[aria-pressed=true] {
+  /* The warm dot still describes the physical lamp; the surface
+     changes only enough to mark its selected state. */
+  background:color-mix(in srgb,var(--media-control) 83%,#fff);
+}
+dialog.aura-detail,.ph-editor .ph-panel {border-radius:var(--orysa-sheet-radius)}
+.aura-detail .aura-controls {gap:var(--orysa-button-gap);flex-wrap:wrap}
+.aura-detail a {
+  min-height:var(--orysa-icon-hit);color:var(--media-control-link);
+  border-radius:var(--orysa-button-radius);font-weight:600;
+}
+.aura-detail :is(button,a):focus-visible,.aura-pins button:focus-visible,
+#world-room :is(.aura-choice,.ph-enter):focus-visible,
+.ph-editor :is(.ph-save,.ph-cancel,.ph-tabs button,.ph-tools button):focus-visible {
+  outline:var(--orysa-focus-width) solid var(--media-control-focus);outline-offset:2px;
+}
+.ph-editor .ph-tabs button[aria-pressed=true] {
+  background:var(--media-control-ink);color:#17191d;
+}
+
+/* The same visible disabled/hover/pressed roles; no motion over a canvas. */
+.loft-ready #world-room .loft-visitor > button:disabled,
+.loft-ready .profile-edit button:disabled,
+.picture-dialog button:disabled,.loft-create button:disabled,
+.aura-detail button:disabled,.ph-editor :is(.ph-save,.ph-cancel):disabled {
+  opacity:var(--orysa-action-disabled);cursor:not-allowed;filter:none;
+}
+@media (hover:hover) {
+  .loft-ready #world-room .loft-visitor > :is(.btn,a):not(:disabled):hover,
+  .picture-dialog button:not(:disabled):hover,.loft-create button:not(:disabled):hover {
+    background-color:color-mix(in srgb,var(--orysa-action-surface) 93.5%,var(--orysa-action-text));
+  }
+  .loft-ready #world-room .loft-visitor > :is([data-following="0"],[href="/login"]):not(:disabled):hover,
+  .picture-dialog .picture-actions .picture-save:not(:disabled):hover,
+  .picture-dialog .picture-actions:has(.picture-save[hidden]) .picture-pick:not(:disabled):hover,
+  .loft-create button:first-child:not(:disabled):hover {
+    background-image:linear-gradient(#26163211,#26163211),var(--fluid-orbit)
+  }
+  .loft-ready #world-room .loft-visitor > a.profile-call:hover,
+  .loft-create button:last-child:not(:disabled):hover {
+    background:color-mix(in srgb,var(--orysa-action-link) 6%,transparent)
+  }
+  .picture-dialog .picture-actions .picture-remove:not(:disabled):hover {
+    background:color-mix(in srgb,var(--orysa-action-danger) 6%,transparent)
+  }
+  .aura-detail :is(button,a):not(:disabled):hover,.ph-editor .ph-save:not(:disabled):hover,
+  .aura-pins .aura-inspect:hover {filter:brightness(.935)}
+}
+.loft-ready #world-room .loft-visitor > :is(.btn,a):not(:disabled):active,
+.picture-dialog button:not(:disabled):active,.loft-create button:not(:disabled):active {
+  background-color:color-mix(in srgb,var(--orysa-action-surface) 86.5%,var(--orysa-action-text))
+}
+.loft-ready #world-room .loft-visitor > :is([data-following="0"],[href="/login"]):not(:disabled):active,
+.picture-dialog .picture-actions .picture-save:not(:disabled):active,
+.picture-dialog .picture-actions:has(.picture-save[hidden]) .picture-pick:not(:disabled):active,
+.loft-create button:first-child:not(:disabled):active {
+  background-image:linear-gradient(#26163222,#26163222),var(--fluid-orbit)
+}
+.loft-ready #world-room .loft-visitor > a.profile-call:active,
+.loft-create button:last-child:not(:disabled):active {
+  background:color-mix(in srgb,var(--orysa-action-link) 14%,transparent)
+}
+.picture-dialog .picture-actions .picture-remove:not(:disabled):active {
+  background:color-mix(in srgb,var(--orysa-action-danger) 14%,transparent)
+}
+.aura-detail :is(button,a):not(:disabled):active,.ph-editor .ph-save:not(:disabled):active,
+.aura-pins .aura-inspect:active {filter:brightness(.865)}
+@media (forced-colors:active) {
+  .loft-ready #world-room .loft-visitor > :is(.btn,a),
+  .picture-dialog button,.loft-create button,
+  #world-room :is(.aura-choice,.ph-enter),.aura-pins button,.aura-detail :is(button,a),
+  .ph-editor :is(.ph-save,.ph-cancel) {border:1px solid ButtonText}
+}
+
+/* Figma / video studio. Use Orbit only for the action that completes this step;
+   source picking, editing modes and draft retention keep their own semantics.
+   No rules here change media, range sliders, timelines or stage geometry. */
+main#main :is(.studio-compose,.video-reply-form) :is(.studio-launch .btn,.composer-media .file-btn,.composer-media [data-record-video],.video-reply-form > .file-btn,.video-reply-form > [data-record-video]):not([hidden]),
+:is(dialog.story-review[data-testid="video-editor"] > button,dialog.story-review[data-testid="video-editor"] .cut-actions > .btn):not([hidden]) {
+  min-height:var(--orysa-button-height);min-width:0;max-width:100%;
+  border-radius:var(--orysa-button-radius);padding:10px var(--orysa-button-pad);
+  gap:var(--orysa-button-gap);border:0;box-shadow:none;text-shadow:none;
+  display:inline-flex;align-items:center;justify-content:center;
+  font-family:inherit;font-size:1rem;font-weight:600;line-height:1.25;
+  white-space:normal;overflow-wrap:anywhere;text-align:center;
+  color:var(--orysa-action-text);background:var(--orysa-action-surface);cursor:pointer;
+}
+main#main .studio-compose.studio-ready .composer-media :is(.file-btn,[data-record-video]):not([hidden]) {
+  min-height:max(62px,var(--orysa-button-height));
+  border-radius:var(--orysa-button-radius);background:var(--orysa-action-surface);
+  border:0;padding:10px var(--orysa-button-pad);font-size:1rem;
+  gap:var(--orysa-button-gap);
+}
+main#main .studio-ready {
+  border-radius:var(--orysa-sheet-radius);background:var(--surface-solid);
+}
+main#main :is(.studio-compose,.video-reply-form) .studio-launch .btn:not([hidden]) {
+  margin:0;min-width:0;padding-inline:min(var(--orysa-button-pad),3vw);
+  font-size:1rem;border:0;background:var(--orysa-action-surface);color:var(--orysa-action-text);
+}
+main#main :is(.studio-compose,.video-reply-form) .studio-launch .studio-resume:not([hidden]),
+dialog.story-review[data-testid="video-editor"] .cut-actions > .btn-secondary:not([hidden]),
+dialog.story-review[data-testid="video-editor"] > .oc-resume:not([hidden]) {
+  color:var(--orysa-action-link);background:transparent;
+}
+main#main:has(.studio-compose) > .studio-heading > a,
+main#main:has(.studio-compose) > .studio-library > a {
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:var(--orysa-icon-hit);padding-inline:8px;white-space:normal;
+  color:var(--orysa-action-link);border-radius:var(--orysa-button-radius);
+  font-weight:600;text-decoration:none;
+}
+main#main:has(.studio-compose) > .studio-heading h1 {
+  font-size:clamp(1.35rem,6vw,1.5rem);line-height:1.25;font-weight:700;
+}
+dialog.story-review[data-testid="video-editor"] {
+  border-radius:var(--orysa-sheet-radius);
+  color:var(--orysa-action-text);background:var(--surface-solid);
+}
+dialog.story-review[data-testid="video-editor"] > h2 {font-size:1.5rem;font-weight:700;line-height:1.25;}
+dialog.story-review[data-testid="video-editor"] > .btn:is(.oc-open,.oc-pro):not([hidden]) {
+  /* Keep the two mode options side-by-side even at 320px. */
+  min-width:0;padding-inline:min(var(--orysa-button-pad),2vw);
+  font-size:1rem;
+}
+dialog.story-review[data-testid="video-editor"] .cut-actions > .btn:not([hidden]) {
+  /* Both labels must wrap inside the two-column action bar. */
+  min-width:0;padding-inline:min(var(--orysa-button-pad),3vw);
+}
+/* Before choosing a clip, pick is the primary action; afterward Compress /
+   Done is primary. Optional editing modes remain secondary in both states. */
+dialog.story-review[data-testid="video-editor"]:not(:has(.cut-stage video)) > .quick-pick:not([hidden]),
+dialog.story-review[data-testid="video-editor"] .cut-actions > .btn-primary:not([hidden]) {
+  color:var(--orysa-on-orbit);background:var(--fluid-orbit);
+}
+dialog.story-review[data-testid="video-editor"] .video-filter:not([hidden]) {
+  min-height:var(--orysa-icon-hit);border-radius:var(--orysa-button-radius);
+  padding-inline:12px;background:var(--orysa-action-surface);color:var(--orysa-action-text);
+  border:1px solid transparent;box-shadow:none;
+}
+dialog.story-review[data-testid="video-editor"] .video-filter[aria-pressed=true]:not([hidden]) {
+  background:color-mix(in srgb,var(--orysa-action-focus) 14%,var(--orysa-action-surface));
+  color:var(--orysa-action-text);border-color:var(--orysa-action-focus);
+}
+:is(main#main .studio-compose,main#main .video-reply-form,dialog.story-review[data-testid="video-editor"]) :is(button,.file-btn):disabled {
+  opacity:var(--orysa-action-disabled);cursor:not-allowed;filter:none;transform:none;scale:none;
+}
+:is(main#main .studio-compose,main#main .video-reply-form,dialog.story-review[data-testid="video-editor"]) :is(button,a,select,input):focus-visible,
+:is(main#main .studio-compose,main#main .video-reply-form) .file-btn:focus-within,
+main#main:has(.studio-compose) > :is(.studio-heading,.studio-library) a:focus-visible {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:2px;
+}
+@media(hover:hover) {
+  main#main :is(.studio-compose,.video-reply-form) :is(.studio-launch .btn,.file-btn,[data-record-video]):not([hidden],:disabled):hover,
+  :is(dialog.story-review[data-testid="video-editor"] > .btn,dialog.story-review[data-testid="video-editor"] :is(.cut-actions .btn,.video-filter)):not([hidden],:disabled):hover {
+    filter:none;transform:none;background:color-mix(in srgb,var(--orysa-action-text) 6.5%,var(--orysa-action-surface));
+  }
+  dialog.story-review[data-testid="video-editor"]:not(:has(.cut-stage video)) > .quick-pick:not([hidden],:disabled):hover,
+  dialog.story-review[data-testid="video-editor"] .cut-actions > .btn-primary:not([hidden],:disabled):hover {
+    background:linear-gradient(#26163211,#26163211),var(--fluid-orbit);
+  }
+  main#main :is(.studio-compose,.video-reply-form) .studio-launch .studio-resume:not([hidden],:disabled):hover,
+  :is(dialog.story-review[data-testid="video-editor"] > .oc-resume,dialog.story-review[data-testid="video-editor"] .cut-actions > .btn-secondary):not([hidden],:disabled):hover,
+  main#main:has(.studio-compose) > :is(.studio-heading,.studio-library) a:hover {
+    background:color-mix(in srgb,var(--orysa-action-link) 6%,transparent);
+  }
+}
+main#main :is(.studio-compose,.video-reply-form) :is(.studio-launch .btn,.file-btn,[data-record-video]):not([hidden],:disabled):active,
+:is(dialog.story-review[data-testid="video-editor"] > .btn,dialog.story-review[data-testid="video-editor"] :is(.cut-actions .btn,.video-filter)):not([hidden],:disabled):active {
+  transform:none;background:color-mix(in srgb,var(--orysa-action-text) 13.5%,var(--orysa-action-surface));
+}
+dialog.story-review[data-testid="video-editor"]:not(:has(.cut-stage video)) > .quick-pick:not([hidden],:disabled):active,
+dialog.story-review[data-testid="video-editor"] .cut-actions > .btn-primary:not([hidden],:disabled):active {
+  background:linear-gradient(#26163222,#26163222),var(--fluid-orbit);
+}
+main#main :is(.studio-compose,.video-reply-form) .studio-launch .studio-resume:not([hidden],:disabled):active,
+:is(dialog.story-review[data-testid="video-editor"] > .oc-resume,dialog.story-review[data-testid="video-editor"] .cut-actions > .btn-secondary):not([hidden],:disabled):active,
+main#main:has(.studio-compose) > :is(.studio-heading,.studio-library) a:active {
+  background:color-mix(in srgb,var(--orysa-action-link) 14%,transparent);
+}
+
+/* The editor stays dark for predictable preview contrast, including when
+   the rest of Orysa uses a light theme. Only its surrounding UI changes. */
+dialog:is(.ory-cut,.classic-host) {
+  --text:#f6f7f8;--surface-2:#272a30;--link:#dfe5f0;--focus:#b2cbfa;
+  --surface-solid:#17191d;--muted:#acb1bc;
+}
+dialog:is(.ory-cut,.classic-host)[open] {
+  background:#101113;color:var(--text);font-family:var(--font,system-ui);
+}
+dialog.ory-cut :is(header,.oc-bar,.oc-tools,nav,.oc-stage) > button:not([hidden]),
+dialog.classic-host [role=status] > button:not([hidden]) {
+  min-height:var(--orysa-icon-hit);border:0;
+  border-radius:var(--orysa-button-radius);box-shadow:none;
+  background:var(--surface-2);color:var(--text);
+  font-weight:600;
+}
+dialog.ory-cut[open] header > button:not([hidden]),
+dialog.classic-host [role=status] > button:not([hidden]) {min-height:var(--orysa-button-height);}
+dialog.ory-cut header > button:first-child:not([hidden]),
+dialog.ory-cut nav > button:not(.oc-active,[hidden]),
+dialog.classic-host [role=status] > button:not([hidden]) {
+  background:transparent;color:var(--link);
+}
+dialog.ory-cut header > .oc-accent:not([hidden]),
+dialog.ory-cut .oc-stage > button:not([hidden]) {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+}
+dialog.ory-cut header > button:not([hidden]) {
+  font-size:clamp(.875rem,4vw,1rem);padding-inline:min(var(--orysa-button-pad),3vw);
+}
+dialog.ory-cut .oc-bar > button[aria-label]:not([hidden]) {
+  width:var(--orysa-icon-hit);min-width:var(--orysa-icon-hit);
+  min-height:var(--orysa-icon-hit);padding:0;
+  border-radius:var(--orysa-icon-radius);font-size:1.1rem;
+}
+dialog.ory-cut :is(nav,.oc-tools,.oc-track,.oc-captions) > .oc-active:not([hidden]) {
+  color:var(--text);background:color-mix(in srgb,var(--focus) 16%,var(--surface-2));
+  outline:1px solid var(--focus);outline-offset:-1px;
+}
+dialog:is(.ory-cut,.classic-host) :is(button,input,select):focus-visible {
+  outline:var(--orysa-focus-width) solid var(--focus);outline-offset:2px;
+}
+dialog.ory-cut :is(.oc-track,.oc-captions,nav) > button:focus-visible {outline-offset:-2px;}
+dialog:is(.ory-cut,.classic-host) button:disabled {
+  opacity:.42;cursor:not-allowed;transform:none;filter:none;
+}
+@media (prefers-reduced-motion:reduce) {
+  :is(main#main .studio-compose,main#main .video-reply-form,dialog.story-review[data-testid="video-editor"],dialog.ory-cut,dialog.classic-host) :is(button,.btn) {
+    transition:none;transform:none;scale:none;
+  }
+}
+@media(forced-colors:active) {
+  :is(main#main .studio-compose,main#main .video-reply-form,dialog.story-review[data-testid="video-editor"],dialog.ory-cut,dialog.classic-host) :is(button,.file-btn):not([hidden]) {
+    outline:1px solid ButtonText;outline-offset:-1px;
+  }
+  dialog.story-review[data-testid="video-editor"] .video-filter[aria-pressed=true],
+  dialog.ory-cut .oc-active {outline:2px solid Highlight;outline-offset:-2px;}
+}
+
+/* Related creator screens: save is primary within each project, applying
+   templates/exporting is secondary. Search and account actions use the
+   existing icon and labelled-danger variants. */
+main#main :is([data-testid="studio-save"],[data-testid="studio-template-apply"],[data-testid="studio-export"],[data-testid="template-publish"]):not([hidden]),
+main#main.clear-settings #delete .btn-danger:not([hidden]) {
+  display:inline-flex;align-items:center;justify-content:center;gap:var(--orysa-button-gap);
+  min-height:var(--orysa-button-height);max-width:100%;
+  border:0;border-radius:var(--orysa-button-radius);padding:10px var(--orysa-button-pad);
+  box-shadow:none;text-shadow:none;font-family:inherit;
+  font-size:1rem;font-weight:600;line-height:1.25;white-space:normal;
+  overflow-wrap:anywhere;text-align:center;
+  background:var(--orysa-action-surface);color:var(--orysa-action-text);
+}
+main#main [data-testid="studio-save"]:not([hidden]) {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+}
+main#main.clear-settings #delete .btn-danger:not([hidden]) {
+  background:transparent;color:var(--orysa-action-danger);
+}
+main#main.find-view .search-form button[type=submit]:not([hidden]) {
+  width:var(--orysa-icon-hit);min-width:var(--orysa-icon-hit);
+  min-height:var(--orysa-icon-hit);border-radius:var(--orysa-icon-radius);
+}
+main#main.find-view .search-form button[type=submit] svg {
+  width:var(--orysa-icon-size);height:var(--orysa-icon-size);
+}
+main#main :is([data-testid="studio-save"],[data-testid="studio-template-apply"],[data-testid="studio-export"],[data-testid="template-publish"],.search-form button[type=submit]):focus-visible,
+main#main.clear-settings #delete .btn-danger:focus-visible {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:2px;
+}
+main#main :is([data-testid="studio-save"],[data-testid="studio-template-apply"],[data-testid="studio-export"],[data-testid="template-publish"]):disabled,
+main#main.clear-settings #delete .btn-danger:disabled {
+  opacity:var(--orysa-action-disabled);cursor:not-allowed;filter:none;transform:none;
+}
+@media(hover:hover) {
+  main#main :is([data-testid="studio-template-apply"],[data-testid="studio-export"],[data-testid="template-publish"]):not([hidden],:disabled):hover {
+    background:color-mix(in srgb,var(--orysa-action-text) 6.5%,var(--orysa-action-surface));filter:none;transform:none;
+  }
+  main#main [data-testid="studio-save"]:not([hidden],:disabled):hover {
+    background:linear-gradient(#26163211,#26163211),var(--fluid-orbit);filter:none;transform:none;
+  }
+  main#main.clear-settings #delete .btn-danger:not([hidden],:disabled):hover {background:color-mix(in srgb,var(--orysa-action-danger) 6%,transparent);filter:none;transform:none;}
+}
+main#main :is([data-testid="studio-template-apply"],[data-testid="studio-export"],[data-testid="template-publish"]):not([hidden],:disabled):active {
+  background:color-mix(in srgb,var(--orysa-action-text) 13.5%,var(--orysa-action-surface));transform:none;
+}
+main#main [data-testid="studio-save"]:not([hidden],:disabled):active {
+  background:linear-gradient(#26163222,#26163222),var(--fluid-orbit);transform:none;
+}
+main#main.clear-settings #delete .btn-danger:not([hidden],:disabled):active {background:color-mix(in srgb,var(--orysa-action-danger) 14%,transparent);transform:none;}
+@media(forced-colors:active) {
+  main#main :is([data-testid="studio-save"],[data-testid="studio-template-apply"],[data-testid="studio-export"],[data-testid="template-publish"]):not([hidden]),
+  main#main.clear-settings #delete .btn-danger:not([hidden]) {
+    outline:1px solid ButtonText;outline-offset:-1px;
   }
 }
