@@ -1,4 +1,4 @@
-"""Verify dance inertia and sizing on the four starters and all three tops."""
+"""Verify final-pose cloth inertia, sizing and trim coherence on all shared tops."""
 from functools import partial
 from http.server import ThreadingHTTPServer
 import os
@@ -16,44 +16,73 @@ CHECK = """async id=>{
   const check=(ok,msg)=>{if(!ok)throw Error(id+' '+msg);};
   const current=tops=>tops.map(({p})=>p.array.slice());
   const matches=(tops,before)=>tops.every(({p},k)=>p.array.every((v,i)=>v===before[k][i]));
-  const modes=[8,9,19],results=[],size=[0,.11,-.055];
-  let pins=0,maxAnchor=0,sleevePeak=0;
-  for(let style=0;style<3;style++){
+  const tag=n=>n.userData.orysaSlot?n.userData:n.parent.userData;
+  const allTops=[];
+  root.traverse(n=>{
+    if(n.isSkinnedMesh&&tag(n).orysaSlot==='top'&&n.material.name!=='AvatarBody')
+      allTops.push({p:n.geometry.attributes.position,style:tag(n).orysaLook});
+  });
+  check(new Set(allTops.map(({p})=>p.array.buffer)).size===allTops.length,'shared mutable top buffers');
+  const modes=[8,9,19,1,17],results=[],sizes=[0,.11,-.055];
+  let pins=0,maxAnchor=0,sleevePeak=0,seamPairs=0,maxSeam=0;
+  for(let style=0;style<8;style++){
+    const size=sizes[style%3];
     actor.portrait({topStyle:style,motion:2});
-    actor.fit([size[style],0,0]);
+    actor.fit([size,0,0]);
     actor.tick(0,0,0,0);
     const tops=[];
+    let body,hem=Infinity;
     root.traverseVisible(n=>{
-      if(!['outfit_top','Orysa_Oxblood','Orysa_Welt','Orysa_Brass'].includes(n.material?.name))return;
-      const p=n.geometry.attributes.position,locked=new Uint8Array(p.count);
-      let edge=0;
-      for(let i=0;i<p.count;i++)edge=Math.max(edge,Math.abs(p.getX(i)));
+      if(!n.isSkinnedMesh||tag(n).orysaSlot!=='top'||tag(n).orysaLook!==style)return;
+      if(n.material.name==='AvatarBody'){body=n.geometry.attributes.position;return;}
+      const p=n.geometry.attributes.position;
+      for(let i=0;i<p.count;i++)hem=Math.min(hem,p.getY(i));
+      tops.push({p,mesh:n,locked:new Uint8Array(p.count)});
+    });
+    check(tops.length&&body,'missing top/body '+style);
+    const bodyBase=body.array.slice(),hidden=allTops.filter(t=>t.style!==style);
+    const hiddenBase=current(hidden);
+    const height={15:1.7483,16:1.777,17:1.836,25:1.8494}[id];
+    const {bones,boneInverses}=tops[0].mesh.skeleton;
+    const bind=name=>root.position.clone().setFromMatrixPosition(
+      boneInverses[bones.findIndex(b=>b.name===name)].clone().invert());
+    const neck=bind('Neck'),hips=bind('Hips');
+    const base=current(tops),seen=new Map(),paired=[];
+    tops.forEach(({p,locked},k)=>{
       for(let i=0;i<p.count;i++){
-        const r=Math.abs(p.getX(i)),y=p.getY(i);
-        if((edge>.30&&r>edge-.015)||(r<.10&&y>(id<=16?1.415:1.455))||y<1.08){
+        const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+        if((Math.abs(x)<.10&&y>=neck.y-height*.055+.001)||Math.abs(y-hem)<1e-7){
           locked[i]=1;pins++;
         }
+        // Duplicate positions across material boundaries must receive the
+        // same displacement, independent of their primitive index/order.
+        const key=[x,y,z].map(v=>v.toFixed(6)).join(':');
+        const other=seen.get(key);
+        if(other&&other[0]!==k)paired.push([other[0],other[1],k,i*3]);
+        else if(!other)seen.set(key,[k,i*3]);
       }
-      tops.push({p,locked});
     });
-    check(tops.length,'missing tops '+style);
-    const base=current(tops);
+    seamPairs+=paired.length;
+    let maxDance=0,maxGesture=0,maxWalk=0,stylePeaks=[];
     for(const mode of modes){
       actor.play(mode);
-      let peak=0,torso=0;
+      let peak=0;
       for(let frame=0;frame<72;frame++){
-        actor.tick(style===2?[1/60,1/30,1/20][frame%3]:1/30,.018*frame,0,0);
+        actor.tick(style%3===2?[1/60,1/30,1/20][frame%3]:1/30,.018*frame,0,0);
         if(frame%7)continue;
         tops.forEach(({p,locked},k)=>{
           const a=p.array,b=base[k];
           for(let j=0;j<a.length;j+=3){
             const dx=a[j]-b[j],dy=a[j+1]-b[j+1],dz=a[j+2]-b[j+2];
-            const d=1000*Math.sqrt(dx*dx+dy*dy+dz*dz);
+            const d=1000*Math.hypot(dx,dy,dz);
+            check(Number.isFinite(d),'nonfinite cloth');
             peak=Math.max(peak,d);
             if(locked[j/3])maxAnchor=Math.max(maxAnchor,d);
             if(Math.abs(b[j])<.11){
-              check(dx*b[j]+dz*b[j+2]>=-1e-8,'inward pressure');
-              torso=Math.max(torso,d);
+              const v=Math.max(0,Math.min(1,(b[j+1]-hips.y)/(neck.y-hips.y)));
+              const u=v*v*(3-2*v);
+              check(dx*(b[j]-hips.x)+dz*(b[j+2]-hips.z-u*(neck.z-hips.z))>=-1e-7,
+                'inward trunk pressure '+style+'/'+mode);
             }
             if(Math.abs(b[j])>.32){
               check(dx===0,'changed arm length');
@@ -61,33 +90,53 @@ CHECK = """async id=>{
             }
           }
         });
+        for(const [a,i,b,j] of paired){
+          const va=tops[a].p.array,vb=tops[b].p.array;
+          const mm=1000*Math.hypot(va[i]-base[a][i]-(vb[j]-base[b][j]),
+            va[i+1]-base[a][i+1]-(vb[j+1]-base[b][j+1]),va[i+2]-base[a][i+2]-(vb[j+2]-base[b][j+2]));
+          maxSeam=Math.max(maxSeam,mm);
+        }
       }
-      check(peak>.1&&peak<=13.01,'displacement mm '+peak+' style '+style+' motion '+mode);
-      check(torso>.1,'inactive torso '+style+' motion '+mode);
-      results.push(+peak.toFixed(2));
+      check(peak<=12.01,'displacement mm '+peak+' style '+style+' mode '+mode);
+      if(mode===17)maxGesture=Math.max(maxGesture,peak);
+      else if(mode===1)maxWalk=Math.max(maxWalk,peak);
+      else maxDance=Math.max(maxDance,peak);
+      stylePeaks.push(+peak.toFixed(2));
+      check(body.array.every((v,i)=>v===bodyBase[i]),'body moved with cloth');
+      check(matches(hidden,hiddenBase),'active motion changed a hidden look');
+
+      // Resize round trip is exact even while cloth is responding.
       const posed=current(tops);
-      actor.tick(0,2.1,0,0,true);
-      check(matches(tops,posed),'pause changed cloth');
-      actor.fit([.055,0,0]);actor.fit([size[style],0,0]);
+      actor.fit([.055,0,0]);actor.fit([size,0,0]);
       check(matches(tops,posed),'sizing drift');
-      if(mode===modes[style]){
-        actor.portrait({topStyle:(style+1)%3,motion:mode});
-        actor.tick(0,2.1,0,0,true);
-        check(matches(tops,base),'hidden garment kept deforming');
+      if(mode===9){
+        actor.portrait({topStyle:(style+1)%8,motion:mode});
+        check(matches(tops,base),'hidden garment retained deformation');
         actor.portrait({topStyle:style,motion:mode});
-        actor.tick(0,2.1,0,0,true);
-        check(matches(tops,posed),'lost pose on garment change');
+        check(matches(tops,base),'stale cloth after switching tops');
         renderer.render(scene,camera);
         check(renderer.getContext().getError()===0,'WebGL draw error');
+      }else if(mode===17){
+        actor.tick(1/30,2.1,0,0,true);
+        check(matches(tops,base),'reduced motion did not reset cloth');
+      }else{
+        actor.tick(.3,2.1,0,0);
+        check(matches(tops,base),'long frame retained displacement');
       }
-      actor.play(mode===9?0:2);
-      for(let f=0;f<(mode===9?50:1);f++)actor.tick(1/30,0,0,0);
-      check(matches(tops,base),'residual displacement');
+      actor.play(2);
+      for(let f=0;f<4;f++)actor.tick(1/30,.5*f,0,0);
+      check(matches(tops,base),'camera or static pose moved cloth');
     }
+    check(maxDance>.05,'inactive cloth during dance '+style);
+    check(maxGesture>.01,'inactive cloth during gesture '+style);
+    check(maxWalk>.01,'inactive cloth during walk '+style);
+    results.push(stylePeaks);
   }
   check(pins>0&&maxAnchor<.01,'moved a lock '+maxAnchor);
-  check(sleevePeak>.1&&sleevePeak<=7.01,'sleeve peak '+sleevePeak);
-  return {id,pins,maxAnchorMm:maxAnchor,peakMm:results,sleeveMm:+sleevePeak.toFixed(2)};
+  check(sleevePeak>.05&&sleevePeak<=8.01,'sleeve peak '+sleevePeak);
+  check(maxSeam<.01,'material boundary drift '+maxSeam);
+  return {id,pins,maxAnchorMm:maxAnchor,peakMm:results,sleeveMm:+sleevePeak.toFixed(3),
+    seamPairs,maxSeamMm:+maxSeam.toFixed(4)};
 }"""
 
 

@@ -22,6 +22,9 @@ RETIRED_MODELS = {
 # Keep old vest/base flags as bounded data. The new rigs wear their own outfits.
 PREVIOUS_MODELS = (8, 9, 10, 13, 14)
 FITTED_MODELS = (*ACTIVE_MODELS, 8, 10, 13, 14)
+# Slots 0–2 retain each avatar's original clothes. Shared tops use 3–7 on
+# every current rig. Keep these IDs stable for previously saved profiles.
+MAX_TOP_STYLE = 7
 
 # Explicit integer ranges prevent URLs, face images and arbitrary user strings
 # from entering public profile markup. Dyes and scenes are local assets.
@@ -56,7 +59,7 @@ def is_model(value):
     # Optional keys preserve compatibility with profiles saved before modular outfits.
     choices = {"emotion": 20}
     if value["model"] in (MARTA, DENYS, SOLOMIIA, MAKSYM):
-        choices.update(hairStyle=3, topStyle=2, bottomStyle=3, shoeStyle=2)
+        choices.update(hairStyle=3, topStyle=MAX_TOP_STYLE, bottomStyle=3, shoeStyle=2)
     if any(type(value[k]) is not int or not 0 <= value[k] <= choices[k]
            for k in choices.keys() & value.keys()):
         return False

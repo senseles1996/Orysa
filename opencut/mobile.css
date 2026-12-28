@@ -4,7 +4,7 @@
  --orysa-button-height:48px;--orysa-button-radius:16px;--orysa-button-pad:18px;
  --orysa-button-gap:8px;--orysa-focus-width:2px;--orysa-icon-hit:44px;
  --orysa-on-orbit:#261632;--orysa-lavender:#ab98ff;--orysa-lilac:#dfadfa;--orysa-blush:#ffb9bf;
- --fluid-orbit:linear-gradient(125deg,var(--orysa-lavender) 2%,var(--orysa-lilac) 55%,var(--orysa-blush));
+ --fluid-orbit:linear-gradient(144.14477deg,var(--orysa-lavender) 10%,var(--orysa-lilac) 54.167%,var(--orysa-blush) 91.667%);
 }
 body{margin:0;background:#101116;color:#eee;overflow:hidden}
 .back-orysa,.phone-cut nav button{color:var(--orysa-lilac);font-weight:600;font-size:13px;white-space:nowrap;padding:7px}

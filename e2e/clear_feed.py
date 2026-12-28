@@ -55,7 +55,27 @@ def check(port, tmp):
         expect(editor.locator("input[name=image_alt]")).to_be_hidden()
         expect(editor.locator(".post-video-tools")).to_be_hidden()
         expect(editor.locator("input[name=publish_at]")).to_be_hidden()
+        # All supported media actions use a balanced, equal-size grid with Figma targets.
+        for width, columns in ((320, 2), (390, 2), (768, 4), (1280, 4)):
+            page.set_viewport_size({"width": width, "height": 844})
+            layout = editor.locator(".composer-media").evaluate("""media => {
+              const cells = [...media.querySelectorAll(':scope > .btn')]
+                .filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect());
+              return {count: cells.length, columns: new Set(cells.map(r => r.x)).size,
+                      widths: cells.map(r => r.width), heights: cells.map(r => r.height),
+                      fits: media.scrollWidth <= media.clientWidth};
+            }""")
+            assert layout["count"] == 4 and layout["columns"] == columns, (width, layout)
+            assert max(layout["widths"]) - min(layout["widths"]) < 2, (width, layout)
+            assert min(layout["heights"]) >= 48 and layout["fits"], (width, layout)
+            assert privacy.bounding_box()["height"] >= 48
+        page.set_viewport_size({"width": 390, "height": 844})
         privacy.select_option("close")
+        # A settings-only draft must still protect user changes on navigation.
+        body.press("Escape")
+        expect(summary).to_contain_text("Продовжити")
+        open_editor()
+        expect(privacy).to_have_value("close")
         body.fill("Прогулянка біля моря")
         body.press("Escape")
         expect(summary).to_contain_text("Продовжити")

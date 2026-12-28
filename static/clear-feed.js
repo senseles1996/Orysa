@@ -68,7 +68,17 @@
       placeMenu();
     } else if (openMenu === menu) openMenu = null;
   }, true);
-  window.addEventListener("resize", placeMenu);
+  // A keyboard or a scroll can change which side has room even without a
+  // window resize. Coalesce viewport updates to one measurement per frame.
+  let menuFrame;
+  function scheduleMenuPlacement() {
+    if (!openMenu?.open || !openMenu.isConnected || menuFrame) return;
+    menuFrame = requestAnimationFrame(() => { menuFrame = 0; placeMenu(); });
+  }
+  window.addEventListener("resize", scheduleMenuPlacement);
+  window.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
+  window.visualViewport?.addEventListener("resize", scheduleMenuPlacement);
+  window.visualViewport?.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
   main.addEventListener("pointerdown", event => {
     if (openMenu && !openMenu.contains(event.target)) openMenu.open = false;
   });
@@ -102,7 +112,9 @@
   const title = editor.querySelector(".composer-prompt");
   const publishText = submit.textContent;
   const body = field("body");
-  hasDraft = () => body.value.trim() || upload.files.length || field("poll_question").value.trim();
+  hasDraft = () => Boolean(body.value.trim() || upload.files.length ||
+    ["poll_question","poll_option_1","poll_option_2","poll_option_3","poll_option_4"].some(name => field(name).value.trim()) ||
+    audience.value !== "public" || mode.value !== "published");
   const isVideo = () => {
     const file = upload.files?.[0];
     return Boolean(file && (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name)));
