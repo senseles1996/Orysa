@@ -323,6 +323,14 @@
     prepare();
   }
   launcher.onclick=open;
+  if(chat){
+    const button=add(chat,"button","chat-icon chat-radio");
+    glyph(button,"wave",label);
+    button.setAttribute("aria-haspopup","dialog");
+    button.onclick=open;
+    const anchor=chat.querySelector(":scope > :is(.call-pair,.chat-call,.chat-more)");
+    (anchor||strip).before(button);
+  }
   const tools=document.querySelector(chat && document.body.matches(".group-chat")?"dialog.group-options":"dialog.chat-tools");
   if(chat && tools){
     const entry=add(tools,"button","dm-item radio-shortcut",together?label:t("Радіо для себе","Personal radio"));

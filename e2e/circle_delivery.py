@@ -153,6 +153,28 @@ def run(port):
         assert video.evaluate("v=>v.videoWidth===v.videoHeight && v.duration>1")
         play.tap()
         expect(video).to_have_js_property("paused", True)
+        # Long press a delivered video. Blur the header, never the source video.
+        play.scroll_into_view_if_needed()
+        rect = play.bounding_box()
+        touch = reader.context.new_cdp_session(reader)
+        touch.send("Input.dispatchTouchEvent", {"type":"touchStart", "touchPoints":[
+            {"x":rect["x"]+rect["width"]/2, "y":rect["y"]+rect["height"]/2}]})
+        menu = reader.locator("dialog.circle-actions[open]")
+        try:
+            expect(menu).to_be_visible(timeout=3000)
+        finally:
+            touch.send("Input.dispatchTouchEvent", {"type":"touchEnd", "touchPoints":[]})
+            touch.detach()
+        head = reader.locator(".conversation-head")
+        expect(head).to_have_css("filter", "blur(6px)")
+        assert video.evaluate("""v => {
+            for (let el=v; el; el=el.parentElement)
+                if (getComputedStyle(el).filter.includes('blur(')) return false;
+            return true;
+        }""")
+        reader.keyboard.press("Escape")
+        expect(menu).to_be_hidden()
+        expect(head).to_have_css("filter", "none")
         disc.locator(".note-rate").tap()
         assert video.evaluate("v=>v.playbackRate===1.25")
         before = video.evaluate("v=>v.muted")

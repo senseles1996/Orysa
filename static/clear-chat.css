@@ -253,21 +253,6 @@ body.direct-chat .conversation-head .chat-presence {
   text-overflow: ellipsis;
   font-size: .86rem; line-height: 1.25;
 }
-body.direct-chat .quick-lines {
-  display:flex; gap:8px; margin:0 2px 8px; overflow-x:auto; scrollbar-width:none;
-  scroll-padding-inline:4px;
-}
-body.direct-chat .quick-lines[hidden] { display:none; }
-body.direct-chat .quick-lines button {
-  flex:none; min-height:44px; padding:0 16px; border:0; border-radius:22px;
-  background:var(--fluid-tint); color:var(--text);
-  box-shadow:inset 0 0 0 1px var(--fluid-edge);
-  font:600 .92rem/1 system-ui;
-}
-body.direct-chat .quick-lines button:focus-visible {
-  outline:2px solid var(--dm-accent, var(--link)); outline-offset:2px;
-}
-body.direct-chat .quick-lines button:active { background:var(--fluid-edge); }
 main.chat-inbox .inbox-kind {
   margin:2px 4px 8px; font-size:.72rem; font-weight:750; letter-spacing:.06em;
   text-transform:uppercase; color:var(--muted);
@@ -2172,3 +2157,19 @@ body.direct-chat dialog.chat-tools .world-invite img {height:42px;width:42px}
 body.direct-chat dialog.chat-tools .chat-manage-row:not([hidden]) {margin:0;row-gap:3px}
 body.direct-chat dialog.chat-tools .chat-manage-row .dm-item {min-height:44px}
 body.direct-chat dialog.chat-tools > a[href$="#block"] {margin:0 auto}
+
+/* Media stays in its source row, so blur the surrounding UI independently. */
+body:is(.direct-chat,.group-chat):has(.dm-popover[open]:not(.dm-text-mode))
+  main > :is(.conversation-head,.message-form,.group-composer) {
+  filter:blur(6px);pointer-events:none
+}
+body:is(.direct-chat,.group-chat) main .conversation-head .chat-radio {
+  display:grid;place-items:center;width:44px;height:44px;flex:0 0 44px;
+  padding:0;border:0;background:none;color:inherit;border-radius:50%
+}
+.conversation-head .chat-radio svg {width:21px;height:21px}
+@media(max-width:390px) {
+  body:is(.direct-chat,.group-chat) main .conversation-head.conversation-head:has(.chat-radio) {
+    gap:1px;padding-inline:4px
+  }
+}
