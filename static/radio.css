@@ -504,7 +504,7 @@ body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch button {
 
 /* Compact overlays never reserve space or intercept page gestures. */
 body .radio-sky.wave-live[data-eq]:not([data-eq=classic]):not([hidden]) {
-  height:calc(var(--sky-edge) + 12px);background:none;mask-image:none;-webkit-mask-image:none
+  height:calc(var(--sky-edge) + 12px);transition:none;background:none;mask-image:none;-webkit-mask-image:none
 }
 .radio-sheet .radio-eq {
   display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:3px;

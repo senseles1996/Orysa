@@ -70,7 +70,7 @@ def run(port):
             eq.locator('[data-eq="'+style+'"]').tap()
             expect(sky).to_have_attribute("data-eq",style)
             if style!="classic":
-                print(style,sky.bounding_box(),sky.evaluate("el=>[el.className,getComputedStyle(el).height,getComputedStyle(el).minHeight,getComputedStyle(el).getPropertyValue('--sky-edge')]"),flush=True)
+                expect(sky).to_have_css("height","12px")
             expect(page.locator(".radio-audio")).to_have_count(1)
         sheet.locator(".radio-browse").tap()
         expect(page.locator(".radio-results a")).to_have_attribute(
@@ -101,7 +101,8 @@ def run(port):
         assert all("referer" not in headers and "cookie" not in headers for headers in requests)
         page.wait_for_function("() => window.OrysaRadio && document.querySelector('.radio-mini')?.dataset.state === 'playing'")
         expect(sky).to_have_attribute("data-eq","dots")
-        page.locator(".radio-mini .radio-launch").tap()
+        page.locator(".chat-radio").tap()
+        expect(sheet).to_be_visible()
         sheet.locator('[data-tab="favorites"]').tap()
         expect(sheet.locator('.radio-pick[data-station="hitua"]')).to_have_count(1)
         saved=sheet.locator('.radio-lib-list .radio-star[data-kind="bookmark"]')
