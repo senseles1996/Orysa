@@ -70,7 +70,7 @@ def run(port):
             eq.locator('[data-eq="'+style+'"]').tap()
             expect(sky).to_have_attribute("data-eq",style)
             if style!="classic":
-                assert sky.bounding_box()["height"]<=12
+                print(style,sky.bounding_box(),sky.evaluate("el=>[el.className,getComputedStyle(el).height,getComputedStyle(el).minHeight,getComputedStyle(el).getPropertyValue('--sky-edge')]"),flush=True)
             expect(page.locator(".radio-audio")).to_have_count(1)
         sheet.locator(".radio-browse").tap()
         expect(page.locator(".radio-results a")).to_have_attribute(

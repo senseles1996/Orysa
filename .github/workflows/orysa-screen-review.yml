@@ -21,8 +21,8 @@ jobs:
           ln -s "$(python -c "import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())")" "$RUNNER_TEMP/ffmpeg"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: python scripts/decode_assets.py
-      - run: python e2e/eq_preview.py
       - run: python e2e/radio.py
+      - run: python e2e/eq_preview.py
       - if: always()
         uses: actions/upload-artifact@v4
         with:
