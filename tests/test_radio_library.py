@@ -32,6 +32,22 @@ class RadioLibraryTests(unittest.TestCase):
         with self.db:
             return library.change(self.db, uid, data)
 
+    def test_directory_links_are_private_and_never_playable(self):
+        uid = "01234567-89ab-cdef-0123-456789abcdef"
+        item = dict(action="bookmark", station=uid, name="Радіо", value=True)
+        first = self.change(item)
+        self.assertEqual(first["bookmarks"], [{"id": uid, "name": "Радіо"}])
+        self.assertEqual(first["favorites"], [])
+        self.assertEqual(self.change(dict(item, station=uid.upper())), first)
+        self.assertEqual(library.read(self.db, 2), EMPTY)
+        for invalid in (dict(station="https://example.org"), dict(name=""), dict(value="yes"), dict(action="favorite")):
+            with self.assertRaises(ValueError):
+                self.change(dict(item, **invalid))
+        self.assertEqual(self.change(dict(item, value=False)), EMPTY)
+        self.change(item)
+        self.db.execute("DELETE FROM users WHERE id=1")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM radio_bookmarks").fetchone()[0], 0)
+
     def test_private_idempotent_favorites_and_catalog_removal(self):
         self.assertEqual(library.read(self.db, 1), EMPTY)
         request = dict(action="favorite", station="midnight", value=True, csrf_token="ignored")

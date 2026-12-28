@@ -1,7 +1,7 @@
 "use strict";
 // Each account has its own station lists. Only reviewed IDs may reach play().
 // A submitted URL never becomes a media source or clickable link.
-window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,anchor,
+window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,anchor,link,pause,
                            selected,choose,refresh,homeView})=>{
   const endpoint="/api/radio/library";
   const favorite=add(dial,"button","radio-favorite");
@@ -18,7 +18,7 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
   const form=add(root,"form","radio-suggestion");
   editor.hidden=form.hidden=true;
   const choices={};
-  let favorites=[],mixes=[],suggestions=[],tab="all",queue="",request=0,loaded=false,saving=false;
+  let bookmarks=[],favorites=[],mixes=[],suggestions=[],tab="all",queue="",request=0,loaded=false,saving=false;
   let draft=[],editing="",confirmId="";
   const ordered=[...air.keys].sort((a,b)=>Number(air.stations[b].country==="UA")-Number(air.stations[a].country==="UA"));
   const ukrainian=ordered.filter(s=>air.stations[s].country==="UA");
@@ -60,6 +60,24 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
     add(name,"small","",channel.genre);
     return button;
   }
+  function starred(el){
+    return el.dataset.kind==="bookmark"?bookmarks.some(s=>s.id===el.dataset.id):favorites.includes(el.dataset.id);
+  }
+  function syncStar(el){
+    el.disabled=!loaded||saving;
+    const on=starred(el);
+    if(el.getAttribute("aria-pressed")===String(on))return;
+    glyph(el,"heart",(on?t("Вилучити з улюблених","Remove from favorites"):t("До улюблених","Add to favorites"))+" · "+el.dataset.name);
+    el.setAttribute("aria-pressed",String(on));
+  }
+  function star(row,id,name,external=false){
+    const el=add(row,"button","radio-star");
+    el.dataset.id=id;
+    el.dataset.name=name;
+    el.dataset.kind=external?"bookmark":"favorite";
+    syncStar(el);
+    el.onclick=()=>save({action:el.dataset.kind,station:id,name,value:!starred(el)});
+  }
   function paint(){
     const id=selected(),liked=favorites.includes(id);
     if(favorite.getAttribute("aria-pressed")!==String(liked)){
@@ -67,6 +85,7 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
       favorite.setAttribute("aria-pressed",String(liked));
     }
     favorite.disabled=saving||!loaded;
+    for(const el of root.querySelectorAll(".radio-star"))syncStar(el);
     for(const el of list.querySelectorAll(".radio-pick")){
       el.setAttribute("aria-pressed",String(el.dataset.station===id));
     }
@@ -122,9 +141,11 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
       }
     }else{
       const stations=tab==="favorites"?favorites:ordered;
-      if(!stations.length&&loaded)add(list,"p","radio-note",t("Торкнися серця біля станції, щоб додати її сюди.","Tap the heart on a station to save it here."));
+      if(!stations.length&&!bookmarks.length&&loaded)add(list,"p","radio-note",t("Торкнися серця біля станції, щоб додати її сюди.","Tap the heart on a station to save it here."));
       for(const id of stations){
-        const pick=buttonRow(list,"radio-pick",id);
+        const row=add(list,"div","radio-station-row");
+        const pick=buttonRow(row,"radio-pick",id);
+        star(row,id,label(id));
         if(air.stations[id].country==="UA")add(pick,"span","radio-country-tag","UA");
         add(pick,"span","radio-play-symbol").innerHTML=icon("play");
         pick.onclick=()=>{
@@ -133,10 +154,22 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
           root.scrollTop=0;
         };
       }
+      if(tab==="favorites"&&bookmarks.length){
+        add(list,"p","radio-note",t("Посилання на Radio Browser","Radio Browser links"));
+        for(const s of bookmarks){
+          const row=add(list,"div","radio-station-row");
+          const target=link(row,"radio-row","https://www.radio-browser.info/history/"+s.id);
+          const name=add(target,"strong","",s.name);
+          name.dir="auto";target.prepend(name);
+          target.onclick=()=>pause();
+          star(row,s.id,s.name,true);
+        }
+      }
     }
     paint();
   }
   function consume(data){
+    bookmarks=data.bookmarks||[];
     favorites=playable(data.favorites);
     mixes=data.mixes.map(m=>({...m,stations:playable(m.stations)}));
     suggestions=data.suggestions;
@@ -166,11 +199,12 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
     if(saving)return;
     ++request;
     saving=true;
-    const status=from?.querySelector(".radio-lib-status")||info;
+    const status=payload.action==="bookmark"&&home.hidden?root.querySelector(".radio-feedback"):
+      from?.querySelector(".radio-lib-status")||info;
     status.textContent=t("Зберігаємо…","Saving…");
     const submit=from?.querySelector('[type="submit"]');
     if(submit)submit.disabled=true;
-    favorite.disabled=true;
+    paint();
     try{
       const response=await fetch(endpoint,{
         method:"POST",redirect:"error",
@@ -181,6 +215,9 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
       if(!response.ok)throw Error(String(response.status));
       const data=await response.json();
       consume(data);
+      if(["bookmark","favorite"].includes(payload.action)){
+        status.textContent=payload.value?t("Додано до улюблених","Added to favorites"):t("Вилучено з улюблених","Removed from favorites");
+      }
       if(from&&root.open&&!from.hidden){
         homeView();
         changeTab("mixes");
@@ -296,5 +333,5 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
     tab=key==="favorites"?"favorites":"mixes";
     load();
   }
-  return {paint,hide,load,sequence,step,resumeQueue,currentQueue:()=>queue,resetQueue:()=>{queue="";tab="all";}};
+  return {paint,star,hide,load,sequence,step,resumeQueue,currentQueue:()=>queue,resetQueue:()=>{queue="";tab="all";}};
 };

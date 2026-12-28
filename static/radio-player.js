@@ -96,6 +96,19 @@
   const still=matchMedia("(prefers-reduced-motion: reduce)");
   let frameId=0,phase=0,prev=0,pulse=0,from=[],to=[],shown=[],start=0,velocity=1;
   const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+  const styles=["classic","thread","dots","bars"];
+  const styleKey="orysa:eq:"+document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  let style="classic";
+  try{const value=localStorage.getItem(styleKey);if(styles.includes(value))style=value;}catch{}
+  sky.dataset.eq=style;
+  function equalizer(value){
+    if(styles.includes(value)&&style!==value){
+      style=sky.dataset.eq=value;
+      try{localStorage.setItem(styleKey,value);}catch{}
+      if(!sky.hidden&&!frameId&&to.length)frameId=requestAnimationFrame(paintWave);
+    }
+    return style;
+  }
   function paintWave(now){
     frameId=0;
     if(sky.hidden||document.hidden||!ink)return;
@@ -118,6 +131,32 @@
     const b=still.matches?0:pulse;
     if(!still.matches)phase+=dt*(.00125*velocity+.003*b);
     const y=Math.max(22,h-44);
+    if(style!=="classic"){
+      // Paint only in the top 12px of content, without reserving layout space.
+      const cy=h-38, amp=2.4+1.8*Math.min(1,b);
+      ink.save();
+      for(const side of [-1,1]){
+        const n=style==="thread"?45:9, width=Math.min(56,w*.18);
+        ink.beginPath();
+        for(let i=0;i<n;i++){
+          const u=i/(n-1),x=w/2+side*(8+width*u);
+          const v=Math.sin(phase*3+u*7+side*.5)*(1-.58*u);
+          if(style==="thread")ink.lineTo(x,cy+v*amp);
+          else if(style==="dots"){
+            ink.moveTo(x+1.5,cy+v*amp);
+            ink.arc(x,cy+v*amp,1.4-.48*u,0,Math.PI*2);
+          }else{
+            const height=1+Math.abs(v)*amp;
+            ink.moveTo(x,cy-height);ink.lineTo(x,cy+height);
+          }
+        }
+        ink.fillStyle=ink.strokeStyle=color(side<0?0:2,.94);
+        ink.lineCap="round";ink.lineWidth=style==="bars"?2.2:1.6;
+        if(style==="dots")ink.fill();else ink.stroke();
+      }
+      ink.restore();
+      return;
+    }
     for(let i=0;i<3;i++){
       const x=w*([.19,.59,.83][i]+.095*Math.sin(phase*.61+i*2));
       ink.save();ink.translate(x,y-14+10*Math.sin(phase*.74+i));ink.scale(w*.37,54+b*17);
@@ -295,5 +334,5 @@
       try{session.setActionHandler(action,fn);}catch{}
     }
   }
-  window.OrysaStations=Object.freeze({stations,keys,isLive,step,tint,credit,swipe,visualize,media,followBass});
+  window.OrysaStations=Object.freeze({stations,keys,isLive,step,tint,credit,swipe,visualize,media,followBass,equalizer});
 })();
