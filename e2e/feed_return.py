@@ -79,14 +79,36 @@ def check(port, database):
         comment.tap()
         expect(page.locator(".fluid-thread .thread-entry")).to_be_visible()
         page.locator(".thread-exit").tap()
+        expect(page.locator(".fluid-thread")).to_have_count(0)
+        restored(later)
+        # Native dialog close events are queued. Force the previous sheet's
+        # cleanup to run after a quick reopen, instead of depending on its
+        # task scheduling relative to the next tap.
+        comment.tap()
+        expect(page.locator(".fluid-thread[open] .thread-entry")).to_be_visible()
+        page.evaluate("""()=>{
+          const old = document.querySelector('.fluid-thread[open]');
+          const close = old.onclose;
+          old.onclose = null;
+          window.finishPreviousThread = () => { close.call(old); delete window.finishPreviousThread; };
+        }""")
+        page.locator(".fluid-thread[open] .thread-exit").tap()
         restored(later)
         # A failed modal fetch offers the standalone page. Its explicit link
-        # should preserve both the selected filter and the loaded page.
+        # should preserve both the selected filter and the loaded page, even
+        # if the old close callback runs while this new sheet is open.
         path = comment.get_attribute("href")
         page.route("**"+path, lambda route: route.abort(), times=1)
         comment.tap()
-        page.locator(".fluid-thread a").tap()
+        fallback = page.locator(".fluid-thread[open] a")
+        expect(fallback).to_be_visible()
+        page.evaluate("()=>window.finishPreviousThread()")
+        expect(page.locator(f"#{later}.thread-host")).to_have_count(1)
+        assert page.evaluate("()=>document.body.style.getPropertyValue('--thread-height')") == "65dvh"
+        fallback.tap()
         page.wait_for_url(base+path)
+        reading = page.evaluate("()=>JSON.parse(sessionStorage.getItem('orysa:reading'))")
+        assert reading["post"] == later and reading["page"] == 2, reading
         page.locator('main .thread-card + p > a[href="/"]').tap()
         restored(later)
         page.goto(base+"/")
