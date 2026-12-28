@@ -21,3 +21,22 @@ try {
     }
   });
 })();
+
+// No third-party client, page URL, user text or error message. One report per page.
+(() => {
+  if (!document.querySelector('meta[name="orysa-diagnostics"]')) return;
+  const token = document.querySelector('meta[name="csrf-token"]')?.content;
+  if (!token) return;
+  function report(event) {
+    if (!event.filename || !event.lineno) return;
+    const src = new URL(event.filename, location.href);
+    if (src.origin !== location.origin || !/^\/static\/[a-z-]+\.js$/.test(src.pathname)) return;
+    removeEventListener("error", report);
+    fetch("/diagnostics/client", {
+      method:"POST", credentials:"same-origin", redirect:"error",
+      headers:{"Content-Type":"application/json", "X-CSRF-Token":token},
+      body:JSON.stringify({file:src.pathname.slice(8), line:event.lineno})
+    }).catch(() => {});
+  }
+  addEventListener("error", report);
+})();
