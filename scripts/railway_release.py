@@ -9,8 +9,10 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 if __package__:
     from .monitor import storage_problem
+    from .wardrobe_appendix import ACTORS, DIRECTORY, Appendix
 else:
     from monitor import storage_problem
+    from wardrobe_appendix import ACTORS, DIRECTORY, Appendix
 
 BASE = os.getenv("ORYSA_BASE_URL", "https://orysa-production.up.railway.app").rstrip("/")
 API = "https://backboard.railway.com/graphql/v2"
@@ -79,6 +81,13 @@ CLIENT_FILES = (
 
 def client_bytes(path):
     """Check the same bytes Docker builds, even in a checkout without decoded assets."""
+    # Docker reconstructs these four closets after decoding the original
+    # tracked parts. Compare that SHA-validated final GLB, never the old
+    # base or a stale decoded file. A broken appendix must fail closed.
+    for actor in ACTORS:
+        if path == f"static/models/{actor}-closet.glb" and DIRECTORY.exists():
+            with Appendix(Path(".")) as appendix:
+                return appendix.reconstruct(actor)
     source = Path("assets-b64") / (path + ".b64")
     if source.is_file():
         return base64.b64decode(source.read_bytes())
