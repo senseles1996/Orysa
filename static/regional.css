@@ -16,7 +16,7 @@ body:is(.regional-page,.meet-page) main#main {
   display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap
 }
 .rt > header h1 {font-size:1.45rem;letter-spacing:-.035em;margin:0;flex:1}
-.rt > header a:first-child {width:44px;background:var(--rt-paper);font-size:1.65rem;color:inherit}
+.rt > header a:first-child {width:var(--orysa-icon-hit);border-radius:var(--orysa-icon-radius);background:var(--rt-paper);font-size:1.65rem;color:inherit}
 .rt-filter {flex-wrap:nowrap}
 .rt-filter select {min-width:0;flex:1;background:var(--rt-paper);border-radius:16px;padding:0 10px;font-size:1rem}
 .rt-filter button,.rt-card footer a,.intent-panel .btn {background:var(--rt-paper);color:var(--text)}
@@ -29,7 +29,7 @@ body:is(.regional-page,.meet-page) main#main {
   background:var(--surface-solid);width:100%;box-sizing:border-box;font-size:1rem;
   padding:12px;border-radius:14px;line-height:1.4;resize:vertical;cursor:text
 }
-.rt-compose button {justify-self:end;background:#6942bc;color:white;padding-inline:18px}
+.rt-compose button {justify-self:end;background:var(--fluid-orbit);color:var(--orysa-on-orbit);padding-inline:var(--orysa-button-pad)}
 .rt :is(small,header span,.rt-empty),.rt-card footer {font-size:.84rem;color:var(--muted);line-height:1.4}
 .rt-empty {text-align:center;margin:26px auto}
 .rt-card {padding-bottom:7px;overflow-wrap:anywhere}
@@ -39,13 +39,13 @@ body:is(.regional-page,.meet-page) main#main {
 .rt-card footer :is(a,button,summary) {background:none;padding-inline:3px}
 .rt-card footer a {color:var(--link)}
 .rt-card details[open] {flex-basis:100%}
-.rt-card button[value=remove] {color:var(--text)}
+.rt-card button[value=remove],.meet-page .meet-pair button {color:var(--danger)}
 .intent {border:0;padding:0;margin:10px 0 14px;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .intent legend {font-weight:650;margin-bottom:9px}
 .intent label {position:relative;flex:auto}
 .intent input {position:absolute;opacity:0;inset:0;margin:0;width:100%;height:100%;cursor:pointer}
 .intent span {display:flex;align-items:center;justify-content:center;background:var(--surface-solid);border-radius:16px;padding:0 10px;min-height:44px;font-size:.88rem}
-.intent input:checked + span {background:#6942bc;color:#fff;font-weight:650}
+.intent input:checked + span {background:var(--fluid-orbit);color:var(--orysa-on-orbit);font-weight:650}
 .intent input:focus-visible + span {outline:2px solid var(--link);outline-offset:2px}
 .intent-panel {padding:4px 10px;margin-bottom:10px}
 .intent-panel summary {width:100%;justify-content:space-between}
