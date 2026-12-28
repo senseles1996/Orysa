@@ -150,7 +150,7 @@
   const dock=document.querySelector('body > nav.bottom-nav:not([data-guest])');
   const csrf=document.querySelector('meta[name="csrf-token"]')?.content;
   if(!dock?.querySelector('a[href="/search"]')||!csrf||!window.HTMLDialogElement||!HTMLDialogElement.prototype.showModal||
-    document.body.matches('.call-page,.broadcast,.portrait-page')||
+    document.body.matches('.call-page,.direct-chat,.group-chat,.broadcast,.portrait-page')||
     !dock.querySelector('a[href^="/profile/"]'))return;
   const uk=document.documentElement.lang==='uk';
   const t=(ua,en)=>uk?ua:en;
