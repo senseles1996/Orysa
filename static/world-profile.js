@@ -253,6 +253,25 @@
   close.addEventListener("click", () => dialog.close());
   dialog.setAttribute("aria-label", label("Допис","Post"));
   dialog.classList.add("loft-reader");
+  // A tap on the blurred backdrop returns to the gallery, just like the
+  // portrait-photo dialog. Do not mistake a scroll/drag from the post for a tap.
+  let backdropPress = null;
+  const outsideReader = event => {
+    const {left, right, top, bottom} = dialog.getBoundingClientRect();
+    return event.target === dialog && (event.clientX < left || event.clientX > right ||
+      event.clientY < top || event.clientY > bottom);
+  };
+  dialog.addEventListener("pointerdown", event => {
+    backdropPress = event.isPrimary && event.button === 0 && outsideReader(event)
+      ? {x: event.clientX, y: event.clientY} : null;
+  });
+  dialog.addEventListener("pointercancel", () => { backdropPress = null; });
+  dialog.addEventListener("click", event => {
+    const start = backdropPress;
+    backdropPress = null;
+    if (start && outsideReader(event) &&
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 12) dialog.close();
+  });
   const readerBar = make("header","reader-bar");
   const readerTitle = make("strong","reader-title");
   readerBar.append(readerTitle,close);
