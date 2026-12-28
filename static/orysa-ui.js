@@ -272,6 +272,7 @@
     if(video)reveal(video);
   }
   const drafts=new Map();
+  let activeThread;
   if(/^#comment-\d+$/.test(location.hash)){
     const reply=document.querySelector('.thread-card '+location.hash+' .reply-box');
     if(reply){reply.open=true;reply.scrollIntoView({block:'center'});}
@@ -289,6 +290,7 @@
     const id=match[1];
     const panel=document.createElement('dialog');
     panel.className='fluid-thread';
+    if(host.matches('article.post[id]')) panel.dataset.threadPost=host.id;
     panel.setAttribute('aria-labelledby','thread-title');
     panel.innerHTML='<header><button type="button" class="thread-grip" aria-label="'+
       t('Змінити висоту','Change height')+'"><i></i></button><h2 id="thread-title">'+
@@ -357,12 +359,18 @@
       pauseClips(panel);
       stop.abort();save();
       window.removeEventListener('pagehide',hide);
-      document.body.style.removeProperty('--thread-height');
-      host.classList.remove('thread-host');
+      // Native close events are queued: a newer sheet can already be open.
+      if(activeThread?.panel===panel){
+        document.body.style.removeProperty('--thread-height');
+        activeThread=undefined;
+      }
+      if(activeThread?.host!==host) host.classList.remove('thread-host');
       panel.remove();
     };
     window.addEventListener('pagehide',hide);
     document.body.append(panel);
+    if(activeThread && activeThread.host!==host) activeThread.host.classList.remove('thread-host');
+    activeThread={panel,host};
     host.classList.add('thread-host');
     panel.showModal();
     try{
@@ -518,8 +526,11 @@
       // An ordinary comments tap opens a sheet and stays on this page.
       if (link.pathname.endsWith('/comments') && !link.closest('.fluid-thread') &&
           window.HTMLDialogElement?.prototype.showModal && window.AbortController && window.fetch) return;
-      const post = link.closest('article.post') || document.querySelector('article.post.thread-host');
-      if (!post) return;
+      // The open sheet is tied to the post that opened it, independently
+      // of thread-host (a visual class that a delayed close can still affect).
+      const sheetPost = link.closest('.fluid-thread[open]')?.dataset.threadPost;
+      const post = link.closest('article.post') || (sheetPost ? document.getElementById(sheetPost) : null);
+      if (!post?.matches('article.post[id]')) return;
       const url = new URL(location.href);
       if (url.searchParams.has('before')) return;
       const page = Number(post.dataset.feedPage) || 1;

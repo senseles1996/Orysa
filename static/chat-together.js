@@ -92,7 +92,16 @@
     preview?.destroy();
     preview=null;
   }
-  function view(key,heading) {
+  // The attach tray and actions sheet disappear when Together opens. A
+  // native dialog cannot restore focus to a button hidden in either tray.
+  let returnFocus=null;
+  function origin(button){
+    if(tools?.contains(button))return header.querySelector(".chat-more");
+    if(menu.contains(button))return menu.querySelector(".attach-plus");
+    return button instanceof HTMLElement && button!==document.body && !hub.contains(button) ? button : null;
+  }
+  function view(key,heading,trigger) {
+    if(!hub.open)returnFocus=origin(trigger||document.activeElement);
     stopPreview();
     menu.open=false;
     if(tools?.open) tools.close();
@@ -114,7 +123,20 @@
     });
 
   back.onclick=()=>panel==="station"?radioLinks():panel==="radio-links"?music():home();
-  hub.onclose=()=>{if(!hub.open){stopPreview();panel="";}};
+  hub.onclose=()=>{
+    if(hub.open)return;
+    stopPreview();panel="";
+    const target=returnFocus;
+    returnFocus=null;
+    // The hub can hand off to another game, radio picker or media dialog.
+    // Do not take focus away from that screen or a newly focused control.
+    const current=document.activeElement;
+    if(!locked && !document.hidden && box.isConnected && target?.isConnected &&
+       !target.disabled && target.getClientRects().length &&
+       !document.querySelector("dialog[open],.chats-obscured,.incoming-call") &&
+       (current===document.body || !current?.getClientRects().length))
+      target.focus({preventScroll:true});
+  };
   hub.addEventListener("click",e=>{
     if(e.target!==hub)return;
     const r=hub.getBoundingClientRect();
@@ -130,10 +152,7 @@
     el(button,"span",button===duel?"attach-ic":"pair-dot").innerHTML=icon("together");
     el(button,"span","attach-label",button===duel?t("Разом · ігри й медіа","Together · games & media"):title);
     if(button!==duel) el(button,"small","",t("Ігри, YouTube, музика","Games, YouTube, music"));
-    button.onclick=()=>{
-      if(tools?.contains(button)) tools.close();
-      home();
-    };
+    button.onclick=()=>home(button);
   });
   // Games stay in the conversation menu. The writing row keeps one job: the message.
   let boardReady=false;
@@ -152,8 +171,8 @@
     if(!locked&&!busy&&box.isConnected&&!document.hidden&&!hub.open)
       window.OrysaBoards.offer?.({hub,body,view,warning},game);
   };
-  function home(){
-    view("home",title);
+  function home(trigger){
+    view("home",title,trigger);
     el(body,"p","pair-with",peer);
     if(room){
       const open=el(body,"button","pair-current",name(room));
@@ -219,8 +238,8 @@
     if(pendingInvite?.key!==key)pendingInvite={key,client_id:newMessageId()};
     send("invite",{...data,client_id:pendingInvite.client_id});
   }
-  function youtube(url="",mid=null) {
-    view("youtube",t("YouTube удвох","YouTube together"));
+  function youtube(url="",mid=null,trigger) {
+    view("youtube",t("YouTube удвох","YouTube together"),trigger);
     const form=el(body,"form","pair-form");
     const label=el(form,"label","",t("Посилання на відео","Video link"));
     const input=el(label,"input","together-url");
@@ -514,9 +533,9 @@
     if(room.kind!=="youtube")return;
     external(container,"https://www.youtube.com/watch?v="+room.video+"&t="+Math.floor(position()/1000)+"s",t("Відкрити на YouTube","Open on YouTube"));
   }
-  function options(quit=false){
-    if(!room)return home();
-    view("options",name(room));
+  function options(quit=false,trigger){
+    if(!room)return home(trigger);
+    view("options",name(room),trigger);
     const session=room.session;
     const safe=fn=>()=>{ if(room?.session===session)fn();else hub.close(); };
     if(quit){
@@ -573,8 +592,8 @@
     }
     el(body,"button","pair-option pair-danger",t("Завершити…","End…")).onclick=safe(()=>options(true));
   }
-  end.onclick=()=>options(true);
-  info.onclick=()=>options();
+  end.onclick=()=>options(true,end);
+  info.onclick=()=>options(false,info);
   join.onclick=()=>missing(room)?location.reload():send("join");
   play.onclick=()=>{
     if(!room||missing(room))return;
@@ -832,7 +851,7 @@
       el(button,"span","pair-clip-time",clock(Math.ceil(duration)));
     button.onclick=()=>{
       if(locked||busy||document.hidden||room?.session!==session)return;
-      if(local)options();
+      if(local)options(false,button);
       else send("join");
     };
   }
@@ -864,7 +883,7 @@
     button.disabled=false;
     button.innerHTML=icon(video || active&&isVideo(room)?"youtube":"radio");
     el(button,"span","",active?(local?t("Керування","Controls"):t("До запрошення","Invitation")):t("Дивитися разом","Watch together"));
-    button.onclick=()=>room?options():video && youtube(raw,id);
+    button.onclick=()=>room?options(false,button):video && youtube(raw,id,button);
     if(!old)original.after(button);
   }
   function decorateAll(){box.querySelectorAll(".bubble-row[id]").forEach(decorate);}

@@ -7555,7 +7555,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             current_path = parent = profile_url
 
         def tab(href: str, symbol: str, label: str, aria: str = "", count: str = "") -> str:
-            active = (' aria-current="page"' if current_path == href else
+            active = (' aria-current="location"' if body_class == "notice-post" and href == "/" else
+                      ' aria-current="page"' if current_path == href else
                       ' aria-current="location"' if parent == href else "")
             spoken = f' aria-label="{aria}"' if aria else ""
             if user is None and href == "/":
@@ -7585,6 +7586,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             if destination:
                 parent_link = (f'<a class="section-back" href="{destination}" aria-label="{t("back")}">'
                                '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
+        if body_class == "notice-post":
+            # The post was opened from an alert, not from a chronological page.
+            # The return arrow is the one notification destination in the header.
+            parent_link = (f'<a class="section-back" href="/notifications" aria-label="{t("notifications")}">'
+                           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
+            nav = ""
         if current_path == "/video-editor" and getattr(self, "query", {}).get("reply"):
             # The verified comment link in the reply card is the sole return path.
             parent_link = ""
@@ -10127,6 +10134,28 @@ class SocialHandler(BaseHTTPRequestHandler):
         per_page = 20
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
+            # An alert names one post, which may be older than any loaded
+            # feed page. Resolve it directly using the existing post ACL.
+            if "notice_post" in self.query:
+                if viewer is None:
+                    return self._redirect("/login")
+                raw = (self.query["notice_post"] or [""])[0]
+                post_id = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 18 else 0
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
+                allowed = self._post_visible(conn, viewer["id"], post_id) if post_id else None
+                posts, comments = (self._posts_by_ids(conn, viewer["id"], [post_id])
+                                   if allowed and allowed["status"] == "published" and not allowed["held"]
+                                   else ([], {}))
+                title = self._p("Допис")
+                if not posts:
+                    content = (f'<h1>{title}</h1><section class="card empty">'
+                               f'<p>{self._p("Допис не знайдено.")}</p></section>')
+                    return self._send_html(self._page(title, content, viewer, body_class="notice-post"),
+                                           HTTPStatus.NOT_FOUND)
+                content = (f'<h1 class="visually-hidden">{title}</h1>'
+                           + self._post_card(posts[0], comments.get(post_id, []), viewer))
+                return self._send_html(self._page(title, content, viewer, body_class="notice-post"))
             # No feed queries, media or navigation until a guest chooses to explore.
             if (viewer is None and self.query.get("world") != ["sofia"]
                     and not {"before", "page", "feed"} & self.query.keys()):
@@ -17688,12 +17717,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                 else:
                     description = "ви підписані на цей профіль" if uk else "you follow this account"
             elif row["post_id"]:
-                href = f"/#post-{row['post_id']}"
+                href = f"/?notice_post={row['post_id']}#post-{row['post_id']}"
             else:
                 href = "/"
+            # A notification group keeps its identity even when a new event
+            # arrives while the reader is away. Identical post URLs alone do
+            # not distinguish a comment from a like.
+            key = (f'message:{row["actor_id"]}' if row["kind"] == "message" else
+                   f'{row["kind"]}:{row["post_id"]}:{row["created_at"][:10]}'
+                   if row["kind"] in ("like", "repost", "duet") and row["post_id"]
+                   else str(row["id"]))
             unread_cls = " notif-unread" if not row["read_at"] else ""
             items.append(f"""
-            <a class="person dialog{unread_cls}" href="{href}">
+            <a class="person dialog{unread_cls}" href="{href}" data-notice-key="{esc(key)}">
               {self._mini_avatar(row)}
               <span class="person-meta">
                 <span><strong>{esc(row["actor_name"])}</strong>
