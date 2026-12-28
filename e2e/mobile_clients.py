@@ -1105,6 +1105,43 @@ def verify_page_routes(port):
                         expect(dialog).to_have_count(0)
                     page.go_back()
                     expect(page).to_have_url(base + "/studio")
+                peer = register(port,"region_peer")
+                page.goto(base + "/")
+                page.locator('.local-links a[href="/threads"]').first.tap()
+                expect(page.locator(".rt-filter")).to_be_visible()
+                page.locator(".rt-filter select").select_option("2")
+                page.locator(".rt-filter button").tap()
+                page.locator(".rt-compose textarea").fill("Вінниця <script>test</script>")
+                page.locator(".rt-compose button").tap()
+                expect(page.locator(".rt-card p").first).to_contain_text("<script>test</script>")
+                topic = page.url.split("topic=")[1]
+                path = "/threads?topic=" + topic
+                visitor = peer.request("GET",path)[2]
+                assert "route_owner" not in visitor and "Вінниця" in visitor
+                assert "Вінниця &lt;script" not in peer.request("GET","/threads?region=3")[2]
+                assert peer.post_json("/threads",{"action":"remove","message":topic})[0]==403
+                assert peer.post_json("/threads",{"action":"publish","message":topic,"body":"Привіт!"})[0]==200
+                page.reload()
+                expect(page.locator(".rt-card")).to_have_count(2)
+                assert "region_peer" not in page.locator(".rt").inner_html()
+                assert peer.post_json("/threads",{"action":"flag","message":topic})[0]==200
+                assert owner.post_json("/meet",{"choice":"open","intent":"friends"})[0]==200
+                assert peer.post_json("/meet",{"choice":"open","intent":"dating"})[0]==200
+                assert 'data-user="region_peer"' not in owner.request("GET","/meet")[2]
+                assert owner.post_json("/meet",{"choice":"like","username":"region_peer"})[0]==404
+                assert peer.post_json("/meet",{"choice":"open","intent":"friends"})[0]==200
+                for route in (path,"/meet"):
+                    page.goto(base + route)
+                    for width in (320,390,430):
+                        page.set_viewport_size({"width":width,"height":740})
+                        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),(route,width)
+                expect(page.locator('.meet-card[data-user="region_peer"]')).to_have_count(1)
+                assert owner.request("POST","/users/region_peer/block",data={"csrf_token":owner.csrf()})[0] in (200,303)
+                assert peer.request("GET",path)[0]==404
+                assert "Привіт!" not in owner.request("GET",path)[2].split('<section class="rt">')[-1]
+                assert owner.post_json("/threads",{"action":"remove","message":topic})[0]==200
+                assert owner.request("GET",path)[0]==404
+                print("Regional isolation, reports, consent, blocking and dating filters verified",flush=True)
                 code, _, result = owner.post_json("/posts", {"body": "Thread navigation check"})
                 assert code == 201
                 thread = "/posts/" + str(json.loads(result)["id"]) + "/comments"
