@@ -51,7 +51,13 @@ def check(port):
 
     def check_room(page, owner):
         room = page.locator("#world-room")
-        expect(room.locator(".loft-identity span")).to_be_visible()
+        if owner:
+            expect(room.locator(".loft-identity span")).to_be_hidden()
+            expect(room.locator(".profile-picture")).to_be_visible()
+            expect(room.locator(".loft-world-portrait")).to_be_visible()
+        else:
+            expect(room.locator(".loft-identity span")).to_be_visible()
+            expect(room.locator(".loft-world-portrait")).to_have_count(0)
         expect(room.locator(".world-room")).to_be_visible()
         expect(page.locator("[data-avatar-hero], .hero-preview, .post-look")).to_have_count(0)
         expect(room.locator(".loft-choose")).to_have_count(int(owner))

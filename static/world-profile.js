@@ -214,7 +214,30 @@
   identity.append(copy);
   copy.append(name);
   if (handle) copy.append(handle);
-  if (owner) identity.append(actions);
+  if (owner) {
+    identity.append(actions);
+    // Only the owner receives the private draft. Use its existing lightweight
+    // poster, never a second 3D viewer. Keep the globe if the asset is absent.
+    const preview = make("img", "loft-world-portrait");
+    preview.alt = "";
+    preview.draggable = false;
+    preview.addEventListener("load", () => { preview.hidden = false; });
+    preview.addEventListener("error", () => { preview.hidden = true; });
+    const updatePoster = () => {
+      let model;
+      try { model = JSON.parse(root.dataset.studio || root.dataset.portrait || "{}").model; }
+      catch { model = null; }
+      preview.hidden = true;
+      if (!Number.isInteger(model) || model < 1) {
+        preview.removeAttribute("src");
+        return;
+      }
+      preview.src = versioned("/static/portrait-" + model + ".webp");
+    };
+    roomLink.prepend(preview);
+    updatePoster();
+    new MutationObserver(updatePoster).observe(root, {attributes:true,attributeFilter:["data-studio"]});
+  }
 
   for (const item of filters.children) {
     const text = item.getAttribute("aria-label");

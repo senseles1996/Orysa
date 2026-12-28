@@ -1,0 +1,34 @@
+name: Profile layout review
+on:
+  push:
+    branches: [review-profile-a5ee69d]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.55.0 websockets==16.0
+      - run: python scripts/decode_assets.py
+      - run: python e2e/profile_review.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: profile-review
+          path: review/*.png
+          retention-days: 3
+      - if: always()
+        run: python e2e/world_profile.py
+      - if: always()
+        run: python e2e/profile_photo.py
+      - if: always()
+        run: python e2e/studio_return.py
+      - if: always()
+        run: python e2e/portrait_retry.py
