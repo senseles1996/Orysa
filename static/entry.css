@@ -73,7 +73,7 @@ body.entry-page {
   text-align:center; white-space:normal; font-size:1rem; line-height:1.25; font-weight:600;
 }
 .entry-page #main .btn-primary {
-  color:#261632; background:linear-gradient(125deg,#ab98ff 2%,#dfadfa 55%,#ffb9bf);
+  color:#261632; background:linear-gradient(144.14477deg,#ab98ff 10%,#dfadfa 54.167%,#ffb9bf 91.667%);
   border:0; box-shadow:0 8px 32px #a581ff1c;
 }
 .entry-page #passkey-login.btn {

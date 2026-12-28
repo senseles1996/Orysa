@@ -5,12 +5,12 @@ body:has(main.chat-inbox, main.calls-log, main .call-card[data-call-target]) {
 }
 main.chat-inbox .screen-head:has(.invite-friend) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(3, 44px);
+  grid-template-columns: minmax(0, 1fr) repeat(3, var(--orysa-icon-hit, 44px));
   gap: 4px;
   margin-block: 4px 14px;
 }
 main.chat-inbox.inbox-first .screen-head:has(.invite-friend) {
-  grid-template-columns: minmax(0, 1fr) 44px 44px;
+  grid-template-columns: minmax(0, 1fr) repeat(2, var(--orysa-icon-hit, 44px));
 }
 main.chat-inbox .screen-head:has(.invite-friend) h1,
 main.calls-log > h1, main:has(.call-card[data-call-target]) > h1 {
@@ -18,28 +18,52 @@ main.calls-log > h1, main:has(.call-card[data-call-target]) > h1 {
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
-main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start) {
-  width: 44px;
-  height: 44px;
+/* Inbox actions use the same Figma icon control as the rest of Orysa. */
+main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start,.inbox-play) {
+  width: var(--orysa-icon-hit, 44px);
+  height: var(--orysa-icon-hit, 44px);
   min-width: 0;
-  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--orysa-icon-radius, 22px);
+  corner-shape: round;
   border: none;
   margin: 0;
   padding: 0;
-  background: transparent;
+  background: var(--surface-2);
   box-shadow: none;
   color: var(--text);
+  touch-action: manipulation;
 }
-main.chat-inbox .screen-head .chat-start {
-  background: var(--text);
-  color: var(--bg);
-  border: 0;
-  box-shadow: none;
-  border-radius: 50%;
+main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start,.inbox-play) svg {
+  width: var(--orysa-icon-size, 21px);
+  height: var(--orysa-icon-size, 21px);
 }
-main.chat-inbox .screen-head .chat-start svg { width: 24px; height: 24px; }
-main.chat-inbox .screen-head :is(.invite-friend,.chat-icon):hover {
-  background: var(--surface-2);
+main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start,.inbox-play):focus-visible,
+main.chat-inbox.inbox-first .empty-state .chat-start:focus-visible {
+  outline: var(--orysa-focus-width, 2px) solid var(--focus);
+  outline-offset: 2px;
+}
+@media (hover:hover) and (forced-colors:none) {
+  main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start,.inbox-play):hover {
+    background: color-mix(in srgb, var(--text) 6.5%, var(--surface-2));
+  }
+}
+main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start,.inbox-play):active {
+  background: color-mix(in srgb, var(--text) 13.5%, var(--surface-2));
+  scale: 1;
+  transform: none;
+}
+@media (forced-colors:active) {
+  main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start,.inbox-play),
+  main.chat-inbox.inbox-first .empty-state .chat-start {
+    border: 1px solid ButtonText;
+  }
+  main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start,.inbox-play):focus-visible,
+  main.chat-inbox.inbox-first .empty-state .chat-start:focus-visible {
+    outline-color: Highlight;
+  }
 }
 main.chat-inbox .chat-search { position: relative; margin-block: 0 6px; }
 main.chat-inbox .chat-search::before,
@@ -75,8 +99,8 @@ main.chat-inbox .chat-search input[type=search] {
   min-height: 46px;
 }
 main.chat-inbox .chat-search input:focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: 1px;
+  outline: var(--orysa-focus-width, 2px) solid var(--focus);
+  outline-offset: 2px;
 }
 main:is(.chat-inbox,.calls-log) .inbox-filters {
   background: transparent;
@@ -154,8 +178,37 @@ main.chat-inbox.inbox-first .empty-state p { margin: 0; }
 main.chat-inbox.inbox-first .empty-state p:first-of-type { font-size: 1.3rem; font-weight: 700; }
 main.chat-inbox.inbox-first .empty-state .muted { max-width: 28ch; text-wrap: balance; }
 main.container.chat-inbox.inbox-first .empty-state button.chat-start.btn.btn-primary {
-  background: var(--dm-blue); color: white; border: none; box-shadow: 0 6px 18px #3543ff33;
-  margin-top: 12px; padding-inline: 26px; min-height: 48px; border-radius: 24px; font-size: 1rem;
+  background: var(--fluid-orbit);
+  color: var(--orysa-on-orbit, #261632);
+  border: none;
+  box-shadow: none;
+  margin-top: 12px;
+  padding: 10px var(--orysa-button-pad, 18px);
+  min-height: var(--orysa-button-height, 48px);
+  max-width: 100%;
+  border-radius: var(--orysa-button-radius, 16px);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-shadow: none;
+  touch-action: manipulation;
+}
+@media (hover:hover) and (forced-colors:none) {
+  main.container.chat-inbox.inbox-first .empty-state button.chat-start.btn.btn-primary:hover {
+    filter: brightness(.935);
+  }
+}
+main.container.chat-inbox.inbox-first .empty-state button.chat-start.btn.btn-primary:active {
+  filter: brightness(.865);
+  transform: none;
+  scale: 1;
+}
+@media (forced-colors:active) {
+  main.container.chat-inbox.inbox-first .empty-state button.chat-start.btn.btn-primary {
+    border: 1px solid ButtonText;
+  }
 }
 main.chat-inbox .inbox-directory {
   display: grid; place-items: center; min-height: 44px; font-size: .94rem;
@@ -832,8 +885,7 @@ main .call-card[data-call-target] > p.muted:last-child {
   main .call-card .call-return-chat { margin-top: 0; }
 }
 
-/* Personal calls — the same controls from inbox through connection. */
-main.chat-inbox .screen-head a.chat-icon[href="/calls"],
+/* Personal call controls retain their distinct in-call visual hierarchy. */
 body.direct-chat .conversation-head .chat-icon:is(.chat-call,.chat-video),
 main.calls-log .personal-call a.chat-icon {
   border-radius:50%; background:linear-gradient(150deg,#444660,#242538);
@@ -2179,4 +2231,19 @@ body:is(.direct-chat,.group-chat) main .conversation-head button.chat-radio::bef
 body:is(.direct-chat,.group-chat) main .conversation-head button.chat-radio {
   box-sizing:border-box;background:var(--dm-glass,var(--surface-2));
   box-shadow:inset 0 0 0 1px var(--fluid-edge);border-radius:50%;
+}
+
+/* Keep the contact legible on the smallest phones. When the options sheet
+   offers the exact same radio action, prefer that entry over another 44px
+   header target. Calls/video/typing and the wider header remain unchanged. */
+@media(max-width:389px) {
+  body:is(.direct-chat,.group-chat):has(dialog:is(.chat-tools,.group-options) .radio-shortcut:not([hidden]))
+    main .conversation-head button.chat-radio {display:none}
+}
+body.group-chat .conversation-head .topic-toggle {
+  box-sizing:border-box;min-height:var(--orysa-icon-hit,44px);min-width:var(--orysa-icon-hit,44px);
+  border-radius:var(--orysa-button-radius,16px);padding-block:0;
+}
+body.group-chat .conversation-head .topic-toggle:focus-visible {
+  outline:var(--orysa-focus-width,2px) solid var(--orysa-action-focus,var(--link));outline-offset:-2px
 }

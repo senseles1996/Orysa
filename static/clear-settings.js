@@ -86,12 +86,22 @@
     }
     if (group.childElementCount > 1) main.append(group);
   }
+  // Product information belongs after personal settings, not between the
+  // search field and the first account control. Include its links in search.
+  const about = main.querySelector("#about-orysa");
+  const aboutLinks = [...(about?.querySelectorAll(".about-links a") || [])];
+  const aboutTitle = about?.querySelector("h2")?.textContent.trim().toLocaleLowerCase() || "";
+  if (about) main.append(about);
   function filter() {
     const text = search.value.toLocaleLowerCase().trim();
     for (const {row,index} of rows.values()) row.hidden = !index.includes(text);
     const groups = [...main.querySelectorAll(".settings-group")];
     for (const group of groups) group.hidden = !group.querySelector("details:not([hidden])");
-    empty.hidden = groups.some(g => !g.hidden);
+    for (const link of aboutLinks) {
+      link.hidden = !aboutTitle.includes(text) && !link.textContent.trim().toLocaleLowerCase().includes(text);
+    }
+    if (about) about.hidden = !aboutLinks.some(link => !link.hidden);
+    empty.hidden = groups.some(g => !g.hidden) || !!(about && !about.hidden);
   }
   search.addEventListener("input",filter);
   main.addEventListener("keydown", event => {

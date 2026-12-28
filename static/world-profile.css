@@ -365,6 +365,23 @@ body.loft-ready:not(.in-loft) #world-room .loft-identity {padding:0 0 28px}
 body.loft-ready:not(.in-loft) #world-room:not(.pm-active) .loft-hero:not(.has-image) {
   min-height:clamp(390px,58svh,600px)
 }
+/* A landscape phone should still reach the profile identity and media tabs
+   without first scrolling past an empty portrait placeholder. The interactive
+   room, a saved actor and pinned cover keep their own framing. */
+@media (orientation:landscape) and (max-height:539px) {
+  body.loft-ready:not(.in-loft) #world-room:not(.pm-active,.pm-preview) .loft-hero:not(.has-image) {
+    min-height:clamp(235px,60svh,320px)
+  }
+  body.loft-ready:not(.in-loft) #world-room:not(.pm-active,.pm-preview) .loft-hero:not(.has-image) .loft-identity {
+    flex-direction:row;gap:16px;padding:56px var(--loft-pad) 64px
+  }
+  body.loft-ready:not(.in-loft) #world-room:not(.pm-active,.pm-preview) .loft-hero:not(.has-image) .loft-identity span {
+    width:74px;font-size:36px
+  }
+  body.loft-ready:not(.in-loft) #world-room:not(.pm-active,.pm-preview) .loft-hero:not(.has-image) .profile-meta {
+    padding-top:18px
+  }
+}
 body.loft-ready.in-loft #world-room .loft-hero:not(:has(.pm-set)) .loft-room-closet {
   bottom:calc(84px + env(safe-area-inset-bottom))
 }
@@ -433,10 +450,10 @@ body:not(.in-loft) :is(.aura-art,.aura-pins,.aura-choice),
 html:has(.aura-detail[open]) {overflow:hidden}
 @property --aura-dialog-glow {syntax:"<color>";inherits:false;initial-value:#746071}
 @property --aura-dialog-edge {syntax:"<color>";inherits:false;initial-value:#211927}
-dialog.aura-detail {position:fixed;inset:0;margin:auto;box-sizing:border-box;padding:var(--orysa-gutter,16px);overflow:auto;color:white;
+dialog.aura-detail {position:fixed;inset:0;margin:auto;padding:20px;overflow:auto;color:white;
   max-height:calc(100dvh - 26px - env(safe-area-inset-top) - env(safe-area-inset-bottom));width:min(94vw,480px);
   --aura-dialog-glow:#746071;--aura-dialog-edge:#211927;
-  background:radial-gradient(ellipse at 50% 38%,var(--aura-dialog-glow),var(--aura-dialog-edge) 68%);border-radius:var(--orysa-sheet-radius,24px);border:1px solid #ffffff42;
+  background:radial-gradient(ellipse at 50% 38%,var(--aura-dialog-glow),var(--aura-dialog-edge) 68%);border-radius:30px;border:1px solid #ffffff42;
   text-align:center;box-shadow:0 24px 90px #13091991}
 .aura-detail.aura-lit {--aura-dialog-glow:#986547;--aura-dialog-edge:#2b202d}
 .aura-detail :is(button,a):focus-visible,.aura-pins button:focus-visible,#world-room .aura-choice:focus-visible {
@@ -444,7 +461,7 @@ dialog.aura-detail {position:fixed;inset:0;margin:auto;box-sizing:border-box;pad
 }
 @media (prefers-reduced-motion:no-preference) {
   dialog.aura-detail {transition:--aura-dialog-glow .22s,--aura-dialog-edge .22s}
-  dialog.aura-detail[open] {animation:aura-dialog-enter .18s cubic-bezier(.2,.75,.2,1)}
+  dialog.aura-detail[open] {animation:aura-dialog-enter var(--fluid-sheet) var(--fluid-ease)}
   @keyframes aura-dialog-enter {from {opacity:.65;transform:translateY(7px) scale(.985)} to {opacity:1;transform:none}}
 }
 @media (prefers-reduced-motion:reduce) {
@@ -452,17 +469,11 @@ dialog.aura-detail {position:fixed;inset:0;margin:auto;box-sizing:border-box;pad
 }
 .aura-detail::backdrop {background:#0c0813bd;backdrop-filter:blur(9px)}
 .aura-detail header,.aura-controls {display:flex;align-items:center;justify-content:space-between;text-align:start;gap:12px}
-.aura-detail h2 {font:650 clamp(18px,5vw,24px)/1.16 system-ui;color:white;margin:3px 0 0}
-.aura-detail :is(button,a) {
-  min-height:var(--orysa-button-height,48px);min-width:var(--orysa-icon-hit,44px);
-  border-radius:var(--orysa-button-radius,16px);gap:var(--orysa-button-gap,8px);
-  padding-inline:var(--orysa-button-pad,18px)
+.aura-detail h2 {
+  flex:1;min-width:0;overflow-wrap:anywhere;
+  font:650 clamp(18px,5vw,24px)/1.16 system-ui;color:white;margin:0
 }
-.aura-detail .aura-close,.aura-detail .aura-rotate {
-  flex:none;width:var(--orysa-icon-hit,44px);height:var(--orysa-icon-hit,44px);
-  min-height:var(--orysa-icon-hit,44px);border-radius:var(--orysa-icon-radius,22px);
-  font-size:22px;padding:0
-}
+.aura-detail .aura-close,.aura-detail .aura-rotate {font-size:22px;padding:0}
 .aura-detail button:disabled {visibility:hidden}
 .aura-orbit {position:relative;margin:auto;width:min(100%,max(152px,100dvh - 290px));aspect-ratio:1}
 .aura-orbit.aura-live {touch-action:none;cursor:grab}

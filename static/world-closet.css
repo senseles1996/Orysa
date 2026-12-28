@@ -612,3 +612,72 @@ dialog.wc-scenery.wc-clear .wc-head {
     font-size:10px;padding:3px 5px;top:6px
   }
 }
+
+/* The wardrobe shares the app's Figma control roles. Keep the glass tray,
+   scenery and actor's materials separate from the controls above them. */
+.profile-wardrobe {
+  --wc-control:#272a30;--wc-control-ink:#f6f7f8;
+  --wc-control-link:#dfe5f0;--wc-control-focus:#b2cbfa;
+}
+.profile-wardrobe .wc-head button.wc-glass,.profile-wardrobe.wc-scenery .wc-head button.wc-glass {
+  width:var(--orysa-icon-hit,44px);min-height:var(--orysa-icon-hit,44px);
+  height:var(--orysa-icon-hit,44px);border-radius:var(--orysa-icon-radius,22px);
+  background:var(--wc-control);color:var(--wc-control-ink);
+  border:1px solid #ffffff24;box-shadow:none
+}
+.profile-wardrobe .wc-head .wc-walk[aria-pressed=true],
+.profile-wardrobe .wc-head .wc-focus-scene[aria-pressed=true] {
+  background:color-mix(in srgb,var(--wc-control) 72%,#fff);
+  border-color:#e0c8ff
+}
+.profile-wardrobe .wc-logo {min-height:var(--orysa-icon-hit,44px)}
+.profile-wardrobe .wc-actions h2 {
+  font-family:system-ui,sans-serif;font-weight:650;letter-spacing:-.025em
+}
+.profile-wardrobe :is(.wc-sections,.wc-actions .wc-shop,.wc-actions .wc-create,.wc-actions .wc-save,.wc-actions .wc-buy,.wc-actions .wc-compare,.wc-buttons :is(button,a)),
+.profile-wardrobe #wc-tabs button {
+  min-height:var(--orysa-icon-hit,44px)
+}
+.profile-wardrobe .wc-actions :is(.wc-sections,.wc-shop,.wc-compare) {
+  color:var(--wc-control-link)
+}
+.profile-wardrobe.wc-scenery .wc-compare[aria-pressed=true] {color:#25172e}
+.profile-wardrobe .wc-actions :is(.wc-create,.wc-buy:not(:disabled),.wc-save:not(:disabled)) {
+  color:var(--orysa-on-orbit,#261632);background:var(--fluid-orbit,#ecd6ff);
+  border-radius:var(--orysa-button-radius,16px);box-shadow:none
+}
+.profile-wardrobe .wc-actions .wc-save:disabled {
+  background:var(--wc-control);color:var(--wc-control-ink);opacity:var(--orysa-action-disabled,.42);box-shadow:none
+}
+.profile-wardrobe .wc-buttons :is(button,a),.profile-wardrobe.wc-scenery .wc-actions .wc-compare {
+  border-radius:var(--orysa-button-radius,16px)
+}
+.profile-wardrobe .wc-buttons a.wc-mine {
+  min-height:var(--orysa-icon-hit,44px);border-radius:var(--orysa-button-radius,16px);
+  background:var(--wc-control);color:var(--wc-control-ink);box-shadow:none
+}
+.profile-wardrobe .wc-actions h2 {min-width:0}
+.profile-wardrobe :is(button,a):focus-visible {
+  outline:var(--orysa-focus-width,2px) solid var(--wc-control-focus);outline-offset:-3px
+}
+@media (min-width:380px) and (max-aspect-ratio:9/10),(min-width:960px) {
+  .profile-wardrobe .wc-head button.wc-walk {width:auto;border-radius:var(--orysa-button-radius,16px)}
+}
+@media (max-width:380px) {
+  .profile-wardrobe .wc-actions h2 {font-size:clamp(14px,4.5vw,18px)}
+  .profile-wardrobe .wc-actions .wc-create {padding-inline:12px}
+}
+
+@media (hover:hover) {
+  .profile-wardrobe .wc-head button.wc-glass:not(:disabled):hover {
+    background:color-mix(in srgb,var(--wc-control) 80%,#fff)
+  }
+  .profile-wardrobe .wc-actions :is(.wc-create,.wc-buy,.wc-save):not(:disabled):hover {filter:brightness(1.07)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .profile-wardrobe :is(.wc-head button.wc-glass,.wc-actions button,.wc-actions a,.wc-buttons button,.wc-buttons a) {
+    transition:scale var(--fluid-quick,160ms) var(--fluid-ease,var(--ease)),
+      background-color var(--fluid-quick,160ms) var(--fluid-ease,var(--ease)),
+      filter var(--fluid-quick,160ms) var(--fluid-ease,var(--ease))
+  }
+}

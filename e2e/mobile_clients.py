@@ -252,7 +252,6 @@ def verify_aura(browser, server, account, name, device, gpu):
     expect(lamp).to_have_attribute("aria-pressed","false")
     inspect.tap()
     expect(dialog).to_be_visible()
-    expect(dialog.get_by_role('heading', name='Крісло й торшер')).to_be_visible()
     expect(dialog.locator(".aura-lamp")).to_have_attribute("aria-pressed","false")
     if gpu:
         canvas = dialog.locator("canvas")

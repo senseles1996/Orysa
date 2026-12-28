@@ -44,7 +44,7 @@ export function interior(root, hero, url, t) {
   const dialog = document.createElement('dialog');
   dialog.className = 'aura-detail';
   dialog.setAttribute('aria-label', title);
-  dialog.innerHTML = '<header><div><h2></h2></div></header>' +
+  dialog.innerHTML = '<header><h2></h2></header>' +
     '<div class="aura-orbit"><img alt="" draggable="false"></div>' +
     '<p role="status"></p><div class="aura-controls"></div>';
   document.body.append(dialog);
@@ -168,8 +168,8 @@ export function interior(root, hero, url, t) {
   }
   function fallback() {
     dispose();
-    status.textContent = t('Показано зображення. 3D-модель доступна за посиланням нижче.',
-                           'Showing a still. The 3D model is available below.');
+    status.textContent = t('Показано зображення. 3D-модель нижче.',
+                           'Showing a still. 3D model below.');
   }
   close.onclick = () => { dispose(); dialog.close(); };
   dialog.addEventListener('close', () => {

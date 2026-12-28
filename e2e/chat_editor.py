@@ -42,6 +42,33 @@ def check(port):
         picker = page.locator(".chat-emoji")
         for url in [direct, group]:
             page.goto(url)
+            radio = page.locator(".conversation-head .chat-radio")
+            expect(radio).to_be_visible()
+            page.set_viewport_size({"width": 320, "height": 780})
+            expect(radio).to_be_hidden()
+            # On very narrow phones the same radio action is in the options
+            # sheet, leaving more space for the contact and call controls.
+            if url == direct:
+                assert page.locator(".conversation-head .author-name").bounding_box()["width"] >= 75
+                for control in (".chat-call", ".chat-video"):
+                    target = page.locator(control)
+                    expect(target).to_be_visible()
+                    assert target.bounding_box()["width"] >= 44
+                    assert target.bounding_box()["height"] >= 44
+            else:
+                topic = page.locator(".topic-toggle")
+                assert topic.bounding_box()["height"] >= 44
+                topic.click()
+                expect(page.locator(".topic-picker")).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(page.locator(".topic-picker")).to_be_hidden()
+            page.locator(".chat-more").click()
+            page.locator("dialog[open] .radio-shortcut").click()
+            expect(page.locator(".radio-sheet")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(page.locator(".radio-sheet")).to_be_hidden()
+            page.set_viewport_size({"width": 390, "height": 780})
+            expect(radio).to_be_visible()
             expect(field).to_have_value("")
             initial = field.bounding_box()["height"]
             field.fill("Привіт!")
