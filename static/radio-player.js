@@ -96,7 +96,8 @@
   const still=matchMedia("(prefers-reduced-motion: reduce)");
   let frameId=0,phase=0,prev=0,pulse=0,from=[],to=[],shown=[],start=0,velocity=1;
   const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
-  const styles=["classic","thread","dots","bars","silk","aurora","infinity","spectrum","wings"];
+  const lightStyles=new Set(["silk","aurora","infinity","spectrum","wings"]);
+  const styles=["classic","thread","dots","bars",...lightStyles];
   const styleKey="orysa:eq:"+document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   let style="classic";
   try{const value=localStorage.getItem(styleKey);if(styles.includes(value))style=value;}catch{}
@@ -121,6 +122,13 @@
     const breath=still.matches?0:Math.sin(t);
     ink.save();
     ink.translate(center,cy);
+    if(island){
+      const keep=Math.max(0,center-80);
+      ink.beginPath();
+      ink.rect(-center,-3,w,height+6);
+      ink.rect(-keep,-cy,keep*2,cy-3);
+      ink.clip();
+    }
     ink.lineJoin="round";
     ink.lineCap="round";
     const gradient=(radius,colors)=>{
@@ -146,22 +154,26 @@
         ink.lineWidth=.65;ink.globalAlpha=.84;ink.stroke();
       }
     }else if(style==="aurora"){
-      // Translucent curtains, each with its own moving lower edge.
+      // Soft bands have transparent edges and drift at different speeds.
       ink.globalCompositeOperation="lighter";
-      const g=ink.createLinearGradient(0,-height,0,height);
-      g.addColorStop(0,"#00000000");g.addColorStop(.68,"#ffffff98");g.addColorStop(1,"#00000000");
       for(let layer=0;layer<2;layer++){
-        for(let x=-center;x<center;x+=2){
+        const glow=ink.createLinearGradient(0,-height,0,height);
+        const tone=layer?"148,80,255":"18,224,225";
+        for(const [u,a] of [[0,0],[.38,.15],[.68,.9],[.84,.22],[1,0]])
+          glow.addColorStop(u,"rgba("+tone+","+a+")");
+        ink.fillStyle=glow;
+        for(let x=-center;x<center;x++){
           const u=x/center;
-          const fold=Math.sin(u*7+t+layer*2)+.4*Math.cos(u*21-t);
-          const a=(.58+.36*Math.sin(u*13+layer+t)+.06*Math.sin(x*1.3+t))*(.65+.3*beat+.12*breath);
-          ink.fillStyle=x<0?(layer?"#466bff":"#15f4d6"):(layer?"#3dbaff":"#ad55ff");
-          ink.globalAlpha=a*(1-u*u)*.87;
-          ink.fillRect(x,-height,2,height*(1.12+.46*fold));
+          const fold=Math.sin(u*7+t+layer*2)+.34*Math.cos(u*21-t);
+          const a=.64+.26*Math.sin(u*13+layer+t)+.08*Math.sin(x*.73+t);
+          const edge=1-Math.abs(u)**3;
+          ink.globalAlpha=Math.min(1,a*(.83+.25*beat+.12*breath)*edge*(1+(layer?u:-u)));
+          const offset=height*(.38*fold-.33);
+          ink.translate(x,offset);
+          ink.fillRect(0,-height,1,2*height);
+          ink.translate(-x,-offset);
         }
       }
-      ink.globalAlpha=1;ink.globalCompositeOperation="destination-in";
-      ink.fillStyle=g;ink.fillRect(-center,-height,w,2*height);
     }else if(style==="wings"){
       // Stagger the tips so the feather fan follows the shoulder.
       const reach=island?Math.min(65,w/2-127):Math.min(79,w*.23);
@@ -176,16 +188,16 @@
         for(let i=0;i<8;i++){
           const f=i/7, sway=Math.sin(t-.14*i);
           const x=reach*(1-.63*f)*(.88+.055*sway+.065*beat);
-          const y=height*((f-.5)*1.44-.28*sway-.31*beat);
-          const shoulder=height*(.35-.28*sway-.2*beat);
-          const arch=y*.82-height*(.38+.15*sway);
+          const y=height*((f-.55)*(1.58+.42*beat)-.48*sway-.38*beat);
+          const shoulder=height*(.28+.15*sway-.11*beat);
+          const arch=y*.85-height*(.6+.22*sway);
           ink.beginPath();
           ink.moveTo(0,shoulder);
-          ink.bezierCurveTo(x*.25,arch,x*.65,y+height*.74,x,y);
-          ink.bezierCurveTo(x*.67,y+height*.23,x*.25,arch-height*.24,0,shoulder);
-          ink.globalAlpha=.28+.13*Math.sin(t*2-i*.6);
+          ink.bezierCurveTo(x*.25,arch,x*.75,y+height*(.87+.27*sway),x,y);
+          ink.bezierCurveTo(x*.7,y+height*.45,x*.25,arch-height*.24,0,shoulder);
+          ink.globalAlpha=.20+.14*Math.sin(t*2-i*.6);
           ink.fill();
-          ink.globalAlpha=.75-.3*f;ink.lineWidth=island?.62:.43;ink.stroke();
+          ink.globalAlpha=.93-.38*f;ink.lineWidth=island?.62:.43;ink.stroke();
         }
         ink.restore();
       }
@@ -213,7 +225,9 @@
       ink.beginPath();
       for(const sign of [1,-1]){
         for(let i=0;i<=288;i++){
-          const u=sign*(i/144-1),k=Math.min(71,Math.floor(Math.abs(u)*72));
+          const u=sign*(i/144-1);
+          const space=island?Math.min(.65,64/span):0;
+          const k=Math.floor(Math.min(71,Math.max(0,Math.abs(u)-space)*72/(1-space)));
           const audio=hasSpectrum&&!still.matches?levels[k]:.42+.23*Math.sin(15*u+t)+.16*Math.cos(43*u-t);
           const peak=(.57+.43*Math.sin(389*u+t))*(1-u*u);
           ink.lineTo(u*span,sign*(.45+height*peak*Math.min(.9,audio+.12+beat*.14+.08*breath)));
@@ -245,7 +259,7 @@
     const b=still.matches?0:pulse;
     if(!still.matches)phase+=dt*(.00125*velocity+.003*b);
     const y=Math.max(22,h-44);
-    if(["silk","aurora","infinity","spectrum","wings"].includes(style)){
+    if(lightStyles.has(style)){
       drawLight(w,Math.max(0,h-44),b,d);
       return;
     }
