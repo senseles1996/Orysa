@@ -36,6 +36,9 @@ def check(port):
         page.set_viewport_size({"width": 320, "height": 600})
         trigger.click()
         expect(sheet.locator("[data-create]")).to_have_count(5)
+        expect(sheet.locator('.create-workshop a[href="/studio"]')).to_be_visible()
+        expect(sheet.locator('.create-workshop [data-create=model]')).to_be_visible()
+        assert sheet.evaluate("s=>s.scrollWidth <= s.clientWidth + 1")
         page.keyboard.press("Escape")
         expect(trigger).to_be_focused()
 
