@@ -217,15 +217,53 @@
     ['live',t('Прямий ефір','Live'),t('Налаштувати трансляцію','Set up a broadcast'),'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8m-2-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',live],
     ['model',t('3D-студія','3D studio'),t('Створити образ персонажа','Style your avatar'),'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',()=>location.assign('/model')]
   ];
-  const formats=document.createElement("div");
-  formats.className="create-formats";
-  sheet.append(formats);
+  function section(title, name) {
+    const heading=document.createElement('h3');
+    heading.textContent=title;
+    const group=document.createElement('div');
+    group.className=name;
+    sheet.append(heading,group);
+    return group;
+  }
+  const formats=section(t('Опублікувати','Publish'),'publish-options');
+  const workshop=section(t('Майстерня','Workshop'),'create-workshop');
+  // The library and the editor have different destinations. Keep normal
+  // link semantics for the library and existing handlers for all actions.
+  const library=document.createElement('a');
+  library.href='/studio';
+  library.innerHTML=svg('M3 5h18v15H3zM3 10h18M6 5l3 5m3-5 3 5m3-5 3 5')+
+    '<span>'+t('Відеостудія','Video studio')+'</span>';
+  library.addEventListener('click',close);
+  workshop.append(library);
   for (const [key,title,sub,path,run] of actions) {
-      const item=document.createElement('button');
-      item.type='button';item.dataset.create=key;
+    const item=document.createElement('button');
+    item.type='button';
+    item.dataset.create=key;
+    item.onclick=()=>{close();run();};
+    if(key==='model'){
+      item.innerHTML=svg(path)+'<span>'+title+'</span>';
+      workshop.append(item);
+    }else{
       item.innerHTML='<i>'+svg(path)+'</i><span>'+title+'<small>'+sub+'</small></span>'+svg('M9 6l6 6-6 6');
-      item.onclick=()=>{close();run();};
-      (key==='post'||key==='video'?formats:sheet).append(item);
+      formats.append(item);
+    }
+  }
+  const panel=document.getElementById('profile-publish');
+  const form=panel?.querySelector('.composer-form');
+  const audience=form?.elements.namedItem('audience');
+  const author=document.querySelector('#world-room h1');
+  if (form && author && audience && !form.querySelector('.publish-author')) {
+    const byline=document.createElement('div');
+    byline.className='publish-author';
+    const name=document.createElement('strong');
+    name.textContent=author.textContent.trim();
+    const avatar=form.parentElement.querySelector(':scope > .avatar-mini');
+    if(avatar)byline.append(avatar);
+    audience.setAttribute('aria-label',t('Хто побачить допис','Post audience'));
+    const label=audience.closest('label');
+    byline.append(name,audience);
+    label?.remove();
+    form.prepend(byline);
   }
   dock.querySelector('a[href="/search"]').after(trigger);
   document.querySelector(".feed-actions")?.closest("main")?.classList.add("quiet-feed");
