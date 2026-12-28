@@ -1,33 +1,51 @@
+/* OpenCut is built as a separate document. Mirror Orysa's Figma action tokens
+   from static/orysa-ui.css without importing the main application's layout. */
+:root{
+ --orysa-button-height:48px;--orysa-button-radius:16px;--orysa-button-pad:18px;
+ --orysa-button-gap:8px;--orysa-focus-width:2px;--orysa-icon-hit:44px;
+ --orysa-on-orbit:#261632;--orysa-lavender:#ab98ff;--orysa-lilac:#dfadfa;--orysa-blush:#ffb9bf;
+ --fluid-orbit:linear-gradient(125deg,var(--orysa-lavender) 2%,var(--orysa-lilac) 55%,var(--orysa-blush));
+}
 body{margin:0;background:#101116;color:#eee;overflow:hidden}
-.back-orysa,.phone-cut nav button{color:#8aeed8;font-weight:600;font-size:13px;white-space:nowrap;padding:7px}
+.back-orysa,.phone-cut nav button{color:var(--orysa-lilac);font-weight:600;font-size:13px;white-space:nowrap;padding:7px}
 .phone-cut{height:100%;display:grid;grid-template-rows:42px minmax(0,1.6fr) minmax(0,1fr);gap:4px;padding:0 5px 5px}
-.phone-cut nav{display:flex;gap:3px;background:#21222a;border-radius:12px;padding:3px}
-.phone-cut nav button{flex:1;color:#c0c4ce}
-.phone-cut nav button[aria-pressed=true]{background:#86efd5;color:#102329;border-radius:10px}
+.phone-cut nav{display:flex;gap:3px;background:#21222a;border-radius:12px;padding:0 3px}
+.phone-cut nav button{flex:1;min-width:0;min-height:var(--orysa-icon-hit);color:#c0c4ce}
+.phone-cut nav button[aria-pressed=true]{background:var(--fluid-orbit);color:var(--orysa-on-orbit);border-radius:12px}
 .phone-cut>div{min-width:0;overflow:hidden}
 @media(max-width:979px){header>div{overflow:hidden;min-width:0}header nav{flex:none}header{padding-inline:4px!important} [role=dialog]{max-width:96vw;max-height:85dvh;overflow:auto}.sequence>div{min-width:0}}
 @media(max-height:510px){.phone-cut{grid-template-columns:45% minmax(0,1fr);grid-template-rows:38px minmax(0,1fr)}.sequence{grid-area:1/2/3/3}.phone-cut nav button{font-size:11px;padding:2px}}
 @media(pointer:coarse),(max-width:979px){.oc-plus{opacity:1!important;min-width:30px;min-height:30px}.phone-cut .workspace button{touch-action:manipulation}}
 
-:root.dark{--primary:#78ebd2;--primary-foreground:#092822}
-header [data-orysa-export]{background:#85eed6;color:#092923;min-height:38px;border-radius:13px}
+:root.dark{--primary:var(--orysa-lavender);--primary-foreground:var(--orysa-on-orbit)}
+header [data-orysa-export],button[data-orysa-import],button[data-orysa-export-confirm]{
+ background:var(--fluid-orbit);color:var(--orysa-on-orbit);border:0;box-shadow:none;
+ min-width:var(--orysa-icon-hit);min-height:var(--orysa-icon-hit);border-radius:var(--orysa-button-radius);
+ font-weight:650;touch-action:manipulation;
+}
+button[data-orysa-export-confirm]{min-height:var(--orysa-button-height)}
+button[data-orysa-import]{padding-inline:10px}
 header [data-orysa-export]>div{background:none!important;box-shadow:none;padding:6px 13px}
 header [data-orysa-export]>div>div{display:none}
 header [data-orysa-export] span{font-weight:700}
-.back-orysa{min-height:40px}
-.cut-intro{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;height:100%;overflow:auto;background:radial-gradient(ellipse at 50% 10%,#203b3e,#14171e 85%);border:1px solid #334148;border-radius:18px;padding:15px;gap:14px}
+.back-orysa{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:var(--orysa-icon-hit);min-height:var(--orysa-icon-hit);border-radius:var(--orysa-button-radius);touch-action:manipulation}
+.cut-intro{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;height:100%;overflow:auto;background:radial-gradient(ellipse at 50% 10%,#342747,#14171e 85%);border:1px solid #493f59;border-radius:18px;padding:15px;gap:14px}
 .cut-intro strong{font-size:21px;letter-spacing:-.5px}
 .cut-intro p,.export-note{font-size:13px;color:#c3cbd6;line-height:1.45;max-width:29ch}
-.cut-intro :is(button,label){position:relative;display:block;background:#85eed6;color:#092923;border-radius:14px;font-weight:650;padding:13px 20px}
+.cut-intro :is(button,label){position:relative;display:flex;align-items:center;justify-content:center;gap:var(--orysa-button-gap);min-width:var(--orysa-icon-hit);min-height:var(--orysa-button-height);background:var(--fluid-orbit);color:var(--orysa-on-orbit);border-radius:var(--orysa-button-radius);font-weight:650;padding:10px var(--orysa-button-pad);text-align:center;box-sizing:border-box}
 .cut-intro input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.cut-intro label:focus-within{outline:2px solid white}
+.back-orysa:focus-visible,.phone-cut nav button:focus-visible{
+ outline:var(--orysa-focus-width) solid var(--orysa-lilac);outline-offset:-3px
+}
+:is(header [data-orysa-export],button[data-orysa-import],button[data-orysa-export-confirm],.cut-intro button,.phone-cut nav button[aria-pressed=true]):focus-visible,
+.cut-intro label:focus-within{outline:var(--orysa-focus-width) solid var(--orysa-on-orbit);outline-offset:-3px}
 .export-note{margin:0 auto 10px;text-align:center;color:var(--muted-foreground)}
-.phone-cut{grid-template-rows:44px minmax(0,1.65fr) auto minmax(0,1fr);gap:7px;padding:0 8px 8px;background:#101218}
+.phone-cut{grid-template-rows:var(--orysa-icon-hit) minmax(0,1.65fr) auto minmax(0,1fr);gap:7px;padding:0 8px 8px;background:#101218}
 .phone-cut nav{background:#222530}
 .phone-cut nav button{font-size:13px}
 .cut-guide{font-size:12px;line-height:1.4;color:#c4ccd6;text-align:center;padding:2px 4px}
 @media(max-width:360px){.phone-cut nav button{padding:4px;font-size:12px}.phone-cut{padding-inline:4px}header button.back-orysa{font-size:12px;padding:3px}}
-@media(max-height:510px) and (orientation:landscape){.phone-cut{grid-template-columns:46% minmax(0,1fr);grid-template-rows:38px minmax(0,1fr);gap:4px}.cut-guide{display:none}.cut-intro{gap:6px;padding:6px}.cut-intro strong{font-size:15px}.cut-intro p{font-size:11px}.phone-cut nav button{padding:2px;font-size:11px}}
+@media(max-height:510px) and (orientation:landscape){.phone-cut{grid-template-columns:46% minmax(0,1fr);grid-template-rows:var(--orysa-icon-hit) minmax(0,1fr);gap:4px}.cut-guide{display:none}.cut-intro{gap:6px;padding:6px}.cut-intro strong{font-size:15px}.cut-intro p{font-size:11px}.phone-cut nav button{padding:2px;font-size:11px}}
 @media(max-height:510px) and (orientation:portrait){.phone-cut{grid-template-columns:1fr}.sequence{grid-area:auto}}
 
 .phone-cut .sequence [data-cut-action]{flex-direction:column;gap:2px;min-width:62px;width:auto;height:43px;padding:2px 6px}
@@ -36,5 +54,4 @@ header [data-orysa-export] span{font-weight:700}
 .phone-cut .sequence [aria-label=Timeline]>div:first-child{flex-shrink:0}
 .phone-cut .sequence [aria-label=Timeline]>div:first-child .h-10{height:51px;min-width:max-content;padding-inline:3px}
 .phone-cut .sequence [aria-label=Timeline]>div:first-child [data-radix-scroll-area-viewport]{overflow-x:auto!important}
-header [data-orysa-export]:disabled{background:#414a52;color:#e7eeee;opacity:.7}
-@media(max-width:979px){[role=dialog] .export-note+button{background:#85eed6;color:#092923;min-height:44px;border-radius:13px}}
+:is(header [data-orysa-export],button[data-orysa-import],button[data-orysa-export-confirm],.cut-intro button):disabled{background:#414a52;color:#e7eeee;opacity:.7;cursor:not-allowed}
