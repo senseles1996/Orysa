@@ -7538,7 +7538,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         search_title = "Пошук" if lang == "uk" else t("search")
         # Make the same four destinations available on first paint and without JS.
         # Do not mark a parent tab as the exact page while visiting a child.
-        if section in {"people", "profile", "trending", "groups", "shop", "marketplace",
+        if section in {"people", "meet", "profile", "trending", "groups", "shop", "marketplace",
                        "city", "games", "designer", "registry", "ai"}:
             parent = "/search"
         elif section in {"messages", "chats", "calls"}:
@@ -7669,7 +7669,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             and not getattr(self, "_chat_closed", False) and not query.get("hidden")
             and re.fullmatch(r"/(?:messages(?:/[a-zA-Z0-9_]{3,30})?|profile/[a-zA-Z0-9_]{3,30}|"
                              r"me|people|search|notifications|shop|marketplace|saved|connections|trending|"
-                             r"groups(?:/[0-9]+)?|posts/[0-9]+|settings)?", current_path))
+                             r"groups(?:/[a-z0-9][a-z0-9-]{2,39})?|posts/[0-9]+|settings)?", current_path))
         if self._radio_page:
             assets += ("radio",)
             catalog = radio_stations.CATALOG
