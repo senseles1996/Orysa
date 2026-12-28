@@ -65,7 +65,7 @@ def run(port):
             eq.locator('[data-eq="'+style+'"]').tap()
             page.wait_for_timeout(250)
             if style=="bars":
-                eq.evaluate('e=>e.scrollIntoView({block:"center"})')
+                eq.evaluate('e=>e.scrollIntoView({block:"start"})')
                 page.wait_for_timeout(300)
                 page.screenshot(path="review/Settings.png",scale="css")
             close.tap()
