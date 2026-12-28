@@ -373,7 +373,11 @@ def test_chat(port):
                         const hint = document.querySelector('.tab-meaning');
                         return (!hint || hint.offsetHeight <= 1) && parseFloat(getComputedStyle(chip).borderRadius) >= 18 &&
                             row.scrollWidth <= row.clientWidth + 1;
-                    }"""), width
+                    }"""), (width, page.evaluate("""() => {
+                      const row = document.querySelector('.home-filters');
+                      return [row.scrollWidth, row.clientWidth, document.querySelector('.tab-meaning')?.offsetHeight,
+                        ...Array.from(row.children, el=>[el.className,el.clientWidth,el.scrollWidth,getComputedStyle(el).borderRadius])];
+                    }"""))
                 page.wait_for_function("""() => {
                   const bar = document.querySelector("nav.bottom-nav");
                   const b = bar.getBoundingClientRect();
