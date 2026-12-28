@@ -16,6 +16,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install playwright==1.55.0 websockets==16.0
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: python scripts/decode_assets.py
       - run: python e2e/profile_review.py
       - if: always()
