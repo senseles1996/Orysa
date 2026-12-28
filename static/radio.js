@@ -166,7 +166,7 @@
   add(home,"p","radio-note",t("Гортай станції свайпом або стрілками. Під час прослуховування пристрій з’єднується зі станцією.",
     "Swipe or use the arrows to tune. Listening connects your device to the station."));
   const library=window.OrysaRadioLibrary({air,add,glyph,icon,t,root,home,back,close,title,dial,
-    anchor:browse,selected:()=>selected,refresh:paintStation,homeView:()=>view(false),
+    anchor:browse,link,pause,selected:()=>selected,refresh:paintStation,homeView:()=>view(false),
     choose:station=>{
       if(station===id&&active())paintStation();
       else play(station);
@@ -183,6 +183,25 @@
   const speedKey="orysa:radio:quick:"+account;
   try{quick.checked=localStorage.getItem(speedKey)==="1";}catch{}
   home.querySelector(".radio-library").before(speed);
+  const eq=add(home,"div","radio-eq");
+  speed.before(eq);
+  eq.setAttribute("role","group");
+  eq.setAttribute("aria-label",t("Вигляд еквалайзера","Equalizer style"));
+  for(const [value,name,path] of [
+    ["classic",t("Класика","Classic"),"M1 9Q6 1 12 9T23 9M1 12Q6 4 12 12T23 12"],
+    ["thread",t("Нитка","Thread"),"M1 10Q7 5 12 10T23 10"],
+    ["dots",t("Крапки","Dots"),"M2 10h.1M7 8h.1M12 9h.1M17 11h.1M22 9h.1"],
+    ["bars",t("Пульс","Pulse"),"M2 8v4M7 6v8M12 4v12M17 7v6M22 9v2"]
+  ]){
+    const item=add(eq,"button","",name);
+    item.dataset.eq=value;
+    item.insertAdjacentHTML("afterbegin",'<svg aria-hidden="true" viewBox="0 0 24 20"><path d="'+path+'"/></svg>');
+    item.setAttribute("aria-pressed",String(value===air.equalizer()));
+    item.onclick=()=>{
+      air.equalizer(value);
+      for(const opt of eq.children)opt.setAttribute("aria-pressed",String(opt===item));
+    };
+  }
   let hintLink=null;
   function prepare(){
     const can=quick.checked&&isLive(id)&&active()&&!buffering&&!document.hidden&&
@@ -219,6 +238,9 @@
   notice.setAttribute("role","status");
   const retry=add(directory,"button","radio-retry",t("Повторити","Retry"));
   const list=add(directory,"div","radio-results");
+  const feedback=add(directory,"p","radio-lib-status radio-feedback");
+  feedback.setAttribute("role","status");
+  list.before(feedback);
   let stations=[], stale=false, request=null;
   function filter(){
     if(!stations.length)return;
@@ -227,13 +249,15 @@
     for(const s of stations){
       if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(s.id) ||
          !(s.name+" "+s.tags).toLocaleLowerCase().includes(term))continue;
-      const a=link(list,"radio-row","https://www.radio-browser.info/history/"+s.id);
+      const row=add(list,"div","radio-station-row");
+      const a=link(row,"radio-row","https://www.radio-browser.info/history/"+s.id);
       const copy=add(a,"span","radio-copy");
       copy.dir="auto";
       add(copy,"strong","",s.name);
       add(copy,"small","",[s.country,s.tags].filter(Boolean).join(" · "));
       a.prepend(copy);
       a.addEventListener("click",()=>pause());
+      library.star(row,s.id,s.name,true);
     }
     notice.textContent=!list.children.length ? t("Спробуй іншу назву або жанр.","Try another name or genre.") :
       (stale?t("Збережений список. ","Saved list. "):"")+t("Станції відкриваються в Radio Browser.","Stations open on Radio Browser.");
@@ -273,6 +297,7 @@
     directory.hidden=back.hidden=!search;
     home.hidden=search;
     root.scrollTop=0;
+    feedback.textContent="";
     if(search){back.focus();load();}
     else {cancel();if(root.open)power.focus({preventScroll:true});}
     prepare();

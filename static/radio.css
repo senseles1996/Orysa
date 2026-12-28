@@ -501,3 +501,25 @@ body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch button {
 }
 .radio-moods {display:flex;gap:6px;margin-block:8px}
 .radio-moods button {flex:1;min-width:0;min-height:44px;background:#9c8cca22;border-radius:16px;color:inherit}
+
+/* Compact overlays never reserve space or intercept page gestures. */
+body .radio-sky.wave-live[data-eq]:not([data-eq=classic]):not([hidden]) {
+  height:calc(var(--sky-edge) + 12px);background:none;mask-image:none;-webkit-mask-image:none
+}
+.radio-sheet .radio-eq {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:3px;
+  border-radius:17px;background:var(--fluid-tint);margin-block:6px
+}
+.radio-sheet .radio-eq button {
+  display:grid;place-items:center;min-height:48px;min-width:0;border-radius:14px;
+  font:560 12px/1.25 system-ui;padding:4px 0;color:var(--muted);background:none
+}
+.radio-sheet .radio-eq button[aria-pressed=true] {background:var(--fluid-orbit);color:#22172d}
+.radio-sheet .radio-eq svg {width:29px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.radio-sheet .radio-eq [data-eq=dots] svg {stroke-width:3}
+.radio-station-row {display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center}
+.radio-sheet .radio-station-row .radio-row {min-width:0;justify-content:space-between}
+.radio-sheet .radio-star {display:grid;place-items:center;padding:0;width:44px;height:44px;background:none;color:var(--muted)}
+.radio-sheet .radio-star svg {width:21px;height:21px}
+.radio-sheet .radio-star[aria-pressed=true] svg {fill:currentColor;color:var(--link)}
+.radio-feedback:empty {display:none}

@@ -25,6 +25,13 @@ _THEMES = (
 
 # Unique slots enforce the per-account limits even for concurrent inserts.
 SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS radio_bookmarks (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    station_uuid TEXT NOT NULL,
+    name TEXT NOT NULL,
+    added_ns BIGINT NOT NULL,
+    PRIMARY KEY(user_id, station_uuid)
+);
 CREATE TABLE IF NOT EXISTS radio_favorites (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     station TEXT NOT NULL,
@@ -173,7 +180,13 @@ def read(conn, uid):
     suggestions = _suggestions(conn.execute(
         "SELECT id,name,url FROM radio_suggestions WHERE user_id=? ORDER BY submitted_ns DESC,id",
         (uid,)))
-    return {"favorites": favorites, "mixes": mixes, "suggestions": suggestions}
+    bookmarks = [{"id": row[0], "name": row[1]} for row in conn.execute(
+        "SELECT station_uuid,name FROM radio_bookmarks WHERE user_id=? ORDER BY added_ns DESC,station_uuid",
+        (uid,))]
+    result = {"favorites": favorites, "mixes": mixes, "suggestions": suggestions}
+    if bookmarks:
+        result["bookmarks"] = bookmarks
+    return result
 
 
 def _name(value):
@@ -249,7 +262,23 @@ def change(conn, uid, data):
     if not isinstance(data, dict):
         raise ValueError
     action = data.get("action")
-    if action == "favorite":
+    if action == "bookmark":
+        # Directory links are private metadata. They cannot become player sources.
+        station = _id(data.get("station")).lower()
+        if not re.fullmatch(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", station) or type(data.get("value")) is not bool:
+            raise ValueError
+        if data["value"]:
+            name = data.get("name")
+            if not isinstance(name, str) or not name.strip() or len(name) > 80 or not name.isprintable():
+                raise ValueError
+            conn.execute("""INSERT INTO radio_bookmarks(user_id,station_uuid,name,added_ns)
+                SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM radio_bookmarks WHERE user_id=?) < 200
+                ON CONFLICT(user_id,station_uuid) DO NOTHING""", (uid, station, name.strip(), time.time_ns(), uid))
+            if not conn.execute("SELECT 1 FROM radio_bookmarks WHERE user_id=? AND station_uuid=?", (uid, station)).fetchone():
+                raise ValueError
+        else:
+            conn.execute("DELETE FROM radio_bookmarks WHERE user_id=? AND station_uuid=?", (uid, station))
+    elif action == "favorite":
         station = data.get("station")
         if type(data.get("value")) is not bool or lookup(conn, station) is None:
             raise ValueError
