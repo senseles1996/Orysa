@@ -109,3 +109,60 @@ separate model terms. Check the rights to each asset before distribution.
 
 After decoding the assets, run the synthetic-map round trip with
 `python -m unittest discover -s tests -p 'test_wardrobe_*.py'`.
+
+## Shared collection, IDs 3–7 (2026-12-27)
+
+The original looks 0–2 are unchanged. The five shared tops are **fisherman
+knit (3), cardigan (4), athletic track top (5), business buttoned top (6),
+and premium herringbone jacket-inspired top (7)**. Their geometry uses each rig family's proven native long-sleeve topology
+and corresponding body cuts. The CC0 fisherman pattern supplies an outward-only
+fit adjustment of up to 16 mm to the torso; native neckline/cuff vertices and
+weights remain intact. A complete external-mesh retarget was rejected after
+visible neck and cuff intersections in real renderer tests. The added
+plackets, pockets, buttons, collars and lapels have actual triangles and
+normalized four-influence skinning, anchored to the underlying top. The
+outfit presets can combine these with existing bottoms and shoes.
+
+[Source attribution, licence and SHA-256 for the original OBJ and scanned
+maps](collection-provenance.json). Original maps are 4K CC0 Poly Haven JPEGs;
+the embedded mobile atlases are 1152px JPEG, with a neutralized diffuse
+scan, OpenGL normal scan and packed G=roughness/B=0 channels. This avoids
+shipping the massive source scans or requesting textures from third parties
+at runtime. The existing avatar asset notices continue to apply.
+
+Build offline using the **unmodified, decoded looks-0–2 closets** as input.
+Place the original verified scans at
+`TEXTURE_DIR/<asset>/<asset>_{diff,nor_gl,rough}_4k.jpg`. All URLs and hashes
+are listed in the provenance JSON. Python requires NumPy, SciPy, Pillow.
+Run from the repository root:
+
+```sh
+python tools/runway/wardrobe/build_collections.py \
+  --closets ORIGINAL_MODELS_DIR \
+  --textures TEXTURE_DIR \
+  --fisherman tools/runway/wardrobe/sources/fisherman.obj \
+  --output GENERATED_MODELS_DIR
+```
+
+Use the original Git-tracked closet packs as the base and package the generated
+full GLBs separately:
+
+```sh
+python scripts/wardrobe_appendix.py --generated GENERATED_MODELS_DIR
+python -m unittest discover -s tests -p test_shared_wardrobe_assets.py
+python scripts/decode_assets.py
+```
+
+The final pack lives under `assets-b64/wardrobe-appendix/`. The existing
+`assets-b64/static/models/*-closet.glb.b64.part*` files are the original base;
+do **not** replace them with the extended GLBs. The release decoder validates
+the archive, original GLB SHA-256, and exact reconstructed output SHA-256,
+then rebuilds the complete GLBs locally. Shared BIN spans (including identical
+PBR images) are stored once. No external dependencies or services are
+needed at decode time. The legacy generator's optional raw base64 output is
+not the release packaging path.
+
+The input and output directories must be different. Re-run this command
+against the original closets (not previously extended ones). The program
+does not create or replace any base avatar, style 0–2 materials, skeletal
+joints, bottom garments, shoes, hair, or server settings.

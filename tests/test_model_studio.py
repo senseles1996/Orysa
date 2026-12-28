@@ -215,6 +215,29 @@ class ProfileModelTest(unittest.TestCase):
                 self.assertFalse(model_studio.is_model(invalid))
         self.assertTrue(model_studio.is_model(model_studio.DEFAULT))
 
+    def test_shared_top_styles_round_trip_on_every_actor(self):
+        user = self.account("shared_closet")
+        revision = 0
+        for actor in model_studio.ACTIVE_MODELS:
+            # Old slots remain valid; the new wardrobe has identical IDs
+            # on every rig, rather than private per-character indices.
+            for style in range(model_studio.MAX_TOP_STYLE + 1):
+                look = dict(model_studio.DEFAULT, active=1, model=actor,
+                            topStyle=style, bottomStyle=3, shoeStyle=2,
+                            hairStyle=1, tone=5, lower=2, motion=19)
+                with self.subTest(actor=actor, style=style):
+                    self.assertEqual(user.post_json("/model/save", {
+                        "settings": look, "revision": revision})[0], 200)
+                    self.assertEqual(model_studio.read_settings(json.dumps(look)), look)
+                    html = user.request("GET", "/model")[2]
+                    self.assertIn(f'&quot;topStyle&quot;: {style}', html)
+                    for invalid in (-1, 8, 3.0, True, "3", None):
+                        self.assertFalse(model_studio.is_model(dict(look, topStyle=invalid)))
+                revision += 1
+        for retired in model_studio.PREVIOUS_MODELS:
+            self.assertFalse(model_studio.is_model(dict(model_studio.DEFAULT,
+                                                         model=retired, topStyle=3)))
+
     def test_every_expression_survives_save_and_reload(self):
         owner = self.account("expressions")
         # Cross the previous upper limit, then restore automatic expressions.
@@ -326,7 +349,7 @@ class ProfileModelTest(unittest.TestCase):
     def test_untrusted_input(self):
         user = self.account("portrait_input")
         for key,value in (("file","bad"),("angle",181),("active",True),
-                          ("model","1"),("jaw",-11),("model",28),("emotion",21),("emotion",True),("emotion",4.5),("topStyle",3),("hairStyle",-1),("motion",24),("model",[]),("model",15.0),("hair",1.5)):
+                          ("model","1"),("jaw",-11),("model",28),("emotion",21),("emotion",True),("emotion",4.5),("topStyle",8),("hairStyle",-1),("motion",24),("model",[]),("model",15.0),("hair",1.5)):
             settings=dict(model_studio.DEFAULT, **{key:value})
             self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":0})[0],400)
 

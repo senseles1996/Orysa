@@ -4,25 +4,43 @@ const tracks=['Hips','Spine','Spine1','Neck','Head',
   ...['Left','Right'].flatMap(side=>['Shoulder','Arm','ForeArm','Hand',
     'UpLeg','Leg','Foot','ToeBase'].map(s=>side+s))];
 const smooth=x=>x*x*(3-2*x);
+const ramp=x=>smooth(Math.max(0,Math.min(1,x)));
+
+// Front panels and their stitching/buckles share the same continuous spatial
+// field, even when GLTFLoader splits them into separate mesh primitives.
+function clothEnvelope(group){
+  if(group.envelope)return group.envelope;
+  let hem=Infinity,edge=0;
+  for(const mesh of group.meshes){
+    const p=mesh.geometry.attributes.position;
+    for(let i=0;i<p.count;i++){
+      hem=Math.min(hem,p.getY(i));
+      edge=Math.max(edge,Math.abs(p.getX(i)));
+    }
+  }
+  // Stiffer, fitted/tailored fabrics and composite shells need smaller
+  // offsets than a continuous soft top. No per-primitive amplitude changes.
+  const gain=[.8,.8,.8,.9,.75,.85,.58,.62][group.style]??.8;
+  return group.envelope={hem,edge,gain:gain*(group.meshes.length>1?.56:1)};
+}
 
 // A size change alters garment ease, not the length of the T-pose arms.
 // Keep the original anchors and measure sleeve radius along each bind arm
 // so the same cut follows both an extended hand and a bent elbow.
-export function fitTop(mesh,height){
+export function fitTop(mesh,height,group={meshes:[mesh],style:0}){
   const {position}=mesh.geometry.attributes;
-  let original,offset,waist,shoulder,previous=0;
-  const ramp=x=>smooth(Math.max(0,Math.min(1,x)));
+  let original,offset,waist,shoulder,hips,neck,arms,previous=0;
   function measure(){
     const {bones,boneInverses}=mesh.skeleton;
     const bind=name=>mesh.position.clone().setFromMatrixPosition(
       boneInverses[bones.findIndex(b=>b.name===name)].clone().invert());
-    const neck=bind('Neck'),hips=bind('Hips');
-    const arms=['Left','Right'].map(side=>['Arm','ForeArm','Hand'].map(key=>bind(side+key)));
+    // Capture a shared envelope before any size editing affects positions.
+    const {edge}=clothEnvelope(group);
+    neck=bind('Neck');hips=bind('Hips');
+    arms=['Left','Right'].map(side=>['Arm','ForeArm','Hand'].map(key=>bind(side+key)));
     waist=bind('Spine').y;shoulder=bind('Spine2').y;
     original=position.clone();
     offset=new Float32Array(original.count*3);
-    let edge=0;
-    for(let i=0;i<original.count;i++)edge=Math.max(edge,Math.abs(original.getX(i)));
     for(let i=0;i<original.count;i++){
       const x=original.getX(i),y=original.getY(i),z=original.getZ(i),r=Math.abs(x);
       const [arm,elbow,wrist]=arms[x>=0?0:1];
@@ -42,27 +60,42 @@ export function fitTop(mesh,height){
       offset[3*i+2]=trunk*z+ease*(z-a.z-(b.z-a.z)*u);
     }
   }
-  // Keep only the vertices that can flutter. Corresponding jacket layers
-  // use the same spatial weights, including the brass and stitched edges.
+  // Keep only the near-hem and near-cuff vertices that can flutter. Cloth
+  // uses a separate mask from size editing: never move neck/shoulder seams
+  // or the elbow/wrist pivots, and don't pull the cloth into the skin.
   let strips,load;
   function preparePanels(){
     if(!original)measure();
-    const panels=[];
+    const {hem,edge,gain}=clothEnvelope(group),panels=[];
     for(let i=0;i<position.count;i++){
-      const x=original.getX(i),y=original.getY(i);
-      const arm=Math.abs(x)>height*.127;
-      const j=i*3,dx=arm?0:offset[j],dy=offset[j+1],dz=offset[j+2];
-      const radius=Math.hypot(dx,dy,dz);
-      if(radius<1e-5)continue;
-      const gain=arm?ramp((Math.abs(x)/height-.127)/.041):
-        ramp((.127-Math.abs(x)/height)/.041)*ramp((shoulder+.09-y)/.155);
-      if(gain<=0)continue;
-      const lo=arm?(x>0?2:3):0,hi=arm?lo:1;
-      const t=arm?0:ramp((y-waist)/(shoulder-waist));
-      // Project displacement onto the outward fitting axis. Prevent an
-      // inward swing from consuming any clearance in the fitted garment.
-      const weight=gain*radius/Math.max(arm ? .055 : .145,radius);
-      panels.push(j,lo,hi,t,dx/radius,dy/radius,dz/radius,weight);
+      const x=original.getX(i),y=original.getY(i),z=original.getZ(i),r=Math.abs(x),j=i*3;
+      const [arm,elbow,wrist]=arms[x>=0?0:1];
+      const sleeve=ramp((r-Math.abs(arm.x)+height*.026)/(height*.06))*
+        ramp((y-arm.y+height*.11)/(height*.05));
+      if(sleeve>0){
+        const elbowLock=ramp(Math.abs(r-Math.abs(elbow.x))/(height*.021));
+        const wristLock=ramp(Math.abs(r-Math.abs(wrist.x))/(height*.024));
+        // A short sleeve uses upper-arm acceleration, a longer sleeve the
+        // forearm. The last 7–10% of stature is the compliant sleeve zone.
+        const weight=gain*sleeve*elbowLock*wristLock*ramp((r-edge+height*.105)/(height*.072))*
+          ramp((edge-r+height*.004)/(height*.012));
+        const [a,b]=r<Math.abs(elbow.x)?[arm,elbow]:[elbow,wrist];
+        const u=Math.max(0,Math.min(1,(x-a.x)/(b.x-a.x)));
+        const dy=y-a.y-(b.y-a.y)*u,dz=z-a.z-(b.z-a.z)*u,radius=Math.hypot(dy,dz);
+        const lo=x>=0?2:4,hi=lo+1,t=ramp((r-Math.abs(elbow.x)+height*.02)/(height*.04));
+        if(weight>0&&radius>1e-5)panels.push(j,lo,hi,t,0,dy/radius,dz/radius,weight);
+      }
+      if(sleeve===0){
+        // Free fabric just above the lower edge follows torso inertia; the
+        // edge itself stays pinned so the top still meets the trousers.
+        const weight=gain*ramp((Math.abs(arm.x)-height*.026-r)/(height*.035))*
+          ramp((neck.y-y-height*.055)/(height*.07))*
+          ramp((hem+height*.10-y)/(height*.064))*ramp((y-hem)/(height*.014));
+        const u=ramp((y-hips.y)/Math.max(.001,neck.y-hips.y));
+        const dx=x-hips.x,dz=z-hips.z-u*(neck.z-hips.z),radius=Math.hypot(dx,dz);
+        const t=ramp((y-waist)/Math.max(.001,shoulder-waist));
+        if(weight>0&&radius>1e-5)panels.push(j,0,1,t,dx/radius,0,dz/radius,weight);
+      }
     }
     strips=new Float32Array(panels);
   }
@@ -79,7 +112,7 @@ export function fitTop(mesh,height){
       position.setXYZ(j/3,base[j]+s*offset[j]+amount*x,
         base[j+1]+s*offset[j+1]+amount*y,base[j+2]+s*offset[j+2]+amount*z);
     }
-    position.needsUpdate=true;
+    if(strips.length)position.needsUpdate=true;
   }
   const resize=size=>{
     if(size===previous)return;
@@ -93,9 +126,10 @@ export function fitTop(mesh,height){
     previous=size;
     if(load)write(load);
   };
-  resize.drape=(forces,paused=false)=>{
-    if(!mesh.visible||!mesh.parent.visible)forces=null;
-    if((!forces&&!load)||(paused&&forces===load))return;
+  resize.active=()=>mesh.visible&&mesh.parent?.visible!==false;
+  resize.drape=forces=>{
+    if(!resize.active())forces=null;
+    if(!forces&&!load)return;
     if(!strips)preparePanels();
     load=forces;
     write(load);
@@ -103,43 +137,49 @@ export function fitTop(mesh,height){
   return resize;
 }
 
-// Four spring masses follow the skinned waist, chest and forearms in metres.
-// Sampling off the bone axis captures a turn as well as a linear acceleration.
+// Six damped springs follow the actual skinned torso and sleeves, not a
+// preprogrammed dance waveform. Off-axis pins also capture rotational motion.
 // Remove the viewer transform before differentiating so dragging the character
 // or changing body proportions cannot launch a simulated gust.
-function danceCloth(root,bones,bind,garments){
+export function poseCloth(root,bones,bind,garments){
   const inverse=root.matrixWorld.clone(),local=inverse.clone();
   const vec=()=>root.position.clone().setScalar(0);
-  const sites=['Spine','Spine2','LeftForeArm','RightForeArm'].map((name,i)=>{
+  const names=['Spine','Spine2','LeftArm','LeftForeArm','RightArm','RightForeArm'];
+  const sites=names.map((name,i)=>{
     const b=bones[name],rest=bind.get(b),arm=i>1;
-    const pin=vec().set(0,0,arm ? .04 : .095).applyQuaternion(rest.q.clone().invert());
-    return {b,rest,pin,prev:vec(),speed:vec(),shift:vec(),velocity:vec(),load:vec(),
-      rate:arm ? 31 : i ? 26 : 20,limit:arm ? .007 : i ? .008 : .013};
+    const pin=vec().set(0,0,arm?.035:.095);
+    if(arm){
+      const next=bones[name.endsWith('ForeArm')?name.replace('ForeArm','Hand'):name.replace('Arm','ForeArm')];
+      pin.addScaledVector(vec().subVectors(bind.get(next).p,rest.p),.72);
+    }
+    pin.applyQuaternion(rest.q.clone().invert());
+    return {b,rest,pin,prev:vec(),speed:vec(),accel:vec(),shift:vec(),velocity:vec(),load:vec(),
+      rate:arm?32:i?27:21,limit:arm?.008:i?.007:.012};
   });
   const forces=sites.map(site=>site.load),direction=bones.Spine.quaternion.clone();
   const p=vec(),speed=vec(),accel=vec();
   let samples=0,lastDt=0;
-  return (mode,dt)=>{
-    const dance=mode===8||mode===9||(mode>=19&&mode<=23);
-    if(mode===2||dt>.15||(!dance&&samples<2)){
-      if(samples){
-        for(const s of sites){s.shift.setScalar(0);s.velocity.setScalar(0);}
-        for(const garment of garments)garment.drape(null);
-        samples=0;
-      }
+  function reset(){
+    samples=lastDt=0;
+    for(const site of sites){
+      site.speed.setScalar(0);site.accel.setScalar(0);site.shift.setScalar(0);
+      site.velocity.setScalar(0);site.load.setScalar(0);
+    }
+    for(const garment of garments)garment.drape(null);
+  }
+  return {reset,step(mode,dt,frozen=false){
+    if(frozen||mode===2||!Number.isFinite(dt)||dt<=0||dt>.15||
+      !garments.some(garment=>garment.active())){
+      if(samples)reset();
       return;
     }
-    if(dt<=0){
-      if(samples)for(const garment of garments)garment.drape(forces,true);
-      return;
-    }
-    // Update the four ancestor chains after the foot solver has shifted hips.
+    // Update only the six anchor chains after all pose/gesture corrections.
     root.updateWorldMatrix(true,false);
     inverse.copy(root.matrixWorld).invert();
-    // The two velocities are measured at the midpoints of their frames.
-    const interval=(lastDt+dt)/2;
+    // Velocities are measured at the midpoints of their frames. Filtering
+    // acceleration damps differentiation noise on variable-refresh devices.
+    const interval=(lastDt+dt)/2,alpha=1-Math.exp(-dt/.045);
     lastDt=dt;
-    // Fixed upper step keeps the spring stable on low-refresh devices.
     const steps=Math.ceil(dt*120),h=dt/steps;
     let energy=0;
     for(const s of sites){
@@ -149,22 +189,32 @@ function danceCloth(root,bones,bind,garments){
       p.copy(pin).applyMatrix4(local);
       speed.subVectors(p,prev).divideScalar(dt);
       prev.copy(p);
-      if(dance&&samples>=2){
-        accel.subVectors(s.speed,speed).divideScalar(interval).clampLength(0,38);
-      }else accel.setScalar(0);
+      if(samples>=2){
+        accel.subVectors(s.speed,speed).divideScalar(interval).clampLength(0,35);
+        s.accel.lerp(accel,alpha);
+      }
       s.speed.copy(speed);
       for(let i=0;i<steps;i++){
-        velocity.multiplyScalar(1-1.38*rate*h).addScaledVector(shift,-rate*rate*h).addScaledVector(accel,.38*h);
-        shift.addScaledVector(velocity,h).clampLength(0,limit);
+        velocity.multiplyScalar(1-1.62*rate*h).addScaledVector(shift,-rate*rate*h)
+          .addScaledVector(s.accel,.34*h);
+        shift.addScaledVector(velocity,h);
+        // Stop outward velocity at the hard travel limit, retaining only
+        // tangential motion and the return toward the rest shape.
+        if(shift.lengthSq()>limit*limit){
+          shift.clampLength(0,limit);
+          const outward=velocity.dot(shift)/(limit*limit);
+          if(outward>0)velocity.addScaledVector(shift,-outward);
+        }
       }
       direction.setFromRotationMatrix(local).normalize().invert().premultiply(rest.q);
       load.copy(shift).applyQuaternion(direction);
       energy+=shift.lengthSq()+velocity.lengthSq()/(rate*rate);
     }
     samples=Math.min(2,samples+1);
-    if(!dance&&energy<1e-10)samples=0;
-    for(const garment of garments)garment.drape(samples?forces:null);
-  };
+    // Skip GPU buffer updates for a settled cloth. Continue sampling pins
+    // so the next real gesture starts from the current pose without a kick.
+    for(const garment of garments)garment.drape(energy>1e-9?forces:null);
+  }};
 }
 
 function soleHull(mesh,bind,height){
@@ -254,7 +304,7 @@ export function portraitMotion(root,bones,shoes,height,clipSampler,garments=[]){
     const m=boneInverses[i].clone().invert();
     bind.set(skin[i],{p:vec().setFromMatrixPosition(m),q:quat().setFromRotationMatrix(m).normalize()});
   }
-  const cloth=garments.length?danceCloth(root,bones,bind,garments):null;
+  const cloth=garments.length?poseCloth(root,bones,bind,garments):null;
   const basis=hip.parent.getWorldQuaternion(quat()).invert().multiply(root.getWorldQuaternion(quat()));
   const centre=bind.get(hip).p.clone();
   const correction=new Map();
@@ -371,8 +421,11 @@ export function portraitMotion(root,bones,shoes,height,clipSampler,garments=[]){
   }
   return {
     restore,footwear,
+    cloth(dt,frozen){cloth?.step(mode,dt,frozen);},
+    resetCloth(){cloth?.reset();},
     select(key){
       if(key===mode)return;
+      cloth?.reset();
       if(mode>=8||key>=8||elapsed<1){
         all.forEach((b,i)=>from[i].copy(b.quaternion));
         // Reapply the same contact correction to the blended pose only once.
@@ -385,7 +438,7 @@ export function portraitMotion(root,bones,shoes,height,clipSampler,garments=[]){
     },
     apply(time,dt){
       const sample=read(mode,time);
-      if(!sample&&elapsed===1){contact=0;place(dt,0);cloth?.(mode,dt);return;}
+      if(!sample&&elapsed===1){contact=0;place(dt,0);return;}
       applied=true;prior.copy(hip.position);
       all.forEach((b,i)=>saved[i].copy(b.quaternion));
       if(sample){
@@ -428,7 +481,6 @@ export function portraitMotion(root,bones,shoes,height,clipSampler,garments=[]){
       }
       unplaced.copy(hip.position);
       place(dt,contact,sample?.planned,sample?.p.advance);
-      cloth?.(mode,dt);
     }
   };
 }

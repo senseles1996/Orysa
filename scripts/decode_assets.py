@@ -25,6 +25,13 @@ if src.exists():
         blob = b"".join(c.read_bytes() for c in sorted(chunks))
         out.write_bytes(base64.b64decode(blob))
 
+# The four original closet files above retain their existing Git objects.
+# Reconstruct the shared extension offline from the SHA-verified, deduplicated
+# appendix. Its .b64txt chunks are intentionally not generic asset inputs.
+from wardrobe_appendix import DIRECTORY, restore_shared_wardrobe
+if (root / DIRECTORY).exists():
+    restore_shared_wardrobe(root)
+
 
 # Replace the third SS27 portrait without duplicating the entire rig.
 import json,struct
