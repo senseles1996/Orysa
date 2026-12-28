@@ -10153,6 +10153,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                                f'<p>{self._p("Допис не знайдено.")}</p></section>')
                     return self._send_html(self._page(title, content, viewer, body_class="notice-post"),
                                            HTTPStatus.NOT_FOUND)
+                # Populate the reaction strip for this exact visible post,
+                # just as the timeline does. Do not reuse handler state.
+                self._reactions = self._attach_reactions(conn, posts, viewer["id"])
                 content = (f'<h1 class="visually-hidden">{title}</h1>'
                            + self._post_card(posts[0], comments.get(post_id, []), viewer))
                 return self._send_html(self._page(title, content, viewer, body_class="notice-post"))
