@@ -1709,3 +1709,23 @@ body.loft-ready.world-profile.pm-own:not(.pm-editing,.in-loft) #pm-studio-tab::a
     background:linear-gradient(110deg,#2a2039d9,#12101dd9);backdrop-filter:blur(20px) saturate(130%);-webkit-backdrop-filter:blur(20px) saturate(130%);
   }
 }
+/* The photo itself still opens its editor. The plus is exclusively for posting. */
+body.loft-ready.world-profile:not(.in-loft) #world-room .loft-story-frame .profile-picture > svg {display:none}
+body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room.pm-active .loft-hero:has(.pm-set) {
+  min-height:0;grid-template-rows:clamp(228px,32svh,400px) auto;
+}
+body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room.pm-active .loft-hero .profile-meta {
+  padding-block:8px;background:linear-gradient(#201827,var(--loft-bg));
+}
+body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-actions:has(.loft-wardrobe) {
+  max-width:49%;gap:3px;
+}
+body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-actions .loft-wardrobe {
+  min-width:44px;width:44px;height:44px;gap:0;padding:0;font-size:0;border-radius:50%
+}
+@media(max-width:390px) {
+  body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-actions:has(.loft-wardrobe) a[href="#world-room"] {
+    padding:0 7px;font-size:.76rem;gap:3px
+  }
+  body.loft-ready.world-profile:not(.in-loft) .loft-actions:has(.loft-wardrobe) .loft-world-portrait:not([hidden]) {width:30px;height:42px}
+}
