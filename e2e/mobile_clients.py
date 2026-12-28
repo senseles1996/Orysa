@@ -1025,7 +1025,15 @@ def verify_page_routes(port):
                 expect(page).to_have_url(base + "/messages")
                 failures = []
                 page.on("pageerror", lambda exc: failures.append(str(exc)))
+                assert owner.post_json("/posts", {"body":"Profile reader check"})[0] == 201
                 page.goto(base + "/profile/route_owner")
+                page.locator('.loft-tile[data-kind=post]').first.tap(timeout=6000)
+                reader = page.locator('dialog.loft-reader[open]')
+                expect(reader).to_be_visible()
+                expect(reader.locator("article.post:visible")).to_have_count(1)
+                assert reader.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+                reader.locator(".loft-close").tap()
+                expect(reader).to_have_count(0)
                 page.locator(".fluid-plus").tap(timeout=5000)
                 menu = page.locator("#fluid-create")
                 expect(menu.locator("[data-create]")).to_have_count(5)
@@ -1062,6 +1070,9 @@ def verify_page_routes(port):
                         expect(page.locator("iframe[src*=opencut]")).to_have_count(0)
                         expect(page.locator(".studio-start")).to_be_visible()
                         expect(page.locator(".studio-resume")).to_be_hidden()
+                        expect(page.locator(".studio-ready .file-btn")).to_be_visible()
+                        assert page.locator(".studio-ready .file-btn").bounding_box()["y"] < page.locator(".studio-start").bounding_box()["y"]
+                        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
                         assert page.locator(".studio-launch").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
                         page.locator('[data-testid="video-edit"]').tap()
                         dialog = page.locator('[data-testid="video-editor"]')
