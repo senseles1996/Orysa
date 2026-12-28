@@ -9,10 +9,16 @@ from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
 from studio_scan import check_scan
 from test_personal_format import AVATAR_JS
+from scripts.railway_release import client_bytes
 
 
 def check_surfaces(pw, port):
     """Inspect and draw the real skinned meshes on an isolated test page."""
+    # Keep the production verifier in lockstep with Docker's asset decoder.
+    # An old base GLB must not be accepted when the wardrobe is reconstructed.
+    for actor in ("marta", "solomiia", "denys", "maksym"):
+        path = f"static/models/{actor}-closet.glb"
+        assert client_bytes(path) == Path(path).read_bytes(), path
     browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
                                  args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
     try:
