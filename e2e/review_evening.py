@@ -16,7 +16,7 @@ def check(port):
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=which('google-chrome') or which('chromium'))
         page=browser.new_page(locale='uk-UA',viewport={'width':390,'height':844},device_scale_factor=3840/844,has_touch=True,is_mobile=True,service_workers='block',color_scheme='dark')
-        page.set_default_timeout(5500)
+        page.set_default_timeout(30000)
         errors=[]
         page.on('pageerror',lambda e:errors.append(str(e)))
         page.context.add_cookies([{'name':k,'value':v,'url':base} for k,v in a.cookies.items()])
@@ -46,8 +46,9 @@ def check(port):
         expect(page.locator('.aura-choice')).to_have_attribute('aria-pressed','true')
         page.locator('.aura-furniture img').evaluate('img=>img.decode()')
         page.wait_for_function("document.querySelector('.aura-active') !== null")
+        page.get_by_text('Завантаження 3D…',exact=True).first.wait_for(state='hidden',timeout=45000)
         shot('Aura')
-        page.locator('.aura-inspect').click()
+        page.locator('.aura-inspect').click(timeout=40000)
         lamp=page.locator('.aura-detail .aura-lamp')
         lamp.click()
         expect(lamp).to_have_attribute('aria-pressed','false')

@@ -17,7 +17,10 @@ jobs:
           python-version: '3.12'
       - run: pip install playwright==1.55.0 websockets==16.0
       - run: python scripts/decode_assets.py
-      - run: python e2e/review_evening.py
+      - run: PYTHONPATH=tests python -m unittest test_app.SocialNetworkTest.test_feed_modes_pagination_and_watch
+      - run: python e2e/fluid_navigation.py
+      - if: always()
+        run: python e2e/review_evening.py
       - if: always()
         uses: actions/upload-artifact@v4
         with:
