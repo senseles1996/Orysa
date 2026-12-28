@@ -10071,7 +10071,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               </div>
             </details>"""
 
-    def _feed_tabs(self, feed_mode: str, lang: str, *, guest: bool = False) -> str:
+    def _feed_tabs(self, feed_mode: str, lang: str, *, guest: bool = False, adult: bool = False) -> str:
         uk = lang == "uk"
         def tab(value: str, label: str) -> str:
             cls = "chip selected" if feed_mode == value else "chip"
@@ -10103,7 +10103,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 + links + f'<a class="chip chip-watch" href="/watch" aria-label="{vertical}">'
                 + f'{icon("play")}<span>{watch}</span></a></nav>'
                 + f'<p class="tab-meaning muted">{hint}</p>'
-                + (regional.links(uk) if not guest else ""))
+                + (regional.links(uk, adult) if not guest else ""))
 
     def page_feed(self) -> None:
         feed_mode = self.query.get("feed", ["all"])[0]
@@ -10124,7 +10124,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 loading = "Завантажуємо новини…" if lang == "uk" else "Loading news…"
                 self._news_embeds = True
                 initial = json.dumps(discovery.edition(), ensure_ascii=False, separators=(",", ":"))
-                content = (self._feed_tabs(feed_mode, lang, guest=viewer is None)
+                content = (self._feed_tabs(feed_mode, lang, guest=viewer is None, adult=viewer is not None and viewer["age_band"]=="18+")
                            + f'<section id="news-feed" aria-labelledby="news-heading" data-edition="{esc(initial)}">'
                            + f'<h1 id="news-heading" class="visually-hidden">{title}</h1>'
                            + f'<nav class="news-modes" aria-label="{title}">'
@@ -10216,7 +10216,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                      f'{self._day1_hint(lang)}</p>'
                      '<p><a class="btn btn-primary" href="/people">'
                      'Знайти людей</a></p></section>']
-        tabs = self._feed_tabs(feed_mode, lang) if viewer is not None else ""
+        tabs = self._feed_tabs(feed_mode, lang, adult=viewer["age_band"]=="18+") if viewer is not None else ""
         if viewer and page == 1 and not before_id and mode in ("latest", "following"):
             first = posts[0] if posts else {"created_at": opened_at, "id": 0}
             tabs += (f'<div class="feed-arrivals" data-stream="{mode}" '
