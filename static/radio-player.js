@@ -122,13 +122,12 @@
     const breath=still.matches?0:Math.sin(t);
     ink.save();
     ink.translate(center,cy);
-    if(island){
-      const keep=Math.max(0,center-80);
-      ink.beginPath();
-      ink.rect(-center,-3,w,height+6);
-      ink.rect(-keep,-cy,keep*2,cy-3);
-      ink.clip();
-    }
+    // Bend the ribbons down before they reach the clock and battery.
+    const tuck=x=>{
+      if(!island)return 0;
+      const u=Math.min(1,Math.max(0,(Math.abs(x)-center+119)/39));
+      return u*u*(3-2*u);
+    };
     ink.lineJoin="round";
     ink.lineCap="round";
     const gradient=(radius,colors)=>{
@@ -147,7 +146,8 @@
             const u=(edge?100-i:i)/50-1;
             const a=u*5.8+t*(j===1?-1:1)+j*1.85;
             const y=Math.sin(a)*(.44+.26*beat+.1*breath)+.15*Math.sin(a*2+t);
-            ink.lineTo(u*center,height*(y+edge*.34*Math.cos(4*u+j+t)));
+            const bend=tuck(u*center);
+            ink.lineTo(u*center,5*bend+height*(1-.62*bend)*(y+edge*.34*Math.cos(4*u+j+t)));
           }
         }
         ink.closePath();ink.globalAlpha=.23;ink.fill();
@@ -168,7 +168,8 @@
           const a=.64+.26*Math.sin(u*13+layer+t)+.08*Math.sin(x*.73+t);
           const edge=1-Math.abs(u)**3;
           ink.globalAlpha=Math.min(1,a*(.83+.25*beat+.12*breath)*edge*(1+(layer?u:-u)));
-          const offset=height*(.38*fold-.33);
+          const bend=tuck(x);
+          const offset=height*(.38*fold-.33)*(1-.8*bend)+4*bend;
           ink.translate(x,offset);
           ink.fillRect(0,-height,1,2*height);
           ink.translate(-x,-offset);
@@ -230,7 +231,7 @@
           const k=Math.floor(Math.min(71,Math.max(0,Math.abs(u)-space)*72/(1-space)));
           const audio=hasSpectrum&&!still.matches?levels[k]:.42+.23*Math.sin(15*u+t)+.16*Math.cos(43*u-t);
           const peak=(.57+.43*Math.sin(389*u+t))*(1-u*u);
-          ink.lineTo(u*span,sign*(.45+height*peak*Math.min(.9,audio+.12+beat*.14+.08*breath)));
+          ink.lineTo(u*span,3*tuck(u*span)+sign*(.45+height*peak*Math.min(.9,audio+.12+beat*.14+.08*breath)));
         }
       }
       ink.closePath();ink.fill();
