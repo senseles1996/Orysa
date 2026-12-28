@@ -15725,7 +15725,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if self._wants_json():
             self._send_json({"ok": True})
         else:
-            self._redirect("/settings")
+            self._redirect("/settings#notifications")
 
     def action_restore_feed(self) -> None:
         """Undo manual exclusions separately from learned preferences."""
@@ -23472,7 +23472,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if self._wants_json():
             self._send_json({"ok": True, "is_private": bool(is_private)})
         else:
-            self._back("/settings")
+            self._redirect("/settings#privacy")
 
     def api_vapid_public_key(self) -> None:
         key = os.environ.get("VAPID_PUBLIC_KEY", "")

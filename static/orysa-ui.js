@@ -500,7 +500,8 @@
   home.addEventListener('click', e => {
     if (!plain(e) || !scrollY || location.hash || home.href === location.href) return;
     e.preventDefault();
-    scrollTo({top:0, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    const still = window.orysaFluidStill?.() ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scrollTo({top:0, behavior:still ? 'instant' : 'smooth'});
   });
   let clickedReturn;
   // A cold Back loads just one server page, not all the pages appended
@@ -603,7 +604,8 @@
     if (!event.target.closest("a[aria-current=page]") || scrollY < 100 ||
         event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    window.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
+    const still = window.orysaFluidStill?.() ?? matchMedia("(prefers-reduced-motion:reduce)").matches;
+    window.scrollTo({top:0,behavior:still?"instant":"smooth"});
   });
 })();
 

@@ -844,6 +844,52 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     edit.className = "btn btn-secondary";
     edit.dataset.testid = "video-edit";
     edit.textContent = uk ? "Монтаж відео" : "Edit video";
+    // All entry points share the lazy import. A second tap must not open a
+    // second native modal while the first editor is still loading. Keep the
+    // launchers focusable (aria-disabled + a guard) so closing the dialog
+    // can restore focus, and leave the media encoder's native disabled state
+    // untouched.
+    const launches = [edit];
+    let editorLoading = false;
+    async function launchEditor(trigger, open, failure) {
+      if (editorLoading || trigger.disabled) return;
+      editorLoading = true;
+      const dialog = form.closest("dialog");
+      const composer = form.closest("details.composer");
+      let cancelled = false;
+      const cancel = () => { cancelled = true; };
+      const toggle = () => { if (!composer.open) cancel(); };
+      const clearLoading = () => {
+        for (const button of launches) button.removeAttribute("aria-disabled");
+        trigger.removeAttribute("aria-busy");
+      };
+      for (const button of launches) button.setAttribute("aria-disabled", "true");
+      trigger.setAttribute("aria-busy", "true");
+      dialog?.addEventListener("close", cancel, {once:true});
+      composer?.addEventListener("toggle", toggle);
+      window.addEventListener("pagehide", cancel, {once:true});
+      form.querySelector("video.composer-preview")?.pause();
+      try {
+        const tools = await import(versioned("/static/local-video.js"));
+        // During the import the composer may be dismissed, a route mounted
+        // in its place, or another modal opened. Never attach to a stale view.
+        if (cancelled || !form.isConnected || trigger.disabled ||
+            !trigger.getClientRects().length || trigger.closest("[hidden],[inert]") ||
+            (composer && !composer.open) || (dialog && !dialog.open) ||
+            [...document.querySelectorAll("dialog[open]")].some(d => !d.contains(form))) return;
+        clearLoading();
+        trigger.focus({preventScroll:true});
+        open(tools);
+      } catch {
+        if (!cancelled && form.isConnected) failure();
+      } finally {
+        clearLoading();
+        editorLoading = false;
+        dialog?.removeEventListener("close", cancel);
+        composer?.removeEventListener("toggle", toggle);
+        window.removeEventListener("pagehide", cancel);
+      }
+    }
     if (location.pathname === "/video-editor") {
       const launch=document.createElement("div");
       launch.className="studio-launch";
@@ -870,30 +916,23 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
       launch.append(full,edit,resume,note);
       if(answering)picker.after(launch);
       else form.prepend(launch);
-      full.onclick=resume.onclick=async event=>{
-        const restore=event.currentTarget===resume;
-        full.disabled=resume.disabled=true;
-        form.querySelector("video.composer-preview")?.pause();
-        try{
-          const {startClassic}=await import(versioned("/static/local-video.js"));
+      launches.push(full,resume);
+      full.onclick=resume.onclick=event=>{
+        const trigger=event.currentTarget;
+        const restore=trigger===resume;
+        launchEditor(trigger,({startClassic})=>{
           startClassic(input,uk,()=>{
             note.textContent=uk?(answering?"Відео готове. Перевірте його й натисніть «Опублікувати відповідь».":"Відео готове. Перевірте його, додайте підпис і опублікуйте."):"Video ready. Review it before publishing.";
             form.querySelector(".attachment-preview")?.scrollIntoView({block:"center"});
           },restore?sessionStorage.getItem(draftKey):null,refresh);
-        }catch{note.textContent=uk?"Не вдалося відкрити монтаж. Спробуйте ще раз.":"Cannot load the editor. Try again."}
-        finally{full.disabled=resume.disabled=false;}
+        },()=>{note.textContent=uk?"Не вдалося відкрити монтаж. Спробуйте ще раз.":"Cannot load the editor. Try again."});
       };
     } else picker.after(edit);
-    edit.addEventListener("click", async () => {
-      edit.disabled = true;
-      form.querySelector("video.composer-preview")?.pause();
-      try {
-        const {editVideo} = await import(versioned("/static/local-video.js"));
-        editVideo(input, uk, versioned("/static/local-video-worker.js"));
-      } catch {
-        edit.textContent = uk ? "Повторити запуск монтажу" : "Retry video editor";
-      } finally { edit.disabled = false; }
-    });
+    edit.addEventListener("click", () => launchEditor(edit,({editVideo})=>{
+      editVideo(input, uk, versioned("/static/local-video-worker.js"));
+    },()=>{
+      edit.textContent = uk ? "Повторити запуск монтажу" : "Retry video editor";
+    }));
   }
   const box = document.createElement("div");
   box.className = "attachment-preview";
