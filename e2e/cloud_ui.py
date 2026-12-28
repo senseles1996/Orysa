@@ -147,6 +147,21 @@ def capture(output):
                 if name == "meet":
                     from playwright.sync_api import expect
                     expect(page.locator(".meet-undo")).to_be_disabled()
+                    expect(page.locator(".meet-initials").first).to_be_visible()
+                    card = page.locator(".meet-card").first
+                    # A system interruption after a long drag must not submit a choice.
+                    count = []
+                    page.on("request", lambda req: count.append(1) if req.url == base + "/meet" and req.method == "POST" else None)
+                    card.evaluate("""el => {
+                        el.setPointerCapture = () => {};
+                        for (const [type, clientX] of [["pointerdown",20],["pointermove",190],["pointercancel",190]]) {
+                          el.dispatchEvent(new PointerEvent(type,{bubbles:true, isPrimary:true, pointerId:31, clientX}));
+                        }
+                        delete el.setPointerCapture;
+                    }""")
+                    expect(page.locator(".meet-like")).to_be_enabled()
+                    assert not count, "Cancelled gesture submitted"
+
                     page.locator(".meet-like").tap()
                     expect(page.locator("dialog.meet-match")).to_be_visible()
                     page.locator(".meet-next").tap()

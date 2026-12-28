@@ -12,8 +12,22 @@
 .meet-page .meet-card[hidden],.meet-page .meet-card.meet-gone {display:none}
 .meet-page .meet-card:not([hidden]) ~ .meet-card {visibility:hidden;pointer-events:none}
 .meet-page .meet-stage {overflow:clip;border-radius:var(--orysa-sheet-radius)}
-.meet-page .meet-frame {position:relative;flex:1;min-height:0;background:#16141e}
-.meet-page .meet-frame :is(img,canvas) {width:100%;height:100%;object-fit:cover;display:block}
+.meet-page .meet-frame {position:relative;flex:1;min-height:0;isolation:isolate;
+  background:radial-gradient(ellipse at 88% 78%,#b46e992e,transparent 59%),
+    radial-gradient(ellipse at 10% 8%,#836cdc55,transparent 62%),#211c34
+}
+.meet-page .meet-frame img {position:absolute;inset:0}
+.meet-page .meet-initials {
+  position:absolute;left:50%;top:45%;translate:-50% -50%;
+  display:grid;place-items:center;width:min(34vw,144px);aspect-ratio:1;
+  background:linear-gradient(145deg,#b9a7ff,#7453b8 60%,#b96f99);color:white;
+  border:1px solid #ffffff47;border-radius:50%;font-size:clamp(2rem,11vw,3rem);font-weight:650;
+  letter-spacing:-.035em;box-shadow:0 0 0 10px #f2dbff0d,0 0 0 32px #d4afff08,0 18px 60px #17112677;
+}
+.meet-page .meet-initials::before {
+  content:"";position:absolute;inset:-12px;border-radius:50%;border:1px solid #e9cdff2e
+}
+.meet-page .meet-frame img {width:100%;height:100%;object-fit:cover;display:block}
 .meet-page .meet-caption {
   position:absolute;inset:auto 0 0;margin:0;padding:48px 16px 14px;color:#fff;
   background:linear-gradient(transparent,#05040acc);text-shadow:0 1px 6px #000

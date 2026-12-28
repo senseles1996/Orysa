@@ -13,6 +13,10 @@
   }
   document.querySelectorAll('.meet-pair a[href^="/messages/"]').forEach(together);
   if (!form || !stage) return;
+  stage.querySelectorAll(".meet-frame img").forEach(image => {
+    if (image.complete && !image.naturalWidth) image.remove();
+    else image.addEventListener("error", () => image.remove(), {once:true});
+  });
   const userInput = form.querySelector('input[name="username"]');
   const dialog = document.querySelector("dialog.meet-match");
   const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";

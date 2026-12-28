@@ -11829,10 +11829,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         cards = []
         for index, (score, _photo, _id, person, reasons) in enumerate(ranked[:12]):
             photo = self._profile_pictures.get(person["username"])
-            visual = (f'<img src="{esc(photo)}" alt="">' if photo else
-                      f'<canvas width="432" height="540" {self._picture_attrs(person["username"])}'
-                      f'data-initials="{esc(initials(person["display_name"], person["username"]))}" '
-                      f'aria-hidden="true"></canvas>')
+            monogram = esc(initials(person["display_name"], person["username"]))
+            visual = f'<span class="meet-initials" aria-hidden="true">{monogram}</span>'
+            if photo:
+                loading = "eager" if index < 2 else "lazy"
+                visual += f'<img src="{esc(photo)}" alt="" loading="{loading}" decoding="async">'
             city = f' · {esc(person["city"])}' if person["city"] else ""
             fit = (f'<p class="meet-fit"><b>Сумісність {score}</b> · {esc(" · ".join(reasons))}</p>'
                    if reasons else "")

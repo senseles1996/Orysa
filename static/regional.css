@@ -54,7 +54,7 @@ body:is(.regional-page,.meet-page) main#main {
 .intent-panel form {padding:0 4px 10px}
 .intent-badge {position:absolute;top:12px;left:12px;color:white;background:#171329cf;border-radius:18px;font-weight:620;padding:7px 12px;font-size:.84rem}
 .meet-page .meet-note {font-size:.86rem;line-height:1.45}
-.meet-page .meet-stage {isolation:isolate;min-height:clamp(310px,55dvh,510px)}
+.meet-page .meet-stage {isolation:isolate;min-height:clamp(275px,calc(100dvh - 400px),500px)}
 .meet-page .meet-card {background:var(--rt-paper);border:1px solid var(--rt-line);box-shadow:none}
 .meet-page .meet-bio {max-height:4.5em;overflow:auto;overflow-wrap:anywhere}
 .meet-page .meet-gate .btn {width:100%}
