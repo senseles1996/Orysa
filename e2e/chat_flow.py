@@ -84,15 +84,20 @@ def test_chat(port):
         text = page.locator("#reply-box")
         send = page.locator(".message-form button[type=submit]")
         jump = page.locator(".chat-jump")
-        expect(page.locator(".bottom-nav")).to_be_visible()
+        expect(page.locator(".bottom-nav")).to_be_hidden()
+        expect(page.locator(".quick-lines")).to_have_count(0)
+        radio = page.locator(".conversation-head .chat-radio")
+        expect(radio).to_be_visible()
+        radio.tap()
+        expect(page.locator("dialog.radio-sheet")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog.radio-sheet")).to_be_hidden()
         expect(page.locator(".chat-back")).to_be_visible()
         expect(page.locator(".chat-call")).to_be_visible()
         assert page.locator(".bubble").first.bounding_box()["height"] <= 56
         assert page.evaluate("""() => {
-          const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
           const form = document.querySelector('.message-form').getBoundingClientRect();
-          return Math.abs(nav.bottom - innerHeight) < 1 && nav.left === 0 &&
-            nav.width === innerWidth && nav.top >= form.bottom && nav.top - form.bottom <= 16;
+          return innerHeight >= form.bottom && innerHeight - form.bottom <= 16;
         }""")
         # Simulate a keyboard overlay without resizing the layout viewport.
         text.focus()
@@ -341,7 +346,7 @@ def test_chat(port):
         expect(page.get_by_text("Серія 18", exact=True)).to_be_in_viewport()
         expect(jump).to_be_hidden()
         assert not errors, errors
-        for path in ("/watch", "/", "/search", "/messages", "/messages/maks_demo", "/profile/lilia_demo"):
+        for path in ("/watch", "/", "/search", "/messages", "/profile/lilia_demo"):
             print("Checking mobile navigation", path, flush=True)
             page.goto(base + path)
             expect(page.locator(".bottom-nav .fluid-plus")).to_be_visible()
