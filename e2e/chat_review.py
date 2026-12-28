@@ -17,10 +17,10 @@ def check(port):
         assert user.post_json('/messages/'+('andrii' if user==b else 'marta'),{'body':msg})[0]==201
     send(b,'Ти вже вдома?')
     send(a,'Щойно повернувся. А ти?')
-    send(b,'Ще біля моря. Дивись, який краєвид 😍')
+    send(b,'Дивись, який тут вид на море')
     print('Photo status',b.post_multipart('/messages/andrii/attach',fields={'kind':'photo'},file_field='file',filename='sea.webp',file_bytes=Path('static/riviera.webp').read_bytes())[0])
     send(a,'Оце так! Де це?')
-    send(b,'На набережній біля старого порту')
+    send(b,'У кафе біля старого порту')
     send(b,'Підеш завтра зі мною?')
     send(a,'Так, зустрінемось о сьомій 💜')
     Path('review').mkdir(exist_ok=True)
@@ -57,9 +57,13 @@ def check(port):
         expect(page.locator('.bubble').last).to_be_in_viewport()
         page.wait_for_timeout(600)
         shot('Chat')
-        msg=page.locator('.bubble > p',has_text='На набережній').first
+        msg=page.locator('.bubble > p',has_text='У кафе').first
         print("Conversation ready",page.locator(".chat-photo").count(),flush=True)
-        msg.click(button='right')
+        pos=msg.bounding_box()
+        session=page.context.new_cdp_session(page)
+        session.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':pos['x']+25,'y':pos['y']+9}]})
+        page.wait_for_timeout(650)
+        session.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
         expect(page.locator('.dm-popover[open]')).to_be_visible()
         page.wait_for_timeout(400)
         shot('React')

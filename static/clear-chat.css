@@ -2253,15 +2253,12 @@ body.group-chat .conversation-head .topic-toggle:focus-visible {
 
 /* Personal conversations share the profile palette, keeping native light and high contrast modes. */
 @media (forced-colors:none) {
-  body.direct-chat:has(main .conversation) {
+  body.direct-chat:has(main#main .conversation) {
     --dm-base:light-dark(#f6f3fa,#100f18);
     --dm-glass:light-dark(#fff,#292634);
     --dm-header:light-dark(#ffffffef,#191723f5);
     --chat-paper:var(--dm-header);
     --dm-accent:light-dark(#673ca7,#dcb8ff);
-    background:var(--dm-base);
-  }
-  body.direct-chat main#main .conversation {
     background:radial-gradient(ellipse at 96% 25%,#a760ce11,transparent 65%),var(--dm-base);
   }
   body.direct-chat main#main .conversation-head {
@@ -2279,5 +2276,28 @@ body.group-chat .conversation-head .topic-toggle:focus-visible {
   body.direct-chat main#main .conversation .bubble-mine .bubble-time {color:#f2e5ff}
   body.direct-chat main#main .message-form:not(.chat-long) .chat-write:not(:focus-within) {
     background:var(--dm-glass);box-shadow:inset 0 0 0 1px #af95d632;
+  }
+}
+@media (forced-colors:none) {
+  body.direct-chat main#main .conversation dialog.dm-popover.dm-vertical:not(.dm-expanded) {
+    --glass:light-dark(#fbf8ff,#282335);
+    --ice:#b998ef77;--mint:#efb8e777;
+  }
+  body.direct-chat main#main .dm-popover.dm-vertical:not(.dm-expanded) .dm-rail {
+    height:347px;padding:4px 0;gap:3px;
+    background:linear-gradient(var(--glass),var(--glass)) padding-box,var(--fluid-orbit) border-box;
+    box-shadow:0 6px 24px #11082242;
+  }
+  body.direct-chat main#main .dm-popover.dm-vertical:not(.dm-expanded) .dm-rail .dm-reactions {
+    margin:0;padding:0;gap:4px;
+  }
+  body.direct-chat main#main .dm-popover.dm-vertical:not(.dm-expanded) .dm-rail .dm-reactions button.dm-item {
+    background:none;box-shadow:none;
+  }
+  body.direct-chat main#main .dm-popover.dm-vertical:not(.dm-expanded) .dm-rail .dm-more {
+    margin:0;background:var(--fluid-orbit);color:#251634;box-shadow:none;
+  }
+  body.direct-chat main#main .dm-popover.dm-vertical:not(.dm-expanded) .dm-quick .dm-item {
+    background:var(--glass);box-shadow:inset 0 0 0 1px var(--ice);
   }
 }
