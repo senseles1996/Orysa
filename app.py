@@ -20,6 +20,7 @@ import discovery
 import live_guests
 import live_gifts
 import regional
+import diagnostics
 import grades
 import radio_directory
 import radio_stations
@@ -114,7 +115,7 @@ def static_version() -> str:
     if _static_version_cache[1] and now - _static_version_cache[0] < 1.0:
         return _static_version_cache[1]
     parts = []
-    for name in ("styles.css", "app.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
+    for name in ("styles.css", "orysa-ui.css", "app.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
                  "live-room.js", "live-sfu.js", "camera-tools.js",
                  "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
@@ -6003,7 +6004,7 @@ def _env_int(name: str, default: int) -> int:
 # (ліміт, вікно в секундах); перевизначаються змінними середовища.
 def default_rate_limits() -> dict[str, tuple[int, float]]:
     return {
-        "chat_password": (5, 300), "chat_key": (15, 60),
+        "diagnostics": (3, 300), "chat_password": (5, 300), "chat_key": (15, 60),
         "login": (_env_int("RATE_LIMIT_LOGIN", 10), 300),        # на IP+username
         "login_ip": (_env_int("RATE_LIMIT_LOGIN_IP", 60), 300),  # на IP
         "register": (_env_int("RATE_LIMIT_REGISTER", 20), 3600),  # на IP
@@ -6152,9 +6153,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 pass
         except (BrokenPipeError, TimeoutError, ConnectionResetError):
             pass
-        except Exception:  # не показуємо користувачу внутрішні деталі
+        except Exception as exc:  # не показуємо користувачу внутрішні деталі
             import traceback
 
+            diagnostics.server_error(exc)
             traceback.print_exc()
             try:
                 self._send_html(self._page("Помилка", "<h1>Щось пішло не так</h1>"
@@ -6182,6 +6184,16 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._chat_closed = False
         if method == "POST" and (lock := re.fullmatch(r"/messages/lock/(password|options|passkey|close)", path)):
             return self.action_chat_lock(lock[1])
+        if method == "POST" and path == "/diagnostics/client" and diagnostics.enabled():
+            ctx = self._authed_write()
+            if ctx is None:
+                return
+            db, user, data = ctx
+            db.close()
+            if not self._rate_limited("diagnostics", str(user["id"])):
+                diagnostics.client_error(data)
+                self._send_json({"ok": True})
+            return
         if self._chat_guard(method, path):
             return
         if method in ("GET", "POST") and (m := re.fullmatch(r"/live/([0-9]{1,18})/guests", path)):
@@ -7508,6 +7520,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             nav = (f'<a href="/notifications" aria-label="{notif_label}">'
                    f'{icon("bell")}{notif_badge}</a>')
             csrf_meta = f'<meta name="csrf-token" content="{esc(user["csrf_token"])}">'
+            if diagnostics.enabled():
+                csrf_meta += '<meta name="orysa-diagnostics" content="1">'
             if self.server.wakeups.enabled:
                 csrf_meta += '<meta name="orysa-events" content="/api/events">'
             if reminder:
@@ -11749,7 +11763,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </section>"""
         else:
             body = preferences + pairs + f"""
-            <p class="muted meet-note">{self._p("Спочатку люди зі спільними інтересами. Симпатія видима лише за взаємності.")}</p>
+            <p class="muted meet-note" role="status">{self._p("Спочатку люди зі спільними інтересами. Симпатія видима лише за взаємності.")}</p>
             <div class="meet-stage" aria-live="polite">{cards or
                 '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
             <div class="meet-actions">
@@ -11967,6 +11981,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT target_id FROM meet_swipes WHERE viewer_id = ? "
                 "ORDER BY created_at DESC, target_id DESC LIMIT 1",
                 (user["id"],)).fetchone()
+            if row and data.get("expected") and not conn.execute(
+                    "SELECT 1 FROM users WHERE id=? AND username=? COLLATE NOCASE",
+                    (row["target_id"], str(data["expected"]))).fetchone():
+                row = None  # Another tab may have changed the last choice.
             if row:
                 with conn:
                     conn.execute(
@@ -12021,7 +12039,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "INSERT INTO meet_swipes (viewer_id, target_id, liked, created_at) "
                 "VALUES (?, ?, ?, ?) ON CONFLICT(viewer_id, target_id) DO UPDATE "
                 "SET liked = excluded.liked, created_at = excluded.created_at",
-                (user["id"], target["id"], liked, now_iso()))
+                (user["id"], target["id"], liked, datetime.now(timezone.utc).isoformat(timespec="microseconds")))
             mutual = liked and conn.execute(
                 "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ? AND liked = 1",
                 (target["id"], user["id"])).fetchone()
@@ -32502,6 +32520,7 @@ def main() -> None:
                     except OSError:
                         pass
             return
+    diagnostics.configure(APP_VERSION)
     server = make_server(host, port, db_path)
     # Docker/Kubernetes зупиняють процес SIGTERM: завершуємо прийом
     # нових з'єднань і даємо активним запитам допрацювати, замість
