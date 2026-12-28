@@ -1241,6 +1241,9 @@ body main:is(.chat-inbox,.calls-log) .inbox-filters button[aria-pressed=true] {
   color:var(--text); background:var(--surface-solid);
   box-shadow:0 2px 7px #10091f1f, inset 0 0 0 1px var(--fluid-edge);
 }
+body main.calls-log .personal-history :is(.inbox-filters button,.call-search,.personal-call a):focus-visible {
+  outline:var(--orysa-focus-width,2px) solid var(--orysa-action-focus,var(--focus));outline-offset:-2px;
+}
 body.direct-chat main .conversation-head > :is(.chat-back,.chat-portrait,.call-pair,.chat-more) {flex:none}
 body.direct-chat main .conversation-head .call-pair {
   display:flex;align-items:center;flex:none;margin-inline-start:auto;

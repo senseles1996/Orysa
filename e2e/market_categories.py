@@ -38,7 +38,7 @@ def check(port):
             links = bar.locator("a:visible")
             expect(links).to_have_count(3)
             expect(page.locator('.market-heading a[href="/pricing"]')).to_be_visible()
-            expect(page.locator(".basic3d-grid")).to_be_in_viewport()
+            expect(page.locator(".basic3d-grid").first).to_be_in_viewport()
             item = page.locator(".item-expand").first
             expect(item.locator("strong")).to_be_visible()
             item.press("Enter")
@@ -47,6 +47,13 @@ def check(port):
             expect(item).to_be_focused()
             more.press("Enter")
             expect(links).to_have_count(6)
+            # Expanded choices must be accessible immediately, without an
+            # undisclosed horizontal scroll inside the category row.
+            assert bar.evaluate("""nav => [...nav.querySelectorAll('a, button')].every(el => {
+              const r = el.getBoundingClientRect(), b = nav.getBoundingClientRect();
+              return !r.width || (r.left >= b.left && r.right <= b.right + 1 &&
+                r.top >= b.top && r.bottom <= b.bottom + 1 && r.height >= 44 && r.width >= 44);
+            })""")
             page.keyboard.press("Tab")
             expect(bar.locator("#market-categories a").first).to_be_focused()
             page.keyboard.press("Escape")
@@ -70,6 +77,11 @@ def check(port):
             page.evaluate("document.documentElement.style.fontSize = '20px'")
             more.click()
             expect(links).to_have_count(6)
+            assert bar.evaluate("""nav => [...nav.querySelectorAll('a, button')].every(el => {
+              const r = el.getBoundingClientRect(), b = nav.getBoundingClientRect();
+              return !r.width || (r.left >= b.left && r.right <= b.right + 1 &&
+                r.top >= b.top && r.bottom <= b.bottom + 1 && r.height >= 44 && r.width >= 44);
+            })""")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert not errors, errors
             page.close()

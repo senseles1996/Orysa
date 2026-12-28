@@ -994,9 +994,13 @@
         stop();modal.close();
         const target=returnControl;
         returnControl=null;
-        if(location.hash==='#world-room' && target)requestAnimationFrame(()=>{
-          if(!modal.open && location.hash==='#world-room' && target.isConnected)target.focus({preventScroll:true});
-        });
+        if(target) {
+          const hash=location.hash;
+          const destination=hash==='#world-room'?target:root.querySelector('.loft-actions a[href="#world-room"]');
+          requestAnimationFrame(()=>{
+            if(!modal.open && location.hash===hash && destination?.isConnected)destination.focus({preventScroll:true});
+          });
+        }
       }
       return;
     }

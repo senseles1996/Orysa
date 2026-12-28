@@ -18,7 +18,8 @@ def check(port):
         assert user.post_json(f"/users/{name}/follow", {})[0] == 200
     base = f"http://127.0.0.1:{port}"
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        browser = pw.chromium.launch(executable_path=which("chromium"),
+                                     args=["--disable-webgl", "--disable-back-forward-cache"])
         page = browser.new_page(locale="uk-UA", viewport={"width": 320, "height": 568},
                                 reduced_motion="reduce", service_workers="block")
         page.set_default_timeout(5000)
@@ -32,7 +33,9 @@ def check(port):
             throw Error('Unexpected capture');
           };""")
         page.goto(base + "/calls")
-        page.locator('.calls-log a[href="/messages"]').click()
+        # The empty-state shortcut is deliberately hidden while the dock
+        # provides the same destination. Follow the visible control.
+        page.locator('nav.bottom-nav a[href="/messages"]:visible, .calls-log a[href="/messages"]:visible').click()
         page.wait_for_url(base + "/messages")
         expired = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat(timespec="seconds")
         with patch.object(social_app, "now_iso", return_value=expired):
@@ -65,6 +68,40 @@ def check(port):
         expect(filters.last).to_have_attribute("aria-pressed", "true")
         filters.first.click()
         expect(rows).to_have_count(3)
+        filters.first.focus()
+        page.keyboard.press("ArrowRight")
+        expect(filters.last).to_be_focused()
+        expect(filters.first).to_have_attribute("aria-pressed", "true")
+        page.keyboard.press("Home")
+        expect(filters.first).to_be_focused()
+        page.keyboard.press("End")
+        expect(filters.last).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(rows).to_have_count(1)
+        search = page.locator(".call-search")
+        search.fill("невідомий контакт")
+        expect(rows).to_have_count(0)
+        expect(page.locator(".calls-log [role=status]")).to_be_visible()
+        search.fill("@lilia_demo")
+        expect(rows).to_have_count(1)
+        rows.locator('a[href^="/messages/"]').click()
+        page.wait_for_url(base + "/messages/lilia_demo")
+        page.go_back()
+        expect(page).to_have_url(base + "/calls")
+        expect(filters.last).to_have_attribute("aria-pressed", "true")
+        expect(rows).to_have_count(1)
+        # Search input stays local; never persist a person's name or handle.
+        expect(search).to_have_value("")
+        assert "@lilia_demo" not in page.evaluate("JSON.stringify(history.state)")
+        rows.locator('a[href^="/profile/"]').click()
+        page.wait_for_url(base + "/profile/lilia_demo")
+        page.go_back()
+        expect(filters.last).to_have_attribute("aria-pressed", "true")
+        expect(rows).to_have_count(1)
+        page.goto(base + "/messages")
+        page.goto(base + "/calls")
+        expect(filters.first).to_have_attribute("aria-pressed", "true")
+        expect(rows).to_have_count(3)
         filters.last.click()
         expect(rows.locator('a[href^="/messages/"]')).to_have_attribute("aria-label", "Написати lilia_demo (@lilia_demo)")
         rows.locator('a[href^="/calls/"]').click()
@@ -75,12 +112,24 @@ def check(port):
         page.wait_for_function("devicesRequested")
         assert base + "/calls" in requests
         expect(page.locator("#call-status")).to_contain_text("Немає доступу")
+        page.go_back()
+        expect(filters.last).to_have_attribute("aria-pressed", "true")
+        expect(rows).to_have_count(1)
         page.goto(base + "/calls")
         rows.first.locator('a[href^="/messages/"]').click()
         page.wait_for_url(base + "/messages/lilia_demo")
         page.goto(base + "/calls")
-        rows.first.locator('a[href^="/profile/"]').click()
+        page.set_viewport_size({"width": 320, "height": 340})
+        link = rows.last.locator('a[href^="/profile/"]')
+        link.scroll_into_view_if_needed()
+        offset = page.evaluate("scrollY")
+        assert offset > 0
+        link.click()
         page.wait_for_url(base + "/profile/lilia_demo")
+        page.go_back()
+        expect(filters.first).to_have_attribute("aria-pressed", "true")
+        page.wait_for_function("() => Math.abs(scrollY - history.state.orysaCalls.y) < 3")
+        assert abs(page.evaluate("scrollY") - offset) < 3
         assert not errors, errors
         browser.close()
 

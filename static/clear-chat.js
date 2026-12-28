@@ -361,14 +361,16 @@
 
 // Combine the existing missed-call filter with local search. No query in URLs.
 (() => {
-  const history = document.querySelector("main.calls-log .personal-history");
-  const filters = history?.querySelector(".inbox-filters");
+  const section = document.querySelector("main.calls-log .personal-history");
+  const filters = section?.querySelector(".inbox-filters");
   const empty = filters?.nextElementSibling;
   if (!filters || empty?.getAttribute("role") !== "status") return;
   const uk = document.documentElement.lang === "uk";
+  const viewer = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  const buttons = Array.from(filters.querySelectorAll("button"));
   const original = empty.textContent;
   const normalize = text => text.normalize("NFKC").toLowerCase().trim();
-  const entries = Array.from(history.querySelectorAll(".personal-call"), row => {
+  const entries = Array.from(section.querySelectorAll(".personal-call"), row => {
     const profile = row.querySelector('a[href^="/profile/"]');
     return {row, name:normalize(profile.textContent+" @"+profile.pathname.split("/").pop())};
   });
@@ -381,7 +383,7 @@
   filters.before(search);
   function apply() {
     const query = normalize(search.value);
-    const missed = filters.children[1]?.getAttribute("aria-pressed") === "true";
+    const missed = buttons[1]?.getAttribute("aria-pressed") === "true";
     let count = 0;
     for (const {row,name} of entries) {
       row.hidden = (missed && !row.classList.contains("call-missed")) || !name.includes(query);
@@ -392,7 +394,40 @@
   }
   search.addEventListener("input",apply);
   filters.addEventListener("click",apply);
-  window.addEventListener("pageshow",apply);
+  // Match the inbox's keyboard interaction: moving focus is not a change of filter.
+  filters.addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = buttons.indexOf(event.target);
+    if (index < 0) return;
+    const step = document.documentElement.dir === "rtl" ? -1 : 1;
+    const target = {ArrowRight:index + step, ArrowLeft:index - step,
+      Home:0, End:buttons.length - 1}[event.key];
+    if (!Number.isInteger(target)) return;
+    event.preventDefault();
+    buttons[(target + buttons.length) % buttons.length].focus();
+  });
+  // Returning via browser history must preserve the selected call category.
+  // Keep only the boolean category and scroll position on this history entry,
+  // not the searched contact or any call details. Fresh visits remain unfiltered.
+  section.addEventListener("click", event => {
+    if (!viewer || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!event.target.closest(".personal-call a")) return;
+    try {
+      const missed = buttons[1]?.getAttribute("aria-pressed") === "true";
+      history.replaceState({...history.state, orysaCalls:{viewer,missed,y:search.value.trim() ? null : scrollY}}, "");
+    } catch {}
+  }, true);
+  window.addEventListener("pageshow", event => {
+    const last = history.state?.orysaCalls;
+    if (!event.persisted && viewer && last?.viewer === viewer && typeof last.missed === "boolean") {
+      buttons[last.missed ? 1 : 0]?.click();
+      // The responsive dock can change the page's height on the first frame.
+      // Restore after it lays out so a short viewport does not clamp the offset.
+      if (Number.isFinite(last.y) && !location.hash) requestAnimationFrame(() =>
+        requestAnimationFrame(() => window.scrollTo({top:last.y,behavior:"instant"})));
+    }
+    apply();
+  });
   apply();
 })();
 

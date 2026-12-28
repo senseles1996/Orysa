@@ -158,7 +158,10 @@ main.clear-shop .shop-controls {display:grid;grid-template-columns:minmax(0,1fr)
 main.clear-shop .shop-filter {min-width:0;width:100%;text-overflow:ellipsis;padding-right:20px}
 main:is(.clear-shop,.clear-market) input.shop-query {display:block;min-width:0;width:100%;min-height:45px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:10px 13px;box-shadow:none;font-size:16px}
 main.clear-market input.shop-query {margin-block:12px}
-main.clear-market .market-compare {display:block;text-align:center;line-height:1.3;font-size:.8rem;margin:10px auto;color:var(--link)}
+main.clear-market .market-compare {
+  display:flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;
+  text-align:center;line-height:1.3;font-size:.8rem;margin:4px auto;color:var(--link)
+}
 main.clear-shop .item-card:has(.sofia-piece) .item-stage {background:linear-gradient(140deg,#b6aebb,#ebdddb 60%,#c8bacc)}
 main.clear-shop .owned-tag {color:var(--shop-hint);font-size:.82rem}
 @media(max-width:620px) {
@@ -173,7 +176,7 @@ main.clear-shop .owned-tag {color:var(--shop-hint);font-size:.82rem}
 
 /* Garment collections and the wallet work independently of type filters. */
 .clear-shop .shop-closet,.clear-shop .shop-earn a,.clear-shop .shop-guide:not([hidden]) {
-  display:inline-flex;align-items:center;min-height:40px;text-decoration:none;
+  display:inline-flex;align-items:center;min-height:44px;min-width:44px;text-decoration:none;
   color:var(--link);font:600 .86rem/1.2 system-ui,sans-serif
 }
 .clear-shop .shop-closet {margin-inline-start:auto}
@@ -182,7 +185,7 @@ main.clear-shop .owned-tag {color:var(--shop-hint);font-size:.82rem}
   display:flex;align-items:center;gap:4px;justify-content:space-between;margin:0 0 6px
 }
 .clear-shop .shop-collections button {
-  flex:1;min-width:0;min-height:38px;color:var(--muted);border-radius:14px;
+  flex:1;min-width:44px;min-height:44px;color:var(--muted);border-radius:14px;
   border:0;background:none;box-shadow:none;padding:0 4px;cursor:pointer;
   font:550 clamp(.74rem,3.32vw,.91rem)/1.2 system-ui,sans-serif
 }
@@ -217,14 +220,14 @@ main.clear-shop .owned-tag {color:var(--shop-hint);font-size:.82rem}
 }
 .clear-shop .shop-looks span {margin-inline-end:3px}
 .clear-shop .item-card .shop-looks .shop-outfit {
-  text-decoration:none;min-width:36px;min-height:40px;justify-content:center;position:relative
+  text-decoration:none;min-width:44px;min-height:44px;justify-content:center;position:relative
 }
 .clear-shop .shop-looks .shop-outfit::after {
   content:"";position:absolute;inset:4px 0;border-radius:12px;
   background:color-mix(in srgb,var(--link) 10%,transparent)
 }
 .clear-shop .shop-need {
-  color:var(--link);display:inline-flex;align-items:center;min-height:36px;
+  color:var(--link);display:inline-flex;align-items:center;min-height:44px;min-width:44px;
   font-size:.78rem;font-weight:540;line-height:1.25;text-decoration:none
 }
 .clear-shop .item-actions .price-tag {min-height:36px}
@@ -261,16 +264,29 @@ main.clear-shop.shop-focus .item-stage {width:min(100%,max(140px,35dvh));margin:
 main.clear-shop.shop-focus .shop-fit {font-size:.88rem;padding:8px 13px;gap:7px;inset:auto auto 12px 12px}
 main.clear-shop.shop-focus .shop-feedback {max-width:340px;margin:0 auto 6px}
 main.clear-shop.shop-focus .shop-looks {gap:.45rem}
-main.clear-shop.shop-focus .shop-looks .shop-outfit {min-width:42px}
 @media (max-height:680px) {
   main.clear-shop .screen-head {margin:0}
   main.clear-shop .store-tabs,main.clear-shop .shop-controls {margin-block:.3rem}
   main.clear-shop .shop-collections {margin:0}
   main.clear-shop > h2 {margin:.25rem 0 .4rem;font-size:.9rem}
-  main.clear-shop .shop-reset,main.clear-shop .shop-guide:not([hidden]) {min-height:34px}
   main.clear-shop .shop-feedback {margin-bottom:.4rem}
   main.clear-shop:has(.shop-feedback:not([hidden])) > h2 {display:none}
   main.clear-shop:has(.shop-feedback:not([hidden])) .item-rail:not([hidden]) {margin-bottom:1rem}
 }
 
 main:is(.clear-shop,.clear-market) .store-tabs a {min-height:44px}
+
+/* "More" is a disclosure, not another hidden horizontal-scroll row. */
+main#main.clear-market .market-tabs.market-categories {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;
+  gap:4px;padding:4px;border-radius:18px;overflow:visible
+}
+main#main.clear-market .market-tabs.market-categories :is(a.chip,button) {
+  width:auto;min-width:0;min-height:44px;padding:6px 3px;
+  white-space:normal;overflow-wrap:anywhere;text-align:center;overflow:visible
+}
+main#main.clear-market .market-tabs.market-categories > button {gap:5px}
+main#main.clear-market .market-tabs.market-categories > button::after {flex:none}
+main#main.clear-market .market-tabs.market-categories > #market-categories:not([hidden]) {
+  grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px
+}

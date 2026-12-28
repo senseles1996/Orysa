@@ -104,6 +104,31 @@ def check(port, db):
         page.keyboard.press("Escape")
         expect(photo).to_be_visible()
         assert page.evaluate("depthRuns") == 2
+        # A room visit started from an in-profile anchor must return to that
+        # history entry, not create a duplicate profile before Browser Back.
+        profile_url = base + "/profile/alice"
+        page.locator(".loft-count").click()
+        expect(page).to_have_url(profile_url + "#gallery")
+        page.locator('.loft-actions a[href="#world-room"]').click()
+        expect(page).to_have_url(profile_url + "#world-room")
+        page.locator("[data-loft-back]").click()
+        expect(page).to_have_url(profile_url + "#gallery")
+        expect(page.locator('.loft-actions a[href="#world-room"]')).to_be_focused()
+        page.go_back()
+        expect(page).to_have_url(profile_url)
+        # Profile in the wardrobe dock should unwind both nested entries,
+        # even when the room originated from the gallery rather than home.
+        page.locator(".loft-count").click()
+        expect(page).to_have_url(profile_url + "#gallery")
+        page.locator('.loft-actions a[href="#world-room"]').click()
+        page.locator(".loft-room-closet").click()
+        expect(page.locator("dialog.profile-wardrobe")).to_be_visible()
+        page.locator(".wc-dock button").click()
+        expect(page.locator("dialog.profile-wardrobe")).to_be_hidden()
+        expect(page).to_have_url(profile_url + "#gallery")
+        expect(page.locator('.loft-actions a[href="#world-room"]')).to_be_focused()
+        page.go_back()
+        expect(page).to_have_url(profile_url)
         page.locator("[data-account]").click()
         page.locator("[data-edit-profile]").click()
         page.locator("[data-cover-select]").click()
@@ -157,6 +182,17 @@ def check(port, db):
         expect(visitor.locator(".loft-count strong")).to_have_text("51")
         expect(visitor.locator("#gallery .loft-tile")).to_have_count(50)
         expect(visitor.locator("[data-account]")).to_have_count(0)
+        # Preserve the same local history behavior for public profiles,
+        # without exposing owner-only wardrobe or edit controls.
+        visitor.locator(".loft-count").click()
+        expect(visitor).to_have_url(profile_url + "#gallery")
+        visitor.locator('.loft-visitor a[href="#world-room"]').click()
+        expect(visitor).to_have_url(profile_url + "#world-room")
+        visitor.keyboard.press("Escape")
+        expect(visitor).to_have_url(profile_url + "#gallery")
+        expect(visitor.locator('.loft-visitor a[href="#world-room"]')).to_be_focused()
+        visitor.go_back()
+        expect(visitor).to_have_url(profile_url)
         expect(visitor.locator("#block button")).to_be_hidden()
         visitor.locator("[data-loft-more]").click()
         expect(visitor.locator("#block button")).to_be_visible()

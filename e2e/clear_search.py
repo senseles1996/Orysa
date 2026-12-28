@@ -44,6 +44,24 @@ def check(port, db):
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width": width, "height": 720})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # Leaving an empty category for the people directory must retain the
+        # exact query and selected category on return, including on mobile.
+        page.set_viewport_size({"width": 320, "height": 650})
+        previous = url + "/search?q=viewer&tab=posts"
+        page.goto(previous)
+        page.locator('.search-explore a[href="/people"]').click()
+        expect(page.locator(".find-back")).to_be_visible()
+        page.locator(".find-back").click()
+        expect(page).to_have_url(previous)
+        expect(page.locator(".search-form input[name=q]")).to_have_value("viewer")
+        expect(page.locator(".feed-tabs a[aria-current]")).to_have_attribute(
+            "href", "/search?q=viewer&tab=posts")
+        page.locator('.search-explore a[href="/people"]').click()
+        meet = page.locator('.meet-entry a[href="/meet"]')
+        expect(meet).to_be_visible()
+        assert meet.bounding_box()["height"] >= 44
+        page.set_viewport_size({"width": 1280, "height": 720})
+        page.goto(url + "/search")
         field = page.locator("[data-search-suggest]")
         field.fill("Лілія")
         expect(faces).to_be_hidden()
@@ -62,7 +80,14 @@ def check(port, db):
         page.locator(".search-form button").click()
         expect(page.locator(".person-card")).to_have_count(1)
         expect(page.locator(".person-photo")).to_have_attribute("href", "/profile/lilia")
-        page.locator(".find-back").click()
+        # A query within People has no immediate parent search to restore.
+        # The generic link is suppressed while the equivalent dock is visible.
+        dock_search = page.locator('body > .bottom-nav a[href="/search"]')
+        if dock_search.is_visible():
+            expect(page.locator(".find-back")).to_be_hidden()
+            dock_search.click()
+        else:
+            page.locator(".find-back").click()
         expect(faces).to_be_visible()
         browser.close()
 

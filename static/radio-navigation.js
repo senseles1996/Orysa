@@ -166,7 +166,14 @@
       window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:false}));
       if(back&&positions.has(index))window.scrollTo({top:positions.get(index),behavior:"instant"});
       else if(url.hash)document.getElementById(url.hash.slice(1))?.scrollIntoView();
-      if(document.activeElement===document.body)document.getElementById("main")?.focus({preventScroll:true});
+      if(document.activeElement===document.body){
+        // A create shortcut has a specific destination, not merely a new
+        // page. Match the native #compose entry's focus instead of putting
+        // keyboard and assistive-technology users on the main container.
+        if(url.hash==="#compose")
+          document.querySelector('details.composer[open] textarea[name=body]')?.focus({preventScroll:true});
+        if(document.activeElement===document.body)document.getElementById("main")?.focus({preventScroll:true});
+      }
     }catch{
       if(job!==pending)return;
       queued=null;
