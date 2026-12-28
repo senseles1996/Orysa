@@ -188,26 +188,76 @@
   eq.setAttribute("role","group");
   eq.setAttribute("aria-label",t("Вигляд еквалайзера","Equalizer style"));
   for(const [value,name,path] of [
-    ["classic",t("Класика","Classic"),"M1 9Q6 1 12 9T23 9M1 12Q6 4 12 12T23 12"],
-    ["silk",t("Шовк","Silk"),"M1 9Q5 2 12 9T23 9M1 10Q7 17 12 10T23 10"],
-    ["aurora",t("Сяйво","Aurora"),"M2 4v6l5 4V6m5 2v8l5-4V5m5-2v5"],
-    ["infinity",t("Orysa ∞","Infinity"),"M12 10C-2 -7 -2 27 12 10S26 27 12 10Z"],
-    ["spectrum",t("Спектр","Spectrum"),"M1 10h3l2-4 2 8 3-12 3 15 2-10 2 6 2-3h3"],
-    ["wings",t("Крила","Wings"),"M12 14Q9 5 1 4Q4 11 12 14Q15 5 23 4Q20 11 12 14M5 12L10 15M19 12L14 15"],
-    ["thread",t("Нитка","Thread"),"M1 10Q7 5 12 10T23 10"],
     ["dots",t("Крапки","Dots"),"M2 10h.1M7 8h.1M12 9h.1M17 11h.1M22 9h.1"],
-    ["bars",t("Пульс","Pulse"),"M2 8v4M7 6v8M12 4v12M17 7v6M22 9v2"]
+    ["thread",t("Нитка","Thread"),"M1 10Q7 5 12 10T23 10"],
+    ["bars",t("Пульс","Pulse"),"M2 8v4M7 6v8M12 4v12M17 7v6M22 9v2"],
+    ["silk",t("Шовк","Silk"),"M1 9Q5 2 12 9T23 9M1 10Q7 17 12 10T23 10"],
+    ["classic",t("Класика","Classic"),"M1 9Q6 1 12 9T23 9M1 12Q6 4 12 12T23 12"],
+    ["aurora",t("Сяйво","Aurora"),"M2 4v6l5 4V6m5 2v8l5-4V5m5-2v5"],
+    ["wings",t("Крила","Wings"),"M12 14Q9 5 1 4Q4 11 12 14Q15 5 23 4Q20 11 12 14M5 12L10 15M19 12L14 15"],
+    ["infinity",t("Orysa ∞","Infinity"),"M12 10C-2 -7 -2 27 12 10S26 27 12 10Z"],
+    ["spectrum",t("Спектр","Spectrum"),"M1 10h3l2-4 2 8 3-12 3 15 2-10 2 6 2-3h3"]
   ]){
     const item=add(eq,"button","",name);
     item.dataset.eq=value;
     if(value==="infinity")item.title=t("Нескінченність","Infinity");
     item.insertAdjacentHTML("afterbegin",'<svg aria-hidden="true" viewBox="0 0 24 20"><path d="'+path+'"/></svg>');
     item.setAttribute("aria-pressed",String(value===air.equalizer()));
-    item.onclick=()=>{
-      air.equalizer(value);
-      for(const opt of eq.children)opt.setAttribute("aria-pressed",String(opt===item));
-    };
+    item.onclick=()=>selectStyle(item,true);
   }
+  // Only the style rail scrolls. Keep the sheet and the tuned station in place.
+  const options=Array.from(eq.children);
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  let settleTimer;
+  function centerStyle(item,animate=false){
+    if(!eq.clientWidth)return;
+    const a=item.getBoundingClientRect(),b=eq.getBoundingClientRect();
+    eq.scrollBy({left:a.left+a.width/2-b.left-b.width/2,
+      behavior:animate&&!reduced.matches?"smooth":"instant"});
+  }
+  function selectStyle(item,center=false){
+    clearTimeout(settleTimer);
+    air.equalizer(item.dataset.eq);
+    for(const opt of options){
+      opt.setAttribute("aria-pressed",String(opt===item));
+      opt.tabIndex=opt===item?0:-1;
+    }
+    if(center)centerStyle(item,true);
+  }
+  function restoreStyle(){
+    const item=options.find(opt=>opt.dataset.eq===air.equalizer());
+    if(item){selectStyle(item);centerStyle(item);}
+  }
+  function settleStyle(){
+    clearTimeout(settleTimer);
+    if(!eq.clientWidth||!root.open)return;
+    const r=eq.getBoundingClientRect(),middle=r.left+r.width/2;
+    let nearest=null,best=Infinity;
+    for(const opt of options){
+      const rect=opt.getBoundingClientRect();
+      const delta=Math.abs(rect.left+rect.width/2-middle);
+      if(delta<best){best=delta;nearest=opt;}
+    }
+    if(best<2)selectStyle(nearest);
+  }
+  eq.addEventListener("scroll",()=>{
+    clearTimeout(settleTimer);
+    settleTimer=setTimeout(settleStyle,140);
+  },{passive:true});
+  eq.addEventListener("scrollend",settleStyle);
+  eq.addEventListener("keydown",event=>{
+    const i=options.indexOf(event.target);
+    if(i<0)return;
+    const step=getComputedStyle(eq).direction==="rtl"?-1:1;
+    const next={ArrowLeft:i-step,ArrowRight:i+step,Home:0,End:options.length-1}[event.key];
+    if(!Number.isInteger(next))return;
+    event.preventDefault();
+    const item=options[Math.max(0,Math.min(options.length-1,next))];
+    item.focus({preventScroll:true});
+    selectStyle(item,true);
+  });
+  if(window.ResizeObserver)new ResizeObserver(restoreStyle).observe(eq);
+  root.addEventListener("close",()=>clearTimeout(settleTimer));
   let hintLink=null;
   function prepare(){
     const can=quick.checked&&isLive(id)&&active()&&!buffering&&!document.hidden&&
@@ -337,6 +387,7 @@
       t("Запросити слухати разом","Invite to listen live");
     view(false);
     root.showModal();
+    restoreStyle();
     // Detect a reserved system strip only in portrait home-screen mode.
     if(navigator.standalone){
       let hint=home.querySelector(".radio-inset-note");

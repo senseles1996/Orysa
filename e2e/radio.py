@@ -66,11 +66,33 @@ def run(port):
         expect(sheet.locator(".radio-track")).to_have_text("Night walk")
         page.wait_for_function("() => document.querySelector('.radio-audio').currentTime > .1")
         sky=page.locator(".radio-sky")
+        eq.evaluate('e=>e.scrollIntoView({block:"center"})')
+        assert eq.evaluate("e=>e.scrollWidth>e.clientWidth && e.clientHeight<=50")
+        page.evaluate("window.firstAudio=document.querySelector('.radio-audio')")
+        rect=eq.bounding_box()
+        touch=page.context.new_cdp_session(page)
+        for i in range(13):
+            point={"x":rect["x"]+rect["width"]*.8-10*i,"y":rect["y"]+22}
+            touch.send("Input.dispatchTouchEvent",{"type":"touchMove" if i else "touchStart","touchPoints":[point]})
+            page.wait_for_timeout(20)
+        touch.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+        touch.detach()
+        expect(sky).not_to_have_attribute("data-eq","classic")
+        expect(sheet.locator(".radio-track")).to_have_text("Night walk")
+        assert page.evaluate("firstAudio===document.querySelector('.radio-audio') && !firstAudio.paused")
+        eq.locator('[aria-pressed="true"]').press("Home")
+        expect(sky).to_have_attribute("data-eq","dots")
+        eq.locator('[aria-pressed="true"]').press("ArrowRight")
+        expect(sky).to_have_attribute("data-eq","thread")
         for style in ("thread","bars","classic","dots","silk","aurora","infinity","spectrum","wings"):
             eq.locator('[data-eq="'+style+'"]').tap()
             expect(sky).to_have_attribute("data-eq",style)
             expect(eq.locator('[aria-pressed="true"]')).to_have_attribute("data-eq",style)
-            assert eq.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
+            assert eq.evaluate("""e=>{
+                const r=e.getBoundingClientRect(),b=e.querySelector('[aria-pressed=true]').getBoundingClientRect();
+                return Math.abs(r.left+r.right-b.left-b.right)<4 && e.clientHeight<=50;
+            }""")
+            assert sheet.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
             if style!="classic":
                 expect(sky).to_have_css("height","12px")
             expect(page.locator(".radio-audio")).to_have_count(1)
