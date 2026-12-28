@@ -10,6 +10,7 @@ on:
       - tests/test_monitor.py
       - scripts/railway_release.py
       - scripts/wardrobe_appendix.py
+      - scripts/decode_assets.py
       - tests/test_railway_release*.py
       - assets-b64/wardrobe-appendix/**
       - assets-b64/static/models/*-closet.glb.b64.part*

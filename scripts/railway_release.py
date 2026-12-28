@@ -81,13 +81,13 @@ CLIENT_FILES = (
 
 def client_bytes(path):
     """Check the same bytes Docker builds, even in a checkout without decoded assets."""
-    # Docker reconstructs these four closets after decoding the original
-    # tracked parts. Compare that SHA-validated final GLB, never the old
-    # base or a stale decoded file. A broken appendix must fail closed.
+    # The shared wardrobe keeps the original b64 closets unchanged. The
+    # Docker decoder reconstructs the exact final GLBs from the validated
+    # appendix; compare those bytes, not the old models or local leftovers.
     for actor in ACTORS:
         if path == f"static/models/{actor}-closet.glb" and DIRECTORY.exists():
-            with Appendix(Path(".")) as appendix:
-                return appendix.reconstruct(actor)
+            with Appendix(Path(".")) as pack:
+                return pack.reconstruct(actor)
     source = Path("assets-b64") / (path + ".b64")
     if source.is_file():
         return base64.b64decode(source.read_bytes())
