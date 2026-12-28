@@ -11,6 +11,62 @@ from studio_scan import check_scan
 from test_personal_format import AVATAR_JS
 
 
+def check_surfaces(pw, port):
+    """Inspect and draw the real skinned meshes on an isolated test page."""
+    browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+                                 args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
+    try:
+        page = browser.new_page(viewport={"width": 390, "height": 740}, reduced_motion="reduce",
+                                service_workers="block")
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda msg: errors.append(msg.text) if "Shader Error" in msg.text else None)
+        source = (Path(__file__).resolve().parents[1] / "static/portrait-player.js").read_text()
+        source = source.replace("scene.add(actor.root);", """scene.add(actor.root);
+            window.inspectOutfit=()=>{
+                draw();
+                if(context.getError()!==context.NO_ERROR) throw Error('WebGL draw failed');
+                const names=new Set();
+                actor.root.traverseVisible(n=>{
+                    const m=n.material, tile=m?.roughnessMap;
+                    if(!tile?.name.startsWith('orysa-')) return;
+                    if(!n.isSkinnedMesh || !n.skeleton.bones.length || !n.geometry.attributes.uv)
+                        throw Error('Lost garment rig or UVs');
+                    names.add(tile.name);
+                });
+                return [...names].sort();
+            };""")
+        page.route("**/static/portrait-player.js?*", lambda route: route.fulfill(
+            body=source, content_type="text/javascript"))
+        page.route("**/surface-test", lambda route: route.fulfill(
+            body="<!doctype html><body></body>", content_type="text/html"))
+        page.goto(f"http://127.0.0.1:{port}/surface-test")
+        for actor in (15, 17):
+            result = page.evaluate("""async id=>{
+                const {viewer}=await import('/static/runway-3d.js');
+                const player=viewer('surface-test',{wide:true});
+                const node=document.createElement('div');
+                document.body.append(node);
+                try {
+                    const look={topStyle:0,bottomStyle:1,shoeStyle:1,hairStyle:0};
+                    await player.select(node,id-1,look);
+                    player.portrait(look);
+                    player.light(1);
+                    const warm=window.inspectOutfit();
+                    player.light(2);
+                    player.portrait({...look,topStyle:2,shoeStyle:2});
+                    return [warm,window.inspectOutfit()];
+                } finally {player.dispose();node.remove();}
+            }""", actor)
+            print("Wardrobe WebGL", actor, result, flush=True)
+            assert all({"orysa-knit","orysa-twill","orysa-canvas"} <= set(row) for row in result)
+            if actor == 15:
+                assert "orysa-grain" in result[0] and "orysa-grain" not in result[1]
+        assert not errors, errors
+    finally:
+        browser.close()
+
+
 def check(port):
     url = f"http://127.0.0.1:{port}"
     owner = register(port, "studio_rotation")
@@ -123,6 +179,7 @@ def check(port):
         assert not errors, errors
         browser.close()
         check_scan(pw, port)
+        check_surfaces(pw, port)
 
 
 if __name__ == "__main__":

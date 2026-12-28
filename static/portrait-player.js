@@ -130,6 +130,68 @@ function fabric(mat,slot) {
   };
 }
 
+// Local, tileable surface detail. Use existing UVs and the renderer's native
+// roughness/bump channels. Authored PBR maps always take precedence.
+export function wardrobeSurfaces(root, id) {
+  if (id!==15 && id!==17) return;
+  const pieces=[];
+  let Texture;
+  root.traverse(node=>{
+    const mat=node.material;
+    if(!node.isMesh || !mat?.isMeshStandardMaterial || !node.geometry?.attributes?.uv) return;
+    Texture ||= (mat.normalMap || mat.map)?.constructor;
+    const kind = {
+      Orysa_Oxblood:'grain', Orysa_Welt:'grain', outfit_bottom:'twill',
+      outfit_top:'knit', outfit_shoes:'canvas'
+    }[mat.name];
+    if(kind && !mat.roughnessMap && !mat.metalnessMap) pieces.push([mat,kind]);
+  });
+  if(!Texture || !pieces.length) return;
+  const tiles=new Map();
+  function makeTile(kind) {
+    const size=128;
+    const tile=document.createElement('canvas');
+    tile.width=tile.height=size;
+    const ctx=tile.getContext('2d');
+    if(!ctx) return null;
+    const pixels=ctx.createImageData(size,size);
+    let seed=127;
+    for(let y=0;y<size;y++) for(let x=0;x<size;x++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const noise=seed/4294967296-.5;
+      const u=x*Math.PI/4, v=y*Math.PI/4;
+      const relief=kind==='grain' ? 1.6*noise+.2*Math.sin(u+Math.cos(v)) :
+        kind==='twill' ? .8*Math.sin(2*u-v)+.4*noise :
+        kind==='knit' ? .8*Math.cos(2*u+Math.sin(v)) * Math.cos(v)+.4*noise :
+        .8*Math.cos(2*u)*Math.cos(2*v)+.4*noise;
+      const i=(y*size+x)*4;
+      pixels.data[i]=128+100*relief;
+      pixels.data[i+1]=218+35*relief;
+      pixels.data[i+2]=0;
+      pixels.data[i+3]=255;
+    }
+    ctx.putImageData(pixels,0,0);
+    const map=new Texture(tile);
+    map.name='orysa-'+kind;
+    map.flipY=false;
+    map.wrapS=map.wrapT=1000; // THREE.RepeatWrapping
+    map.repeat.set(5,5);
+    map.needsUpdate=true;
+    return map;
+  }
+  for(const [mat,kind] of pieces){
+    if(!tiles.has(kind)) tiles.set(kind,makeTile(kind));
+    const tile=tiles.get(kind);
+    if(!tile || mat.roughnessMap) continue;
+    mat.roughnessMap=tile;
+    mat.roughness=Math.min(1,mat.roughness*1.12);
+    if(!mat.normalMap && !mat.bumpMap){
+      mat.bumpMap=tile;
+      mat.bumpScale=kind==='grain' ? .00012 : .00008;
+    }
+  }
+}
+
 function free(root) {
   const objects=new Set(), bitmaps=new Set();
   root.traverse(n=>{
@@ -589,6 +651,7 @@ function attachHair(scene,pack){
 function prepare(engine,asset,id,movement) {
   let face,shoes;
   const root=asset.scene, clip=asset.animations[0], mixer=new engine.AnimationMixer(root);
+  wardrobeSurfaces(root,id);
   const bones={}, faces=[], dyes=[], cuts=[], parts=[], garments=[];
   const height=actors[id][1], scale=.966/height;
   root.scale.setScalar(scale);

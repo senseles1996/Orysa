@@ -27,3 +27,8 @@ for protocol in tcp udp; do
 done
 echo "Checking sustained packet loss, latency and recovery over UDP"
 docker run --rm --network "$network" --shm-size=512m "$tag" python e2e/turn_media.py --transport udp --mobile
+
+for protocol in tcp udp; do
+    echo "Checking isolated coturn 4.19.2 over $protocol"
+    docker run --rm --network "$network" --shm-size=512m "$tag" python e2e/turn_media.py --candidate --transport "$protocol"
+done

@@ -21,7 +21,17 @@ from turn_server import TurnHandler
 from deploy.turn_host import policy
 
 
-def run(protocol, runway_only=False, mobile=False):
+def check_admin_listeners():
+    # In this isolated Linux namespace neither admin interface should be open.
+    for path in (Path('/proc/net/tcp'), Path('/proc/net/tcp6')):
+        if path.exists():
+            for line in path.read_text().splitlines()[1:]:
+                fields = line.split()
+                if fields[3] == '0A' and int(fields[1].split(':')[-1], 16) in {5766, 8080}:
+                    raise RuntimeError("Unexpected administrative listener in test namespace")
+
+
+def run(protocol, runway_only=False, mobile=False, candidate=False):
     if mobile and (protocol != "udp" or runway_only):
         raise ValueError("Mobile simulation requires UDP and direct calls")
     address = ipaddress.IPv4Address(socket.gethostbyname(socket.gethostname()))
@@ -36,6 +46,18 @@ def run(protocol, runway_only=False, mobile=False):
         # The listener is local. Relay allocations can exchange media only
         # with other allocations on the same container's private address.
         settings = policy().replace("listening-port=3478", "listening-port=3479") if mobile else policy()
+        binary = "turnserver"
+        if candidate:
+            binary = "/opt/turnserver-4.19.2"
+            version = subprocess.check_output([binary, "--version"], text=True).strip()
+            if not version.startswith("4.19.2"):
+                raise RuntimeError("Unexpected coturn test binary")
+            # 4.18+ uses opt-in CLI and DTLS. Leave the host generator untouched.
+            settings = "".join(line for line in settings.splitlines(True)
+                               if line.strip() not in {"no-cli", "no-dtls"})
+            if any(line.split("=")[0] in {"cli", "web-admin", "dtls"} for line in settings.splitlines()):
+                raise RuntimeError("Test configuration must not opt in to admin or DTLS")
+            print("Testing coturn", version, protocol, flush=True)
         config.write_text(settings + f"""listening-ip=127.0.0.1
 relay-ip={address}
 denied-peer-ip=0.0.0.0-255.255.255.255
@@ -51,7 +73,7 @@ log-file=stdout
         with patch.object(social_app, "SocialHandler", TurnHandler):
             server = social_app.make_server("127.0.0.1", 0, str(root / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        relay = subprocess.Popen(["turnserver", "-c", str(config)], cwd=tmp,
+        relay = subprocess.Popen([binary, "-c", str(config)], cwd=tmp,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(100):
@@ -74,6 +96,8 @@ log-file=stdout
                     time.sleep(.1)
             else:
                 raise TimeoutError("coturn did not start")
+            check_admin_listeners()
+            print("No CLI or web admin listener on 5766 or 8080", flush=True)
             if mobile:
                 with mobile_link() as link:
                     direct_pair.check(server.server_port, relay=protocol, mobile=link)
@@ -98,5 +122,6 @@ if __name__ == "__main__":
     parser.add_argument("--transport", choices=("udp", "tcp"), default="tcp")
     parser.add_argument("--runway", action="store_true")
     parser.add_argument("--mobile", action="store_true")
+    parser.add_argument("--candidate", action="store_true")
     options = parser.parse_args()
-    run(options.transport, options.runway, options.mobile)
+    run(options.transport, options.runway, options.mobile, options.candidate)
