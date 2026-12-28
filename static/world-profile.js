@@ -252,10 +252,16 @@
   close.type = "button";
   close.addEventListener("click", () => dialog.close());
   dialog.setAttribute("aria-label", label("Допис","Post"));
-  dialog.append(close);
+  dialog.classList.add("loft-reader");
+  const readerBar = make("header","reader-bar");
+  const readerTitle = make("strong","reader-title");
+  readerBar.append(readerTitle,close);
+  dialog.append(readerBar);
   main.append(dialog);
   const options = make("dialog", "loft-dialog");
   const cancel = close.cloneNode(true);
+  close.setAttribute("aria-label",close.textContent);
+  close.textContent="×";
   cancel.addEventListener("click", () => options.close());
   const choices = make("div", "loft-grid");
   const errors = make("p", "loft-errors");
@@ -343,9 +349,30 @@
         goToDetails(panel);
       });
     }
+    const caption=card.querySelector(":scope > .post-body");
+    const visual=caption?.nextElementSibling;
+    if (visual?.matches("img.post-image,video.post-video,.video-wrap,.duet-pair")) visual.after(caption);
+    const head=card.querySelector(".post-head");
+    const remove=head?.querySelector('form[action$="/delete"][data-confirm]');
+    const invite=head?.querySelector('form[action$="/collab/invite"]')?.closest("details");
+    if ((remove || invite) && !head.querySelector(".feed-owner")) {
+      const menu=make("details","reader-options");
+      const toggle=make("summary","reader-toggle","•••");
+      toggle.setAttribute("aria-label",label("Дії з дописом","Post options"));
+      menu.append(toggle);
+      if(invite) menu.append(invite);
+      if(remove){
+        const button=remove.querySelector("button");
+        if(button && !button.textContent.trim()) button.append(label("Видалити","Delete"));
+        menu.append(remove);
+      }
+      head.after(menu);
+    }
     card.hidden = true;
     dialog.append(card);
     tile.addEventListener("click", () => {
+      readerTitle.textContent=video ? label("Відео","Video") : label("Допис","Post");
+      dialog.setAttribute("aria-label",readerTitle.textContent);
       card.hidden = false;
       dialog.showModal();
       dialog.scrollTop = 0;
@@ -354,6 +381,7 @@
   }
   dialog.addEventListener("close", () => {
     dialog.querySelectorAll("video, audio").forEach(media => media.pause());
+    dialog.querySelectorAll(".reader-options[open]").forEach(menu=>{menu.open=false;});
     cards.forEach(card => {card.hidden = true;});
   });
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");

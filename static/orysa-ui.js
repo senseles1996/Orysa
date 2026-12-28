@@ -204,18 +204,21 @@
     } else location.assign('/live#new-live');
   }
   const actions=[
-    ['post',t('Допис','Post'),t('Текст, фото або опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',compose],
+    ['post',t('Допис','Post'),t('Текст, фото, опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',compose],
     ['story',t('Історія','Story'),t('Фото чи відео на 24 години','Photo or video for 24 hours'),'M12 3a9 9 0 1 1-9 9M4 7l.2-.3M7 4l.3-.2M8 12h8m-4-4v8',story],
-    ['video',t('Відео','Video'),t('Запис, монтаж і публікація','Record, edit and publish'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>location.assign('/video-editor')],
+    ['video',t('Відео','Video'),t('Камера й монтаж','Record, edit and publish'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>location.assign('/video-editor')],
     ['live',t('Прямий ефір','Live'),t('Налаштувати трансляцію','Set up a broadcast'),'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8m-2-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',live],
     ['model',t('3D-студія','3D studio'),t('Створити образ персонажа','Style your avatar'),'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',()=>location.assign('/model')]
   ];
+  const formats=document.createElement("div");
+  formats.className="create-formats";
+  sheet.append(formats);
   for (const [key,title,sub,path,run] of actions) {
       const item=document.createElement('button');
       item.type='button';item.dataset.create=key;
       item.innerHTML='<i>'+svg(path)+'</i><span>'+title+'<small>'+sub+'</small></span>'+svg('M9 6l6 6-6 6');
       item.onclick=()=>{close();run();};
-      sheet.append(item);
+      (key==='post'||key==='video'?formats:sheet).append(item);
   }
   dock.querySelector('a[href="/search"]').after(trigger);
   document.querySelector(".feed-actions")?.closest("main")?.classList.add("quiet-feed");
@@ -582,4 +585,32 @@
     event.preventDefault();
     window.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
   });
+})();
+
+(() => {
+  if (location.pathname !== "/video-editor") return;
+  function prepareStudio(){
+    const form=document.querySelector(".studio-compose .composer-form:not(.video-reply-form)");
+    const launch=form?.querySelector(".studio-launch");
+    const source=form?.querySelector(".composer-media");
+    if(!launch || !source || launch.contains(source))return;
+    const uk=document.documentElement.lang==="uk";
+    const note=launch.querySelector("small");
+    if(note){
+      note.hidden=true;
+      const status=new MutationObserver(()=>{note.hidden=false;status.disconnect()});
+      status.observe(note,{childList:true,characterData:true,subtree:true});
+    }
+    const filters=launch.querySelector(".cut-open");
+    if(filters)filters.textContent=uk?"Фільтри й розмір":"Filters and size";
+    const full=launch.querySelector(".studio-start");
+    if(full)full.textContent=uk?"Монтаж OpenCut":"Edit in OpenCut";
+    form.prepend(source);
+    source.after(launch);
+    form.closest(".studio-compose").classList.add("studio-ready");
+    const caption=form.querySelector("textarea[name=body]");
+    if(caption)caption.placeholder=uk?"Додайте підпис…":"Add a caption…";
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",prepareStudio,{once:true});
+  else prepareStudio();
 })();
