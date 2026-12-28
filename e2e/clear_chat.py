@@ -13,7 +13,8 @@ def check(port):
     owner = register(port, "iris_demo")
     contact = register(port, "noah_demo")
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+                                     args=["--disable-webgl"])
         page = browser.new_page(locale="uk-UA", viewport={"width": 320, "height": 568},
                                 service_workers="block", reduced_motion="reduce")
         page.set_default_timeout(5500)
@@ -27,9 +28,29 @@ def check(port):
         expect(trigger).to_have_count(1)
         expect(trigger).to_have_accessible_name("Почати розмову")
         expect(page.locator(".inbox-filters")).to_be_hidden()
-        expect(page.locator("main .chat-search")).to_be_hidden()
+        expect(page.locator("main .chat-search input[type=search]")).to_be_hidden()
+        expect(page.locator("main .chat-search .inbox-folder")).to_be_visible()
         expect(invite).to_have_accessible_name("Запросити друга")
-        expect(trigger).to_be_in_viewport()
+        # The primary first-use action follows the same Figma component in
+        # both color schemes, even on narrow devices.
+        for width, theme in ((320, "light"), (390, "dark"), (430, "light")):
+            page.set_viewport_size({"width": width, "height": 720})
+            page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+            expect(trigger).to_be_in_viewport()
+            expect(trigger).to_have_css("border-radius", "16px")
+            expect(trigger).to_have_css("color", "rgb(38, 22, 50)")
+            assert trigger.bounding_box()["height"] >= 48
+            assert trigger.evaluate("""el => {
+                const style = getComputedStyle(el);
+                return style.backgroundImage.includes("rgb(171, 152, 255)") &&
+                       style.backgroundImage.includes("rgb(255, 185, 191)") &&
+                       style.boxShadow === "none";
+            }""")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.keyboard.press("Tab")
+        trigger.focus()
+        expect(trigger).to_have_css("outline-style", "solid")
+        expect(trigger).to_have_css("outline-width", "2px")
         trigger.click()
         expect(page.locator('.chat-picker input[type="search"]')).to_be_focused()
         page.keyboard.press("Escape")
@@ -43,13 +64,30 @@ def check(port):
             page.set_viewport_size({"width": width, "height": 720})
             page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if width <= 760:
+                active_tab = page.locator("nav.bottom-nav a[aria-current]")
+                assert active_tab.evaluate("""el => {
+                    const svg = el.querySelector(".bn-icon svg");
+                    return svg && getComputedStyle(svg).color === getComputedStyle(el).color;
+                }"""), "The selected icon must stay readable on the dark dock in both themes"
             actions = page.locator(".screen-head :is(a,button)")
-            expect(actions).to_have_count(3)
+            expect(actions).to_have_count(4)
+            expect(page.locator(".screen-head .inbox-play")).to_have_accessible_name("Грати самому")
             assert actions.evaluate_all("""els => els.every(el => {
                 const box = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                const glyph = el.querySelector("svg");
+                const icon = glyph && glyph.getBoundingClientRect();
                 return box.width >= 44 && box.height >= 44 &&
+                       style.borderRadius === "22px" && icon &&
+                       Math.abs(icon.width - 21) < 1 && Math.abs(icon.height - 21) < 1 &&
                        el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2))
             })""")
+            search = page.locator("main .chat-search input[type=search]")
+            page.keyboard.press("Tab")
+            search.focus()
+            expect(search).to_have_css("outline-style", "solid")
+            expect(search).to_have_css("outline-width", "2px")
         all_chats = page.locator('[data-filter="all"]')
         unread = page.locator('[data-filter="unread"]')
         all_chats.press("ArrowRight")
