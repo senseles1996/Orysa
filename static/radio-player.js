@@ -133,7 +133,7 @@
     const y=Math.max(22,h-44);
     if(style!=="classic"){
       // Paint only in the top 12px of content, without reserving layout space.
-      const cy=h-38, amp=1.6+2.6*Math.min(1,b);
+      const cy=h-38, amp=2.4+1.8*Math.min(1,b);
       ink.save();
       for(const side of [-1,1]){
         const n=style==="thread"?45:9, width=Math.min(56,w*.18);

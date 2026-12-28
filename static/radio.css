@@ -504,7 +504,7 @@ body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch button {
 
 /* Compact overlays never reserve space or intercept page gestures. */
 body .radio-sky.wave-live[data-eq]:not([data-eq=classic]):not([hidden]) {
-  height:calc(var(--sky-edge) + 12px);background:none;mask-image:none;-webkit-mask-image:none
+  height:calc(var(--sky-edge) + 12px);transition:none;background:none;mask-image:none;-webkit-mask-image:none
 }
 .radio-sheet .radio-eq {
   display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:3px;
@@ -523,3 +523,12 @@ body .radio-sky.wave-live[data-eq]:not([data-eq=classic]):not([hidden]) {
 .radio-sheet .radio-star svg {width:21px;height:21px}
 .radio-sheet .radio-star[aria-pressed=true] svg {fill:currentColor;color:var(--link)}
 .radio-feedback:empty {display:none}
+/* Avoid a second glowing outline behind the slim visualizer. */
+body:has(.radio-sky[data-eq]:not([data-eq=classic])) .topbar .radio-mini[data-state=playing] {
+  box-shadow:none;background:none;color:inherit;
+}
+body:has(.radio-sky[data-eq]:not([data-eq=classic])) .topbar .radio-mini[data-state=playing]::after {content:none}
+.radio-sheet .radio-star[aria-pressed=true] svg {stroke:currentColor}
+@media(forced-colors:active){
+  .radio-sheet .radio-eq button[aria-pressed=true] {outline:2px solid Highlight}
+}
