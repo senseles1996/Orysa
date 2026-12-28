@@ -93,6 +93,10 @@ main.find-view .people-list > .person:hover { background-color: var(--surface); 
 .find-view .search-matches a + a { border-top: 1px solid var(--border); border-radius: 0; }
 .find-view .search-matches small { margin-top: 3px; }
 .find-people .people-packs summary { justify-content: space-between; padding-inline-end: 6px; }
+.find-people .meet-entry a {
+  display: inline-flex; align-items: center; min-height: 44px; min-width: 44px;
+  padding-inline: 12px; border-radius: 14px; background: var(--surface-2); color: var(--text);
+}
 .find-people .discover-grid:not(.live-grid) { gap: 14px 10px; }
 .find-people .discover-grid .person-card {
   background: var(--surface-solid); border-radius: 18px; box-shadow: none;
@@ -106,7 +110,7 @@ main.find-view .people-list > .person:hover { background-color: var(--surface); 
 }
 .find-people .discover-grid .empty-state { grid-column: 1 / -1; }
 .find-people .discover-grid .empty-state a { display: inline-flex; align-items: center; min-height: 44px; }
-.find-view :is(.find-back,.search-form button,.search-faces a,.feed-tabs a):focus-visible {
+.find-view :is(.find-back,.search-form button,.search-faces a,.feed-tabs a,.meet-entry a):focus-visible {
   outline: 2px solid var(--focus); outline-offset: -2px;
 }
 

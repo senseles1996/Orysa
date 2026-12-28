@@ -28,6 +28,16 @@ def check(port, db):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("request", lambda r: purchases.append(r.url)
                 if r.method == "POST" and r.url.endswith(("/avatar/save", "/shop/buy")) else None)
+        page.set_viewport_size({"width": 320, "height": 568})
+        page.goto(base + "/shop?slot=shoes&q=boot")
+        boots = page.locator('[data-piece="boots"]')
+        expect(boots).to_be_visible()
+        for control in (page.locator(".shop-reset"), boots.locator(".shop-need"),
+                        *boots.locator(".shop-outfit").all()):
+            expect(control).to_be_visible()
+            box = control.bounding_box()
+            assert box["width"] >= 44 and box["height"] >= 44
+        page.set_viewport_size({"width": 390, "height": 844})
         page.goto(base + "/shop")
         hoodie = page.locator('[data-piece="hoodie"]')
         expect(hoodie.locator(".garment-photo")).to_be_in_viewport()
@@ -75,6 +85,8 @@ def check(port, db):
         expect(edition.locator(".market-price")).to_contain_text("125")
         expect(edition.locator(".garment-photo")).to_be_visible()
         expect(edition.locator(".market-buy button")).to_be_visible()
+        compare = edition.locator(".market-compare")
+        assert compare.bounding_box()["height"] >= 44
         expect(edition.locator(".market-waitlist button").first).to_be_hidden()
         edition.locator(".edition-alerts summary").press("Enter")
         expect(edition.locator(".market-waitlist button").first).to_be_visible()

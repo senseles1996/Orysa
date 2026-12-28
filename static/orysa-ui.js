@@ -172,7 +172,14 @@
   sheet.querySelector('button').onclick=close;
   const composer=document.querySelector('details.composer:not(.studio-compose)');
   function compose(){
-    if(!composer){location.assign('/#compose');return;}
+    if(!composer){
+      // The feed is an eligible portable-radio destination. Treat this
+      // shortcut like its normal link so creating a post doesn't restart
+      // the active decoder or discard the current browser history entry.
+      if(window.OrysaRadio?.portable&&window.OrysaNavigation)window.OrysaNavigation.visit('/#compose');
+      else location.assign('/#compose');
+      return;
+    }
     const modal=composer.closest('#profile-publish');
     composer.open=true;
     if(modal){

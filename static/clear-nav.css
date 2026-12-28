@@ -532,11 +532,11 @@ main.container:has(.home-links a[href="/people"]) .empty-state p:has(> a:only-ch
 }
 
 @media(max-width:760px) {
-  #main .cx-results nav.cx-tabs, #main nav.market-categories {
+  #main .cx-results nav.cx-tabs {
     display:flex; gap:4px; justify-content:safe center; flex-wrap:nowrap;
     overflow-x:auto; max-width:100%; overscroll-behavior-x:contain;
   }
-  #main .cx-results nav.cx-tabs > a, #main nav.market-categories > a.chip {
+  #main .cx-results nav.cx-tabs > a {
     flex:0 0 44px!important; min-width:max-content!important; max-width:none!important;
     width:max-content!important; padding-inline:9px; white-space:nowrap;
   }

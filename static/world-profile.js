@@ -443,13 +443,15 @@
   // have an unrelated site, or no page at all, behind it.
   let returning = false;
   const ownStep = step => step?.hash === location.hash && step.page === performance.timeOrigin;
+  const profileAnchor = hash => typeof hash === "string" && hash !== "#world-room" &&
+    !/^#(?:piece=|wardrobe|outfit=)/.test(hash);
   function changePanel(hash, push) {
     const oldURL = location.href;
     const {loftStep, ...state} = history.state || {};
     if (push) {
       const from = location.hash;
       state.loftStep = {from, hash, page:performance.timeOrigin,
-        viaRoom:inside() && ownStep(loftStep) && loftStep.from === ""};
+        viaRoom:inside() && ownStep(loftStep) && profileAnchor(loftStep.from)};
       history.pushState(state, "", hash);
     } else {
       history.replaceState(state, "", location.pathname + location.search + hash);
@@ -464,9 +466,14 @@
   root.closeLoftPanel = hash => {
     if (returning) return;
     const step = history.state?.loftStep;
-    if (ownStep(step) && (step.from === hash || (!hash && step.viaRoom))) {
+    // Gallery, studio and other in-profile anchors are also part of the
+    // profile. Return to their own entry rather than leaving an extra copy
+    // of the profile in the Back stack when the user closes the room.
+    const steps = step?.from === hash || (!hash && profileAnchor(step?.from)) ? -1
+      : (!hash && step?.viaRoom) ? -2 : 0;
+    if (ownStep(step) && steps) {
       returning = true;
-      history.go(step.from === hash ? -1 : -2);
+      history.go(steps);
     } else changePanel(hash, false);
   };
   // Keep modified clicks and opening in a new tab native.
@@ -560,8 +567,6 @@
       menu.open = false;
       window.scrollTo(0,0);
       back.focus({preventScroll:true});
-    } else if (changing && !location.hash) {
-      roomLink.focus({preventScroll:true});
     } else if (location.hash === "#block" && block) {
       menu.open = true;
       window.scrollTo(0,0);
@@ -569,6 +574,8 @@
       block.scrollIntoView({block:"nearest"});
     } else if (location.hash === "#world-posts") {
       shelf.scrollIntoView();
+    } else if (changing && profileAnchor(location.hash)) {
+      roomLink.focus({preventScroll:true});
     }
   }
   back.addEventListener("click", () => root.closeLoftPanel(""));
