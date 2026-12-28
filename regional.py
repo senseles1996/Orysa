@@ -104,7 +104,7 @@ def dispatch(h, method, connect):
 
 def write(h,db,user,data):
     uid=user["id"]
-    action=data.get("action")
+    action=data.get("thread_action",data.get("action"))
     key=number(data.get("message",0))
     region=str(data.get("region","0"))
     if region not in REGIONS or key<0:
@@ -184,11 +184,18 @@ def read(h,db,user):
         base="/threads?topic="+str(topic)
     elif region!="0":
         where+=" AND m.region=:region"
+    popular=not review and not topic and arg("sort")=="active"
+    if popular:
+        params["before"]=2**63-1
+        params["week"]=int(time.time())-604800
+        where+=" AND m.stamp>=:week"
     rows=db.execute(f"""SELECT m.*,
         (SELECT COUNT(*) FROM region_messages r WHERE r.parent=m.id AND {visible('r')}) AS responses,
         EXISTS(SELECT 1 FROM region_flags f WHERE f.message=m.id AND f.reporter=:uid) AS flagged
         FROM region_messages m WHERE {where} AND m.id<:before AND {visible('m')}
         ORDER BY m.id DESC LIMIT 21""",params).fetchall()
+    if popular:
+        rows=sorted(rows,key=lambda r:(r["responses"],r["id"]),reverse=True)[:10]
     def form(mid):
         return ('<form method="post" action="/threads">'+token(user)+
                 f'<input type="hidden" name="message" value="{mid}">'
@@ -206,13 +213,13 @@ def read(h,db,user):
             out+=f'<a href="/threads?topic={row["parent"] or mid}">{title}</a>'
         if row["owner"]==user["id"] or user["is_admin"]:
             hint="Видалити з відповідями" if not row["parent"] else "Видалити відповідь"
-            out+='<details><summary>Керувати</summary>'+form(mid)+f'<button name="action" value="remove">{hint}</button></form></details>'
+            out+='<details><summary>Керувати</summary>'+form(mid)+f'<button name="thread_action" value="remove">{hint}</button></form></details>'
         elif not main and row["flagged"]:
             out+='<span>Скаргу подано</span>'
         else:
-            out+=form(mid)+'<button name="action" value="flag">Поскаржитися</button></form>'
+            out+=form(mid)+'<button name="thread_action" value="flag">Поскаржитися</button></form>'
         if review:
-            out+=form(mid)+'<button name="action" value="dismiss">Відхилити скаргу</button></form>'
+            out+=form(mid)+'<button name="thread_action" value="dismiss">Відхилити скаргу</button></form>'
         return out+'</footer></article>'
     back="/threads?region="+region if topic else "/threads" if review else "/"
     title="Скарги" if review else "Обговорення" if topic else "Треди"
@@ -230,15 +237,20 @@ def read(h,db,user):
             for k,v in REGIONS.items():
                 out+=f'<option value="{k}"'+(' selected' if k==region else '')+f'>{v}</option>'
             out+='</select><button>Показати</button></form>'
+            scope="/threads?region="+region
+            out+=('<nav class="rt-modes"><a href="'+scope+'"'+(' aria-current="page"' if not popular else '')+'>Нові</a>'
+                  '<a href="'+scope+'&amp;sort=active"'+(' aria-current="page"' if popular else '')+'>Обговорюють</a></nav>')
+            if popular:
+                out+='<small>За кількістю відповідей серед останніх 21 теми за тиждень</small>'
         prompt="Ваша відповідь" if topic else "Що обговоримо?"
         out+=('<div class="rt-compose">'+form(topic)+
               f'<textarea required maxlength="600" rows="2" aria-label="{prompt}" name="body" placeholder="{prompt}"></textarea>'
               '<small>Інші бачать псевдонім у цій темі. Для модерації Orysa зберігає зв’язок з акаунтом. Не вказуйте особистих даних.</small>'
-              f'<button name="action" value="publish">{"Відповісти" if topic else "Створити тему"}</button></form></div>')
+              f'<button name="thread_action" value="publish">{"Відповісти" if topic else "Створити тему"}</button></form></div>')
     if not rows:
         out+='<p class="rt-empty">'+("Скарг немає" if review else "Поки немає відповідей" if topic else "Почніть першу розмову в цьому регіоні")+'</p>'
     for row in rows[:20]:
         out+=card(row)
-    if len(rows)>20:
+    if not popular and len(rows)>20:
         out+=f'<a class="rt-next" href="{base}&amp;before={rows[19]["id"]}">Показати раніші</a>'
     h._send_html(h._page(title,out+"</section>",user,body_class="regional-page"))
