@@ -44,8 +44,9 @@ def check(port):
         page.goto(base+'/profile/andrii?room=aura#world-room')
         page.locator('.aura-choice').click()
         page.locator('.aura-furniture img').evaluate('img=>img.decode()')
+        page.wait_for_function("document.querySelector('.aura-active') !== null")
         shot('Aura')
-        print(errors)
+        print('Captured six mobile views',errors)
         assert not errors
         browser.close()
 
