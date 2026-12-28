@@ -7,9 +7,11 @@
 .meet-page .meet-card {
   position:absolute;inset:0;z-index:calc(30 - var(--i, 0));
   display:flex;flex-direction:column;margin:0;border-radius:24px;overflow:hidden;
-  background:var(--surface);box-shadow:0 16px 40px #10091f2e;touch-action:none
+  background:var(--surface);box-shadow:0 16px 40px #10091f2e;touch-action:pan-y pinch-zoom
 }
-.meet-page .meet-card:not(:first-of-type) {pointer-events:none}
+.meet-page .meet-card[hidden],.meet-page .meet-card.meet-gone {display:none}
+.meet-page .meet-card:not([hidden]) ~ .meet-card {visibility:hidden;pointer-events:none}
+.meet-page .meet-stage {overflow:clip;border-radius:var(--orysa-sheet-radius)}
 .meet-page .meet-frame {position:relative;flex:1;min-height:0;background:#16141e}
 .meet-page .meet-frame :is(img,canvas) {width:100%;height:100%;object-fit:cover;display:block}
 .meet-page .meet-caption {
@@ -40,12 +42,12 @@
   margin:0;padding:10px 14px 12px;display:-webkit-box;-webkit-line-clamp:3;
   -webkit-box-orient:vertical;overflow:hidden
 }
-.meet-page .meet-actions form {display:flex;justify-content:center;align-items:center;gap:16px}
+.meet-page .meet-actions form {display:flex;justify-content:center;align-items:center;gap:clamp(5px,3vw,16px)}
 .meet-page :is(.meet-pass,.meet-like) {
   width:64px;height:64px;border:0;border-radius:50%;font:750 1rem/1 system-ui;cursor:pointer
 }
 .meet-page .meet-pass {background:var(--surface-2);color:var(--text)}
-.meet-page .meet-like {background:linear-gradient(140deg,#8854f5,#6035cf);color:#fff}
+.meet-page .meet-like {background:var(--fluid-orbit);color:var(--orysa-on-orbit)}
 .meet-page .meet-undo {
   min-width:44px;min-height:44px;padding:0 12px;border:0;border-radius:16px;
   background:transparent;color:var(--muted);font:650 .9rem/1 system-ui;cursor:pointer
