@@ -19,6 +19,7 @@ import listening
 import discovery
 import live_guests
 import live_gifts
+import regional
 import grades
 import radio_directory
 import radio_stations
@@ -3182,7 +3183,7 @@ def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA + chat_lock.SCHEMA
                            + chat_four.SCHEMA + chat_boards.SCHEMA + watch_together.SCHEMA + radio_library.SCHEMA
-                           + live_guests.SCHEMA + live_gifts.SCHEMA)
+                           + live_guests.SCHEMA + live_gifts.SCHEMA + regional.SCHEMA)
         _cluster_meet_tables(conn)
         _upgrade_pet_catalog(conn)
         # Міграція для баз, створених до серверної чистоти Місо: наявні
@@ -6202,6 +6203,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         }.get((method, path))
         if portrait:
             return self.api_personal_avatar(portrait)
+        if path == "/threads" and method in ("GET","POST"):
+            return regional.dispatch(self, method, connect)
         routes_get = {
             "/api/watch/friends": self.api_watch_friends,
             "/": self.page_feed,
@@ -7671,6 +7674,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         if current_path == "/meet":
             assets += ("meet",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
+        if current_path in ("/threads", "/meet"):
+            css += f'<link rel="stylesheet" href="/static/regional.css?v={static_version()}">'
         if section == "messages":
             css += f'<link rel="stylesheet" href="/static/chat-inbox.css?v={static_version()}">'
         if body_class == "call-page":
@@ -10097,7 +10102,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<nav class="feed-tabs" aria-label="{"Стрічка і відео" if uk else "Feed and video"}">'
                 + links + f'<a class="chip chip-watch" href="/watch" aria-label="{vertical}">'
                 + f'{icon("play")}<span>{watch}</span></a></nav>'
-                + f'<p class="tab-meaning muted">{hint}</p>')
+                + f'<p class="tab-meaning muted">{hint}</p>'
+                + (regional.links(uk) if not guest else ""))
 
     def page_feed(self) -> None:
         feed_mode = self.query.get("feed", ["all"])[0]
@@ -11719,6 +11725,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             cards, first_user = "", ""
             pairs = ""
             if adult:
+                preferences = regional.preferences(conn, viewer)
                 opted = conn.execute(
                     "SELECT open FROM meet_opt_in WHERE user_id = ?",
                     (viewer["id"],)).fetchone()
@@ -11736,12 +11743,12 @@ class SocialHandler(BaseHTTPRequestHandler):
               <p>{self._p("Вас побачать лише люди від 18 років, які теж увімкнули знайомства. Місто береться з профілю, геолокацію не читаємо.")}</p>
               <form method="post" action="/meet">
                 <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
-                <input type="hidden" name="choice" value="open">
+                <input type="hidden" name="choice" value="open">{regional.intent_options("any")}
                 <button type="submit" class="btn btn-primary">{self._p("Показувати мене")}</button>
               </form>
             </section>"""
         else:
-            body = pairs + f"""
+            body = preferences + pairs + f"""
             <p class="muted meet-note">{self._p("Вище в колоді ті, з ким збігаються місто, підписки, теми, спільноти й образ. Фото на бал не впливає.")}</p>
             <div class="meet-stage" aria-live="polite">{cards or
                 '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
@@ -11774,10 +11781,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             """
             SELECT u.id, u.username, u.display_name, u.bio, u.city, u.avatar_config,
                    CASE WHEN pic.user_id IS NULL THEN 0 ELSE 1 END AS has_photo
+            , COALESCE(pref.intent,'any') AS intent
             FROM meet_opt_in m
+            LEFT JOIN meet_intent pref ON pref.user_id=m.user_id
             JOIN users u ON u.id = m.user_id
             LEFT JOIN profile_photos pic ON pic.user_id = u.id
             WHERE m.open = 1
+              AND (COALESCE(pref.intent,'any')='any' OR COALESCE((SELECT intent FROM meet_intent WHERE user_id=?),'any') IN ('any',pref.intent))
               AND u.age_band = '18+' AND u.is_ai = 0 AND u.is_private = 0
               AND u.id <> ?
               AND (u.banned_until IS NULL OR u.banned_until <= ?)
@@ -11790,7 +11800,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             ORDER BY m.user_id DESC
             LIMIT 40
             """,
-            (viewer["id"], now_iso(), viewer["id"], viewer["id"], viewer["id"]),
+            (viewer["id"], viewer["id"], now_iso(), viewer["id"], viewer["id"], viewer["id"]),
         ).fetchall()
         signals = self._meet_signals(conn, int(viewer["id"]), [int(row["id"]) for row in rows])
         viewer_look = avatar_config_of(viewer)
@@ -11816,7 +11826,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             cards.append(
                 f'<article class="meet-card" data-user="{esc(person["username"])}" '
                 f'data-name="{esc(person["display_name"])}" data-score="{score}" data-index="{index}">'
-                f'<div class="meet-frame">{visual}'
+                f'<div class="meet-frame">{visual}{regional.badge(person["intent"])}'
                 f'<p class="meet-caption"><strong>{esc(person["display_name"])}</strong>'
                 f'<span>@{esc(person["username"])}{city}</span></p></div>{bio}{fit}</article>')
         return "".join(cards), (ranked[0][3]["username"] if ranked else "")
@@ -11908,6 +11918,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'<h2>{self._p("Пари")}</h2><ul>{"".join(items)}</ul></section>')
 
     def _meet_target(self, conn, viewer, username: str):
+        if not regional.compatible(conn,viewer["id"],username):
+            return None
         return conn.execute(
             """
             SELECT u.id, u.username, u.display_name FROM users u
@@ -11934,7 +11946,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             return
         choice = str(data.get("choice") or "")
         if choice in ("open", "close"):
+            if choice=="open" and str(data.get("intent","any")) not in regional.INTENTS:
+                conn.close()
+                return self._error("Оберіть мету", 400)
             with conn:
+                if choice=="open":
+                    regional.set_intent(conn,user["id"],str(data.get("intent","any")))
                 conn.execute(
                     "INSERT INTO meet_opt_in (user_id, open, created_at) VALUES (?, ?, ?) "
                     "ON CONFLICT(user_id) DO UPDATE SET open = excluded.open",
