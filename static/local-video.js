@@ -32,6 +32,40 @@ export function editVideo(input, uk, workerUrl) {
   const stage=make("div");
   const video=document.createElement("video");
   stage.className="cut-stage";
+  // The quick editor has several ways to open a nested tool. Serialize
+  // those launches while the enhanced timeline module is loading, without
+  // natively disabling the trigger that needs to receive focus on return.
+  const toolLaunchers=[];
+  let toolLoading=false;
+  const canLaunch=trigger=>dialog.open && dialog.isConnected &&
+    !trigger.disabled && trigger.getClientRects().length &&
+    [...document.querySelectorAll("dialog[open]")].at(-1)===dialog;
+  async function launchTool(trigger,prepare,open,failure){
+    if(toolLoading || !canLaunch(trigger))return;
+    toolLoading=true;
+    const clearLoading=()=>{
+      for(const b of toolLaunchers)b.removeAttribute("aria-disabled");
+      trigger.removeAttribute("aria-busy");
+    };
+    for(const b of toolLaunchers)b.setAttribute("aria-disabled","true");
+    trigger.setAttribute("aria-busy","true");
+    video.pause();
+    try{
+      const core=prepare?await prepare():null;
+      if(!canLaunch(trigger))return;
+      clearLoading();
+      trigger.focus({preventScroll:true});
+      open(core);
+    }catch{
+      if(canLaunch(trigger)){
+        if(failure)failure();
+        else status.textContent=t("Не вдалося відкрити монтаж","Could not open editing tool");
+      }
+    }finally{
+      clearLoading();
+      toolLoading=false;
+    }
+  }
   if(location.pathname==="/video-editor"){
     const full=button(t("Повний монтаж в OpenCut","Full OpenCut editor"));
     full.classList.add("oc-full");
@@ -42,32 +76,30 @@ export function editVideo(input, uk, workerUrl) {
     const resume=button(t("Продовжити монтаж","Resume editing"));
     resume.classList.add("oc-resume");
     resume.hidden=!last;
-    const launch=id=>{
-      video.pause();
+    toolLaunchers.push(full,resume);
+    const launch=(trigger,id)=>launchTool(trigger,null,()=>{
       openClassic(input,id?null:result||original,id,t,close,value=>{
         last=value;resume.hidden=!key||!last;
         try{if(key)sessionStorage.setItem(key,value)}catch{}
       });
-    };
-    full.onclick=()=>launch("");
-    resume.onclick=()=>launch(last);
+    });
+    full.onclick=()=>launch(full,"");
+    resume.onclick=()=>launch(resume,last);
   }
   if(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream){
     const pro=button(t("Рух і субтитри","Motion & captions"));
     pro.classList.add("oc-pro");
-    pro.onclick=async()=>{
-      video.pause();pro.disabled=true;
-      try{
-        const url=new URL("./opencut-classic.js",import.meta.url);
-        url.search=new URL(import.meta.url).search;
-        const core=await import(url.href);
-        if(dialog.open)timelineStudio(input,result||original,t,close,core);
-      }catch{pro.textContent=t("Повторити запуск OpenCut","Retry OpenCut tools");}
-      finally{pro.disabled=false;}
-    };
+    pro.onclick=()=>launchTool(pro,()=>{
+      const url=new URL("./opencut-classic.js",import.meta.url);
+      url.search=new URL(import.meta.url).search;
+      return import(url.href);
+    },core=>timelineStudio(input,result||original,t,close,core),()=>{
+      pro.textContent=t("Повторити запуск OpenCut","Retry OpenCut tools");
+    });
     const multi=button(t("З’єднати кліпи","Join clips"));
     multi.classList.add("oc-open");
-    multi.onclick=()=>{video.pause();timelineStudio(input,result||original,t,close)};
+    toolLaunchers.push(pro,multi);
+    multi.onclick=()=>launchTool(multi,null,()=>timelineStudio(input,result||original,t,close));
   }
   const FILTERS = [
     ["none", "Без фільтра", "None", "none"],

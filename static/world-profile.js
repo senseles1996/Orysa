@@ -248,9 +248,16 @@
   jump.append(...total.childNodes);
   total.replaceWith(jump);
   const dialog = make("dialog", "loft-dialog");
+  const readers = new Map();
+  let currentReader;
+  const closeReader = () => root.closeLoftPanel("");
   const close = make("button", "loft-close", label("Закрити", "Close"));
   close.type = "button";
-  close.addEventListener("click", () => dialog.close());
+  close.addEventListener("click", closeReader);
+  dialog.addEventListener("cancel", event => {
+    event.preventDefault();
+    closeReader();
+  });
   dialog.setAttribute("aria-label", label("Допис","Post"));
   dialog.classList.add("loft-reader");
   // A tap on the blurred backdrop returns to the gallery, just like the
@@ -270,7 +277,7 @@
     const start = backdropPress;
     backdropPress = null;
     if (start && outsideReader(event) &&
-        Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 12) dialog.close();
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 12) closeReader();
   });
   const readerBar = make("header","reader-bar");
   const readerTitle = make("strong","reader-title");
@@ -389,20 +396,20 @@
     }
     card.hidden = true;
     dialog.append(card);
-    tile.addEventListener("click", () => {
-      readerTitle.textContent=video ? label("Відео","Video") : label("Допис","Post");
-      dialog.setAttribute("aria-label",readerTitle.textContent);
-      card.hidden = false;
-      dialog.showModal();
-      dialog.scrollTop = 0;
-    });
+    const hash = "#" + card.id;
+    readers.set(hash, {card, tile, title:video ? label("Відео","Video") : label("Допис","Post")});
+    tile.addEventListener("click", () => root.openLoftPanel(hash));
     grid.append(tile);
   }
-  dialog.addEventListener("close", () => {
-    dialog.querySelectorAll("video, audio").forEach(media => media.pause());
-    dialog.querySelectorAll(".reader-options[open]").forEach(menu=>{menu.open=false;});
-    cards.forEach(card => {card.hidden = true;});
-  });
+  function resetReader() {
+    if (!currentReader) return;
+    const {card} = currentReader;
+    card.querySelectorAll("video, audio").forEach(media => media.pause());
+    card.querySelectorAll(".reader-options[open]").forEach(menu=>{menu.open=false;});
+    card.hidden = true;
+    currentReader = null;
+  }
+  dialog.addEventListener("close", () => { if (!dialog.open) resetReader(); });
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let activeKind;
   const select = kind => {
@@ -538,6 +545,25 @@
   function route() {
     returning = false;
     const open = inside();
+    // Only cards supplied by the server can be opened from a link. The
+    // reader occupies one local history entry, just like the room.
+    const reader = readers.get(location.hash);
+    if (reader && (!dialog.open || currentReader !== reader)) {
+      resetReader();
+      if (reader.tile.hidden) select("all");
+      readerTitle.textContent = reader.title;
+      dialog.setAttribute("aria-label", reader.title);
+      currentReader = reader;
+      reader.card.hidden = false;
+      if (!dialog.open) {
+        reader.tile.focus({preventScroll:true});
+        dialog.showModal();
+      }
+      dialog.scrollTop = 0;
+    } else if (!reader && dialog.open) {
+      dialog.close();
+      resetReader();
+    }
     if (!open && !/^#(?:piece=|wardrobe|outfit=)/.test(location.hash)) delete stage.dataset.preview;
     const changing = previousRoom !== undefined && previousRoom !== open;
     // The actor's own transform belongs to the camera. Match the outer
