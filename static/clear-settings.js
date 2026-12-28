@@ -26,6 +26,10 @@
     student: label("Студентський статус", "Student badge"),
     delete: label("Видалити акаунт", "Delete account")
   };
+  // Match familiar names for visible settings without indexing private form values.
+  const aliases = {
+    passkeys: ["Face ID", "Touch ID", "PIN", ...label(["біометрія", "відбиток", "відбитком"], ["biometric", "fingerprint"])]
+  };
   const make = (tag, cls, text) => {
     const el = document.createElement(tag);
     el.className = cls;
@@ -62,13 +66,20 @@
       heading.remove();
       toggle.append(make("span", "setting-name", name));
       let note = panel.dataset.settingNote;
+      const terms = [...(aliases[key] || [])];
       if (key === "appearance") {
         for (const link of panel.querySelectorAll('a[href^="/theme/"]')) {
+          terms.push(link.textContent.trim());
           if (link.pathname === "/theme/" + currentTheme) {
             link.setAttribute("aria-current", "true");
             note = link.textContent.trim();
           }
           link.setAttribute("href", link.pathname + "?" + new URLSearchParams({ next: "/settings#appearance" }));
+        }
+      }
+      if (key === "language") {
+        for (const option of panel.querySelectorAll('select[name="language"] option')) {
+          terms.push(option.textContent.trim());
         }
       }
       if (key === "privacy") {
@@ -81,7 +92,7 @@
       if (key === "appearance" && note === name) note = label("Системна", "System");
       if (note && note!==name) toggle.append(make("span", "setting-note", note));
       row.append(toggle, panel);
-      rows.set(key, {row, index:[name, initial, note, title, key].join(" ").toLocaleLowerCase()});
+      rows.set(key, {row, index:[name, initial, note, title, key].join(" ").toLocaleLowerCase(), terms:terms.map(term => term.toLocaleLowerCase())});
       group.append(row);
     }
     if (group.childElementCount > 1) main.append(group);
@@ -92,9 +103,16 @@
   const aboutLinks = [...(about?.querySelectorAll(".about-links a") || [])];
   const aboutTitle = about?.querySelector("h2")?.textContent.trim().toLocaleLowerCase() || "";
   if (about) main.append(about);
+  function matchesTerm(term, text) {
+    // Additional terms match word prefixes: PIN should not find Filipino.
+    for (let at = term.indexOf(text); at >= 0; at = term.indexOf(text, at + 1)) {
+      if (at === 0 || /[^\p{L}\p{N}\p{M}]$/u.test(term.slice(0, at))) return true;
+    }
+    return false;
+  }
   function filter() {
     const text = search.value.toLocaleLowerCase().trim();
-    for (const {row,index} of rows.values()) row.hidden = !index.includes(text);
+    for (const {row,index,terms} of rows.values()) row.hidden = !index.includes(text) && !terms.some(term => matchesTerm(term, text));
     const groups = [...main.querySelectorAll(".settings-group")];
     for (const group of groups) group.hidden = !group.querySelector("details:not([hidden])");
     for (const link of aboutLinks) {
