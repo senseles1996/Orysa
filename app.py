@@ -148,7 +148,7 @@ def static_version() -> str:
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", "regional.css", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -11704,7 +11704,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <div class="screen-head"><h1>{self._p('Люди')}</h1></div>
         <p class="muted screen-sub">{self._p('Люди та їхні образи — знайомтеся.')}</p>
-        {('<p class="meet-entry"><a href="/meet">' + self._p('Знайомства за виглядом') + '</a></p>')
+        {('<p class="meet-entry"><a href="/meet">' + self._p('Знайомства') + '</a></p>')
          if viewer is not None and viewer["age_band"] == "18+" else ""}
         <form method="get" action="/people" class="search-form" role="search">
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}" maxlength="{LIMITS["search"]}"
@@ -11749,7 +11749,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </section>"""
         else:
             body = preferences + pairs + f"""
-            <p class="muted meet-note">{self._p("Вище в колоді ті, з ким збігаються місто, підписки, теми, спільноти й образ. Фото на бал не впливає.")}</p>
+            <p class="muted meet-note">{self._p("Спочатку люди зі спільними інтересами. Симпатія видима лише за взаємності.")}</p>
             <div class="meet-stage" aria-live="polite">{cards or
                 '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
             <div class="meet-actions">
