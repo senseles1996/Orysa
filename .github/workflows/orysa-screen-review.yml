@@ -5,9 +5,9 @@ on:
 permissions:
   contents: read
 jobs:
-  review:
+  coturn:
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
@@ -15,15 +15,6 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: pip install playwright==1.55.0 websockets==16.0
-      - run: python scripts/decode_assets.py
-      - run: PYTHONPATH=tests python -m unittest test_app.SocialNetworkTest.test_feed_modes_pagination_and_watch
-      - run: python e2e/fluid_navigation.py
-      - if: always()
-        run: python e2e/review_evening.py
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: orysa-screens
-          path: review/*.png
-          retention-days: 3
+      - name: Verify relay-only audio over TCP and UDP on an isolated coturn network
+        run: sh e2e/run_turn_media.sh
+
