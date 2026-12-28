@@ -3,6 +3,15 @@
   "use strict";
   const form = document.querySelector(".meet-actions form");
   const stage = document.querySelector(".meet-stage");
+  function together(link) {
+    if (!link || link.parentElement.querySelector(".meet-together")) return;
+    const invite = document.createElement("a");
+    invite.className = "meet-together";
+    invite.href = link.pathname + "#choose-together";
+    invite.textContent = document.documentElement.lang==="uk" ? "Ігри й музика" : "Games & music";
+    link.after(invite);
+  }
+  document.querySelectorAll('.meet-pair a[href^="/messages/"]').forEach(together);
   if (!form || !stage) return;
   const userInput = form.querySelector('input[name="username"]');
   const dialog = document.querySelector("dialog.meet-match");
@@ -59,6 +68,7 @@
     write.href = "/messages/" + encodeURIComponent(name);
     write.textContent = "Написати";
     item.append(profile, write);
+    together(write);
     list.prepend(item);
   }
   function showMatch(data) {
@@ -67,6 +77,8 @@
     if (name) name.textContent = data.name || "";
     const link = dialog.querySelector("a");
     if (link) link.href = "/messages/" + encodeURIComponent(data.username || "");
+    dialog.querySelector(".meet-together")?.remove();
+    together(link);
     dialog.showModal();
   }
 
@@ -113,6 +125,8 @@
     if (data.match) showMatch(data);
     if (data.match) rememberPair(data);
       }).catch(function () {
+        const note=document.querySelector('.meet-note');
+        if(note) note.textContent=document.documentElement.lang==='uk' ? 'Не вдалося зберегти вибір. Оновіть сторінку.' : 'Could not save your choice. Refresh the page.';
         card.classList.remove("meet-out-like", "meet-out-pass");
       }).finally(function () { busy = false; });
     }, wait);

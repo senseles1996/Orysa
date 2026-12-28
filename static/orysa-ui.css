@@ -565,3 +565,7 @@ main#main .studio-ready .studio-launch .btn {min-height:44px;margin:0;font-size:
 .studio-launch button.studio-start::before {content:none;display:none}
 main#main .studio-ready textarea[name=body] {min-height:88px;padding:14px;border-radius:16px;background:var(--fluid-tint);border:0;font-size:1rem}
 main#main .studio-ready .composer-actions {flex-wrap:wrap;gap:6px}
+
+main .local-links {display:flex;align-items:center;gap:8px;margin:0 0 6px}
+main .local-links a {display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding-inline:14px;gap:6px;border-radius:18px;text-decoration:none;color:var(--text);background:var(--fluid-tint);font-size:.9rem;font-weight:600}
+main .local-links a:first-child {background:color-mix(in srgb,var(--surface-solid) 85%,#ac88e8)}
