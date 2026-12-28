@@ -61,12 +61,13 @@
     }
   }
 
-  window.orysaWatchTogether = function (item) {
+  window.orysaWatchTogether = function (item, returnFocus) {
     if (!signedIn) {
       location.assign("/login");
       return false;
     }
     if (!window.HTMLDialogElement || document.querySelector(".watch-friends[open]")) return false;
+    const opener = document.activeElement;
     const sheet = add(document.body,"dialog","watch-friends");
     sheet.setAttribute("aria-label",label);
     const top = add(sheet,"header","wf-header");
@@ -93,7 +94,19 @@
     const keys = new Map();
     let busy = false, seq = 0, timer;
     sheet.oncancel = event => { if (busy) event.preventDefault(); };
-    sheet.onclose = () => { clearTimeout(timer); seq++; sheet.remove(); };
+    sheet.onclose = () => {
+      clearTimeout(timer);
+      seq++;
+      sheet.remove();
+      // Native dialog return focus cannot restore a hidden menu item. The
+      // caller can provide its still-visible summary instead. Don't steal
+      // focus from a new dialog or a control the user has already reached.
+      const active = document.activeElement;
+      if (returnFocus?.isConnected && returnFocus.getClientRects().length &&
+          (active === document.body || active === opener) &&
+          !document.querySelector("dialog[open]"))
+        returnFocus.focus({preventScroll:true});
+    };
     sheet.showModal();
 
     function wait(active) {

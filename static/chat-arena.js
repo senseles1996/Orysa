@@ -225,6 +225,7 @@
     if(modal.open)modal.close();
     quiet();
     if(entry?.launch?.isConnected)entry.launch.focus({preventScroll:true});
+    else if(entry?.s.solo&&box.hasAttribute("data-practice-hall"))games.hallReturn?.();
   }
   modal.oncancel=e=>{e.preventDefault();leave();};
   modal.onclose=()=>{if(!modal.open&&current)leave();};
