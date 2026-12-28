@@ -66,9 +66,11 @@ def run(port):
         expect(sheet.locator(".radio-track")).to_have_text("Night walk")
         page.wait_for_function("() => document.querySelector('.radio-audio').currentTime > .1")
         sky=page.locator(".radio-sky")
-        for style in ("thread","bars","classic","dots"):
+        for style in ("thread","bars","classic","dots","silk","aurora","infinity","spectrum","wings"):
             eq.locator('[data-eq="'+style+'"]').tap()
             expect(sky).to_have_attribute("data-eq",style)
+            expect(eq.locator('[aria-pressed="true"]')).to_have_attribute("data-eq",style)
+            assert eq.evaluate("e=>e.scrollWidth<=e.clientWidth+1")
             if style!="classic":
                 expect(sky).to_have_css("height","12px")
             expect(page.locator(".radio-audio")).to_have_count(1)
@@ -100,7 +102,7 @@ def run(port):
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         assert all("referer" not in headers and "cookie" not in headers for headers in requests)
         page.wait_for_function("() => window.OrysaRadio && document.querySelector('.radio-mini')?.dataset.state === 'playing'")
-        expect(sky).to_have_attribute("data-eq","dots")
+        expect(sky).to_have_attribute("data-eq","wings")
         page.locator(".chat-radio").tap()
         expect(sheet).to_be_visible()
         sheet.locator('[data-tab="favorites"]').tap()

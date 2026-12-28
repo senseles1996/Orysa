@@ -96,7 +96,7 @@
   const still=matchMedia("(prefers-reduced-motion: reduce)");
   let frameId=0,phase=0,prev=0,pulse=0,from=[],to=[],shown=[],start=0,velocity=1;
   const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
-  const styles=["classic","thread","dots","bars"];
+  const styles=["classic","thread","dots","bars","silk","aurora","infinity","spectrum","wings"];
   const styleKey="orysa:eq:"+document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   let style="classic";
   try{const value=localStorage.getItem(styleKey);if(styles.includes(value))style=value;}catch{}
@@ -108,6 +108,120 @@
       if(!sky.hidden&&!frameId&&to.length)frameId=requestAnimationFrame(paintWave);
     }
     return style;
+  }
+  // Fit the artwork below the system icons. With no exposed safe area the
+  // entire drawing fits inside the same 12px overlay as the compact modes.
+  const levels=new Float32Array(72);
+  let hasSpectrum=false;
+  function drawLight(w,inset,beat,d){
+    const island=inset>=46&&w>=350;
+    const center=w/2, height=island?11:5;
+    const cy=island?inset-2:inset+6;
+    const t=phase*1.65;
+    const breath=still.matches?0:Math.sin(t);
+    ink.save();
+    ink.translate(center,cy);
+    ink.lineJoin="round";
+    ink.lineCap="round";
+    const gradient=(radius,colors)=>{
+      const g=ink.createLinearGradient(-radius,0,radius,0);
+      colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c));
+      return g;
+    };
+    if(style==="silk"){
+      const g=gradient(center,["#ad64ff00","#c091ff","#f4deff","#74caff","#368bff00"]);
+      ink.strokeStyle=ink.fillStyle=g;
+      ink.shadowColor="#9a83ff";ink.shadowBlur=3*d;
+      for(let j=0;j<3;j++){
+        ink.beginPath();
+        for(let edge=0;edge<2;edge++){
+          for(let i=0;i<=100;i++){
+            const u=(edge?100-i:i)/50-1;
+            const a=u*5.8+t*(j===1?-1:1)+j*1.85;
+            const y=Math.sin(a)*(.44+.26*beat+.1*breath)+.15*Math.sin(a*2+t);
+            ink.lineTo(u*center,height*(y+edge*.34*Math.cos(4*u+j+t)));
+          }
+        }
+        ink.closePath();ink.globalAlpha=.23;ink.fill();
+        ink.lineWidth=.65;ink.globalAlpha=.84;ink.stroke();
+      }
+    }else if(style==="aurora"){
+      // Translucent curtains, each with its own moving lower edge.
+      ink.globalCompositeOperation="lighter";
+      const g=ink.createLinearGradient(0,-height,0,height);
+      g.addColorStop(0,"#00000000");g.addColorStop(.68,"#ffffff98");g.addColorStop(1,"#00000000");
+      for(let layer=0;layer<2;layer++){
+        for(let x=-center;x<center;x+=2){
+          const u=x/center;
+          const fold=Math.sin(u*7+t+layer*2)+.4*Math.cos(u*21-t);
+          const a=(.58+.36*Math.sin(u*13+layer+t)+.06*Math.sin(x*1.3+t))*(.65+.3*beat+.12*breath);
+          ink.fillStyle=x<0?(layer?"#466bff":"#15f4d6"):(layer?"#3dbaff":"#ad55ff");
+          ink.globalAlpha=a*(1-u*u)*.87;
+          ink.fillRect(x,-height,2,height*(1.12+.46*fold));
+        }
+      }
+      ink.globalAlpha=1;ink.globalCompositeOperation="destination-in";
+      ink.fillStyle=g;ink.fillRect(-center,-height,w,2*height);
+    }else if(style==="wings"){
+      // Stagger the tips so the feather fan follows the shoulder.
+      const reach=island?Math.min(65,w/2-127):Math.min(79,w*.23);
+      for(const sign of [-1,1]){
+        ink.save();
+        ink.translate(sign*(island?64:5),island?-7:0);
+        ink.scale(sign,1);
+        const g=ink.createLinearGradient(0,0,reach,0);
+        g.addColorStop(0,"#fff4ff");g.addColorStop(.4,"#daacff");g.addColorStop(1,"#b08aff88");
+        ink.strokeStyle=ink.fillStyle=g;
+        ink.shadowColor="#a659ff";ink.shadowBlur=2.6*d;
+        for(let i=0;i<8;i++){
+          const f=i/7, sway=Math.sin(t-.14*i);
+          const x=reach*(1-.63*f)*(.88+.055*sway+.065*beat);
+          const y=height*((f-.5)*1.44-.28*sway-.31*beat);
+          const shoulder=height*(.35-.28*sway-.2*beat);
+          const arch=y*.82-height*(.38+.15*sway);
+          ink.beginPath();
+          ink.moveTo(0,shoulder);
+          ink.bezierCurveTo(x*.25,arch,x*.65,y+height*.74,x,y);
+          ink.bezierCurveTo(x*.67,y+height*.23,x*.25,arch-height*.24,0,shoulder);
+          ink.globalAlpha=.28+.13*Math.sin(t*2-i*.6);
+          ink.fill();
+          ink.globalAlpha=.75-.3*f;ink.lineWidth=island?.62:.43;ink.stroke();
+        }
+        ink.restore();
+      }
+    }else if(style==="infinity"){
+      const half=island?Math.min(29,w*.075):19;
+      for(const sign of [-1,1]){
+        ink.save();
+        ink.translate(sign*(island?68+half:half+6),island?-height*.6:0);
+        ink.strokeStyle=gradient(half,["#ff85ae","#ffe0a2","#ff7c9e"]);
+        ink.shadowColor="#ff779e";ink.shadowBlur=3*d;
+        for(let j=0;j<2;j++){
+          ink.beginPath();
+          for(let i=0;i<=88;i++){
+            const a=i*Math.PI/44;
+            ink.lineTo(half*(.95+.05*breath)*Math.sin(a),height*(.67+.2*beat+.1*breath)*Math.sin(2*a+j*.36)+height*.12*Math.sin(a+t+j));
+          }
+          ink.lineWidth=j?.65:1.25;ink.globalAlpha=j?.53:1;ink.stroke();
+        }
+        ink.restore();
+      }
+    }else{
+      const span=Math.min(center-12,195);
+      ink.fillStyle=gradient(span,["#8045ff00","#b63fff","#ff5a89","#ffce5e","#ff5a89","#b63fff","#8045ff00"]);
+      ink.shadowBlur=2*d;ink.shadowColor="#dd489c";
+      ink.beginPath();
+      for(const sign of [1,-1]){
+        for(let i=0;i<=288;i++){
+          const u=sign*(i/144-1),k=Math.min(71,Math.floor(Math.abs(u)*72));
+          const audio=hasSpectrum&&!still.matches?levels[k]:.42+.23*Math.sin(15*u+t)+.16*Math.cos(43*u-t);
+          const peak=(.57+.43*Math.sin(389*u+t))*(1-u*u);
+          ink.lineTo(u*span,sign*(.45+height*peak*Math.min(.9,audio+.12+beat*.14+.08*breath)));
+        }
+      }
+      ink.closePath();ink.fill();
+    }
+    ink.restore();
   }
   function paintWave(now){
     frameId=0;
@@ -131,6 +245,10 @@
     const b=still.matches?0:pulse;
     if(!still.matches)phase+=dt*(.00125*velocity+.003*b);
     const y=Math.max(22,h-44);
+    if(["silk","aurora","infinity","spectrum","wings"].includes(style)){
+      drawLight(w,Math.max(0,h-44),b,d);
+      return;
+    }
     if(style!=="classic"){
       // Paint only in the top 12px of content, without reserving layout space.
       const cy=h-38, amp=2.4+1.8*Math.min(1,b);
@@ -191,7 +309,11 @@
     start=performance.now();
     frameId=requestAnimationFrame(paintWave);
   }
-  still.addEventListener?.("change",()=>{if(!sky.hidden&&!frameId)frameId=requestAnimationFrame(paintWave);});
+  function repaint(){
+    if(!sky.hidden&&!frameId&&to.length)frameId=requestAnimationFrame(paintWave);
+  }
+  still.addEventListener?.("change",repaint);
+  window.addEventListener("resize",repaint);
   let current="",cover=[],lastTitle="",owns=false;
   // Deterministic local colour, never send the song name to the native bridge.
   function hueColor(hue) {
@@ -241,7 +363,7 @@
     function reset(){
       target?.style.removeProperty("--beat");
       target=null;
-      level=0;average=0;pulse=0;
+      level=0;average=0;pulse=0;hasSpectrum=false;levels.fill(0);
     }
     function sample(now){
       frame=requestAnimationFrame(sample);
@@ -251,9 +373,19 @@
       const sky=document.querySelector(".radio-sky:not([hidden])");
       if(target!==sky){reset();target=sky;}
       if(!target)return;
-      analyser.getByteFrequencyData(bins);
+      if(style==="spectrum"){
+        analyser.getByteFrequencyData(full);
+        hasSpectrum=true;
+        for(let i=0;i<levels.length;i++){
+          let peak=0;
+          for(let k=edges[i];k<edges[i+1];k++)peak=Math.max(peak,full[k]);
+          levels[i]=Math.max(peak/255,levels[i]*.81);
+        }
+      }else hasSpectrum=false;
+      if(!hasSpectrum)analyser.getByteFrequencyData(bins);
+      const bassBins=hasSpectrum?full:bins;
       let power=0;
-      for(let i=low;i<=high;i++)power+=bins[i]**2;
+      for(let i=low;i<=high;i++)power+=bassBins[i]**2;
       const bass=Math.sqrt(power/(high-low+1))/255;
       average+=(bass-average)*(bass>average?.075:.032);
       const onset=Math.max(0,bass-average-.025);
@@ -262,7 +394,7 @@
       pulse=level;
       target.style.setProperty("--beat",level.toFixed(3));
     }
-    let low,high,bins;
+    let low,high,bins,full,edges;
     try{
       analyser=ctx.createAnalyser();
       analyser.fftSize=ctx.sampleRate>60000?4096:2048;
@@ -273,6 +405,9 @@
       low=Math.max(1,Math.ceil(32/hz));
       high=Math.max(low,Math.floor(155/hz));
       bins=new Uint8Array(high+1);
+      full=new Uint8Array(analyser.frequencyBinCount);
+      const end=Math.min(full.length,Math.floor(15000/hz));
+      edges=Array.from({length:levels.length+1},(_,i)=>Math.floor(end*(i/levels.length)**1.5));
       source.connect(analyser);
       frame=requestAnimationFrame(sample);
     }catch{return ()=>{};}

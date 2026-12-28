@@ -189,12 +189,18 @@
   eq.setAttribute("aria-label",t("Вигляд еквалайзера","Equalizer style"));
   for(const [value,name,path] of [
     ["classic",t("Класика","Classic"),"M1 9Q6 1 12 9T23 9M1 12Q6 4 12 12T23 12"],
+    ["silk",t("Шовк","Silk"),"M1 9Q5 2 12 9T23 9M1 10Q7 17 12 10T23 10"],
+    ["aurora",t("Сяйво","Aurora"),"M2 4v6l5 4V6m5 2v8l5-4V5m5-2v5"],
+    ["infinity",t("Orysa ∞","Infinity"),"M12 10C-2 -7 -2 27 12 10S26 27 12 10Z"],
+    ["spectrum",t("Спектр","Spectrum"),"M1 10h3l2-4 2 8 3-12 3 15 2-10 2 6 2-3h3"],
+    ["wings",t("Крила","Wings"),"M12 14Q9 5 1 4Q4 11 12 14Q15 5 23 4Q20 11 12 14M5 12L10 15M19 12L14 15"],
     ["thread",t("Нитка","Thread"),"M1 10Q7 5 12 10T23 10"],
     ["dots",t("Крапки","Dots"),"M2 10h.1M7 8h.1M12 9h.1M17 11h.1M22 9h.1"],
     ["bars",t("Пульс","Pulse"),"M2 8v4M7 6v8M12 4v12M17 7v6M22 9v2"]
   ]){
     const item=add(eq,"button","",name);
     item.dataset.eq=value;
+    if(value==="infinity")item.title=t("Нескінченність","Infinity");
     item.insertAdjacentHTML("afterbegin",'<svg aria-hidden="true" viewBox="0 0 24 20"><path d="'+path+'"/></svg>');
     item.setAttribute("aria-pressed",String(value===air.equalizer()));
     item.onclick=()=>{

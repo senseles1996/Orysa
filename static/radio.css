@@ -507,12 +507,12 @@ body .radio-sky.wave-live[data-eq]:not([data-eq=classic]):not([hidden]) {
   height:calc(var(--sky-edge) + 12px);transition:none;background:none;mask-image:none;-webkit-mask-image:none
 }
 .radio-sheet .radio-eq {
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:3px;
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;
   border-radius:17px;background:var(--fluid-tint);margin-block:6px
 }
 .radio-sheet .radio-eq button {
   display:grid;place-items:center;min-height:48px;min-width:0;border-radius:14px;
-  font:560 12px/1.25 system-ui;padding:4px 0;color:var(--muted);background:none
+  font:560 clamp(10px,3.15vw,12px)/1.25 system-ui;padding:4px 0;color:var(--muted);background:none
 }
 .radio-sheet .radio-eq button[aria-pressed=true] {background:var(--fluid-orbit);color:#22172d}
 .radio-sheet .radio-eq svg {width:29px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
