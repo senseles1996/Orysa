@@ -16,7 +16,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install playwright==1.55.0 websockets==16.0
-      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: |
+          pip install imageio-ffmpeg==0.6.0
+          ln -s "$(python -c "import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())")" "$RUNNER_TEMP/ffmpeg"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: python scripts/decode_assets.py
       - run: python e2e/chat_review.py
       - if: always()
