@@ -21,6 +21,7 @@ def check(port):
         page.on('pageerror',lambda e:errors.append(str(e)))
         page.context.add_cookies([{'name':k,'value':v,'url':base} for k,v in a.cookies.items()])
         def shot(name):
+            expect(page.locator(".loft-count strong")).to_have_text("6")
             page.evaluate('document.fonts.ready.then(()=>true)')
             page.screenshot(path='review/'+name+'.png',animations='disabled',timeout=15000,scale='device' if name=='Profile' else 'css')
         page.goto(base+'/profile/andrii')
@@ -28,6 +29,7 @@ def check(port):
         with page.expect_file_chooser() as chooser:
             page.locator('.profile-picture').tap()
         chooser.value.set_files(Path('static/sofia-feed.webp').resolve())
+        page.locator(".picture-crop").press("ArrowDown")
         page.locator('.picture-save').tap()
         expect(page.locator('.picture-dialog')).to_be_hidden()
         page.reload()
@@ -51,6 +53,13 @@ def check(port):
         page.locator('#pm-profile-tab').click()
         page.locator('.loft-choose').click()
         expect(page.locator('.profile-wardrobe')).to_be_visible()
+        page.goto(base+"/")
+        settings=dict(social_app.model_studio.DEFAULT,active=1,model=15,frame=0)
+        revision=int(a.request("GET","/profile/andrii")[2].split("data-revision=\"")[1].split("\"")[0])
+        assert a.post_json("/model/save",{"settings":settings,"revision":revision})[0]==200
+        page.goto(base+"/profile/andrii")
+        page.locator(".pm-set .pm-figure img").first.evaluate("i=>i.decode()")
+        shot("Model")
         assert not errors,errors
         browser.close()
 
