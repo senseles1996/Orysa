@@ -169,6 +169,8 @@ def capture(output):
                     page.locator(".meet-undo").tap()
                     expect(page.locator(".meet-card").first).to_be_visible()
                     expect(page.locator(".meet-pair")).to_have_count(0)
+                    page.locator(".meet-hide button").tap()
+                    expect(page.locator(".meet-gate")).to_be_visible()
             browser.close()
         finally:
             server.shutdown()

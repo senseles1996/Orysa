@@ -54,7 +54,7 @@ body:is(.regional-page,.meet-page) main#main {
 .intent-panel form {padding:0 4px 10px}
 .intent-badge {position:absolute;top:12px;left:12px;color:white;background:#171329cf;border-radius:18px;font-weight:620;padding:7px 12px;font-size:.84rem}
 .meet-page .meet-note {font-size:.86rem;line-height:1.45}
-.meet-page .meet-stage {isolation:isolate;min-height:clamp(275px,calc(100dvh - 400px),500px)}
+.meet-page .meet-stage {isolation:isolate;min-height:clamp(265px,calc(100dvh - 418px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),500px)}
 .meet-page .meet-card {background:var(--rt-paper);border:1px solid var(--rt-line);box-shadow:none}
 .meet-page .meet-bio {max-height:4.5em;overflow:auto;overflow-wrap:anywhere}
 .meet-page .meet-gate .btn {width:100%}
@@ -67,3 +67,18 @@ body:is(.regional-page,.meet-page) main#main {
 .meet-page .meet-pair :is(button,a),.meet-page .meet-together {min-height:44px;display:flex;align-items:center;text-decoration:none}
 .meet-page .meet-pair .meet-pair-name {overflow-wrap:anywhere;white-space:normal}
 .meet-page .meet-together {border-radius:16px;padding:0 10px;background:var(--fluid-tint);color:var(--text);justify-content:center;text-align:center}
+
+/* Visibility is available even when there are no more cards to swipe. */
+.meet-options {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;margin:10px 0}
+.meet-options .intent-panel {margin:0;border-radius:var(--orysa-button-radius);padding:1px 7px}
+.meet-options .intent-panel summary {text-align:start;gap:5px;padding-inline:5px;font-size:.94rem;overflow-wrap:anywhere}
+.meet-options .intent-panel[open] {grid-column:1/-1}
+.meet-page .meet-options .meet-hide {margin:0}
+.meet-options .meet-hide button {
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  min-height:var(--orysa-button-height);padding:0 12px;font:inherit;font-size:.93rem;
+  color:var(--text);background:var(--surface-2);border:0;
+  border-radius:var(--orysa-button-radius);cursor:pointer
+}
+.meet-options .intent-panel[open] + .meet-hide {grid-column:1/-1}
+.meet-options .intent-panel[open] + .meet-hide button {width:100%}

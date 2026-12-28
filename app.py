@@ -11762,7 +11762,16 @@ class SocialHandler(BaseHTTPRequestHandler):
               </form>
             </section>"""
         else:
-            body = preferences + pairs + f"""
+            body = f"""<div class="meet-options">{preferences}
+            <form method="post" action="/meet" class="meet-hide">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <input type="hidden" name="choice" value="close">
+              <button type="submit" aria-label="{self._p("Більше не показувати мене")}">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>{self._p("Пауза")}
+              </button>
+            </form></div>{pairs}
             <p class="muted meet-note" role="status">{self._p("Спочатку люди зі спільними інтересами. Симпатія видима лише за взаємності.")}</p>
             <div class="meet-stage" aria-live="polite">{cards or
                 '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
@@ -11775,11 +11784,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <button type="submit" name="choice" value="like" class="meet-like"{'' if cards else ' disabled'}>{self._p("Так")}</button>
               </form>
             </div>
-            <form method="post" action="/meet" class="meet-hide">
-              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
-              <input type="hidden" name="choice" value="close">
-              <button type="submit" class="btn">{self._p("Більше не показувати мене")}</button>
-            </form>
             <dialog class="meet-match">
               <p>{self._p("Це взаємно")}</p>
               <p class="meet-match-name"></p>
