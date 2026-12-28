@@ -394,9 +394,14 @@ body:not(.in-loft) :is(.aura-art,.aura-pins,.aura-choice),
   url('/static/aura-room.webp') center / 100% 100%;mask-image:linear-gradient(#000 90%,transparent)}
 .aura-art::after {content:"";position:absolute;inset:0;background:linear-gradient(transparent 68%,#170e1a80)}
 .aura-active .pm-land {visibility:hidden}
-.aura-active .pm-set[data-light="0"] .aura-art {filter:saturate(.66) brightness(1.15) hue-rotate(24deg)}
-.aura-active .pm-set[data-light="2"] .aura-art {filter:hue-rotate(-45deg) saturate(1.25) brightness(.8)}
-.aura-active .pm-set:not([data-frame="0"]) .aura-art {filter:blur(4px) brightness(.7);scale:1.06}
+/* A closer camera blurs the room without changing its selected lighting. */
+.aura-active .pm-set .aura-art {
+  --aura-light-filter:brightness(1);--aura-frame-filter:blur(0);
+  filter:var(--aura-light-filter) var(--aura-frame-filter)
+}
+.aura-active .pm-set[data-light="0"] .aura-art {--aura-light-filter:saturate(.66) brightness(1.15) hue-rotate(24deg)}
+.aura-active .pm-set[data-light="2"] .aura-art {--aura-light-filter:hue-rotate(-45deg) saturate(1.25) brightness(.8)}
+.aura-active .pm-set:not([data-frame="0"]) .aura-art {--aura-frame-filter:blur(4px);scale:1.06}
 .aura-wide .pm-set:not(:has(.pm-duo)) .pm-plane {translate:min(15vw,12dvh) 0}
 .aura-active .world-room>.aura-art {z-index:0}
 .aura-active .world-room>.world-skyline {visibility:hidden}
@@ -428,10 +433,10 @@ body:not(.in-loft) :is(.aura-art,.aura-pins,.aura-choice),
 html:has(.aura-detail[open]) {overflow:hidden}
 @property --aura-dialog-glow {syntax:"<color>";inherits:false;initial-value:#746071}
 @property --aura-dialog-edge {syntax:"<color>";inherits:false;initial-value:#211927}
-dialog.aura-detail {position:fixed;inset:0;margin:auto;padding:20px;overflow:auto;color:white;
+dialog.aura-detail {position:fixed;inset:0;margin:auto;box-sizing:border-box;padding:var(--orysa-gutter,16px);overflow:auto;color:white;
   max-height:calc(100dvh - 26px - env(safe-area-inset-top) - env(safe-area-inset-bottom));width:min(94vw,480px);
   --aura-dialog-glow:#746071;--aura-dialog-edge:#211927;
-  background:radial-gradient(ellipse at 50% 38%,var(--aura-dialog-glow),var(--aura-dialog-edge) 68%);border-radius:30px;border:1px solid #ffffff42;
+  background:radial-gradient(ellipse at 50% 38%,var(--aura-dialog-glow),var(--aura-dialog-edge) 68%);border-radius:var(--orysa-sheet-radius,24px);border:1px solid #ffffff42;
   text-align:center;box-shadow:0 24px 90px #13091991}
 .aura-detail.aura-lit {--aura-dialog-glow:#986547;--aura-dialog-edge:#2b202d}
 .aura-detail :is(button,a):focus-visible,.aura-pins button:focus-visible,#world-room .aura-choice:focus-visible {
@@ -447,9 +452,17 @@ dialog.aura-detail {position:fixed;inset:0;margin:auto;padding:20px;overflow:aut
 }
 .aura-detail::backdrop {background:#0c0813bd;backdrop-filter:blur(9px)}
 .aura-detail header,.aura-controls {display:flex;align-items:center;justify-content:space-between;text-align:start;gap:12px}
-.aura-detail small {font:600 11px system-ui;letter-spacing:.13em;color:#ffdfb5}
 .aura-detail h2 {font:650 clamp(18px,5vw,24px)/1.16 system-ui;color:white;margin:3px 0 0}
-.aura-detail .aura-close,.aura-detail .aura-rotate {font-size:22px;padding:0}
+.aura-detail :is(button,a) {
+  min-height:var(--orysa-button-height,48px);min-width:var(--orysa-icon-hit,44px);
+  border-radius:var(--orysa-button-radius,16px);gap:var(--orysa-button-gap,8px);
+  padding-inline:var(--orysa-button-pad,18px)
+}
+.aura-detail .aura-close,.aura-detail .aura-rotate {
+  flex:none;width:var(--orysa-icon-hit,44px);height:var(--orysa-icon-hit,44px);
+  min-height:var(--orysa-icon-hit,44px);border-radius:var(--orysa-icon-radius,22px);
+  font-size:22px;padding:0
+}
 .aura-detail button:disabled {visibility:hidden}
 .aura-orbit {position:relative;margin:auto;width:min(100%,max(152px,100dvh - 290px));aspect-ratio:1}
 .aura-orbit.aura-live {touch-action:none;cursor:grab}

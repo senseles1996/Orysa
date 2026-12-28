@@ -44,7 +44,7 @@ export function interior(root, hero, url, t) {
   const dialog = document.createElement('dialog');
   dialog.className = 'aura-detail';
   dialog.setAttribute('aria-label', title);
-  dialog.innerHTML = '<header><div><small>ORYSA  /  AURA</small><h2></h2></div></header>' +
+  dialog.innerHTML = '<header><div><h2></h2></div></header>' +
     '<div class="aura-orbit"><img alt="" draggable="false"></div>' +
     '<p role="status"></p><div class="aura-controls"></div>';
   document.body.append(dialog);
