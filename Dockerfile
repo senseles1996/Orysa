@@ -16,7 +16,7 @@ LABEL org.opencontainers.image.source=https://github.com/senseles1996/Orysa
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
-RUN python3 -m pip install --no-cache-dir websockets==16.0 boto3==1.45.7
+RUN python3 -m pip install --no-cache-dir websockets==16.0 boto3==1.45.7 sentry-sdk==2.78.0
 COPY *.py README.md ./
 COPY static ./static
 COPY --from=opencut /build/dist ./opencut-dist
