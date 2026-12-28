@@ -495,9 +495,14 @@
     e.preventDefault();
     scrollTo({top:0, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   });
+  let clickedReturn;
   // A cold Back loads just one server page, not all the pages appended
   // above this card. Remember this card's position instead of a document Y.
   if (mode !== 'news') {
+    // A second gesture supersedes a navigation that may have been cancelled.
+    const clearIntent = () => { clickedReturn = undefined; };
+    window.addEventListener('pointerdown', clearIntent, {capture:true, passive:true});
+    window.addEventListener('keydown', clearIntent, {capture:true});
     document.addEventListener('click', e => {
       const link = e.target.closest('a[href]');
       if (!plain(e) || !link || link.target || link.origin !== location.origin || location.hash ||
@@ -513,9 +518,13 @@
       if (page > 1) url.searchParams.set('page',page);
       else url.searchParams.delete('page');
       const feedReturn = {owner, mode, post:post.id, offset:offsetInView(post), time:Date.now()};
+      // A return via the dock should resume the same intentionally opened
+      // card as browser Back, rather than an earlier, partly visible post.
+      clickedReturn = {...feedReturn, page};
       try { history.replaceState({...history.state, feedReturn}, '', url.href); } catch {}
     }, true);
     window.addEventListener('pageshow', event => {
+      clearIntent();
       const {feedReturn, ...rest} = history.state || {};
       if (!feedReturn || feedReturn.owner !== owner || feedReturn.mode !== mode || location.hash) return;
       try { history.replaceState(rest, ''); } catch {}
@@ -527,6 +536,10 @@
     });
   }
   window.addEventListener('pagehide', () => {
+    if (clickedReturn && Date.now() - clickedReturn.time < 5000) {
+      write(clickedReturn);
+      return;
+    }
     const selector = mode === 'news' ? '#news-feed article:not([hidden]) .news-card' : 'main article.post[id]';
     const post = scrollY > 96 && Array.from(document.querySelectorAll(selector))
       .find(node => {

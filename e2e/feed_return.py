@@ -37,11 +37,12 @@ def check(port, database):
         # Go back up into the earlier page before following the author's link.
         def position(index):
             post = posts.nth(index)
+            # Keep the author link below both the topbar and the sticky filters.
             post.evaluate("""async p=>{
               // Layout of newly visible cards settles over several frames.
               let stable = 0;
               for(let i=0;i<100 && stable<5;i++){
-                const delta = p.getBoundingClientRect().top-80;
+                const delta = p.getBoundingClientRect().top-130;
                 stable = Math.abs(delta)<2 ? stable+1 : 0;
                 if (!stable) scrollBy({top:delta,behavior:'instant'});
                 await new Promise(requestAnimationFrame);
@@ -53,7 +54,7 @@ def check(port, database):
         def restored(ident):
             page.wait_for_function("""id => {
               const post = document.getElementById(id);
-              return post && Math.abs(post.getBoundingClientRect().top - 80) < 4;
+              return post && Math.abs(post.getBoundingClientRect().top - 130) < 4;
             }""",arg=ident)
             expect(page.locator('.home-filters [aria-current]')).to_have_attribute("href", "/?feed=following")
 

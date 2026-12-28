@@ -74,7 +74,8 @@ main.chat-inbox .people-list:has(> .inbox-star) > a.dialog[data-inbox-id] {
 }
 main.chat-inbox .people-list:has(> .inbox-star) > button:is(.inbox-more,.inbox-star) {
   display:grid;place-items:center;grid-column:2;align-self:center;
-  width:44px;height:40px;min-width:44px;min-height:40px;cursor:pointer;
+  width:var(--orysa-icon-hit,44px);height:var(--orysa-icon-hit,44px);
+  min-width:var(--orysa-icon-hit,44px);min-height:var(--orysa-icon-hit,44px);cursor:pointer;
   margin:0;padding:0;background:none;border:0;color:var(--dm-muted);border-radius:50%;
 }
 main.chat-inbox .people-list:has(> .inbox-star) > button[hidden] {display:none}
@@ -107,7 +108,12 @@ main.chat-inbox .people-list > a.dialog .dialog-side .badge {
   display:grid;place-items:center;min-width:21px;height:21px;padding-inline:6px;line-height:1;
   box-sizing:border-box;font-size:.75rem;background:linear-gradient(115deg,#7d54dd,#454ac2);
 }
-main.chat-inbox .inbox-groups h2 {font-size:.86rem;color:var(--dm-muted);font-weight:580;margin:14px 0 2px}
+/* The two existing list sections use one readable, sentence-case label style. */
+main.chat-inbox :is(.inbox-kind,.inbox-groups h2) {
+  font-size:.82rem;color:var(--dm-muted);font-weight:600;
+  letter-spacing:normal;text-transform:none;line-height:1.35;margin:10px 4px 4px;
+}
+main.chat-inbox .inbox-groups h2 {margin-top:14px}
 main.chat-inbox .people-list > a.dialog.inbox-hold {background:var(--fluid-tint)}
 main.chat-inbox .people-list > a.dialog.inbox-hold .person-meta {opacity:.84}
 @media(max-width:360px) {

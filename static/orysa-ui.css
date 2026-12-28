@@ -1083,6 +1083,12 @@ dialog.story-review[data-testid="video-editor"] {
   border-radius:var(--orysa-sheet-radius);
   color:var(--orysa-action-text);background:var(--surface-solid);
 }
+dialog.story-review[data-testid="video-editor"][open] {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+dialog.story-review[data-testid="video-editor"] .cut-actions:has(.btn-primary[hidden]) > .btn-secondary {
+  grid-column:1/-1;
+}
 dialog.story-review[data-testid="video-editor"] > h2 {font-size:1.5rem;font-weight:700;line-height:1.25;}
 dialog.story-review[data-testid="video-editor"] > .btn:is(.oc-open,.oc-pro):not([hidden]) {
   /* Keep the two mode options side-by-side even at 320px. */

@@ -5,6 +5,9 @@ main.clear-settings {max-width: 670px; padding-inline: clamp(14px, 4.6vw, 28px)}
   min-height: 46px; font-size: 16px;
 }
 .clear-settings .settings-group {margin: 22px 0 0; padding: 0; border: none}
+.clear-settings #about-orysa {margin-block:22px 12px;padding:0;border:0;background:none;box-shadow:none}
+.clear-settings #about-orysa h2 {color:var(--muted);font-size:.85rem;font-weight:600;letter-spacing:.01em;margin:0 0 8px;padding-inline:3px}
+.clear-settings #about-orysa[hidden],.clear-settings #about-orysa a[hidden] {display:none}
 .clear-settings .settings-group > h2 {
   letter-spacing: .01em; font-size: .85rem; font-weight: 600;
   color: var(--muted); margin: 0 0 6px; padding-inline: 3px;

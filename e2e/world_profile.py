@@ -112,6 +112,36 @@ def check(port, db):
         expect(photo).to_have_count(0)
         expect(page.locator(".loft-identity .loft-choose")).to_be_visible()
         expect(page.locator("[data-avatar-hero]")).to_have_count(0)
+        # A short landscape viewport needs room for the identity, statistics and
+        # filters above the fixed dock when no model or pinned cover is present.
+        page.set_viewport_size({"width":844,"height":390})
+        page.wait_for_function("() => parseFloat(getComputedStyle(document.querySelector('.loft-hero')).minHeight) <= 320")
+        page.evaluate("scrollTo(0, 0)")
+        geometry=page.evaluate("""() => {
+            const r = s => document.querySelector(s).getBoundingClientRect();
+            return [r('.loft-choose').bottom,r('.loft-idbar').top,
+                r('.loft-filters').bottom,r('.bottom-nav').top];
+        }""")
+        assert geometry[0] <= geometry[1] and geometry[2] <= geometry[3]+1, geometry
+        page.locator(".loft-choose").click()
+        wardrobe = page.locator("dialog.profile-wardrobe")
+        expect(wardrobe).to_be_visible()
+        # Even the compact landscape and small portrait layouts keep the
+        # wardrobe's most-used controls at the shared 44px touch target.
+        for width,height in [(844,390),(320,568),(390,844)]:
+            page.set_viewport_size({"width":width,"height":height})
+            page.wait_for_function("() => Math.abs(document.querySelector('dialog.profile-wardrobe').clientHeight - innerHeight) <= 1")
+            controls=wardrobe.evaluate("""d => {
+                const r = d.getBoundingClientRect();
+                return ['.wc-close','.wc-inventory','.wc-mine','.wc-sections','.wc-shop'].map(s => {
+                    const b=d.querySelector(s).getBoundingClientRect();
+                    return [s, b.width, b.height, b.left >= r.left && b.right <= r.right &&
+                        b.top >= r.top && b.bottom <= r.bottom];
+                });
+            }""")
+            assert all(w >= 43.5 and h >= 43.5 and inside for _,w,h,inside in controls), (width,height,controls)
+        wardrobe.locator(".wc-close").click()
+        expect(wardrobe).to_be_hidden()
         # Keep the close-friends photo outside the visitor's total, even over the page limit.
         with social_app.connect(db) as conn:
             conn.executemany("INSERT INTO posts(author_id,body,created_at) "

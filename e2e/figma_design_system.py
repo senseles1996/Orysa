@@ -87,6 +87,14 @@ def check(port, output=None):
             page.locator(".fluid-plus").click()
             page.locator("[data-create=post]").click()
             layouts("feed", [(".composer-actions button[type=submit]", "primary", theme, 48, 16)])
+            for width in WIDTHS:
+                page.set_viewport_size({"width": width, "height": 844})
+                assert page.locator(".feed-actions .composer-media").evaluate("""media => {
+                    const boxes = [...media.querySelectorAll(':scope > .btn')]
+                      .filter(b => b.getClientRects().length).map(b => b.getBoundingClientRect());
+                    return boxes.length === 4 && new Set(boxes.map(r => r.x)).size === 2 &&
+                      boxes.every(r => r.height >= 48 && Math.abs(r.width - boxes[0].width) <= 1);
+                }"""), width
             go("/profile/figma_peer")
             layouts("profile", [
                 ('.loft-visitor [data-following="0"]', "primary", theme, 48, 16),
@@ -113,6 +121,15 @@ def check(port, output=None):
                 (modal + " .cut-actions > .btn-secondary", "quiet", theme, 48, 16),
             ])
             expect(page.locator(modal + " .cut-actions > .btn-primary")).to_be_hidden()
+            for width in WIDTHS:
+                page.set_viewport_size({"width": width, "height": 844})
+                assert page.locator(modal).evaluate("""e => {
+                    const widths = [...e.querySelectorAll('.oc-pro,.oc-open')].map(b => b.getBoundingClientRect().width);
+                    const actions = e.querySelector('.cut-actions');
+                    const cancel = actions.querySelector('.btn-secondary');
+                    return (widths.length !== 2 || Math.abs(widths[0]-widths[1]) <= 1) &&
+                        Math.abs(actions.clientWidth-cancel.offsetWidth) <= 1;
+                }"""), width
             pick = page.locator(modal + " > .quick-pick")
             page.keyboard.press("Tab")
             pick.focus()
@@ -139,10 +156,26 @@ def check(port, output=None):
             expect(lamp).to_have_attribute("aria-pressed", "false" if was == "true" else "true")
             page.locator(".aura-detail .aura-close").click()
             expect(page.locator(".aura-detail")).to_be_hidden()
+            go("/looks")
+            layouts("looks", [('form[action="/looks/save"] .btn-primary', "primary", theme, 48, 16)])
+            go("/live")
+            layouts("live", [(".live-open", "primary", theme, 48, 16)])
+            page.locator(".live-open").click()
+            expect(page.locator("#new-live")).to_be_visible()
+            layouts("live-setup", [('form[action="/live/start"] .btn-primary', "primary", theme, 48, 16)])
+            page.locator(".live-collapse").click()
+            expect(page.locator("#new-live")).to_be_hidden()
+            go("/settings")
+            search = page.locator(".settings-search")
+            search.fill("Правила")
+            expect(page.locator('#about-orysa a[href="/rules"]')).to_be_visible()
+            expect(page.locator(".settings-group:visible")).to_have_count(0)
+            search.fill("")
+            expect(page.locator(".settings-group:visible")).to_have_count(5)
             assert not errors, errors
             page.close()
         browser.close()
-    print("Figma actions passed: chat, feed, profile, video, Aura × 3 widths × 2 themes")
+    print("Figma actions passed: chat, feed, profile, video, Aura, looks and live × 3 widths × 2 themes")
 
 
 if __name__ == "__main__":

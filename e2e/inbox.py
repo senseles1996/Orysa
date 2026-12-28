@@ -53,6 +53,10 @@ def check(port):
                 const r=b.getBoundingClientRect();
                 return r.height>=44 && r.width>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
             })""")
+            assert page.locator(".inbox-star:visible,.inbox-more:visible").evaluate_all("""buttons=>buttons.length>0 && buttons.every(b=>{
+                const r=b.getBoundingClientRect();
+                return r.height>=44 && r.width>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+            })""")
         sent = []
         page.on("request", lambda r: sent.append(r.url) if "/messages?" in r.url else None)
         unread.click()

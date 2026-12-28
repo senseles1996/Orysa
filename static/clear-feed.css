@@ -159,11 +159,29 @@ main .composer-form > textarea[name=body] {
   padding: 8px 2px; font-size: 1rem; line-height: 1.4; min-height: 72px;
   background: none; border: 0; border-radius: 6px; box-shadow: none;
 }
-main .composer-form .composer-media { display: flex; gap: 8px; flex-wrap: wrap; }
-main .composer-form .composer-media .btn {
-  flex: 1 1 auto; text-align: center; justify-content: center;
-  font-size: .875rem; min-height: 44px; padding-inline: 10px;
-  background: var(--tool-bg); color: var(--text); box-shadow: none; border: none; border-radius: 12px;
+/* Media controls have equal weight; only the optional last item may span both
+   columns when a device doesn't support every capture/editing method. */
+main .feed-actions .composer-media { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; align-items: stretch; }
+main .feed-actions .composer-media > :not(.btn),
+main .feed-actions .composer-media > .btn:nth-child(odd of .btn:not([hidden])):nth-last-child(1 of .btn:not([hidden])) { grid-column: 1/-1; }
+main .feed-actions .composer-media .btn {
+  min-width: 0; text-align: center; justify-content: center;
+  font-size: .875rem; line-height: 1.25; font-weight: 600; white-space: normal;
+  min-height: var(--orysa-button-height,48px); padding: 8px 10px;
+  background: var(--orysa-action-surface,var(--tool-bg)); color: var(--orysa-action-text,var(--text));
+  box-shadow: none; border: none; border-radius: var(--orysa-button-radius,16px);
+}
+main .feed-actions .composer-media :is(button:focus-visible,.file-btn:focus-within) { outline: 2px solid var(--orysa-action-focus,var(--focus)); outline-offset: 2px; }
+@media (hover:hover) {
+  main .feed-actions .composer-media .btn:not(:disabled):hover {
+    background: color-mix(in srgb,var(--orysa-action-surface,var(--tool-bg)) 93.5%,var(--orysa-action-text,var(--text)));
+  }
+}
+main .feed-actions .composer-media .btn:not(:disabled):active {
+  background: color-mix(in srgb,var(--orysa-action-surface,var(--tool-bg)) 86.5%,var(--orysa-action-text,var(--text)));
+}
+@media (min-width: 740px) {
+  main .feed-actions .composer-media:has(> .btn:nth-child(4 of .btn:not([hidden]))) { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }
 main .composer-form .file-btn:focus-within { outline: 2px solid var(--focus); }
 main .composer-form .post-tools { display: flex; flex-wrap: wrap; gap: 0 12px; }
@@ -187,10 +205,12 @@ main .composer-form input[name=image_alt] { width: 100%; font-size: .9rem; }
 main .composer-form .composer-actions { gap: 8px; display: flex; align-items: end; }
 main .composer-form .composer-actions > label {
   flex: 1; min-width: 110px; color: var(--muted); font-size: .78rem; font-weight: 500;
+  display: grid; gap: 4px; background: none;
 }
 main .composer-form select[name=audience] {
   display: block; width: 100%; color: var(--text);
-  font-size: .875rem; font-weight: 600; border-radius: 10px; padding-inline: 8px;
+  font-size: .875rem; font-weight: 600; border-radius: var(--orysa-button-radius,16px); padding-inline: 10px;
+  min-height: var(--orysa-button-height,48px);
 }
 main .composer-form .composer-actions button { font-size: .9375rem; padding-inline: 15px; }
 main .composer-form #post-counter { order: 3; flex-basis: 100%; text-align: end; font-size: .75rem; }
