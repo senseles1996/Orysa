@@ -48,10 +48,17 @@ def check(port):
         page.goto(base+'/messages')
         shot('Inbox')
         page.locator('a.dialog[href="/messages/marta"]').tap()
+        page.wait_for_timeout(550)
+        shot("Unread")
+        if page.locator(".chat-jump:visible").count():
+            page.locator(".chat-jump:visible").first.tap()
+        else:
+            page.locator(".bubble").last.scroll_into_view_if_needed()
         expect(page.locator('.bubble').last).to_be_in_viewport()
         page.wait_for_timeout(600)
         shot('Chat')
         msg=page.locator('.bubble > p',has_text='На набережній').first
+        print("Conversation ready",page.locator(".chat-photo").count(),flush=True)
         msg.click(button='right')
         expect(page.locator('.dm-popover[open]')).to_be_visible()
         page.wait_for_timeout(400)
