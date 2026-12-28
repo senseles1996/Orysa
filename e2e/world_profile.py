@@ -140,7 +140,15 @@ def check(port, db):
         # A short landscape viewport needs room for the identity, statistics and
         # filters above the fixed dock when no model or pinned cover is present.
         page.set_viewport_size({"width":844,"height":390})
-        page.wait_for_function("() => parseFloat(getComputedStyle(document.querySelector('.loft-hero')).minHeight) <= 320")
+        # Both orientations now use min-height:0. Wait for the resized
+        # portrait and cover grid to reflow before measuring the dock.
+        page.wait_for_function("""() => {
+            const hero = document.querySelector('.loft-hero');
+            return innerWidth === 844 && innerHeight === 390 &&
+                parseFloat(getComputedStyle(hero).minHeight) <= 320 &&
+                parseFloat(getComputedStyle(hero).gridTemplateRows) <= 182 &&
+                document.querySelector('.loft-story-frame').offsetHeight <= 54;
+        }""")
         page.evaluate("scrollTo(0, 0)")
         geometry=page.evaluate("""() => {
             const r = s => document.querySelector(s).getBoundingClientRect();
