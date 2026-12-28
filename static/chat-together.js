@@ -965,5 +965,9 @@
   } catch (_) {}
   apply(initial,now(),carry);
   decorateAll();
+  if(location.hash==="#choose-together" && !document.querySelector("dialog[open]")){
+    history.replaceState(history.state,"",location.pathname+location.search);
+    home();
+  }
 })();
 
