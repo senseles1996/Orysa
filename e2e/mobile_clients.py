@@ -1136,6 +1136,15 @@ def verify_page_routes(port):
                         page.set_viewport_size({"width":width,"height":740})
                         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),(route,width)
                 expect(page.locator('.meet-card[data-user="region_peer"]')).to_have_count(1)
+                assert peer.post_json("/meet",{"choice":"like","username":"route_owner"})[0]==200
+                page.locator(".meet-like").tap()
+                expect(page.locator("dialog.meet-match")).to_be_visible()
+                page.locator("dialog.meet-match .meet-together").tap()
+                expect(page.locator("dialog.together-hub")).to_be_visible()
+                expect(page.locator('.together-hub [data-activity="four"]')).to_be_visible()
+                page.keyboard.press("Escape")
+                page.goto(base+"/threads?region=2&sort=active")
+                expect(page.locator(".rt-card")).to_have_count(1)
                 assert owner.request("POST","/users/region_peer/block",data={"csrf_token":owner.csrf()})[0] in (200,303)
                 assert peer.request("GET",path)[0]==404
                 assert "Привіт!" not in owner.request("GET",path)[2].split('<section class="rt">')[-1]
