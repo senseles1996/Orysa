@@ -23,45 +23,63 @@ def check_surfaces(pw, port):
         page.on("console", lambda msg: errors.append(msg.text) if "Shader Error" in msg.text else None)
         source = (Path(__file__).resolve().parents[1] / "static/portrait-player.js").read_text()
         source = source.replace("scene.add(actor.root);", """scene.add(actor.root);
-            window.inspectOutfit=()=>{
+            window.inspectOutfit=style=>{
                 draw();
                 if(context.getError()!==context.NO_ERROR) throw Error('WebGL draw failed');
-                const names=new Set();
+                const top=[], visible=[], surface=[], authored=[];
                 actor.root.traverseVisible(n=>{
-                    const m=n.material, tile=m?.roughnessMap;
-                    if(!tile?.name.startsWith('orysa-')) return;
-                    if(!n.isSkinnedMesh || !n.skeleton.bones.length || !n.geometry.attributes.uv)
-                        throw Error('Lost garment rig or UVs');
-                    names.add(tile.name);
+                    const m=n.material, tag=n.userData.orysaSlot?n.userData:n.parent?.userData;
+                    if(!n.isMesh || !m) return;
+                    if(tag?.orysaSlot==='top'){
+                        if(tag.orysaLook!==style) throw Error('Wrong visible top '+n.name);
+                        if(!n.isSkinnedMesh || !n.skeleton.bones.length || !n.geometry.attributes.uv)
+                            throw Error('Lost garment rig or UVs');
+                        visible.push(n.name);
+                        if(!m.name.startsWith('AvatarBody')) {
+                            top.push(n.name);
+                            if(m.normalMap && m.roughnessMap) authored.push(n.name);
+                        }
+                    }
+                    if(m.roughnessMap) surface.push(m.roughnessMap.name || 'authored');
                 });
-                return [...names].sort();
+                if(!top.length || !visible.some(n=>n.startsWith('AvatarBody')))
+                    throw Error('Missing top or body cut for style '+style);
+                return {top, surface, visible, authored};
             };""")
         page.route("**/static/portrait-player.js?*", lambda route: route.fulfill(
             body=source, content_type="text/javascript"))
         page.route("**/surface-test", lambda route: route.fulfill(
             body="<!doctype html><body></body>", content_type="text/html"))
         page.goto(f"http://127.0.0.1:{port}/surface-test")
-        for actor in (15, 17):
+        for actor in (15, 16, 17, 25):
             result = page.evaluate("""async id=>{
                 const {viewer}=await import('/static/runway-3d.js');
                 const player=viewer('surface-test',{wide:true});
                 const node=document.createElement('div');
                 document.body.append(node);
                 try {
-                    const look={topStyle:0,bottomStyle:1,shoeStyle:1,hairStyle:0};
+                    const look={topStyle:0,bottomStyle:1,shoeStyle:1,hairStyle:0,motion:2};
                     await player.select(node,id-1,look);
-                    player.portrait(look);
-                    player.light(1);
-                    const warm=window.inspectOutfit();
-                    player.light(2);
-                    player.portrait({...look,topStyle:2,shoeStyle:2});
-                    return [warm,window.inspectOutfit()];
+                    const seen=[];
+                    for (const style of [0,2,3,4,5,6,7,3,0]){
+                        player.portrait({...look,topStyle:style});
+                        player.light(style%3);
+                        seen.push(window.inspectOutfit(style));
+                    }
+                    return seen;
                 } finally {player.dispose();node.remove();}
             }""", actor)
-            print("Wardrobe WebGL", actor, result, flush=True)
-            assert all({"orysa-knit","orysa-twill","orysa-canvas"} <= set(row) for row in result)
-            if actor == 15:
-                assert "orysa-grain" in result[0] and "orysa-grain" not in result[1]
+            print("Shared wardrobe WebGL", actor, [row["top"] for row in result], flush=True)
+            assert len(result) == 9 and all(row["top"] for row in result)
+            assert result[2]["top"] == result[-2]["top"]
+            assert result[0]["top"] == result[-1]["top"]
+            # Old slots and new collections must have actual material maps.
+            if actor in (15,17):
+                assert all({"orysa-knit","orysa-twill","orysa-canvas"} <= set(row["surface"])
+                           for row in (result[0],result[1]))
+                if actor == 15:
+                    assert "orysa-grain" in result[0]["surface"] and "orysa-grain" not in result[1]["surface"]
+            assert all(row["authored"] for row in result[2:7]), result
         assert not errors, errors
     finally:
         browser.close()

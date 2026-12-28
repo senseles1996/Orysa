@@ -86,7 +86,17 @@ def check(port, tmp):
         page.locator('#fluid-create [data-create="post"]').click()
         form.get_by_test_id("video-edit").click()
         dialog = page.get_by_test_id("video-editor")
+        expect(dialog.locator(".quick-pick")).to_have_text("Вибрати відео")
+        assert dialog.evaluate("""d => [...d.querySelectorAll(':scope > button')]
+                              .find(b => b.getClientRects().length)?.classList.contains('quick-pick')""")
+        expect(dialog.locator("button.btn-primary")).to_be_hidden()
         dialog.locator('input[type="file"]').set_input_files(mov)
+        expect(dialog.locator(".quick-pick")).to_have_text("Замінити відео")
+        expect(dialog.locator(".cut-stage video")).to_be_visible()
+        assert dialog.evaluate("""d => {const stage=d.querySelector('.cut-stage');
+           return [...d.querySelectorAll('.oc-pro,.oc-open')].every(b =>
+             stage.getBoundingClientRect().bottom <= b.getBoundingClientRect().top);
+        }""")
         dialog.locator("button.btn-primary").click()
         expect(dialog.get_by_role("status")).to_contain_text("540 × 960", timeout=60000)
         dialog.locator("button.btn-primary").click()

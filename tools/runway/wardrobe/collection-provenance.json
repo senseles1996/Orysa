@@ -1,0 +1,177 @@
+{
+  "source_garment": {
+    "file": "sources/fisherman.obj",
+    "sha256": "2844465f4e798666a90f631ea4a89ae30d3e526ef045a978d338908750d21d09",
+    "author": "MargaretToigo",
+    "date": "2017-12-05",
+    "source": "http://www.makehumancommunity.org/node/1187",
+    "license": "CC0-1.0",
+    "license_record": "MakeHuman community shirts01 pack, packs/shirts01.json"
+  },
+  "material_sources": [
+    {
+      "asset": "cotton_jersey",
+      "map": "Diffuse",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/cotton_jersey/cotton_jersey_diff_4k.jpg",
+      "source": "https://polyhaven.com/a/cotton_jersey",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4099
+      ],
+      "sha256": "1918bbfc941355c6dd98e7d6ade1e8a8894f2d1f29b39f239d870dfbddc2dacc",
+      "bytes": 12298853
+    },
+    {
+      "asset": "knitted_fleece",
+      "map": "Diffuse",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/knitted_fleece/knitted_fleece_diff_4k.jpg",
+      "source": "https://polyhaven.com/a/knitted_fleece",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4158
+      ],
+      "sha256": "57992e183c24177e2dc5e1e6caa8e459cc06ce40e83d9ce24cd33c618e5ebae3",
+      "bytes": 13580796
+    },
+    {
+      "asset": "poly_wool_herringbone",
+      "map": "Diffuse",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/poly_wool_herringbone/poly_wool_herringbone_diff_4k.jpg",
+      "source": "https://polyhaven.com/a/poly_wool_herringbone",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4181
+      ],
+      "sha256": "a72582be1337c11e2e59a03e01ef0270f2c0f455a410c5cc667df9682e2c76ce",
+      "bytes": 13605843
+    },
+    {
+      "asset": "jogging_melange",
+      "map": "Diffuse",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/jogging_melange/jogging_melange_diff_4k.jpg",
+      "source": "https://polyhaven.com/a/jogging_melange",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4093
+      ],
+      "sha256": "9668b965e71b35930d21ed054d64e256377f8354a85188dcceccd3344e75d87c",
+      "bytes": 12894313
+    },
+    {
+      "asset": "cotton_jersey",
+      "map": "nor_gl",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/cotton_jersey/cotton_jersey_nor_gl_4k.jpg",
+      "source": "https://polyhaven.com/a/cotton_jersey",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4099
+      ],
+      "sha256": "98240ba273d337cf2f133ca4f45166b90f1bc90889f9b7977c7ad198bab1da3c",
+      "bytes": 12746403
+    },
+    {
+      "asset": "knitted_fleece",
+      "map": "nor_gl",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/knitted_fleece/knitted_fleece_nor_gl_4k.jpg",
+      "source": "https://polyhaven.com/a/knitted_fleece",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4158
+      ],
+      "sha256": "c32b01beedd3869817b78491746fb848b7bc2bb5a51aa162df481d0ea9f958df",
+      "bytes": 16262333
+    },
+    {
+      "asset": "poly_wool_herringbone",
+      "map": "nor_gl",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/poly_wool_herringbone/poly_wool_herringbone_nor_gl_4k.jpg",
+      "source": "https://polyhaven.com/a/poly_wool_herringbone",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4181
+      ],
+      "sha256": "d58370b656d08316b9aca02c3f627e0ffcf2dd22873c4cbeb343321ccd044620",
+      "bytes": 14307275
+    },
+    {
+      "asset": "jogging_melange",
+      "map": "nor_gl",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/jogging_melange/jogging_melange_nor_gl_4k.jpg",
+      "source": "https://polyhaven.com/a/jogging_melange",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4093
+      ],
+      "sha256": "5f3ed8ba2445e12990b01518f0d2c7d6e4feef53fe72dfd56fca34dd50a82eaa",
+      "bytes": 14403423
+    },
+    {
+      "asset": "cotton_jersey",
+      "map": "Rough",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/cotton_jersey/cotton_jersey_rough_4k.jpg",
+      "source": "https://polyhaven.com/a/cotton_jersey",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4099
+      ],
+      "sha256": "688efa923b2fd0eeb5b325f69b1c48949cd643d738eb25dbc79ac461b70c3a8a",
+      "bytes": 16331798
+    },
+    {
+      "asset": "knitted_fleece",
+      "map": "Rough",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/knitted_fleece/knitted_fleece_rough_4k.jpg",
+      "source": "https://polyhaven.com/a/knitted_fleece",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4158
+      ],
+      "sha256": "bdecacd32de8e789ae27a615f2fbbd1e5e49f10a0e61a88ddf8174eba9555c1d",
+      "bytes": 17555189
+    },
+    {
+      "asset": "poly_wool_herringbone",
+      "map": "Rough",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/poly_wool_herringbone/poly_wool_herringbone_rough_4k.jpg",
+      "source": "https://polyhaven.com/a/poly_wool_herringbone",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4181
+      ],
+      "sha256": "04ba7ce77111a715fd689aa420a6e880b3d166a11e2e9068ae52c0235f2c3329",
+      "bytes": 15049055
+    },
+    {
+      "asset": "jogging_melange",
+      "map": "Rough",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/jogging_melange/jogging_melange_rough_4k.jpg",
+      "source": "https://polyhaven.com/a/jogging_melange",
+      "license": "CC0-1.0",
+      "dimensions": [
+        4096,
+        4093
+      ],
+      "sha256": "8b77f45f87a05b7ea267fbcf132d22cae4a6036a01969d524d539bb9cfcda2b9",
+      "bytes": 16544224
+    }
+  ],
+  "adaptations": "CC0 source pattern retargeted offline for bounded outward-only torso-volume shaping on the proven native avatar garment meshes. Existing native neckline/cuff topology and skin weights are preserved. Direct imported-mesh fit was rejected in animated visual QA. The four design families share material choices and modeled skinned pockets, plackets, seams, collars, buttons; fit silhouettes differ with body type. Four 4K scanned fabrics baked into compact 1152-square PBR atlas tiles. Diffuse normalized and tinted; roughness packed in green channel.",
+  "ids": {
+    "3": "fisherman/knitted_fleece",
+    "4": "cardigan/knitted_fleece",
+    "5": "sport_track/jogging_melange",
+    "6": "business/cotton_jersey",
+    "7": "premium/poly_wool_herringbone"
+  }
+}

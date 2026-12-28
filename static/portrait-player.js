@@ -652,7 +652,15 @@ function prepare(engine,asset,id,movement) {
   let face,shoes;
   const root=asset.scene, clip=asset.animations[0], mixer=new engine.AnimationMixer(root);
   wardrobeSurfaces(root,id);
-  const bones={}, faces=[], dyes=[], cuts=[], parts=[], garments=[];
+  const bones={}, faces=[], dyes=[], cuts=[], parts=[], garments=[], topGroups=new Map();
+  // GLTFLoader may cache both geometry objects and accessors between looks.
+  // Isolate mutable positions before any sizing or cloth updates, without
+  // cloning the vertex buffers of garments that already own their geometry.
+  const positionUses=new Map();
+  root.traverse(n=>{
+    const p=n.geometry?.attributes?.position;
+    if(n.isMesh&&p)positionUses.set(p,(positionUses.get(p)||0)+1);
+  });
   const height=actors[id][1], scale=.966/height;
   root.scale.setScalar(scale);
   root.position.y=.015;
@@ -676,8 +684,8 @@ function prepare(engine,asset,id,movement) {
     if(name==='AvatarHead')face=faceLayer(n,id,root);
     if(n.userData.style!=null||/^(haircut|Honey|Brown|Biscuit|Braids)/i.test(name))dyes.push(fabric(mat,'hair'));
     if(/^Orysa_(Oxblood|Welt)/.test(name))dyes.push(fabric(mat,'tone'));
-    if(name==='outfit_top'){
-      const layered=id===16?tag.orysaLook===1:[15,22,23,26].includes(id)&&!tag.orysaLook;
+    if(/^(outfit_top|outfit_top_(?:fisherman|cardigan|sport_track|business|premium))$/.test(name)){
+      const layered=name==='outfit_top'&&(id===16?tag.orysaLook===1:[15,22,23,26].includes(id)&&!tag.orysaLook);
       dyes.push(fabric(mat,layered?'upper':'shirt'));
     }
     if(name==='outfit_bottom')dyes.push(fabric(mat,'lower'));
@@ -685,12 +693,20 @@ function prepare(engine,asset,id,movement) {
       cuts.push(fitFace(n,id,height));
       return;
     }
-    const slot=/^(Orysa_(Oxblood|Welt|Brass)|outfit_top)/.test(name)?0:
+    const top=tag.orysaSlot==='top'&&name!=='AvatarBody'&&n.isSkinnedMesh;
+    const slot=top||/^(Orysa_(Oxblood|Welt|Brass)|outfit_top)/.test(name)?0:
       name==='outfit_bottom'?1:name==='outfit_shoes'?2:null;
     if(slot===null)return;
+    if(positionUses.get(n.geometry.attributes.position)>1)n.geometry=n.geometry.clone();
     if(slot===0){
-      const resize=movement.fitTop(n,height);
+      const style=tag.orysaLook??0;
+      if(!topGroups.has(style))topGroups.set(style,{style,meshes:[]});
+      const group=topGroups.get(style);
+      group.meshes.push(n);
+      const resize=movement.fitTop(n,height,group);
       garments.push(resize);
+      // The authored top parts use one envelope so their sizes and flutter
+      // agree even if the material splits have different spatial bounds.
       cuts.push((jaw,sizes)=>resize(bound(sizes[0],.12)));
       return;
     }
@@ -731,8 +747,10 @@ function prepare(engine,asset,id,movement) {
     }
   };
   const life=secondaryMotion(root,bones,faces,id,shape);
-  let settings={},sizes=[],time=0,motion=0;
+  let settings={},sizes=[],time=0,motion=0,clothFit='';
   function dress(){
+    const nextClothFit=[settings.topStyle??0,settings.bottomStyle??0,settings.shoeStyle??0,settings.body??0].join(':');
+    if(clothFit!==nextClothFit){motionRig?.resetCloth();clothFit=nextClothFit;}
     for(const {mesh,key,value} of parts){
       mesh.visible=(settings[key]??0)===value;
       if(mesh.visible&&key==='shoeStyle'&&shoes!==mesh){
@@ -798,6 +816,9 @@ function prepare(engine,asset,id,movement) {
     life.update(dt,motion,time,gesture?.engage,settings.emotion||0,frozen);
     if(motion===5)expressions.forEach((key,i)=>shape(key,sample(settings.emotes,phase,6,i)));
     if(reaction)for(const side of ['Left','Right'])shape('mouthSmile'+side,Math.abs(reaction)*.65);
+    // Sample cloth from the final dressed pose, including hand gestures,
+    // expressions' postural adjustments and secondary torso motion.
+    motionRig?.cloth(dt,frozen);
   }
   return {root,bones,id,tick,play,
     portrait(draft,patch){face?.(patch,draft.hair);settings={...draft};play(Number(draft.motion)||0);dress();},
@@ -805,7 +826,7 @@ function prepare(engine,asset,id,movement) {
     get space(){return motion===8?.84:motion===9?.74:motion===18?.81:motion===19?.91:motion===20?1.18:motion===22?1.24:motion===21||motion===23?1.03:0;},
     get danceCenter(){return motion>=20&&motion<=23;},
     get moving(){return motion!==2;},
-    close(){face?.(null);mixer.stopAllAction();mixer.uncacheRoot(root);root.removeFromParent();free(root);}
+    close(){motionRig?.resetCloth();face?.(null);mixer.stopAllAction();mixer.uncacheRoot(root);root.removeFromParent();free(root);}
   };
 }
 

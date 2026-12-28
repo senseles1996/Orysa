@@ -2232,3 +2232,18 @@ body:is(.direct-chat,.group-chat) main .conversation-head button.chat-radio {
   box-sizing:border-box;background:var(--dm-glass,var(--surface-2));
   box-shadow:inset 0 0 0 1px var(--fluid-edge);border-radius:50%;
 }
+
+/* Keep the contact legible on the smallest phones. When the options sheet
+   offers the exact same radio action, prefer that entry over another 44px
+   header target. Calls/video/typing and the wider header remain unchanged. */
+@media(max-width:389px) {
+  body:is(.direct-chat,.group-chat):has(dialog:is(.chat-tools,.group-options) .radio-shortcut:not([hidden]))
+    main .conversation-head button.chat-radio {display:none}
+}
+body.group-chat .conversation-head .topic-toggle {
+  box-sizing:border-box;min-height:var(--orysa-icon-hit,44px);min-width:var(--orysa-icon-hit,44px);
+  border-radius:var(--orysa-button-radius,16px);padding-block:0;
+}
+body.group-chat .conversation-head .topic-toggle:focus-visible {
+  outline:var(--orysa-focus-width,2px) solid var(--orysa-action-focus,var(--link));outline-offset:-2px
+}
