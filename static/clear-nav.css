@@ -50,7 +50,14 @@
   }
   main.clear-detail .btn {box-shadow:none}
   main.clear-detail .btn-primary, main.clear-detail button.btn-primary[type="submit"] {
-    background:#7140d5; color:white; border:1px solid transparent; text-shadow:none;
+    background:var(--fluid-orbit); color:var(--orysa-on-orbit); border:0; text-shadow:none;
+  }
+  main.clear-detail .btn:is(.btn-primary,.btn-secondary):not([hidden],[aria-label],.btn-icon,.btn-price,.btn-voice,.btn-send,.btn-small,.btn-sm) {
+    min-height:var(--orysa-button-height); max-width:100%;
+    border-radius:var(--orysa-button-radius); padding:10px var(--orysa-button-pad);
+    font-size:var(--orysa-label-size); font-weight:var(--orysa-label-weight);
+    line-height:var(--orysa-label-line); white-space:normal; overflow-wrap:anywhere;
+    box-shadow:none; text-shadow:none; border:0;
   }
   main.clear-detail :is(input,textarea,select,button,a):focus-visible {outline:2px solid var(--focus); outline-offset:2px}
   main.clear-detail input:not([type]), main.clear-detail .search-form input[type=search] {
@@ -315,7 +322,12 @@ main.container.runway-home > form.hero:has(.btn-hero) + .home-links {
 body:not(.watch-page,.broadcast,.world-profile) main.container
   :is(.auth-card,.search-form,.studio-actions,.live-directory-head,.settings-group,.group-list,.empty-state,.friend-actions)
   .btn.btn-primary:not(.btn-danger) {
-  background:var(--text); color:var(--bg); box-shadow:none; border-color:transparent; border-radius:28px;
+  background:var(--fluid-orbit); color:var(--orysa-on-orbit); box-shadow:none; border-color:transparent; border-radius:var(--orysa-button-radius);
+}
+body:not(.broadcast,.watch-page) main.container .live-directory-head .live-open {
+  min-height:var(--orysa-button-height);padding-inline:var(--orysa-button-pad);
+  border-radius:var(--orysa-button-radius);background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+  line-height:var(--orysa-label-line);font-weight:var(--orysa-label-weight);
 }
 body:not(.watch-page,.broadcast) main.container > .auth-card {
   border:1px solid var(--border); border-radius:18px; box-shadow:none; background:var(--surface);
@@ -486,7 +498,7 @@ main .live-grid:has(.empty-state) .empty-state {padding-block:18px}
 main .live-grid .empty-state .empty-ring {display:none}
 
 #about-orysa .about-links {display:flex;flex-wrap:wrap;gap:8px;margin:0}
-#about-orysa .about-links a {display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;background:color-mix(in srgb,var(--muted) 12%,transparent);font-weight:650}
+#about-orysa .about-links a {display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:var(--orysa-button-radius);background:color-mix(in srgb,var(--muted) 12%,transparent);font-size:.9rem;font-weight:600}
 
 header.topbar a.creator-return {display:inline-flex;align-items:center;gap:2px;padding-inline:6px;font-weight:600;font-size:.92rem;text-decoration:none;white-space:nowrap}
 header.topbar:has(.creator-return) .logo{display:none}

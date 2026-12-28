@@ -19,8 +19,21 @@ export function editVideo(input, uk, workerUrl) {
   };
   const title=make("h2",t("Інструменти монтажу","Editing tools"));
   dialog.setAttribute("aria-label",title.textContent);
+  // The default quick action comes first in both visual and keyboard order.
+  // The other edit modes can still choose their own source or reuse this clip.
+  const pick=button(t("Вибрати відео","Choose video"));
+  const file=document.createElement("input");
+  file.type="file";
+  file.accept=".mp4,.mov,.webm,video/mp4,video/webm,video/quicktime";
+  file.hidden=true;
+  dialog.append(file);
+  pick.classList.add("quick-pick");
+  pick.onclick=()=>file.click();
+  const stage=make("div");
+  const video=document.createElement("video");
+  stage.className="cut-stage";
   if(location.pathname==="/video-editor"){
-    const full=button(t("Повний монтаж в OpenCut","OpenCut Classic · full editor"),true);
+    const full=button(t("Повний монтаж в OpenCut","Full OpenCut editor"));
     full.classList.add("oc-full");
     const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
     const key=profile&&"orysa.oc:"+profile+":"+location.search;
@@ -40,7 +53,7 @@ export function editVideo(input, uk, workerUrl) {
     resume.onclick=()=>launch(last);
   }
   if(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream){
-    const pro=button(t("Рух і субтитри","Studio with OpenCut · motion & captions"),true);
+    const pro=button(t("Рух і субтитри","Motion & captions"));
     pro.classList.add("oc-pro");
     pro.onclick=async()=>{
       video.pause();pro.disabled=true;
@@ -52,21 +65,10 @@ export function editVideo(input, uk, workerUrl) {
       }catch{pro.textContent=t("Повторити запуск OpenCut","Retry OpenCut tools");}
       finally{pro.disabled=false;}
     };
-    const multi=button(t("З’єднати кліпи","✦ Studio · multiple clips"),true);
+    const multi=button(t("З’єднати кліпи","Join clips"));
     multi.classList.add("oc-open");
     multi.onclick=()=>{video.pause();timelineStudio(input,result||original,t,close)};
   }
-  const pick=button(t("Вибрати відео","Select video"));
-  const file=document.createElement("input");
-  file.type="file";
-  file.accept=".mp4,.mov,.webm,video/mp4,video/webm,video/quicktime";
-  file.hidden=true;
-  dialog.append(file);
-  pick.classList.add("quick-pick");
-  pick.onclick=()=>file.click();
-  const stage=make("div");
-  const video=document.createElement("video");
-  stage.className="cut-stage";
   const FILTERS = [
     ["none", "Без фільтра", "None", "none"],
     ["dawn", "Світанок", "Dawn", "url(#grade-dawn)"],
@@ -144,7 +146,7 @@ export function editVideo(input, uk, workerUrl) {
     filters.hidden=!ready;
     times.hidden=format.hidden=preview.hidden=!ready||!encode;
     run.hidden=!ready;
-    pick.textContent=ready?t("Замінити відео","Change video"):t("Вибрати відео для фільтрів","Choose video for filters");
+    pick.textContent=ready?t("Замінити відео","Change video"):t("Вибрати відео","Choose video");
     if(!encode){
       file.accept="video/mp4,video/webm";
       info.textContent=t("MP4 або WebM до 25 МіБ. Доступні фільтри без обрізання та стиснення.","MP4 or WebM up to 25 MiB. Filters only. Trimming and compression unavailable.");
