@@ -29,11 +29,10 @@ def check(port):
             page.locator('.profile-picture').tap()
         chooser.value.set_files(Path('static/sofia-feed.webp').resolve())
         page.locator('.picture-save').tap()
-        page.wait_for_function("!document.querySelector('.picture-dialog').open || !document.querySelector('.picture-save').disabled")
-        print(page.locator(".picture-status").text_content())
         expect(page.locator('.picture-dialog')).to_be_hidden()
         page.reload()
         page.locator('.loft-world-portrait').evaluate('img=>img.decode()')
+        page.locator(".profile-picture img").evaluate("img=>img.decode()")
         shot('Profile')
         for width,height in [(320,568),(430,932),(844,390)]:
             page.set_viewport_size({'width':width,'height':height})

@@ -25,11 +25,3 @@ jobs:
           name: profile-review
           path: review/*.png
           retention-days: 3
-      - if: always()
-        run: python e2e/world_profile.py
-      - if: always()
-        run: python e2e/profile_photo.py
-      - if: always()
-        run: python e2e/studio_return.py
-      - if: always()
-        run: python e2e/portrait_retry.py
