@@ -507,12 +507,28 @@ body .radio-sky.wave-live[data-eq]:not([data-eq=classic]):not([hidden]) {
   height:calc(var(--sky-edge) + 12px);transition:none;background:none;mask-image:none;-webkit-mask-image:none
 }
 .radio-sheet .radio-eq {
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;
-  border-radius:17px;background:var(--fluid-tint);margin-block:6px
+  --slot:max(64px,20%);
+  display:flex;align-items:center;max-width:100%;min-width:0;padding-block:2px;
+  border-radius:18px;background:var(--fluid-tint);margin-block:6px;
+  overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;
+  overscroll-behavior-x:contain;scrollbar-width:none;
+  mask-image:linear-gradient(90deg,transparent,#000 13%,#000 87%,transparent);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 13%,#000 87%,transparent)
+}
+.radio-sheet .radio-eq::-webkit-scrollbar {display:none}
+.radio-sheet .radio-eq::before,.radio-sheet .radio-eq::after {
+  content:"";flex:0 0 calc(50% - var(--slot)/2);
 }
 .radio-sheet .radio-eq button {
-  display:grid;place-items:center;min-height:48px;min-width:0;border-radius:14px;
-  font:560 clamp(10px,3.15vw,12px)/1.25 system-ui;padding:4px 0;color:var(--muted);background:none
+  flex:0 0 var(--slot);scroll-snap-align:center;box-sizing:border-box;
+  display:grid;place-items:center;min-height:44px;min-width:0;border-radius:16px;
+  font:600 11px/1.15 system-ui;padding:3px 0;color:var(--muted);background:none;
+  user-select:none;-webkit-user-select:none;touch-action:pan-x pan-y pinch-zoom;
+}
+.radio-sheet .radio-eq button:focus-visible {outline-offset:-3px}
+.radio-sheet .radio-eq button:not([aria-pressed=true]) svg {transform:scale(.82)}
+@media (prefers-reduced-motion:no-preference){
+  .radio-sheet .radio-eq button svg {transition:transform .16s ease}
 }
 .radio-sheet .radio-eq button[aria-pressed=true] {background:var(--fluid-orbit);color:#22172d}
 .radio-sheet .radio-eq svg {width:29px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
