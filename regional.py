@@ -35,9 +35,10 @@ REGIONS = dict(enumerate(("Уся Україна","Київ","Вінницька
 REGIONS = {str(k):v for k,v in REGIONS.items()}
 
 
-def links(uk):
-    return ('<nav class="local-links"><a href="/threads">◌ ' + ('Треди' if uk else 'Threads')
-            + '</a><a href="/people">' + ('Люди' if uk else 'People') + ' ›</a></nav>')
+def links(uk, adult):
+    threads = '<a href="/threads">' + ('Треди' if uk else 'Threads') + '</a>'
+    meet = '<a href="/meet">' + ('Знайомства' if uk else 'Dating') + '</a>'
+    return '<nav class="local-links">' + threads + (meet if adult else "") + '</nav>'
 
 
 def intent_options(current):
@@ -193,7 +194,7 @@ def read(h,db,user):
         (SELECT COUNT(*) FROM region_messages r WHERE r.parent=m.id AND {visible('r')}) AS responses,
         EXISTS(SELECT 1 FROM region_flags f WHERE f.message=m.id AND f.reporter=:uid) AS flagged
         FROM region_messages m WHERE {where} AND m.id<:before AND {visible('m')}
-        ORDER BY m.id DESC LIMIT 21""",params).fetchall()
+        ORDER BY m.id DESC LIMIT {100 if popular else 21}""",params).fetchall()
     if popular:
         rows=sorted(rows,key=lambda r:(r["responses"],r["id"]),reverse=True)[:10]
     def form(mid):
@@ -241,7 +242,7 @@ def read(h,db,user):
             out+=('<nav class="rt-modes"><a href="'+scope+'"'+(' aria-current="page"' if not popular else '')+'>Нові</a>'
                   '<a href="'+scope+'&amp;sort=active"'+(' aria-current="page"' if popular else '')+'>Обговорюють</a></nav>')
             if popular:
-                out+='<small>За кількістю відповідей серед останніх 21 теми за тиждень</small>'
+                out+='<small>За кількістю відповідей серед 100 останніх тем за тиждень</small>'
         prompt="Ваша відповідь" if topic else "Що обговоримо?"
         out+=('<div class="rt-compose">'+form(topic)+
               f'<textarea required maxlength="600" rows="2" aria-label="{prompt}" name="body" placeholder="{prompt}"></textarea>'
