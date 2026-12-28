@@ -404,15 +404,78 @@ main nav.home-filters:has(a[aria-current][href$="feed=all"]) + .tab-meaning:not(
   position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
   margin:-1px;padding:0;border:0;white-space:nowrap
 }
+
+/* Current tabs use one low-contrast surface, without a second ring. */
 @media (forced-colors:none) {
-  body:not(.watch-page) main#main :is(nav.feed-tabs,nav.world-tabs,nav.market-tabs,.activity-filters,.shop-collections,.cx-tabs)
-    :is(a,button):is([aria-current=page],[aria-pressed=true],.selected,.chip-active),
-  body:not(.watch-page):has(>nav.bottom-nav) > nav.bottom-nav.bottom-nav:is(:has(.fluid-plus),.bottom-nav) > a[aria-current=page]:not(.bn-center) {
-    background:#6335bb linear-gradient(115deg,#5533b4,#8537a7);
-    color:#fff;text-shadow:none;font-weight:700;
-    box-shadow:inset 0 1px 0 #ffffff42,0 2px 6px #401e7926
+  body main#main :is(nav.feed-tabs:not(.watch-tabs),nav.world-tabs,nav.market-tabs,.activity-filters,.shop-collections,.cx-tabs)
+    :is(a,button):is([aria-current=page],[aria-pressed=true],.selected,.chip-active) {
+    background:color-mix(in srgb,var(--surface-solid) 89%,#9878d6);
+    color:var(--text);font-weight:650;box-shadow:none
   }
-  body:not(.watch-page) > nav.bottom-nav.bottom-nav:has(.fluid-plus) > a[aria-current=page]:not(.bn-center) :is(.bn-icon svg,span:last-child) {
-    color:#fff
+  body.watch-page nav.watch-tabs.watch-tabs {
+    background:linear-gradient(180deg,#08071080,#08071038);
+    border:0;border-radius:18px;box-shadow:none;padding:2px;
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)
   }
+  body.watch-page nav.watch-tabs.watch-tabs :is(a.chip,a.watch-live) {
+    border:0;box-shadow:none;border-radius:15px;color:#ffffffce;
+    font-weight:500;text-shadow:0 1px 3px #000a
+  }
+  body.watch-page nav.watch-tabs.watch-tabs a.chip:is(.selected,[aria-current=page]) {
+    background:#e2d4ff12;color:white;font-weight:650;box-shadow:none;border-radius:15px
+  }
+}
+
+/* Keep the safe area inside the bar, with the same clearance for chat. */
+@media screen and (max-width:760px), screen and (pointer:coarse) and (max-height:500px) {
+  body:has(> nav.bottom-nav) {
+    --dock-height:calc(58px + env(safe-area-inset-bottom,0px));
+    --nav-clear:calc(var(--dock-height) + 8px)
+  }
+  :is(body,body.loft-ready:has(#world-room)):has(> nav.bottom-nav):not(.broadcast,.call-page,.ow-full,.solo-page):not(:has(.watch-framed)) > nav.bottom-nav.bottom-nav {
+    position:fixed;inset:auto 0 0;transform:none;translate:none;
+    box-sizing:border-box;width:100%;max-width:none;margin:0;
+    height:var(--dock-height);min-height:0;max-height:none;
+    padding:3px max(4px,env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));
+    border:0;border-top:1px solid #b8a2df29;border-radius:0;
+    background:#17151ef5;box-shadow:none;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    align-items:center;gap:0;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)
+  }
+  body.loft-ready:has(#world-room) nav.bottom-nav a[aria-current]::after {content:none}
+  body:is(.direct-chat,.group-chat,.watch-page):not(.broadcast,.call-page,.solo-page):not(:has(.watch-framed)) > nav.bottom-nav:not([hidden]) {
+    display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))
+  }
+  body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav:has(.fluid-plus) {
+    grid-template-columns:repeat(2,minmax(0,1fr)) 48px repeat(2,minmax(0,1fr))
+  }
+  body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav > a:not(.bn-center) {
+    display:flex;flex-direction:column;justify-content:center;align-items:center;
+    box-sizing:border-box;height:50px;min-height:50px;max-height:none;min-width:0;
+    padding:0;gap:2px;color:#c0bdcb;background:none;box-shadow:none;text-shadow:none;border-radius:14px
+  }
+  body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav > a:not(.bn-center) .bn-icon {
+    flex:none;height:24px;width:26px;transform:none;margin:0;animation:none
+  }
+  body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav > a:not(.bn-center) .bn-icon svg {
+    width:22px;height:22px;color:inherit;filter:none
+  }
+  body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav > a:not(.bn-center) > span:last-child:not(.bn-icon) {
+    display:block;opacity:1;height:auto;max-height:none;line-height:15px;
+    font-size:.6875rem;transform:none;color:inherit;margin:0
+  }
+  body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav > a[aria-current]:not(.bn-center) {
+    background:#c2a3ff12;color:#e0ceff;box-shadow:none;text-shadow:none;font-weight:650
+  }
+  /* showLatest already includes the measured composer and bar in scroll-margin. */
+  html:has(> body:is(.direct-chat,.group-chat)) {scroll-padding-bottom:0}
+  body:is(.direct-chat,.group-chat):has(>nav.bottom-nav) main#main.container {
+    --compose-gap:max(var(--nav-clear),var(--chat-inset,0px));
+    padding-bottom:var(--compose-gap)
+  }
+  body:is(.direct-chat,.group-chat):has(>nav.bottom-nav) main#main > :is(.message-form,.group-composer) {
+    bottom:var(--compose-gap)
+  }
+}
+@media (prefers-reduced-transparency:reduce) {
+  body.watch-page nav.watch-tabs.watch-tabs {background:#17151e;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
