@@ -587,11 +587,6 @@ main#main .loft-reader :is(img.post-image,video.post-video,.video-wrap) {
 }
 main#main .loft-reader .post-body {margin:10px 5px;line-height:1.4}
 main#main .loft-reader .post-actions {margin:4px 0;gap:4px;flex-wrap:wrap}
-#fluid-create .create-formats {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:6px}
-#fluid-create .create-formats button {display:grid;justify-items:start;align-content:start;gap:8px;padding:12px;background:color-mix(in srgb,var(--tone) 11%,var(--compose-base))}
-#fluid-create .create-formats button:is(:hover,:active){background:var(--fluid-tint)}
-#fluid-create .create-formats button > svg {display:none}
-#fluid-create .create-formats small {line-height:1.3}
 main#main:has(.studio-ready) .studio-help,main#main .studio-ready .composer-row > :is(.avatar-mini,.story-ring){display:none}
 main#main .studio-heading {margin:12px 0}
 main#main .studio-ready {padding:12px;border-radius:24px;border:1px solid var(--fluid-edge);background:color-mix(in srgb,var(--surface-solid) 94%,#9276ed);box-shadow:none;outline:none}
@@ -1363,4 +1358,25 @@ main#main.chat-inbox .people-list > a.dialog:has(.badge:not(.badge-ai)) {
 main#main.chat-inbox .people-list > a.dialog .author-name {letter-spacing:-.015em}
 @media (forced-colors:active){
   #fluid-create .create-workshop > :is(a,button),#profile-publish .composer-actions button {border:1px solid ButtonText}
+}
+/* Keep the feed composer inline, including all four capture actions. */
+main#main.quiet-feed .feed-actions > details.composer[open] {
+  border-radius:24px;background:var(--evening-wash),var(--evening-panel);
+  box-shadow:inset 0 0 0 1px var(--evening-line)
+}
+main#main.quiet-feed .composer[open] .attachment-preview {background:transparent;padding-inline:0}
+main#main.quiet-feed .composer[open] .attachment-preview .composer-preview {
+  border-radius:18px;background:transparent
+}
+main#main.quiet-feed .feed-actions .composer-form .post-tools,
+main#main.quiet-feed .feed-actions .composer-more {border-top:1px solid var(--evening-line)}
+main#main.quiet-feed .feed-actions .composer-form select[name=audience] {border-radius:18px}
+main#main.quiet-feed .home-filters a.chip.selected,
+main#main.chat-inbox .inbox-filters button[aria-pressed=true] {
+  background:color-mix(in srgb,var(--orysa-lavender) 18%,var(--surface-solid));
+  color:var(--text);box-shadow:inset 0 0 0 1px var(--evening-line)
+}
+main#main.quiet-feed .home-filters a.chip.selected {border-radius:22px}
+main#main.quiet-feed article.post .post-head > .avatar-mini {
+  box-shadow:0 0 0 2px var(--surface-solid),0 0 0 3px var(--orysa-lavender)
 }
