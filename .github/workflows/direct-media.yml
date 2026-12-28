@@ -52,6 +52,9 @@ on:
       - e2e/mobile_link.py
       - e2e/run_turn_media.sh
       - e2e/turn.Dockerfile*
+      - scripts/decode_assets.py
+      - scripts/wardrobe_appendix.py
+      - assets-b64/wardrobe-appendix/**
       - turn_server.py
       - deploy/turn_host.py
       - providers.py

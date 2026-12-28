@@ -99,12 +99,85 @@ def run(server):
         print("Profile photo crop, consent, chat, feed, replacement and removal verified")
 
 
+def check_reader_dismissal(server):
+    base = f"http://127.0.0.1:{server.server_port}"
+    owner = register(server.server_port, "reader_owner")
+    for word in ("First reader post", "Second reader post"):
+        assert owner.post_json("/posts", {"body": word})[0] == 201
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+                                     args=["--disable-webgl"])
+        for width, touch in ((900, False), (390, True)):
+            page = browser.new_page(viewport={"width": width, "height": 844},
+                                    has_touch=touch, is_mobile=touch, locale="uk-UA", reduced_motion="reduce",
+                                    service_workers="block")
+            page.set_default_timeout(5000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.context.add_cookies([{"name": k, "value": v, "url": base}
+                                      for k, v in owner.cookies.items()])
+            page.goto(base + "/profile/reader_owner")
+            reader = page.locator("dialog.loft-reader")
+            first = page.locator('#gallery .loft-tile[aria-label*="First reader post"]')
+            second = page.locator('#gallery .loft-tile[aria-label*="Second reader post"]')
+
+            first.focus()
+            first.press("Enter")
+            expect(reader).to_be_visible()
+            expect(reader.locator("article.post:visible")).to_contain_text("First reader post")
+            origin = page.url
+            rect = reader.bounding_box()
+            outside = (rect["x"] + rect["width"] / 2, rect["y"] / 2)
+            assert rect["y"] > 4, rect
+            inside = (rect["x"] + rect["width"] / 2, rect["y"] + 18)
+            if touch:
+                page.touchscreen.tap(*inside)
+                cdp = page.context.new_cdp_session(page)
+                for event, point in (("touchStart", inside), ("touchMove", outside), ("touchEnd", None)):
+                    points = [] if point is None else [{"x": point[0], "y": point[1]}]
+                    cdp.send("Input.dispatchTouchEvent", {"type": event, "touchPoints": points})
+                cdp.detach()
+            else:
+                page.mouse.click(*inside)
+                page.mouse.move(*inside)
+                page.mouse.down()
+                page.mouse.move(*outside, steps=4)
+                page.mouse.up()
+            expect(reader).to_be_visible()
+
+            if touch:
+                page.touchscreen.tap(*outside)
+            else:
+                page.mouse.click(*outside)
+            expect(reader).to_be_hidden()
+            expect(first).to_be_focused()
+            assert page.url == origin
+
+            second.focus()
+            second.press("Enter")
+            expect(reader.locator("article.post:visible")).to_have_count(1)
+            expect(reader.locator("article.post:visible")).to_contain_text("Second reader post")
+            page.keyboard.press("Escape")
+            expect(reader).to_be_hidden()
+            expect(second).to_be_focused()
+
+            second.press("Enter")
+            reader.locator(".loft-close").click()
+            expect(reader).to_be_hidden()
+            assert not errors, errors
+            page.close()
+        browser.close()
+    print("Profile reader backdrop, inside interaction, focus return, Escape and close verified at 390px and 900px")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"), str(Path(tmp) / "media"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             run(server)
+            check_reader_dismissal(server)
         finally:
             server.shutdown()
             server.server_close()

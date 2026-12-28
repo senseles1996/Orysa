@@ -5,6 +5,7 @@
 !assets-b64/**
 !scripts/decode_assets.py
 !scripts/scan_rig.py
+!scripts/wardrobe_appendix.py
 !tests/test_app.py
 !e2e/*.py
 !deploy/turn_host.py

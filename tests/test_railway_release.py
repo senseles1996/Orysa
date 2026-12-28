@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 from scripts import railway_release as release
+from scripts.wardrobe_appendix import ACTORS, Appendix, digest, original_bytes
 
 
 class Response(io.BytesIO):
@@ -11,6 +12,38 @@ class Response(io.BytesIO):
 
 
 class RailwayReleaseTest(TestCase):
+    def test_shared_closets_match_exact_docker_reconstruction(self):
+        with Appendix(Path(".")) as pack:
+            for actor in ACTORS:
+                with self.subTest(actor=actor):
+                    path = f"static/models/{actor}-closet.glb"
+                    expected = pack.manifest["actors"][actor]
+                    self.assertEqual(digest(release.client_bytes(path)), expected["result_sha256"])
+                    self.assertNotEqual(digest(release.client_bytes(path)), expected["base_sha256"])
+
+    def test_original_closet_cannot_pass_release_verification(self):
+        actor = "marta"
+        name = f"models/{actor}-closet.glb"
+        with Appendix(Path(".")) as pack:
+            rebuilt = pack.reconstruct(actor)
+        original = original_bytes(Path("."), actor)
+
+        def response(clothing):
+            def public(url, timeout):
+                if "/static/" in url:
+                    return Response(clothing)
+                return Response(b'{"ok":true,"commit":"abc","disk_free_mb":2048}')
+            return public
+
+        with mock.patch.dict(os.environ, {"GITHUB_SHA": "abc"}), \
+                mock.patch.object(release, "CLIENT_FILES", (name,)), \
+                mock.patch.object(release, "urlopen", side_effect=response(original)):
+            self.assertFalse(release.current())
+        with mock.patch.dict(os.environ, {"GITHUB_SHA": "abc"}), \
+                mock.patch.object(release, "CLIENT_FILES", (name,)), \
+                mock.patch.object(release, "urlopen", side_effect=response(rebuilt)):
+            self.assertTrue(release.current())
+
     def test_split_release_file_matches_docker(self):
         with TemporaryDirectory() as tmp:
             base = Path(tmp)

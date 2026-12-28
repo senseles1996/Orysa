@@ -6,6 +6,18 @@
   if (!main || !window.HTMLDialogElement || !document.querySelector('meta[name="csrf-token"]')) return;
   const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
   const hiddenAuthors = new Set(), hiddenPosts = new Set();
+  const authorUndo = new Map();
+  function revealFocus(control) {
+    if (!control?.isConnected) return;
+    control.focus({preventScroll:true});
+    control.scrollIntoView({block:"nearest",behavior:"instant"});
+  }
+  // Native disabled/inert removes the focused control during a request.
+  // Preserve focus and announce the disabled state; click handlers enforce it.
+  function pending(control, busy) {
+    if (busy) control.setAttribute("aria-disabled", "true");
+    else control.removeAttribute("aria-disabled");
+  }
   const author = post => post.querySelector(".post-head .author-name")?.getAttribute("href");
   function add(parent, tag, cls, text) {
     const el = document.createElement(tag);
@@ -41,22 +53,29 @@
       t("Дописи " + username + " приховано", "Posts by " + username + " hidden"));
     text.setAttribute("role", "status");
     const undo = add(note, "button", "", t("Скасувати", "Undo"));
+    undo.setAttribute("aria-label", scope === "post" ?
+      t("Скасувати приховування допису", "Undo hiding post") :
+      t("Скасувати приховування дописів " + username, "Undo hiding posts by " + username));
+    if (scope === "author") authorUndo.set(author(post), undo);
     post.before(note);
-    undo.focus({preventScroll:true});
-    note.scrollIntoView({block:"nearest",behavior:"instant"});
+    revealFocus(undo);
     undo.onclick = async () => {
-      if (undo.disabled) return;
-      undo.disabled = true;
+      if (undo.getAttribute("aria-disabled") === "true") return;
+      pending(undo, true);
+      text.textContent = t("Повертаємо…", "Restoring…");
       try {
         await change(post, path, scope, false);
+        const ownFocus = note.contains(document.activeElement) || document.activeElement === document.body;
         note.remove();
-        if (trigger.isConnected && !post.hasAttribute("data-feed-hidden")) {
-          trigger.focus({preventScroll:true});
-          trigger.scrollIntoView({block:"nearest",behavior:"instant"});
-        }
+        if (scope === "author") authorUndo.delete(author(post));
+        if (!ownFocus) return;
+        // Undoing a post exclusion may leave the author exclusion active.
+        // Hand focus to that remaining Undo rather than the invisible card.
+        if (!post.hasAttribute("data-feed-hidden")) revealFocus(trigger);
+        else revealFocus(authorUndo.get(author(post)) || tab);
       } catch {
         text.textContent = t("Не вдалося повернути допис", "Could not restore the post");
-        undo.disabled = false;
+        pending(undo, false);
       }
     };
   }
@@ -87,12 +106,16 @@
       add(bar, "strong", "", label);
       const close = add(bar, "button", "ff-close", "×");
       close.setAttribute("aria-label", t("Закрити", "Close"));
-      close.onclick = () => dialog.close();
+      close.onclick = () => { if (!busy) dialog.close(); };
       add(dialog, "p", "", t("Підписки та збережені дописи залишаться.", "Your follows and saved posts stay unchanged."));
       const controls = add(dialog, "div", "ff-actions");
       const status = add(dialog, "div", "ff-status");
       status.setAttribute("role", "status");
       let busy = false;
+      function setBusy(value) {
+        busy = value;
+        [close, ...controls.querySelectorAll("button")].forEach(control => pending(control, value));
+      }
       for (const scope of ["post", "author"]) {
         const single = scope === "post";
         const action = add(controls, "button", "ff-" + scope);
@@ -105,16 +128,14 @@
           t("Приховати дописи " + username, "Hide posts by " + username));
         action.onclick = async () => {
           if (busy) return;
-          busy = close.disabled = true;
-          controls.inert = true;
+          setBusy(true);
           status.textContent = t("Зберігаємо…", "Saving…");
           try {
             await change(post, path, scope, true);
             dialog.close();
             if (post.isConnected) restoreRow(post, path, scope, username, trigger);
           } catch {
-            busy = close.disabled = false;
-            controls.inert = false;
+            setBusy(false);
             status.textContent = t("Не вдалося зберегти. Спробуй знову.", "Could not save. Please try again.");
           }
         };
