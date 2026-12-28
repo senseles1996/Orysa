@@ -2173,3 +2173,10 @@ body:is(.direct-chat,.group-chat) main .conversation-head .chat-radio {
     gap:1px;padding-inline:4px
   }
 }
+
+/* This action has its own inline SVG, unlike the masked call icons. */
+body:is(.direct-chat,.group-chat) main .conversation-head button.chat-radio::before {content:none;display:none}
+body:is(.direct-chat,.group-chat) main .conversation-head button.chat-radio {
+  box-sizing:border-box;background:var(--dm-glass,var(--surface-2));
+  box-shadow:inset 0 0 0 1px var(--fluid-edge);border-radius:50%;
+}
