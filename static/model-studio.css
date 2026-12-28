@@ -1384,6 +1384,10 @@ body.loft-ready.in-loft #world-room.pm-active .pm-set .pm-badge {
   flex:1 0 74px;min-height:0;max-height:122px
 }
 #portrait-editor .pm-tiles[data-section=emotions] {touch-action:pan-y pinch-zoom}
+#portrait-editor .pm-tiles:is([data-section=topStyle],[data-section=set]) {
+  grid-auto-columns:minmax(80px,1fr);overflow-x:auto;overflow-y:hidden;
+  padding:2px;scrollbar-width:thin;scrollbar-color:#ffffff55 transparent;touch-action:pan-x pinch-zoom;
+}
 #portrait-editor .pm-tiles .pm-tile {
   display:flex;flex-direction:column;align-items:stretch;overflow:hidden;position:relative;
   padding:0;border-radius:15px;background:linear-gradient(155deg,#f6eeea,#cfc3d8);
@@ -1408,6 +1412,12 @@ body.loft-ready.in-loft #world-room.pm-active .pm-set .pm-badge {
   min-height:21px;padding:2px 1px 3px;background:#ffffff55;line-height:1.1;font-weight:600;letter-spacing:-.023em
 }
 #portrait-editor .pm-tile[aria-pressed=true] span {background:#53375e;color:#fff}
+#portrait-editor .pm-tile .pm-collection-mark {
+  display:grid;place-items:center;flex:1;min-height:0;color:#553c5a;
+  background:radial-gradient(ellipse at center,#fff9,transparent 75%);
+}
+#portrait-editor .pm-collection-mark svg {width:min(36px,70%);height:100%;max-height:36px}
+#portrait-editor .pm-collection-tile span {min-height:24px;text-align:center;overflow-wrap:anywhere}
 #portrait-editor .pm-tiles[data-section=emotions] .pm-tile span {font-size:clamp(10px,2.68vw,12px);overflow-wrap:anywhere;hyphens:auto}
 #portrait-editor .pm-tints {min-height:var(--chip);font-size:var(--copy);padding-inline:4px}
 #portrait-editor .pm-tints .pm-choices {flex:1;max-width:77%;justify-content:flex-end}

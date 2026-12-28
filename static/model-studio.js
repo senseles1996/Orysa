@@ -3,6 +3,34 @@
   const uk=document.documentElement.lang==='uk';
   const t=(a,b)=>uk?a:b;
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
+  // Slots 0–2 belong to the original avatar-specific outfits. Every rig
+  // uses the same shared top IDs from 3 onwards; never reorder them.
+  const styleLimits={topStyle:7,bottomStyle:3,shoeStyle:2,hairStyle:3,tone:6,upper:3,lower:3,hair:4};
+  const sharedTops={
+    3:{name:t('В’язаний светр','Fisherman knit'),collection:t('Повсякденний','Casual'),mark:'M8 4 3 7l2 5 3-1v9h8v-9l3 1 2-5-5-3-2 2h-4ZM9 8h6m-6 3h6m-6 3h6m-6 3h6'},
+    4:{name:t('Кардиган','Cardigan'),collection:t('Елегантний','Smart casual'),mark:'M8 4 3 7l2 5 3-1v9h8v-9l3 1 2-5-5-3-4 5Zm4 5v11m2-8h.01m0 3h.01m0 3h.01'},
+    5:{name:t('Спортивна кофта','Track top'),collection:t('Спортивний','Sport'),mark:'M8 4 3 7l2 5 3-1v9h8v-9l3 1 2-5-5-3-2 2h-4Zm2 12 2-5 1 4h2'},
+    6:{name:t('Ділова сорочка','Dress shirt'),collection:t('Діловий','Business'),mark:'M8 4 3 7l2 5 3-1v9h8v-9l3 1 2-5-5-3-2 2h-4Zm0 0 4 5 4-5m-4 5v11m2-8h.01m0 3h.01m0 3h.01'},
+    7:{name:t('Преміальний жакет','Premium jacket'),collection:t('Преміальний','Premium'),mark:'M9 4 4 6l1 14h14l1-14-5-2-3 7Zm3 7v9M9 4l-2 6 5 4m3-10 2 6-5 4m2 3h.01'}
+  };
+  const validStyle=(key,value)=>Number.isInteger(value)&&value>=0&&value<=styleLimits[key];
+  function lookPreset(value,model){
+    const female=model===15||model===16,swapped=model===16||model===25;
+    const fits={
+      3:[swapped?0:1,female?0:1], // everyday bottoms and shoes
+      4:[2,2],
+      5:[female?2:swapped?1:0,female?1:0],
+      6:[2,female?2:1],
+      7:[2,2]
+    };
+    if(!validStyle('topStyle',value))return null;
+    const [bottomStyle,shoeStyle]=fits[value]||[value,value];
+    return {topStyle:value,bottomStyle,shoeStyle,upper:0,tone:0,lower:0};
+  }
+  function matchesPreset(config,value){
+    const look=lookPreset(value,config.model);
+    return !!look&&Object.keys(look).every(k=>(config[k]??0)===look[k]);
+  }
   // The owner gets a second panel in the same profile. Keep a draft while
   // switching panels, and mount the editor only when it is actually opened.
   function profileTabs(root) {
@@ -217,7 +245,7 @@
     if(!studioRoster.includes(draft.model))return;
     draft.emotion??=0;
     for(const key of parts){
-      if(modular())draft[key]??=0;
+      if(modular()){if(!validStyle(key,draft[key]))draft[key]=0;}
       else delete draft[key];
     }
     draft.upper??=0;
@@ -731,8 +759,7 @@
       return;
     }
     editor.querySelectorAll('[data-set]').forEach(b=>{
-      const on=['topStyle','bottomStyle','shoeStyle'].every(k=>draft[k]===Number(b.dataset.set))&&
-        !draft.tone&&!draft.lower&&!draft.upper;
+      const on=matchesPreset(draft,Number(b.dataset.set));
       b.setAttribute('aria-pressed',String(on));
     });
     editor.querySelectorAll('[data-tab]').forEach(b=>{
@@ -1047,7 +1074,7 @@
   }
   if(mine)mine.onclick=openMine;
   function centerChoice() {
-    const current=options.querySelector(':is(.pm-roster,.pm-outfits) [aria-pressed="true"]');
+    const current=options.querySelector(':is(.pm-roster,.pm-outfits,.pm-tiles[data-section=topStyle],.pm-tiles[data-section=set]) [aria-pressed="true"]');
     const rail=current?.parentElement;
     if(!rail?.clientWidth)return;
     const item=current.getBoundingClientRect(), box=rail.getBoundingClientRect();
@@ -1114,6 +1141,12 @@
     const x=id%cols*100/(cols-1),y=row*100/(rows-1);
     return `<button type="button" ${key==='set'?`data-set="${id}"`:`data-key="${key}" data-value="${id}"`} class="pm-tile" title="${label}" aria-label="${label}"><i aria-hidden="true" data-x="${x}" data-y="${y}"></i><span>${label}</span></button>`;
   }
+  function sharedTile(key,id,style){
+    const label=key==='set'?style.collection:style.name;
+    // The legacy thumbnail atlas has only three tops. Use a catalogue symbol
+    // rather than pretending one of its photos represents a new garment.
+    return `<button type="button" ${key==='set'?`data-set="${id}"`:`data-key="${key}" data-value="${id}"`} class="pm-tile pm-collection-tile" title="${label}" aria-label="${label}"><div class="pm-collection-mark" aria-hidden="true">${icon(style.mark)}</div><span>${label}</span></button>`;
+  }
   function paintTiles(){
     const faces=tab==='shape';
     const path=versioned('/static/'+(faces?'faces':'closet')+'-'+draft.model+'.webp');
@@ -1132,8 +1165,7 @@
       if(write===null){localStorage.removeItem(key);return null;}
       if(write)localStorage.setItem(key,JSON.stringify(readStyle(write)));
       const data=JSON.parse(localStorage.getItem(key));
-      if(!data||!dressFields.every(k=>Number.isInteger(data[k])&&data[k]>=0&&
-        data[k]<=({tone:6,hair:4,upper:3,lower:3,hairStyle:3,bottomStyle:3}[k]??2)))return null;
+      if(!data||!dressFields.every(k=>validStyle(k,data[k])))return null;
       return readStyle(data);
     }catch{
       if(write!==undefined)state.textContent=t('Сховище недоступне','Storage unavailable');
@@ -1172,11 +1204,12 @@
       <button type="button" data-switch-cast>${t('Змінити модель','Switch model')}</button></div>`+
       mainColor+shade('upper',t('Верх','Top'))+shade('lower',t('Низ','Bottom'))+`<div data-hair-row>${hairColor}</div>`+links;
     const stripBar=strip('rack',[
-      ['set',t('Образи','Looks')],['topStyle',t('Верх','Tops')],['bottomStyle',t('Низ','Bottoms')],
+      ['set',t('Колекції','Collections')],['topStyle',t('Верх','Tops')],['bottomStyle',t('Низ','Bottoms')],
       ['shoeStyle',t('Взуття','Shoes')],['hairStyle',t('Зачіски','Hair')]
     ],category,t('Розділ гардероба','Wardrobe category'));
     const row=['topStyle','bottomStyle','shoeStyle','hairStyle','set'].indexOf(category);
-    const cards=looks[category].map((name,i)=>imageTile(category,i,name,row)).join('');
+    const cards=looks[category].map((name,i)=>imageTile(category,i,name,row)).join('')+
+      (['set','topStyle'].includes(category)?Object.entries(sharedTops).map(([id,style])=>sharedTile(category,id,style)).join(''):'');
     let tools='';
     if(category==='topStyle'){
       const inner=layered(draft)&&dyeLayer==='upper';
@@ -1831,7 +1864,9 @@
     }
     if(b.hasAttribute('data-set')){
       const value=Number(b.dataset.set);
-      applySet({topStyle:value,bottomStyle:value,shoeStyle:value,upper:0,tone:0,lower:0});return;
+      const look=lookPreset(value,draft.model);
+      if(look)applySet(look);
+      return;
     }
     if(b.dataset.outfit){
       if(b.dataset.outfit==='store')localOutfit(draft);
@@ -1878,8 +1913,17 @@
       return;
     }
     if(key==='model'){
-      sessionLooks.set(draft.model,readStyle(draft));
-      Object.assign(draft,sessionLooks.get(Number(b.dataset.value))||readStyle({}));
+      const current=readStyle(draft),target=Number(b.dataset.value);
+      sessionLooks.set(draft.model,current);
+      const next=readStyle(sessionLooks.get(target)||{});
+      // Try a shared garment on any character without copying incompatible
+      // legacy rig-specific items. The destination keeps its own hair and
+      // other pieces unless a full matching collection is being tried on.
+      if(sharedTops[current.topStyle]){
+        if(matchesPreset(draft,current.topStyle))Object.assign(next,lookPreset(current.topStyle,target));
+        else Object.assign(next,{topStyle:current.topStyle,tone:current.tone,upper:0});
+      }
+      Object.assign(draft,next);
       dyeLayer='tone';
     }
     if(key==='tone')dye(draft,+b.dataset.value);
