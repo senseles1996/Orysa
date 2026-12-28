@@ -29,7 +29,12 @@ body:has(.ui-dialog[open]) {overflow:hidden;}
   --fluid-quick:160ms;--fluid-tab:240ms;--fluid-sheet:350ms;
   --fluid-ease:cubic-bezier(.2,.76,.22,1);
   --fluid-spring:cubic-bezier(.18,.94,.28,1.08);
-  --fluid-orbit:linear-gradient(125deg,#ab98ff 2%,#dfadfa 55%,#ffb9bf);
+  /* Figma Orysa · FZqEtZg0u4rpHlHHD4Amu4 */
+  --orysa-button-height:48px;--orysa-button-radius:16px;--orysa-button-pad:18px;
+  --orysa-button-gap:8px;--orysa-focus-width:2px;--orysa-gutter:16px;--orysa-sheet-radius:24px;
+  --orysa-icon-size:21px;--orysa-icon-hit:44px;--orysa-icon-radius:22px;
+  --orysa-on-orbit:#261632;--orysa-lavender:#ab98ff;--orysa-lilac:#dfadfa;--orysa-blush:#ffb9bf;
+  --fluid-orbit:linear-gradient(125deg,var(--orysa-lavender) 2%,var(--orysa-lilac) 55%,var(--orysa-blush));
   --fluid-paper:color-mix(in srgb,var(--surface-solid) 91%,transparent);
   --fluid-tint:color-mix(in srgb,var(--text) 6%,transparent);
   --fluid-edge:color-mix(in srgb,var(--text) 12%,transparent);
@@ -569,3 +574,48 @@ main#main .studio-ready .composer-actions {flex-wrap:wrap;gap:6px}
 main .local-links {display:flex;align-items:center;gap:8px;margin:0 0 6px}
 main .local-links a {display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding-inline:14px;gap:6px;border-radius:18px;text-decoration:none;color:var(--text);background:var(--fluid-tint);font-size:.9rem;font-weight:600}
 main .local-links a:first-child {background:color-mix(in srgb,var(--surface-solid) 85%,#ac88e8)}
+
+/* Shared text actions. Compact toolbars, games and call controls keep their geometry. */
+:is(main#main,#profile-publish) :is(.auth-card,.settings-group,.studio-ready,.composer-actions,.meet-gate,.meet-match,.intent-panel,.rt-compose,.rt-filter,.empty-state) :is(.btn-primary,.btn-secondary,.rt-compose button,.rt-filter button,.intent-panel .btn,.meet-next):not([hidden],.btn-danger) {
+  display:inline-flex;align-items:center;justify-content:center;gap:var(--orysa-button-gap);
+  min-height:var(--orysa-button-height);min-width:var(--orysa-icon-hit);max-width:100%;
+  border:0;border-radius:var(--orysa-button-radius);box-shadow:none;text-shadow:none;
+  padding:10px var(--orysa-button-pad);font-family:inherit;
+  font-size:1rem;font-weight:600;line-height:1.25;text-align:center;text-decoration:none;
+  white-space:normal;overflow-wrap:anywhere;cursor:pointer;touch-action:manipulation;
+  color:var(--text);background:var(--surface-2);
+}
+:is(main#main,#profile-publish) :is(.auth-card,.settings-group,.studio-ready,.composer-actions,.meet-gate,.meet-match,.intent-panel,.rt-compose,.empty-state) :is(.btn-primary,.rt-compose button,.intent-panel .btn):not([hidden],.btn-danger) {
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit)
+}
+main#main :is(.meet-match,.intent-panel) .btn {width:100%}
+main#main .meet-match .meet-together {margin-top:8px;min-height:var(--orysa-button-height)}
+main#main :is(.meet-actions button,.meet-pair button,.rt button,.intent-panel button,.btn-primary,.btn-secondary,.local-links a):focus-visible,
+:is(#fluid-create,#profile-publish) button:focus-visible {
+  outline:var(--orysa-focus-width) solid var(--focus);outline-offset:2px
+}
+:is(#fluid-create,#profile-publish) > header button {
+  width:var(--orysa-icon-hit);height:var(--orysa-icon-hit);border-radius:var(--orysa-icon-radius);flex:none
+}
+:is(#fluid-create,#profile-publish) > header button svg {width:var(--orysa-icon-size);height:var(--orysa-icon-size)}
+main#main :is(.meet-actions,.rt-compose,.intent-panel,.auth-card,.composer-actions,.settings-group) button:disabled {
+  opacity:.48;cursor:not-allowed;transform:none;filter:none
+}
+@media(prefers-reduced-motion:no-preference) {
+  main#main :is(.meet-actions,.rt,.intent-panel,.auth-card,.composer-actions,.settings-group) :is(button,.btn) {
+    transition:filter var(--fluid-quick),scale var(--fluid-quick) var(--fluid-ease)
+  }
+  main#main :is(.meet-actions,.rt,.intent-panel,.auth-card,.composer-actions,.settings-group) button:enabled:active {
+    scale:.98;transform:none;filter:brightness(.94)
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  main#main :is(.meet-actions,.rt,.intent-panel,.auth-card,.composer-actions,.settings-group) :is(button,.btn) {
+    transition:none;transform:none;scale:none
+  }
+}
+@media(forced-colors:active) {
+  main#main :is(.rt,.meet-actions,.intent-panel,.auth-card,.meet-gate,.composer-actions,.settings-group) button:not([hidden]) {
+    outline:1px solid ButtonText
+  }
+}
