@@ -18,29 +18,31 @@
     node.className = "chat-moment moment-" + kind;
     node.setAttribute("aria-hidden", "true");
     host.append(node);
-    setTimeout(() => node.remove(), 3000);
+    setTimeout(() => node.remove(), kind === 'peek' ? 4400 : 3000);
     return node;
   }
 
-  // Only peek into unused horizontal room alongside a visible, plain bubble.
+  // Only peek into unused horizontal room alongside a visible message.
   // Each pet supplies its own local portrait crop in chat-moments.css.
   function peek() {
     if (!enabled()) return;
-    timer = setTimeout(peek, 48000 + Math.random() * 36000);
+    timer = setTimeout(peek, 7500);
     if (quiet() || navigator.connection?.saveData || box.dataset.chatPet === "none") return;
     const top = portrait.closest(".conversation-head").getBoundingClientRect().bottom;
     const bottom = editor.form.getBoundingClientRect().top;
-    const candidates = box.querySelectorAll(".bubble-row[id]:not(.ob-row,.four-row,.duel-row) > .bubble:has(> p):not(:has(> p :is(img,video,audio,button,a)))");
+    const candidates = box.querySelectorAll(".bubble-row[id]:not(.ob-row,.four-row,.duel-row) > .bubble:has(> p,.note-disc,.voice-note,.chat-photo):not(:has(dialog[open]))");
     for (const bubble of Array.from(candidates).reverse()) {
       const rect = bubble.getBoundingClientRect();
       if (rect.bottom <= top) break;
-      if (rect.top < top || rect.bottom > bottom || rect.height < 32 || bubble.offsetParent === null) continue;
+      if (rect.top < top || rect.bottom > bottom || rect.height < 28 || bubble.offsetParent === null) continue;
       const row = bubble.parentElement.getBoundingClientRect();
       const fromRight = rect.left - row.left > row.right - rect.right;
-      if ((fromRight ? rect.left-row.left : row.right-rect.right) < 39) continue;
+      if ((fromRight ? rect.left-row.left : row.right-rect.right) < 42) continue;
       const node = effect(bubble, "peek");
       node.classList.toggle("from-right", fromRight);
       node.dataset.pet = box.dataset.chatPet || "miso";
+      clearTimeout(timer);
+      timer = setTimeout(peek, 32000 + Math.random() * 16000);
       break;
     }
   }
@@ -91,7 +93,7 @@
     stop();
     main.querySelectorAll(".chat-moment").forEach(n => n.remove());
     main.classList.toggle("moments-ready", enabled());
-    if (enabled() && !history) timer = setTimeout(peek, 9500 + Math.random() * 4200);
+    if (enabled() && !history) timer = setTimeout(peek, 2400 + Math.random() * 1200);
   }
   function close() {
     closed = true;

@@ -88,6 +88,12 @@ def test_chat(port):
         expect(page.locator(".quick-lines")).to_have_count(0)
         radio = page.locator(".conversation-head .chat-radio")
         expect(radio).to_be_visible()
+        assert radio.evaluate("""el => {
+            const r = el.getBoundingClientRect(), icon = el.querySelector('svg').getBoundingClientRect();
+            return getComputedStyle(el,'::before').content === 'none' &&
+                Math.abs(icon.y+icon.height/2-r.y-r.height/2)<1 &&
+                Math.abs(icon.x+icon.width/2-r.x-r.width/2)<1;
+        }""")
         radio.tap()
         expect(page.locator("dialog.radio-sheet")).to_be_visible()
         page.keyboard.press("Escape")
@@ -346,12 +352,32 @@ def test_chat(port):
         expect(page.get_by_text("Серія 18", exact=True)).to_be_in_viewport()
         expect(jump).to_be_hidden()
         assert not errors, errors
-        for path in ("/watch", "/", "/search", "/messages", "/profile/lilia_demo"):
+        page.emulate_media(reduced_motion="no-preference")
+        page.goto(path)
+        peek = page.locator(".moment-peek")
+        expect(peek).to_be_in_viewport(timeout=12000)
+        assert peek.evaluate("""n => getComputedStyle(n).pointerEvents==='none' &&
+            getComputedStyle(n,'::before').backgroundImage.includes('miso.webp')""")
+        page.emulate_media(reduced_motion="reduce")
+        expect(peek).to_have_count(0)
+        for path in ("/watch", "/", "/?feed=foryou", "/search", "/messages", "/profile/lilia_demo"):
             print("Checking mobile navigation", path, flush=True)
             page.goto(base + path)
             expect(page.locator(".bottom-nav .fluid-plus")).to_be_visible()
             for width in (320, 390, 430):
                 page.set_viewport_size({"width": width, "height": 844})
+                if path.startswith("/?feed="):
+                    assert page.evaluate("""() => {
+                        const row = document.querySelector('.home-filters');
+                        const chip = row.querySelector('[aria-current]');
+                        const hint = document.querySelector('.tab-meaning');
+                        return (!hint || hint.offsetHeight <= 1) && parseFloat(getComputedStyle(chip).borderRadius) >= 18 &&
+                            row.scrollWidth <= row.clientWidth + 1;
+                    }"""), (width, page.evaluate("""() => {
+                      const row = document.querySelector('.home-filters');
+                      return [row.scrollWidth, row.clientWidth, document.querySelector('.tab-meaning')?.offsetHeight,
+                        ...Array.from(row.children, el=>[el.className,el.clientWidth,el.scrollWidth,getComputedStyle(el).borderRadius])];
+                    }"""))
                 page.wait_for_function("""() => {
                   const bar = document.querySelector("nav.bottom-nav");
                   const b = bar.getBoundingClientRect();

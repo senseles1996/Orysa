@@ -399,8 +399,8 @@ main .collection-look {
 
 #profile-publish .composer-media [data-testid="video-edit"]{grid-column:1/-1;order:2}
 
-/* Keep the chronological explanation available to screen readers. */
-main nav.home-filters:has(a[aria-current][href$="feed=all"]) + .tab-meaning:not(:has(a,button)) {
+/* Keep the feed descriptions available to screen readers. */
+main#main:has(nav.home-filters) .tab-meaning:not(:focus-within) {
   position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
   margin:-1px;padding:0;border:0;white-space:nowrap
 }
@@ -479,4 +479,32 @@ main nav.home-filters:has(a[aria-current][href$="feed=all"]) + .tab-meaning:not(
 }
 @media (prefers-reduced-transparency:reduce) {
   body.watch-page nav.watch-tabs.watch-tabs {background:#17151e;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+
+/* One quiet track across all home feeds. Keep five touch targets on small phones. */
+@media (forced-colors:none) {
+  body main#main.container > nav.feed-tabs.home-filters {
+    display:grid;grid-template-columns:minmax(44px,1.12fr) 44px minmax(44px,1.28fr) minmax(44px,1.1fr) 44px;
+    gap:1px;padding:3px;margin:3px 0 8px;box-sizing:border-box;
+    border-radius:25px;background:color-mix(in srgb,var(--surface-solid) 94%,#a592cd);
+    box-shadow:inset 0 0 0 1px var(--fluid-edge);
+  }
+  body main#main.container > nav.feed-tabs.home-filters a.chip {
+    border-radius:22px;min-height:44px;min-width:44px;width:100%;padding-inline:0;box-sizing:border-box;
+    font-size:clamp(.73rem,3.6vw,.92rem);line-height:1.18;flex:1 0 auto
+  }
+  body main#main.container > nav.feed-tabs.home-filters a.chip:is(.selected,[aria-current=page]) {
+    background:color-mix(in srgb,var(--surface-solid) 80%,#b097f0);
+    box-shadow:inset 0 0 0 1px #b69ee72e;color:var(--text)
+  }
+  body main#main.container > nav.feed-tabs.home-filters a:is(.chip-watch,[href^='/watch']) {flex:0 0 44px;font-size:0;gap:0}
+  body main#main.container > nav.feed-tabs.home-filters a:is(.chip-watch,[href^='/watch']) span {display:none}
+}
+@media(max-width:760px) {
+  main#main > nav.home-filters.feed-return {
+    position:sticky;top:var(--feed-edge,var(--topbar-h));z-index:10;
+  }
+  body:has(main#main.chat-inbox) > nav.bottom-nav.bottom-nav.bottom-nav {
+    bottom:var(--inbox-edge,0px);transition:none;animation:none;transform:none;translate:none
+  }
 }

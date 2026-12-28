@@ -537,3 +537,49 @@
     write({owner, mode, topic, page, time:Date.now(), post:post?.id, story, offset:post ? offsetInView(post) : 0});
   });
 })();
+
+(() => {
+  const tabs = document.querySelector("main > nav.home-filters");
+  const bar = document.querySelector("body > nav.bottom-nav");
+  const viewport = window.visualViewport;
+  if (bar && viewport && document.querySelector("main.chat-inbox")) {
+    // iOS can report a different visual viewport after restoring a standalone window.
+    let frame, shift = 0;
+    const align = () => {
+      frame = 0;
+      const gap = viewport.height + viewport.offsetTop - bar.getBoundingClientRect().bottom + shift;
+      const next = viewport.scale === 1 && gap > 1 && gap < 100 ? Math.round(gap) : 0;
+      if (next !== shift) {
+        shift = next;
+        bar.style.setProperty("--inbox-edge", -shift + "px");
+      }
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(align); };
+    for (const target of [window,viewport]) target.addEventListener("resize",schedule);
+    viewport.addEventListener("scroll",schedule,{passive:true});
+    window.addEventListener("pageshow",schedule);
+    schedule();
+  }
+  if (!tabs) return;
+  const header = document.querySelector("header.topbar");
+  let last = scrollY;
+  const show = () => {
+    const bottom = header?.getBoundingClientRect().bottom || 0;
+    tabs.style.setProperty("--feed-edge", Math.max(0, bottom) + "px");
+    tabs.classList.add("feed-return");
+  };
+  window.addEventListener("scroll", () => {
+    const y = Math.max(0, scrollY);
+    if (Math.abs(y-last) < 12 && y > 0) return;
+    if (y > 100 && y < last) show();
+    else if (!tabs.matches(":focus-within")) tabs.classList.remove("feed-return");
+    last = y;
+  }, {passive:true});
+  tabs.addEventListener("focusin", () => { if (scrollY > 100) show(); });
+  tabs.addEventListener("click", event => {
+    if (!event.target.closest("a[aria-current=page]") || scrollY < 100 ||
+        event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    window.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
+  });
+})();
