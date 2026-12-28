@@ -85,3 +85,27 @@ combinations per actor, the original head landmark
 order, every animation sampler, joint and morph names, and Khronos validation
 errors. Generated tangent space and the nested skinned-mesh hierarchy can
 produce nonfatal warnings. The build leaves the six source files unchanged.
+
+## Surface detail and offline material import
+
+Marta and Denys use locally generated, mipmapped 128×128 tiles on clothing
+without authored metallic/roughness maps. Knit, canvas, twill and leather
+share one tile per finish per actor. Existing normal maps stay intact.
+No model weights, remote inference, or extra GLB requests are involved.
+
+For a licensed material baked to the original garment UVs (for example an
+authorized SUPRA-Tex export after rebaking), run from the repository root
+with Python and Pillow installed:
+
+    python tools/runway/wardrobe/import_pbr.py static/models/marta-closet.glb donor.glb preview.glb outfit_top_look2 --donor-mesh 0
+
+Use a trusted local binary GLB with an embedded metallic/roughness texture.
+The donor must have the same index order and UV0 layout. The tool rejects
+incompatible unwraps, never overwrites a file, and only writes a local
+preview. It retains the closet's albedo, normals, skeleton and animations.
+It does not run SUPRA-Tex or grant rights to model outputs. See
+https://github.com/Supra-3D/SUPRA-Tex/blob/main/docs/weights.md for the
+separate model terms. Check the rights to each asset before distribution.
+
+After decoding the assets, run the synthetic-map round trip with
+`python -m unittest discover -s tests -p 'test_wardrobe_*.py'`.
