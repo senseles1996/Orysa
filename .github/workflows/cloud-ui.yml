@@ -1,0 +1,67 @@
+name: Orysa mobile screens
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Local PNGs, BrowserStack guest check or Percy upload"
+        type: choice
+        options: [local, ios, android, percy]
+        default: local
+        required: true
+      allow_cloud:
+        description: "Use provider quota after checking cost and getting approval"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require deliberate opt-in on main before cloud usage
+        if: inputs.target != 'local' && (github.ref != 'refs/heads/main' || !inputs.allow_cloud)
+        run: exit 1
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prepare Chromium
+        if: inputs.target == 'local' || inputs.target == 'percy'
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium
+      - name: Local review
+        if: inputs.target == 'local'
+        run: python e2e/cloud_ui.py local --output "$RUNNER_TEMP/review"
+      - uses: actions/upload-artifact@v4
+        if: inputs.target == 'local'
+        with:
+          name: orysa-synthetic-mobile
+          path: ${{ runner.temp }}/review/*.png
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/setup-node@v6
+        if: inputs.target == 'percy'
+        with:
+          node-version: '22'
+      - name: Prepare Percy
+        if: inputs.target == 'percy'
+        run: npm install --no-save --no-package-lock --ignore-scripts @percy/cli@1.33.1
+      - name: Compare synthetic mobile screens
+        if: inputs.target == 'percy'
+        env:
+          PERCY_TOKEN: ${{ secrets.PERCY_TOKEN }}
+        run: python e2e/cloud_ui.py percy --allow-cloud
+      - name: Prepare WebDriver
+        if: inputs.target == 'ios' || inputs.target == 'android'
+        run: python -m pip install selenium==4.32.0
+      - name: Real device, public guest pages only
+        if: inputs.target == 'ios' || inputs.target == 'android'
+        env:
+          DEVICE: ${{ inputs.target }}
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+        run: python e2e/cloud_ui.py "$DEVICE" --allow-cloud
