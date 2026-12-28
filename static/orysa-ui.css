@@ -497,7 +497,7 @@ main#main:has(nav.home-filters) .tab-meaning:not(:focus-within) {
     padding:0;gap:2px;color:#c0bdcb;background:none;box-shadow:none;text-shadow:none;border-radius:14px
   }
   body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav > a:not(.bn-center) .bn-icon {
-    flex:none;height:24px;width:26px;transform:none;margin:0;animation:none
+    flex:none;height:24px;width:26px;transform:none;margin:0;animation:none;color:inherit
   }
   body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav > a:not(.bn-center) .bn-icon svg {
     width:22px;height:22px;color:inherit;filter:none
