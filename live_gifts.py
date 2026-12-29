@@ -9,6 +9,14 @@ import time
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS live_rounds(
+ live_id INTEGER PRIMARY KEY REFERENCES live_sessions(id) ON DELETE CASCADE,
+ ticket TEXT NOT NULL REFERENCES live_guest_seats(ticket) ON DELETE CASCADE,
+ started INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS live_scores(
+ event INTEGER PRIMARY KEY REFERENCES live_gift_events(id) ON DELETE CASCADE,
+ live_id INTEGER NOT NULL REFERENCES live_rounds(live_id) ON DELETE CASCADE, side INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS live_side ON live_scores(live_id,side);
 CREATE TABLE IF NOT EXISTS live_gift_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     live_id INTEGER NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
@@ -53,6 +61,39 @@ def _unavailable(handler):
     return handler._send_json({"ok": False, "error": "Ефір недоступний."}, 404)
 
 
+def _seat(conn, live):
+    return conn.execute("""SELECT s.ticket,s.user_id,u.username,r.started FROM live_guest_seats s
+        JOIN users u ON u.id=s.user_id LEFT JOIN live_rounds r ON r.ticket=s.ticket
+        WHERE s.live_id=? AND s.state='video' AND s.expires>?""",(live,int(time.time()))).fetchone()
+
+
+def _board(conn,live,uid,host):
+    seat = _seat(conn,live)
+    if not seat:
+        return None
+    guest = seat["user_id"]
+    if conn.execute("SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)",
+                    (guest,uid,uid,guest)).fetchone():
+        return None
+    start = seat["started"]
+    left = max(0,start+120000-_clock()) if start else 0
+    scores, names = [0,0], [[],[]]
+    if start:
+        for r in conn.execute("""SELECT p.side,count(*) n,
+            CASE WHEN u.is_private=0 OR u.id=? THEN u.display_name ELSE '' END label
+            FROM live_scores p JOIN live_gift_events e ON p.event=e.id JOIN users u ON u.id=e.sender_id
+            WHERE p.live_id=? AND NOT EXISTS (SELECT 1 FROM blocks WHERE
+            (blocker_id=u.id AND blocked_id=?) OR (blocker_id=? AND blocked_id=u.id))
+            GROUP BY p.side,u.id ORDER BY n DESC,min(p.event)""",(uid,live,uid,uid)):
+            i=r["side"]
+            if len(names[i])<3:
+                names[i].append([r["label"],r["n"]])
+        for r in conn.execute("SELECT side,count(*) n FROM live_scores WHERE live_id=? GROUP BY side",(live,)):
+            scores[r["side"]]=r["n"]
+    return dict(host=uid==host, spectator=uid not in (host,guest), guest=seat["username"],
+                round=start,left=left,scores=scores,names=names)
+
+
 def read(handler, live, connect):
     value = handler.query.get("after", ["0"])[0]
     if not re.fullmatch(r"[0-9]{1,18}", value) or live > 2**63 - 1:
@@ -85,11 +126,12 @@ def read(handler, live, connect):
             ORDER BY e.id DESC LIMIT 6""",
             (uid, uid, live, int(value), _clock() - WINDOW, stamp, stamp,
              uid, host["id"], uid, host["id"])).fetchall()
+        board = _board(conn,live,uid,host["id"])
         events = [{"id": row["id"], "kind": row["kind"], "name": row["name"],
                    "mine": row["sender_id"] == uid} for row in reversed(rows)]
     finally:
         conn.close()
-    return handler._send_json({"viewer": user["username"], "events": events})
+    return handler._send_json({"viewer": user["username"], "events": events, "battle": board})
 
 
 def _record(conn, live, sender, kind, nonce):
@@ -128,12 +170,28 @@ def send(handler, live, immediate):
     conn, user, data = ctx
     try:
         kind = data.get("kind")
+        if kind=="battle":
+            with immediate(conn):
+                seat=_seat(conn,live)
+                host=_host(conn,live,user["id"],datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                now=_clock()
+                if not host or host["id"]!=user["id"] or not seat or (seat["started"] and now<seat["started"]+120000):
+                    return handler._send_json({"ok":False},409)
+                conn.execute("DELETE FROM live_rounds WHERE live_id=?",(live,))
+                conn.execute("INSERT INTO live_rounds VALUES (?,?,?)",(live,seat["ticket"],now))
+            return handler._send_json({"ok":True})
         nonce = data.get("nonce")
         if (kind not in KINDS or not isinstance(nonce, str)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{12,60}", nonce) or live > 2**63 - 1):
             return handler._send_json({"ok": False, "error": "Невідомий подарунок."}, 400)
         with immediate(conn):
             result, status = _record(conn, live, user["id"], kind, nonce)
+            if status==201 and type(data.get("side")) is int and data["side"] in (0,1):
+                seat=_seat(conn,live)
+                if (seat and seat["started"] and seat["started"]==data.get("round")
+                        and _clock()<seat["started"]+120000 and seat["user_id"]!=user["id"]
+                        and _board(conn,live,user["id"],None)):
+                    conn.execute("INSERT INTO live_scores VALUES (?,?,?)",(result["id"],live,data["side"]))
     finally:
         conn.close()
     headers = [("Retry-After", str(result["retryAfter"]))] if status == 429 else []
