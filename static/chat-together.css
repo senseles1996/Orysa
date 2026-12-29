@@ -412,7 +412,7 @@ body.direct-chat main#main .together-bar[data-view=wide] .radio-mini {flex-direc
 .together-bar[data-view=wide] .radio-launch {flex-direction:column;max-width:100%;flex:none;height:auto;gap:8px}
 .together-bar[data-view=wide] .radio-launch svg {height:38px;width:38px}
 body.direct-chat main#main .together-bar.view-flipped[data-view=cinema] {grid-template-areas:"line" "stage" "radio" "rail" "error"}
-.together-bar[data-view=cinema] .view-stage {height:clamp(200px,56vw,38dvh)}
+.together-bar[data-view=cinema] .view-stage {height:clamp(206px,56vw,38dvh)}
 .together-bar:is([data-view=wide],[data-view=float]) .together-youtube {min-height:0}
 .together-bar[data-view=float] .view-stage {
   position:fixed;z-index:5;width:min(51vw,280px);height:min(35dvh,calc(30vw + 32px));box-shadow:0 4px 24px #0009;

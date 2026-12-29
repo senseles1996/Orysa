@@ -842,6 +842,11 @@
     const pos=position();
     const jump=prev && prev.version!==room.version && prev.playing===room.playing;
     if(room.playing){
+      // Embedded video needs a visible 200 x 200 surface for a new start.
+      if(!listening && room.kind==="youtube" && mode && mode!=="full" &&
+         (mode==="mini" || mount.clientHeight<200 || mount.clientWidth<200)){
+        layout("cinema",reversed,false);
+      }
       const remaining=sample-now();
       if(remaining>0){
         if(listening || videoState==="playing")player.pause(pos);
@@ -849,11 +854,6 @@
         listening=false;
         launch=setTimeout(()=>{align(null);status();},Math.ceil(remaining));
         return;
-      }
-      // Embedded video needs a visible 200 x 200 surface for a new start.
-      if(!listening && room.kind==="youtube" && mode && mode!=="full" &&
-         (mode==="mini" || mount.clientHeight<200 || mount.clientWidth<200)){
-        layout("cinema",reversed,false);
       }
       if(!listening || jump){
         hush();

@@ -100,8 +100,6 @@ def run(port):
             assert params["origin"] == [base] and params["autoplay"] == ["0"] and params["start"] == ["43"]
         Path("review").mkdir(exist_ok=True)
         a.screenshot(path="review/initial.png")
-        a.on("console",lambda e:print("TRACE",e.text[:140],flush=True) if e.type=="log" else None)
-        a.evaluate("""()=>{for(const k of ["pointerup","click"])document.addEventListener(k,e=>console.log(k,e.target.tagName,e.target.closest("button")?.className),true);new MutationObserver(()=>console.log("view",document.querySelector(".together-bar").dataset.view)).observe(document.querySelector(".together-bar"),{attributeFilter:["data-view"]})}""")
         a.emulate_media(reduced_motion="no-preference")
         cdp = a.context.new_cdp_session(a)
         def check(mode):
@@ -148,6 +146,10 @@ def run(port):
         a.locator(".view-expand").tap()
         check("mini")
         submit(a, ".together-play", "play")
+        a.wait_for_timeout(4500)
+        for i,tab in enumerate((a,b)):
+            tab.screenshot(path=f"review/ready{i}.png")
+            print("TRACE",i,tab.evaluate("""()=>[document.hidden,document.querySelector(".together-youtube")?.getBoundingClientRect(),document.querySelector(".pair-info").textContent,document.querySelector(".pair-fallback").textContent]"""),flush=True)
         for tab in (a,b):
             expect(tab.frame_locator("iframe.together-youtube").locator("body")).to_have_attribute("data-state", "playing", timeout=12000)
         check("cinema")
