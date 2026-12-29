@@ -168,3 +168,9 @@ body.broadcast main > .ruby-rise svg{animation:none!important}
  100%{opacity:0;transform:translate(-36px,-36dvh) scale(.55)}
 }
 @media(prefers-reduced-motion:reduce){body.broadcast main > .ruby-rise{display:none;animation:none}}
+
+body.broadcast main > span.live-charm.ruby-rise {
+ position:absolute!important;inset:auto 13px 108px auto!important;display:grid;place-items:center;
+ width:34px;height:34px;overflow:visible;isolation:isolate;
+}
+@media(prefers-reduced-motion:reduce){body.broadcast main > span.live-charm.ruby-rise{display:none}}
