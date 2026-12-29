@@ -47,7 +47,12 @@
     const board=make("div","duel-board"), clock=make("button","duel-clock"), bar=make("div","duel-bar"), fans=make("div","duel-fans"), pick=make("div","duel-pick");
     board.hidden=fans.hidden=pick.hidden=true;
     const totals=[0,1].map(()=>make("b",""));
-    bar.append(...totals);board.append(bar,clock);stage.append(board,fans);
+    bar.append(...totals);board.append(bar,clock);stage.parentElement.append(board);
+    board.style.setProperty("--pane-top","calc(104px + env(safe-area-inset-top))");
+    board.style.height="28px";
+    board.style.zIndex="10";
+    clock.type="button";
+    stage.append(fans);
     let current, until=0,side=0;
     const teams=[t("Ведучий","Host"),t("Гість","Guest")].map((label,i)=>{
       const b=make("button","",label);b.type="button";pick.append(b);
@@ -98,7 +103,7 @@
     }
     const like=make("button","ruby-tap");
     like.type="button";like.setAttribute("aria-label",t("Прихильність","Like"));like.append(art("heart"));
-    like.onclick=rubies;stage.append(like);
+    like.onclick=rubies;stage.parentElement.append(like);
     let highest = 0, received = 0, hide, timer, request, gone = false, closed = false;
     let backoff = 0;
     const cadence = navigator.connection?.saveData ? 4800 : 2200;
