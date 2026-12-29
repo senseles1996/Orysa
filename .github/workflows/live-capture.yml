@@ -1,0 +1,106 @@
+name: Disposable Live browser check
+on:
+  push:
+    branches: ['qa/live-6023cd6-screens']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m pip install playwright==1.55.0 websockets==16.0
+          python3 scripts/decode_assets.py
+          mkdir shots
+          cat > e2e/live_capture_tmp.py <<'PY'
+          import tempfile,threading,sqlite3,shutil
+          from pathlib import Path
+          from chat_flow import register,social_app
+          from playwright.sync_api import sync_playwright
+          def snap(p,n):
+              p.screenshot(path='shots/'+n+'.png',timeout=6000)
+          def click(p,s):
+              print('tap',s,flush=True)
+              p.locator(s).first.click()
+          def moving(p,s):
+              p.wait_for_function('s=>{let v=document.querySelector(s);return v&&v.videoWidth>0&&v.currentTime>0.2&&!v.paused}',arg=s)
+              a=p.locator(s).first.evaluate('v=>v.currentTime')
+              p.wait_for_timeout(700)
+              assert p.locator(s).first.evaluate('v=>v.currentTime')>a
+              print('frames confirmed',s,flush=True)
+          with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
+              db=tmp+'/test.db'
+              srv=social_app.make_server('127.0.0.1',0,db,upload_dir=tmp+'/uploads')
+              threading.Thread(target=srv.serve_forever,daemon=True).start()
+              base=f'http://127.0.0.1:{srv.server_port}'
+              browser=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),args=['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required'])
+              def page(name):
+                  u=register(srv.server_port,name)
+                  with sqlite3.connect(db) as con:
+                      con.execute('update users set is_private=0 where username=?',(name,))
+                  p=browser.new_page(viewport=dict(width=390,height=844),device_scale_factor=3840/844,is_mobile=True,has_touch=True,locale='uk-UA',permissions=['camera','microphone'])
+                  p.context.add_cookies([dict(name=k,value=v,url=base) for k,v in u.cookies.items()])
+                  p.set_default_timeout(16000)
+                  p.on('pageerror',lambda e:print('error',str(e)[:180]))
+                  return p
+              h,g=page('marta_live'),page('denys_live')
+              try:
+                  h.goto(base+'/live')
+                  click(h,'.live-open')
+                  h.fill('form[action="/live/start"] input[name=title]','Вечір разом')
+                  snap(h,'01-start')
+                  click(h,'form[action="/live/start"] button')
+                  h.wait_for_selector('.live-room')
+                  print('Live started',h.url)
+                  def join(p):
+                      click(p,'.live-camera')
+                      click(p,'dialog[open] .btn-primary')
+                      moving(p,'.live-video')
+                  join(h)
+                  snap(h,'02-host')
+                  g.goto(h.url)
+                  join(g)
+                  click(g,'.guest-open')
+                  click(g,'.guest-request')
+                  click(h,'.guest-open')
+                  click(h,'.guest-invite')
+                  def open_panel(p):
+                      if not p.locator('.guest-sheet').is_visible(): click(p,'.guest-open')
+                  open_panel(g)
+                  click(g,'.guest-video')
+                  g.wait_for_timeout(1300)
+                  open_panel(h)
+                  click(h,'.guest-watch')
+                  moving(h,'.guest-screen')
+                  moving(g,'.live-video')
+                  snap(h,'03-duo')
+                  click(g,'.broadcast-gift')
+                  g.wait_for_selector('.live-free-gift')
+                  g.wait_for_timeout(600)
+                  snap(g,'04-gifts')
+                  for kind in ['heart','bloom','comet','wave']:
+                      if not g.locator('.live-free-gift').first.is_visible(): click(g,'.broadcast-gift')
+                      click(g,'.live-free-gift[data-kind='+kind+']')
+                      h.wait_for_selector('.live-applause-pill [data-kind='+kind+']')
+                      h.wait_for_timeout(350)
+                      snap(h,'05-'+kind)
+                      g.wait_for_timeout(4200)
+              finally:
+                  for p,n in [(h,'host'),(g,'guest')]:
+                      if p.url.startswith(base):
+                          print(n,p.url,p.locator('body').inner_text()[:550])
+                          snap(p,'last-'+n)
+                  browser.close()
+                  srv.shutdown()
+          PY
+          python3 e2e/live_capture_tmp.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-frames
+          path: shots/*.png
+          retention-days: 2
