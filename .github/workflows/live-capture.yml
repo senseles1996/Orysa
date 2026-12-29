@@ -1,7 +1,7 @@
 name: Disposable Live browser check
 on:
   push:
-    branches: ['qa/orysa-duel-live']
+    branches: ['qa/live-battle-portrait']
 permissions:
   contents: read
 jobs:
@@ -103,12 +103,16 @@ jobs:
                       v.locator('.duel-pick button').nth(int(kind=='bloom')).click()
                       click(v,'.live-free-gift[data-kind='+kind+']')
                       h.wait_for_selector('.live-applause-pill [data-kind='+kind+']')
-                      h.wait_for_timeout(690)
+                      h.wait_for_timeout(420)
                       snap(h,'05-'+kind)
                       v.wait_for_timeout(4500)
                   for p in [h,g,v]:
                       assert p.locator('.duel-bar b').all_text_contents()==['3','1']
                   snap(v,'06-scores')
+                  click(v,'.ruby-tap')
+                  v.wait_for_selector('.ruby-rise')
+                  v.wait_for_timeout(550)
+                  snap(v,'07-rubies')
               finally:
                   for p,n in [(h,'host'),(g,'guest')]:
                       if p.url.startswith(base):
