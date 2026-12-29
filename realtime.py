@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import os
-import select
+import selectors
 import socket
 import threading
 import time
@@ -63,6 +63,15 @@ def _channel():
         yield reader, writer
 
 
+@contextmanager
+def _readers(*streams):
+    # select() cannot watch fd >= 1024 on Linux, even with only two sockets.
+    with selectors.DefaultSelector() as selector:
+        for stream in streams:
+            selector.register(stream, selectors.EVENT_READ)
+        yield lambda timeout: {key.fileobj for key, _ in selector.select(timeout)}
+
+
 def serve(handler, reader, origin, authorized):
     """Use the library's opening handshake, frame parser and control frames."""
     ws = ServerProtocol(origins=[origin], max_size=256)
@@ -88,10 +97,15 @@ def serve(handler, reader, origin, authorized):
     handler.server.transfer_slot()
     ws.send_response(response)
     flush()
+    with _readers(sock, reader) as wait:
+        _pump(ws, sock, reader, authorized, flush, wait)
+
+
+def _pump(ws, sock, reader, authorized, flush, wait):
     ping_at = time.monotonic() + 20
     waiting = False
     while ws.state is State.OPEN:
-        readable, _, _ = select.select([sock, reader], [], [], max(0, ping_at - time.monotonic()))
+        readable = wait(max(0, ping_at - time.monotonic()))
         if sock in readable:
             data = sock.recv(2048)
             if not data:

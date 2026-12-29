@@ -69,7 +69,11 @@ def read(handler, live, connect):
             return _unavailable(handler)
         # If a person has blocked either party the event vanishes. Don't
         # reveal a private sender's name to people who cannot see that profile.
-        rows = conn.execute("""
+        # Start with the latest effects. Once a cursor exists, resume from
+        # the oldest unseen effect so a burst cannot jump past the cursor.
+        joining = int(value) == 0
+        order = "DESC" if joining else "ASC"
+        rows = conn.execute(f"""
             SELECT e.id, e.kind, e.sender_id,
                 CASE WHEN u.is_private = 0 OR u.id = ? OR EXISTS (
                     SELECT 1 FROM follows WHERE follower_id = ? AND following_id = u.id)
@@ -82,11 +86,13 @@ def read(handler, live, connect):
               AND NOT EXISTS (SELECT 1 FROM blocks
                   WHERE (blocker_id IN (?, ?) AND blocked_id = u.id)
                      OR (blocker_id = u.id AND blocked_id IN (?, ?)))
-            ORDER BY e.id DESC LIMIT 6""",
+            ORDER BY e.id {order} LIMIT 6""",
             (uid, uid, live, int(value), _clock() - WINDOW, stamp, stamp,
              uid, host["id"], uid, host["id"])).fetchall()
+        if joining:
+            rows.reverse()
         events = [{"id": row["id"], "kind": row["kind"], "name": row["name"],
-                   "mine": row["sender_id"] == uid} for row in reversed(rows)]
+                   "mine": row["sender_id"] == uid} for row in rows]
     finally:
         conn.close()
     return handler._send_json({"viewer": user["username"], "events": events})
@@ -114,7 +120,10 @@ def _record(conn, live, sender, kind, nonce):
     if wait > 0:
         return {"ok": False, "error": "Зачекай перед наступним подарунком.",
                 "retryAfter": (wait + 999) // 1000}, 429
-    conn.execute("DELETE FROM live_gift_events WHERE sent_ms < ?", (now - KEEP,))
+    # Bound cleanup inside the write transaction after a long quiet period.
+    conn.execute("""DELETE FROM live_gift_events WHERE id IN (
+        SELECT id FROM live_gift_events WHERE sent_ms < ? ORDER BY sent_ms LIMIT 256
+    )""", (now - KEEP,))
     row = conn.execute(
         "INSERT INTO live_gift_events (live_id, sender_id, kind, nonce, sent_ms) VALUES (?,?,?,?,?)",
         (live, sender, kind, nonce, now))

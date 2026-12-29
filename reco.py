@@ -274,7 +274,7 @@ def rank(user: UserProfile, posts: list[Post], limit: int = 20,
     # Each pair is compared once, even deep into a page of candidates.
     redundancy: dict[int, float] = {}
     # Partition instead of deleting from the middle: the first maximum stays
-    # the winner, so ties keep the same post as list.remove did.
+    # the winner by using the original slot as the final tie-breaker.
     slots = list(range(len(scored)))
     picked = 0
     while picked < len(slots) and len(selected) < limit:
@@ -296,6 +296,7 @@ def rank(user: UserProfile, posts: list[Post], limit: int = 20,
                 recent.count(post.author_id) < AUTHOR_CAP_PER_10,
                 not previous or previous.author_id != post.author_id,
                 MMR_LAMBDA * total - (1 - MMR_LAMBDA) * overlap * 5,
+                -slot,
             )
 
         best_at = picked
@@ -320,6 +321,8 @@ def rank_following(posts: list[Post], *, close_ids: Collection[int] = (),
     Чужих авторів ця функція не додає. Інтереси за тегами, стиль,
     подарунки й «шанс новому» сюди не входять.
     """
+    if limit <= 0:
+        return []
     weights = author_weights or {}
     seen = seen_ids or {}
     close = set(close_ids)
