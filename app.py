@@ -32475,7 +32475,7 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     def process_request(self, request, client_address):
         # The accept loop owns this flag. Absorb a short burst without adding
         # worker threads. After a timeout, fail fast until a slot is free.
-        wait = 0.0 if self._saturated else 0.2
+        wait = 0.0 if self._saturated else 0.35
         if not self.request_slots.acquire(timeout=wait):
             self._saturated = True
             try:

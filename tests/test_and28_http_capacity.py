@@ -22,7 +22,7 @@ class HttpCapacity(unittest.TestCase):
             for client in clients:
                 server.process_request(client, None)
             self.assertEqual(server.request_slots.acquire.call_args_list, [
-                call(timeout=0.2), call(timeout=0.0), call(timeout=0.0), call(timeout=0.2)])
+                call(timeout=0.35), call(timeout=0.0), call(timeout=0.0), call(timeout=0.35)])
             self.assertEqual(start.call_args_list, [call(c, None) for c in clients[2:]])
             self.assertEqual(shutdown.call_args_list, [call(c) for c in clients[:2]])
             for client in clients[:2]:
