@@ -1,0 +1,86 @@
+"""Real inbox and story upload, with isolated test accounts."""
+import base64
+from pathlib import Path
+from shutil import which
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+from chat_flow import register, social_app
+
+
+def run(port):
+    base = f"http://127.0.0.1:{port}"
+    a = register(port, "andrii_demo")
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+    for i, (name, msg) in enumerate([
+            ("artem", "Як пройшла поїздка?"), ("anna", "Чудово, до зустрічі!"),
+            ("maxim", "Ще кілька фото з Карпат"), ("iryna", "Дякую за вчора ✨"),
+            ("oleh", "Маєш хвилинку?"), ("sofia", "Дивись, яке небо!"),
+            ("denys", "Давай о сьомій"), ("marta", "Послухаємо разом?")]):
+        b = register(port, name)
+        assert b.post_json("/messages/andrii_demo", {"body": msg})[0] == 201
+        assert b.post_multipart("/stories", fields={"audience":"close" if not i else "public"},
+                                file_field="image", filename="s.png", file_bytes=png)[0] == 201
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
+                                     args=["--disable-webgl","--use-fake-device-for-media-stream",
+                                           "--use-fake-ui-for-media-stream"])
+        p = browser.new_page(viewport={"width":390,"height":844}, has_touch=True,
+                             device_scale_factor=3, color_scheme="dark", is_mobile=True,
+                             locale="uk-UA", service_workers="block")
+        p.context.add_cookies([{"name":k,"value":v,"url":base} for k,v in a.cookies.items()])
+        p.context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+        errors = []
+        p.on("pageerror",lambda e: errors.append(str(e)))
+        p.set_default_timeout(5000)
+        cdp = p.context.new_cdp_session(p)
+
+        def snap(name):
+            p.wait_for_timeout(480)
+            Path("review").mkdir(exist_ok=True)
+            p.screenshot(path=f"review/{name}.png")
+
+        def swipe(x,y,dx,dy):
+            for i in range(11):
+                cdp.send("Input.dispatchTouchEvent", {"type":"touchMove" if i else "touchStart",
+                         "touchPoints":[{"x":x+dx*i/10,"y":y+dy*i/10}]})
+                p.wait_for_timeout(24)
+            cdp.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
+            p.wait_for_timeout(350)
+
+        p.goto(base + "/messages")
+        snap("Stack")
+        print(errors,p.locator(".screen-head").inner_text())
+        expect(p.locator('#moments a')).to_have_count(7)
+        expect(p.locator('#moments a[href="/stories/artem"]')).to_have_count(0)
+        swipe(164,361,0,132)
+        snap("Stories")
+        expect(p.locator(".moment-stack")).to_have_attribute("aria-expanded","true")
+        y = p.locator('.moments-strip').bounding_box()['y']+40
+        swipe(300,y,-211,0)
+        assert p.locator('.moments-strip').evaluate("e=>e.scrollLeft")>0
+        swipe(121,410,0,-134)
+        expect(p.locator(".moment-stack")).to_have_attribute("aria-expanded","false")
+        for w in [320,430,390]:
+            p.set_viewport_size({"width":w,"height":844})
+            assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            if w==320:
+                snap("Small")
+        p.locator('.moment-stack').tap()
+        p.wait_for_timeout(350)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "chat.db"))
+        for bucket in server.rate_limits:
+            server.rate_limits[bucket] = (100000, 3600)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            run(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

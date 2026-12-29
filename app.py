@@ -120,7 +120,7 @@ def static_version() -> str:
                  "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
                  "radio.css", "radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js",
-                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
+                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "story-studio.js", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "models/dachshund.glb", "dachshund.webp", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "portrait-player.js", "portrait-motion.js", "portrait-gestures.js", "personal-studio.js", "personal-motion.js", "runway.js", "runway-moves.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
@@ -7704,6 +7704,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         if self._radio_view:
             before_app = f'<script src="/static/radio-navigation.js?v={static_version()}" defer></script>'
             scripts += ("radio-room",)
+        if 'id="moments"' in content:
+            scripts += ("story-studio",)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in scripts)
         head = f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
@@ -10119,6 +10121,35 @@ class SocialHandler(BaseHTTPRequestHandler):
                 + f'<p class="tab-meaning muted">{hint}</p>'
                 + (regional.links(uk, adult) if not guest else ""))
 
+    def _story_authors(self, conn, _vid):
+        return conn.execute(
+                """
+                SELECT u.username, u.display_name, u.avatar_config,
+                       COUNT(s.id) AS story_count
+                FROM stories s JOIN users u ON u.id = s.user_id
+                WHERE s.expires_at > ?
+                  AND (s.user_id = ?
+                       OR (s.audience = 'public' AND u.is_private = 0
+                           AND u.age_band = '18+')
+                       OR (s.audience = 'public' AND ? != 0
+                           AND (u.age_band = '18+') = (
+                             SELECT age_band = '18+' FROM users
+                             WHERE id = ?)
+                           AND u.age_band != '18+')
+                       OR (EXISTS(SELECT 1 FROM close_friends cf
+                                 WHERE cf.owner_id = s.user_id
+                                   AND cf.friend_id = ?)
+                           AND ? != 0
+                           AND (u.age_band = '18+') = (
+                             SELECT age_band = '18+' FROM users
+                             WHERE id = ?)))
+                  AND NOT EXISTS(SELECT 1 FROM blocks b
+                                 WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
+                                    OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                GROUP BY u.id ORDER BY MAX(s.created_at) DESC LIMIT 30
+                """, (now_iso(), _vid, _vid, _vid, _vid, _vid, _vid,
+                      _vid, _vid)).fetchall()
+
     def page_feed(self) -> None:
         feed_mode = self.query.get("feed", ["all"])[0]
         if feed_mode not in ("all", "following", "foryou", "news"):
@@ -10163,33 +10194,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 offset=0 if before_id else (page - 1) * per_page,
                 mode=mode, before_id=before_id, lookahead=True)
             _vid = viewer["id"] if viewer else 0
-            story_authors = conn.execute(
-                """
-                SELECT u.username, u.display_name, u.avatar_config,
-                       COUNT(s.id) AS story_count
-                FROM stories s JOIN users u ON u.id = s.user_id
-                WHERE s.expires_at > ?
-                  AND (s.user_id = ?
-                       OR (s.audience = 'public' AND u.is_private = 0
-                           AND u.age_band = '18+')
-                       OR (s.audience = 'public' AND ? != 0
-                           AND (u.age_band = '18+') = (
-                             SELECT age_band = '18+' FROM users
-                             WHERE id = ?)
-                           AND u.age_band != '18+')
-                       OR (EXISTS(SELECT 1 FROM close_friends cf
-                                 WHERE cf.owner_id = s.user_id
-                                   AND cf.friend_id = ?)
-                           AND ? != 0
-                           AND (u.age_band = '18+') = (
-                             SELECT age_band = '18+' FROM users
-                             WHERE id = ?)))
-                  AND NOT EXISTS(SELECT 1 FROM blocks b
-                                 WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
-                                    OR (b.blocker_id = u.id AND b.blocked_id = ?))
-                GROUP BY u.id ORDER BY MAX(s.created_at) DESC LIMIT 30
-                """, (now_iso(), _vid, _vid, _vid, _vid, _vid, _vid,
-                      _vid, _vid)).fetchall()
+            story_authors = self._story_authors(conn, _vid)
             hero_people = []
             if page == 1:
                 vis_sql, vis_params = self._people_visibility(viewer)
@@ -18387,6 +18392,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             if viewer is None:
                 return self._redirect("/login")
             hidden = int(self.query.get("hidden") == ["1"])
+            stories = [] if hidden else self._story_authors(conn, viewer["id"])
+            if not hidden:
+                self._picture_urls(conn, viewer["id"], [a["username"] for a in stories] + [viewer["username"]])
             snapshot = chat_spaces.inbox_stamp(conn, viewer["id"])
             has_saved = conn.execute("""
                 SELECT EXISTS(SELECT 1 FROM message_saves s JOIN messages m ON m.id=s.message_id
@@ -18546,9 +18554,28 @@ class SocialHandler(BaseHTTPRequestHandler):
         </section>"""
         direct_head = (f'<h2 class="inbox-kind">{self._p("Особисті")}</h2>'
                        if items and (chat_items or secret_links) else "")
+        stack = shelf = ""
+        if not hidden:
+            faces = "".join(self._mini_avatar(a) for a in stories[:3])
+            stack = (f'<button type="button" class="moment-stack" aria-expanded="false" '
+                     f'aria-controls="moments" aria-label="{self._tr("stories")}">{faces or icon("plus")}</button>')
+            links = "".join(
+                f'<a href="/stories/{quote(a["username"])}">{self._mini_avatar(a)}'
+                f'<span>{esc(a["display_name"])}</span></a>' for a in stories)
+            shelf = f"""
+            <section id="moments" aria-label="{self._tr("stories")}" inert>
+              <div class="moments-strip">
+                <button type="button" class="moment-create">{self._mini_avatar(viewer)}
+                <span>{self._tr("your_story")}</span></button>{links}
+              </div>
+              <form method="post" action="/stories" enctype="multipart/form-data" class="moment-form">
+                <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+                <input type="file" hidden name="image" required accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" data-autosubmit-form>
+              </form>
+            </section>"""
         content = f"""
         <div class="screen-head">
-          <h1>{self._p('Повідомлення')}</h1>
+          <h1>{self._p('Повідомлення')}</h1>{stack}
           <a class="inbox-play" href="/play" aria-label="{'Грати самому' if lang=='uk' else 'Play solo'}"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 5h8q4 0 5 6l1 6q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-6q1-6 5-6Z"/><path d="M6 10.5h4m-2-2v4m7-1h.1m2.3-2.4h.1"/></svg></a>
           <a class="btn btn-secondary" href="/calls">{icon("phone")} {self._p('Дзвінки')}</a>
           <details class="new-chat">
@@ -18576,6 +18603,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  aria-label="Пошук діалогів">
           <button type="submit" class="btn btn-secondary">Знайти</button>
         </form>
+        {shelf}
         {assistant}
         <section class="card people-list" data-direct-list>{direct_head}{listing}</section>
         {f'<section class="secret-list"><h2>{self._p("Секретні чати")}</h2>{secret_links}</section>' if secret_links else ''}
