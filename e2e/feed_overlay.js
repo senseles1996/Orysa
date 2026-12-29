@@ -46,9 +46,9 @@ async()=>{
  css.replaceSync(`
  body.watch-page .slide .slide-rail,body.watch-page .slide .watch-sound,body.watch-page .slide .slide-info {display:none!important}
  #twin{color:#fff;font:500 14px/1.28 system-ui}
- #twin .room{position:absolute;top:68px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px}
+ #twin .room{width:max-content;position:absolute;top:68px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px}
  #twin .room svg{width:31px;height:29px;filter:drop-shadow(0 0 4px #b461ff)}
- #twin .room .camera,#twin .count{position:relative;width:50px;height:50px;border:1.6px solid #d5aaff;background:linear-gradient(145deg,#e7ac9b,#7f4668);box-shadow:0 0 0 2px #120c29,0 0 10px #bb85ff7d}
+ #twin .room .camera,#twin .count{position:relative;flex:none;width:50px;height:50px;border:1.6px solid #d5aaff;background:linear-gradient(145deg,#e7ac9b,#7f4668);box-shadow:0 0 0 2px #120c29,0 0 10px #bb85ff7d}
  #twin .room .camera:nth-child(odd){background:linear-gradient(145deg,#99c3db,#4a437f);border-color:#a9baff}
  #twin .room .speaker{border:2px solid #7fffdf!important;box-shadow:0 0 0 2px #0a2936,0 0 12px #3efae1c2!important}
  #twin .room .camera img{top:-8%;width:198%!important;left:-49%}
@@ -60,7 +60,7 @@ async()=>{
  #twin .room.r3 .camera,#twin .count{width:43px;height:43px;margin-left:-7px}
  #twin .room.r3 svg{margin-right:15px;width:27px}
  #twin .count{background:#392751;display:grid;place-items:center;border-radius:50%;font-weight:650}
- #twin .rail{position:absolute;right:7px;bottom:116px;width:53px;display:grid;gap:17px;justify-items:center;text-align:center;text-shadow:0 1px 5px #000;letter-spacing:-.25px;font-size:12px;font-weight:650}
+ #twin .rail{position:absolute;right:7px;bottom:137px;width:53px;display:grid;gap:17px;justify-items:center;text-align:center;text-shadow:0 1px 5px #000;letter-spacing:-.25px;font-size:12px;font-weight:650}
  #twin .rail svg{display:block;width:31px;height:31px;margin:0 auto 3px;filter:drop-shadow(0 1.5px 3px #05091973)}
  #twin .rail svg.organ{width:39px;height:41px;margin-bottom:1px}
  #twin .author{position:relative;width:45px;height:45px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(ellipse at 80% 5%,#704882,#252043 65%);border:1.6px solid white;margin-bottom:9px}
