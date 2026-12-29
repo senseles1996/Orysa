@@ -128,3 +128,8 @@ body.broadcast .live-room .ruby-tap .live-charm {pointer-events:none}
 body.broadcast #broadcast-chat .live-chat-item {display:block;text-align:left;font-size:16px;line-height:1.4;padding:6px 0}
 body.broadcast #broadcast-chat .live-chat-item strong{font-size:14px}
 body.broadcast .live-room .duel-fans {pointer-events:none}
+
+body.broadcast main:not(:has(.live-video:not([hidden])):has(.guest-tile:not([hidden]) .guest-screen:not([hidden]))) > .duel-board {display:none!important}
+body.broadcast main > .duel-board:disabled {pointer-events:none!important}
+body.broadcast main > .ruby-tap {pointer-events:auto!important;z-index:9}
+body.broadcast main > .ruby-tap .live-charm {pointer-events:none}
