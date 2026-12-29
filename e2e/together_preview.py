@@ -63,7 +63,7 @@ def check(port):
         shot('Chat')
         tone=subprocess.check_output(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=220:duration=50','-f','mp3','pipe:1'])
         img=base64.b64encode(Path('static/riviera.webp').read_bytes()).decode()
-        player=PLAYER.replace('<script>',f'<style>body{{margin:0;background:#111 url(data:image/webp;base64,{img}) center 56%/cover no-repeat}}</style><script>')
+        player=PLAYER.replace('<script>',f'<style>body{{margin:0;background:#111 url(data:image/webp;base64,{img}) center 22%/cover no-repeat}}</style><script>')
         def intercept(r):
             url=r.request.url
             if url.startswith(base+'/'): return r.continue_()
@@ -81,19 +81,34 @@ def check(port):
         page.locator('.radio-toggle').tap()
         page.locator('.radio-titlebar button').last.tap()
         capture('Radio')
+        # Display-only comparison, restricted to the isolated disposable page.
+        page.evaluate("""()=>{
+          const h=document.querySelector('.conversation-head');
+          const contact=h.querySelector('div:not([class])');
+          contact.style.setProperty('flex','1 1 0px','important');
+          contact.style.minWidth='0';
+          h.style.backgroundColor='#14132a';
+          h.style.rowGap='0';
+          const jump=document.querySelector('.unread-top');
+          if(jump)jump.style.setProperty('display','none','important');
+        }""")
+        capture('Compact')
         print("radio",page.evaluate("window.OrysaRadio.liveState"))
         page.locator('.chat-more').tap()
         page.locator('.together-open:visible').first.tap()
         capture('Together')
         card=page.locator('.together-hub [data-activity=youtube]')
+        card.evaluate("e=>e.scrollIntoView({block:'center'})")
+        capture('OldTile')
         card.tap()
         capture('YouTube')
         page.locator('.pair-top button').first.tap()
         expect(card).to_be_visible()
         card.evaluate("""e=>{
           e.querySelector('strong').textContent='Відео разом';
-          e.querySelector('small').textContent='YouTube або посилання';
+          e.querySelector('small').textContent='YouTube та інші відео';
         }""")
+        card.evaluate("e=>e.scrollIntoView({block:'center'})")
         capture('ProposedTogether')
         card.tap()
         print(page.locator('.together-hub').inner_text())
@@ -104,6 +119,15 @@ def check(port):
           d.querySelector('.pair-help').textContent='Встав посилання на YouTube або пряме посилання на відео. Після приєднання Марти натисни ▶ для спільного старту.';
         }""")
         capture('ProposedForm')
+        page.evaluate("""()=>{
+          const radio=document.querySelector('.conversation-head .radio-mini').cloneNode(true);
+          window.demoRadio=radio;
+          const form=document.querySelector('.pair-form');
+          const input=form.querySelector('input');
+          input.value='https://example.org/sea.mp4';
+          form.querySelector('.pair-help').textContent='Відео відкриється без звуку, поки грає радіо.';
+        }""")
+        capture('Filled')
         page.locator('.together-url').fill('https://youtu.be/OrysaTest01')
         page.locator('.together-invite').tap()
         other.locator('.together-join:visible').first.tap(timeout=14000)
@@ -112,6 +136,28 @@ def check(port):
         page.locator('.together-play:visible').first.tap()
         page.wait_for_timeout(4200)
         capture('Playback')
+        page.evaluate("""()=>{
+          const h=document.querySelector('.conversation-head');
+          const real=h.querySelector('.radio-mini');
+          const radio=window.demoRadio;
+          real.replaceWith(radio);
+          const mount=h.querySelector('.pair-mount');
+          const info=h.querySelector('.pair-info strong');
+          info.textContent='Вечір біля моря';
+          h.querySelector('.pair-info small').textContent='Разом · без звуку';
+          mount.style.position='relative';
+          const mute=document.createElement('button');
+          mute.className='pair-icon';
+          mute.style.cssText='position:absolute;bottom:10px;right:10px;display:grid;place-items:center;background:#10101cbb;border-radius:50%;color:white;z-index:5;width:38px;height:38px';
+          mute.innerHTML='<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z M16 9l6 6m-6 0l6-6"/></svg>';
+          mount.append(mute);
+          const link=Array.from(document.querySelectorAll('.bubble a')).find(e=>e.textContent.includes('youtu.be'));
+          if(link)link.textContent='https://example.org/sea.mp4';
+          document.querySelector('.bubble:last-of-type')?.scrollIntoView({block:'end'});
+        }""")
+        page.wait_for_timeout(350)
+        capture('VideoRadio')
+        print(page.locator('.conversation-head').evaluate("h=>Array.from(h.children).map(e=>[e.className,e.offsetWidth,e.offsetHeight])"))
         print('playback',page.evaluate('window.OrysaRadio.liveState'), errors)
         browser.close()
 if __name__=='__main__':
