@@ -24,7 +24,7 @@
   }
   toggle.onclick = () => settle(!expanded);
   main.addEventListener('touchstart', e => {
-    start = null;
+    cancel();
     if (e.touches.length !== 1 || window.scrollY > 1 ||
         e.target.closest('dialog,input,textarea,select,.new-chat,form, .inbox-filters')) return;
     const {clientX:x,clientY:y} = e.touches[0];
@@ -65,6 +65,29 @@
 
   // Keep the existing audience, preview and upload validation as the last step.
   const target = shelf.querySelector('input[type=file]');
+  const review=target.form.querySelector('.story-review');
+  if (review) {
+    const version=new URL(document.currentScript.src).search;
+    const cut=document.createElement('button');
+    cut.type='button';
+    cut.className='btn btn-secondary moment-cut';
+    cut.textContent=t('Монтаж відео','Edit video');
+    cut.hidden=true;
+    review.querySelector('textarea').before(cut);
+    target.addEventListener('change',()=>{
+      cut.hidden=!review.querySelector('video');
+    });
+    cut.onclick=async()=>{
+      cut.disabled=true;
+      review.querySelector('video')?.pause();
+      try {
+        const {editVideo}=await import('/static/local-video.js'+version);
+        if (review.open) editVideo(target,uk,'/static/local-video-worker.js'+version);
+      } catch {
+        review.querySelector('small').textContent=t('Монтаж тимчасово недоступний','Editor unavailable');
+      } finally { cut.disabled=false; }
+    };
+  }
   const modal = document.createElement('dialog');
   modal.className = 'moment-studio';
   modal.setAttribute('aria-label',t('Створити історію','Create story'));
@@ -78,6 +101,12 @@
       </button>
       <button data-a="flip" aria-label="${t('Змінити камеру','Switch camera')}">⇄</button>
     </header>
+    <div class="moment-shape" hidden>
+      <button data-shape="0">${t('Коло','Circle')}</button>
+      <button data-shape="1">${t('Квадрат','Square')}</button>
+      <button data-shape="2">${t('Портрет','Portrait')}</button>
+      <button data-shape="3">Aura</button>
+    </div>
     <output aria-live="polite"></output>
     <div class="moment-type"><input maxlength="38" autocomplete="off" placeholder="${t('Текст на фото','Text on photo')}"><button data-a="star" aria-label="${t('Додати зірки','Add stars')}">✨</button></div>
     <nav aria-label="${t('Ефект','Effect')}">
@@ -97,6 +126,12 @@
   const el = key => modal.querySelector('[data-a="'+key+'"]');
   const canvas = modal.querySelector('canvas'), ctx = canvas.getContext('2d',{alpha:false});
   const label = modal.querySelector('.moment-type input'), gallery = modal.querySelector('[type=file]');
+  const shapes=modal.querySelector('.moment-shape');
+  let shape=0, longTouch;
+  shapes.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    shape=+b.dataset.shape;
+    shapes.hidden=true;
+  });
   const note = modal.querySelector('output');
   const W = canvas.width, H = canvas.height;
   let front, second, still, generation=0, busy=false, frame, effect=0, angle=0;
@@ -110,6 +145,9 @@
   }
   function resetSources() {
     generation++;
+    clearTimeout(longTouch);
+    shapes.hidden=true;
+    points.clear();
     busy = false;
     cancelAnimationFrame(frame);
     clearTimeout(hold);
@@ -125,6 +163,7 @@
     modal.classList.remove('recording');
     el('dual').setAttribute('aria-pressed','false');
     el('shoot').disabled = true;
+    takePhoto=false;
   }
   function close() {
     resetSources();
@@ -167,11 +206,23 @@
       const {x,y,r} = inset;
       ctx.save();
       ctx.beginPath();
-      ctx.arc(x,y,r,0,Math.PI*2);
+      const w=shape===2?r*.72:r;
+      if (shape===1 || shape===2) ctx.roundRect(x-w,y-r,w*2,r*2,r*.28);
+      else ctx.arc(x,y,r,0,Math.PI*2);
       ctx.clip();
       draw(second,x-r,y-r,2*r,2*r);
       ctx.lineWidth=9;
       ctx.strokeStyle='#f6ddff';
+      if (shape===3) {
+        const aura=ctx.createLinearGradient(x-r,y-r,x+r,y+r);
+        aura.addColorStop(0,'#69f5fc');
+        aura.addColorStop(.5,'#bd85ff');
+        aura.addColorStop(1,'#ffb880');
+        ctx.strokeStyle=aura;
+        ctx.lineWidth=16;
+        ctx.shadowColor='#c57aff';
+        ctx.shadowBlur=28;
+      }
       ctx.stroke();
       ctx.restore();
     }
@@ -225,6 +276,8 @@
     } catch(err) { release(v); throw err; }
   }
   function drop() {
+    shapes.hidden=true;
+    clearTimeout(longTouch);
     release(second);
     second=null;
     el('dual').setAttribute('aria-pressed','false');
@@ -235,6 +288,7 @@
   }
   async function change(dual) {
     if (busy || !front || still) return;
+    shapes.hidden=true;
     note.value='';
     if (second) return dual ? drop() : swap();
     const token=generation, old=front.dataset.side;
@@ -330,6 +384,7 @@
     const file=gallery.files?.[0];
     if (!file) return;
     gallery.value='';
+    if (file.size>5*1024*1024) return preview(file);
     if (!['image/jpeg','image/png','image/webp'].includes(file.type)) return preview(file);
     const url=URL.createObjectURL(file);
     const img=new Image();
@@ -354,9 +409,15 @@
   }
   canvas.onpointerdown=e=>{
     const p=point(e);
+    shapes.hidden=true;
     if (points.size===0) {
       if (!still && (!second || Math.hypot(p.x-inset.x,p.y-inset.y)>inset.r)) return;
       drag={...p,moved:false};
+      if (!still) longTouch=setTimeout(()=>{
+        if (drag.moved || !second || points.size!==1) return;
+        drag.moved=true;
+        shapes.hidden=false;
+      },480);
     }
     canvas.setPointerCapture(e.pointerId);
     points.set(e.pointerId,p);
@@ -380,9 +441,17 @@
     inset.x=Math.min(W-inset.r-9,Math.max(inset.r+9,inset.x));
     inset.y=Math.min(H-inset.r-12,Math.max(144+inset.r,inset.y));
   };
-  canvas.onlostpointercapture=e=>points.delete(e.pointerId);
+  canvas.oncontextmenu=e=>e.preventDefault();
+  canvas.onlostpointercapture=e=>{
+    clearTimeout(longTouch);
+    points.delete(e.pointerId);
+    if (points.size===1) Object.assign(drag,points.values().next().value);
+  };
   canvas.onpointerup=e=>{
-    if (points.delete(e.pointerId) && !drag.moved && second) swap();
+    clearTimeout(longTouch);
+    if (!points.delete(e.pointerId) || !second) return;
+    if (!drag.moved) swap();
+    else if (!points.size && point(e).y>H-44) drop();
   };
   function photo() {
     if (busy || !front || recorder) return;
@@ -444,9 +513,12 @@
     el('mode').textContent=videoMode?t('Фото','Photo'):t('Відео','Video');
   };
   shoot.oncontextmenu=e=>e.preventDefault();
+  let takePhoto=false;
   shoot.onpointerdown=e=>{
-    if (busy || pressing || e.button!==0) return;
+    takePhoto=false;
+    if (pressing || e.button!==0) return;
     if (recorder) { if (recorder.state==='recording') recorder.stop(); return; }
+    if (busy) return;
     if (videoMode) return record(true);
     shoot.setPointerCapture(e.pointerId);
     pressing={x:e.clientX,y:e.clientY,id:e.pointerId};
@@ -464,8 +536,8 @@
   shoot.onpointerup=e=>{
     if (pressing?.id!==e.pointerId) return;
     clearTimeout(hold);
-    if (!pressing.long) photo();
-    else if (!pressing.lock && recorder?.state==='recording') recorder.stop();
+    takePhoto=!pressing.long;
+    if (pressing.long && !pressing.lock && recorder?.state==='recording') recorder.stop();
     pressing=null;
   };
   shoot.onpointercancel=()=>{
@@ -474,6 +546,7 @@
     if (recorder?.state==='recording') recorder.stop();
   };
   shoot.onclick=e=>{
+    if (takePhoto) { takePhoto=false; photo(); return; }
     if (e.detail===0) {
       if (recorder?.state==='recording') recorder.stop();
       else if (videoMode) record(true);

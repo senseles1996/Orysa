@@ -79,7 +79,7 @@ def run(port):
         p.evaluate("""async () => {
             const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
             window.tracks=[];
-            const images=await Promise.all(['riviera','miso'].map(async name=>{
+            const images=await Promise.all(['riviera','miso-journey'].map(async name=>{
                 const image=new Image();image.src='/static/'+name+'.webp';
                 await image.decode();return image;
             }));
@@ -119,9 +119,16 @@ def run(port):
         action("flip").tap()
         swipe(x,y,-185,96)
         snap("Move")
+        p.mouse.move(x-185,y+96)
+        p.mouse.down()
+        p.wait_for_timeout(550)
+        p.mouse.up()
+        p.locator('[data-shape="3"]').tap()
         action('shoot').tap()
         expect(action('next')).to_be_visible()
         assert p.evaluate("tracks.every(t=>t.readyState==='ended')")
+        assert p.locator('.moment-studio canvas').evaluate(
+            "c=>c.getContext('2d').getImageData(300,200,1,1).data[0]!==16")
         p.locator('.moment-type input').fill("На краю літа")
         action("star").tap()
         p.locator('[data-style="2"]').last.tap()
@@ -145,6 +152,8 @@ def run(port):
         action("shoot").tap()
         expect(p.locator('.moment-form .story-review video')).to_be_visible()
         assert p.evaluate("tracks.every(t=>t.readyState==='ended')")
+        p.locator('.moment-cut').tap()
+        expect(p.locator('[data-testid="video-editor"]')).to_be_visible()
         assert not errors, errors
         browser.close()
 

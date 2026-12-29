@@ -256,3 +256,8 @@ dialog.moment-studio {
   font-size:16px;padding:12px 16px}
 .moment-type input::placeholder {color:#eee}
 body:has(.moment-studio[open]) {overflow:hidden}
+.moment-form .moment-cut {grid-column:1/-1}
+.moment-form .moment-cut[hidden] {display:none}
+.moment-shape:not([hidden]) {display:flex;position:absolute;bottom:calc(150px + env(safe-area-inset-bottom));
+  gap:4px;border-radius:28px;padding:4px;background:#181526cc}
+.moment-shape button {font-size:13px;padding:0 10px}
