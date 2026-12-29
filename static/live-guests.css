@@ -146,3 +146,25 @@ body.broadcast .duel-team span{overflow:hidden;white-space:nowrap;text-overflow:
 body.broadcast main:has(.duel-burst) #broadcast-chat:not(:focus-within){opacity:.28}
 body.broadcast #broadcast-chat{transition:opacity .2s}
 }
+
+body.broadcast .duel-team .fan-chip{display:flex;gap:4px;align-items:center;padding:0 6px 0 0;border-radius:22px}
+.fan-face,.live-face{position:relative;display:inline-grid;place-items:center;overflow:hidden;width:28px;height:28px;border-radius:50%;background:linear-gradient(130deg,#d5baff,#573487);color:white;font:bold 11px system-ui}
+.fan-face img,.live-face img{position:absolute;inset:0;object-fit:cover;width:100%;height:100%}
+.fan-chip small{font:bold 11px system-ui}
+body.broadcast #broadcast-chat .live-chat-item{position:relative;box-sizing:border-box;padding:5px 18px 5px 38px;line-height:1.36;max-width:100%;overflow-wrap:anywhere}
+body.broadcast .live-chat-item .live-face{position:absolute;top:4px;left:0;width:30px;height:30px;border:1px solid #fff4}
+body.broadcast .live-chat-item .live-rank{display:inline-block;color:#f1e0ff;font:700 11px system-ui;padding:2px 6px;background:linear-gradient(125deg,#7737bc,#473dbc);border-radius:7px;vertical-align:middle}
+body.broadcast .live-chat-item .live-ban{position:absolute;right:0;top:0;opacity:.65}
+body.broadcast .live-chat-item strong{display:inline}
+body.broadcast main > .live-applause .duel-burst{width:min(82vw,36dvh);height:min(82vw,36dvh);bottom:40px}
+.duel-burst canvas{display:block;width:100%;height:100%;filter:drop-shadow(0 6px 16px #09051e99)}
+body.broadcast main > .ruby-rise{animation:ruby-stream 3.1s calc(var(--i)*.19s) both ease-out;right:12px;bottom:108px;width:33px;height:33px;filter:drop-shadow(0 2px 7px #ff084f80)}
+body.broadcast main > .ruby-rise svg{animation:none!important}
+@keyframes ruby-stream{
+ 0%{opacity:0;transform:translate(0,0) scale(.3)}
+ 10%{opacity:1}
+ 35%{transform:translate(-22px,-12dvh) scale(1.1) rotate(-16deg)}
+ 68%{opacity:1;transform:translate(1px,-22dvh) scale(.84) rotate(14deg)}
+ 100%{opacity:0;transform:translate(-36px,-36dvh) scale(.55)}
+}
+@media(prefers-reduced-motion:reduce){body.broadcast main > .ruby-rise{display:none;animation:none}}
