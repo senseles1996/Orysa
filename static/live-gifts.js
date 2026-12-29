@@ -11,6 +11,9 @@
     heart:[t("Серце", "Heart"), "M16 28 C-8 14 7 -3 16 9 C25 -3 40 14 16 28Z"],
     wave:[t("Хвиля", "Wave"), "M2 22 Q8 24 12 14 Q17 1 29 11 Q21 8 21 16 Q23 21 30 17 Q27 26 18 26 Q10 26 2 22Z M3 17 Q8 16 9 11 Q12 6 17 5 Q12 8 11 13 Q10 19 3 17Z"]
   };
+  if(stage.dataset.firebird==="1"){
+    kinds.firebird=[t("Жар-птиця","Firebird"),"M16 7 19 14 31 3 28 14 21 21 24 26 17 23 16 31 15 23 8 26 11 21 4 14 1 3 13 14Z"];
+  }
   function make(tag, cls, text) {
     const node = document.createElement(tag);
     node.className = cls;
@@ -256,9 +259,19 @@
       return box;
     }
     const levels = panel(t("Рівні дарувальників","Gifter levels"),"rank-sheet");
+    const rankNames=["Silver","Sapphire","Emerald","Amethyst","Gold","Ruby","Diamond","Royal","Cosmic","Legend","Infinity"];
+    const rankBand=n=>n===50?10:Math.max(0,Math.floor((n-1)/5));
     function showLevel(total) {
       const lvl=level(total), next=thresholds[lvl];
-      const badge=make("section","rank-jewel",String(lvl));
+      const badge=make("section","rank-jewel",lvl?String(lvl):"✦");
+      levels.dataset.band=String(rankBand(lvl));
+      const scale=make("details","rank-scale");
+      scale.append(make("summary","",t("Усі 50 рівнів","All 50 levels")));
+      thresholds.forEach((amount,i)=>{
+        const row=make("div",i+1===lvl?"earned":"");
+        row.append(make("span","",String(i+1)+" · "+rankNames[rankBand(i+1)]),make("b","",fmt(amount)+" ◈"));
+        scale.append(row);
+      });
       const progress=make("progress","");
       progress.max=next||thresholds.at(-1); progress.value=total;
       progress.setAttribute("aria-label",t("Витрачено монет","Coins spent"));
@@ -269,10 +282,10 @@
         track.append(item);
       }
       levels.replaceChildren(levels.firstChild,badge,
-        make("h3","",t("Рівень ","Level ")+lvl),progress,
+        make("h3","",lvl?rankNames[rankBand(lvl)]+" · "+t("Рівень ","Level ")+lvl:t("Перший рівень","First level")),progress,
         make("p","",meter(total,next)),track,
         make("p","",next?t("Монет до наступного рівня · ","Coins to next level · ")+fmt(next-total):t("Найвищий рівень","Maximum level")),
-        make("small","",t("Враховуємо лише монети, списані за подарунки. Безкоштовні реакції та ×2 не впливають на рівень.","Only coins spent on gifts count. Free reactions and multipliers do not affect levels.")));
+        make("small","",t("Враховуємо лише монети, списані за подарунки. Безкоштовні реакції та ×2 не впливають на рівень.","Only coins spent on gifts count. Free reactions and multipliers do not affect levels.")),scale);
       levels.showModal();
     }
     const wallet=panel(t("Гаманець","Wallet"),"wallet-sheet");
@@ -436,6 +449,48 @@
     const cadence = navigator.connection?.saveData ? 4800 : 2200;
     const active = () => !closed && !gone && !document.hidden && navigator.onLine !== false;
     const batch = [];
+    let film;
+    function stopFilm(){
+      if(!film)return;
+      film.onended=film.onerror=null;
+      film.pause();
+      film.removeAttribute("src");
+      film.load();
+      film=null;
+    }
+    function finishEffect(){
+      clearTimeout(hide);
+      hide=null;
+      stopFilm();
+      toast.replaceChildren();
+      display();
+    }
+    function playStory(effect){
+      const player=film=make("video","firebird-film");
+      player.muted=true;
+      player.playsInline=true;
+      player.disablePictureInPicture=true;
+      player.setAttribute("aria-hidden","true");
+      const skip=action("story-skip",t("Пропустити","Skip"),finishEffect);
+      toast.replaceChildren(player,effect,skip);
+      player.onended=finishEffect;
+      player.onerror=()=>{
+        if(film!==player)return;
+        stopFilm();
+        skip.remove();
+        effect.classList.add("story-still");
+        clearTimeout(hide);
+        hide=setTimeout(finishEffect,2400);
+      };
+      player.src="/static/firebird-v2.mp4";
+      hide=setTimeout(finishEffect,19000);
+      player.play().then(()=>{
+        if(film===player)player.muted=sound.getAttribute("aria-pressed")!=="true";
+      }).catch(()=>{if(film===player)player.onerror()});
+    }
+    new MutationObserver(()=>{
+      if(film)film.muted=sound.getAttribute("aria-pressed")!=="true";
+    }).observe(sound,{attributes:true,attributeFilter:["aria-pressed"]});
     function display() {
       if (!active() || !batch.length) return;
       const gift = batch.shift();
@@ -446,14 +501,16 @@
       const name = make("strong", "", label);
       name.dir = "auto";
       effect.append(symbol, name, make("span", "", kinds[gift.kind][0]));
+      if(gift.kind==="firebird"){
+        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)return playStory(effect);
+        toast.replaceChildren(effect);
+        hide=setTimeout(finishEffect,2400);
+        return;
+      }
       const burst=art(gift.kind);burst.classList.add("duel-burst");
       toast.replaceChildren(effect,burst);jewel(burst,gift.kind);playFx(gift.kind);
       if(gift.kind==="heart")rubies();
-      hide = setTimeout(() => {
-        hide = null;
-        toast.replaceChildren();
-        display();
-      }, 6100);
+      hide=setTimeout(finishEffect,6100);
     }
     function enqueue(gift) {
       if (!active() || !Object.hasOwn(kinds, gift.kind)) return;
@@ -503,6 +560,7 @@
       request = null;
       clearTimeout(hide);
       hide = null;
+      stopFilm();
       batch.length = 0;
       toast.replaceChildren();
     }
@@ -539,7 +597,7 @@
     let busy = false, cooldown;
     function lock(value) {
       busy = value;
-      for (const item of choices.children) item.disabled = value;
+      for (const item of tray.querySelectorAll(".live-free-gift")) item.disabled = value;
     }
     for (const kind of Object.keys(kinds)) {
       const button = make("button", "live-free-gift");
@@ -579,7 +637,24 @@
           else lock(false);
         }
       };
-      choices.append(button);
+      if(kind==="firebird"){
+        button.append(make("small","",t("15 с · Кіно","15s · Cinema")));
+        const preview=action("story-preview",t("Перегляд","Preview"),()=>{
+          const box=panel(label,"story-dialog");
+          const player=make("video","story-sample");
+          player.src="/static/firebird-v2.mp4";
+          player.controls=true;
+          player.playsInline=true;
+          player.muted=true;
+          box.append(player);
+          box.onclose=()=>{player.pause();player.removeAttribute("src");player.load();box.remove()};
+          box.showModal();
+          player.play().catch(()=>{});
+        });
+        const feature=make("div","story-feature");
+        feature.append(preview,button);
+        choices.after(feature);
+      }else choices.append(button);
     }
   }
 })();

@@ -15,6 +15,12 @@ jobs:
       - run: |
           python3 -m pip install playwright==1.55.0 websockets==16.0
           python3 scripts/decode_assets.py
+          # No private Runway uploads. Use a disposable moving test pattern if needed.
+          if [ ! -s static/firebird-v2.mp4 ]; then
+            python3 -m pip install imageio-ffmpeg
+            encoder=$(python3 -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')
+            "$encoder" -loglevel error -f lavfi -i testsrc2=size=480x854:rate=24 -t 15 -c:v libx264 -preset ultrafast static/firebird-v2.mp4
+          fi
           mkdir shots
           cat > e2e/live_capture_tmp.py <<'PY'
           import tempfile,threading,sqlite3,shutil
@@ -174,6 +180,10 @@ jobs:
                   assert v.locator('.rank-sheet progress').evaluate('p=>p.value===50 && p.max===56')
                   assert v.locator('.live-rank').first.inner_text().endswith('4')
                   snap(v,'13-levels')
+                  click(v,'.rank-scale summary')
+                  assert v.locator('.rank-scale div').count()==50
+                  v.locator('.rank-scale .earned').scroll_into_view_if_needed()
+                  snap(v,'16-scale')
                   click(v,'.rank-sheet .honor-close')
                   click(v,'.honor-modes button:last-child')
                   v.wait_for_selector('.honor-list:not([hidden]) .honor-row')
@@ -192,6 +202,18 @@ jobs:
                   click(h,'.duel-clock')
                   h.wait_for_function("()=>document.querySelector('.duel-bar b').textContent==='0'")
                   snap(h,'12-rematch')
+                  click(v,'.broadcast-gift')
+                  click(v,'.story-preview')
+                  moving(v,'.story-sample')
+                  click(v,'.story-dialog .honor-close')
+                  click(v,'.live-free-gift[data-kind=firebird]')
+                  moving(h,'.firebird-film')
+                  moving(v,'.firebird-film')
+                  assert v.locator('.firebird-film').evaluate('e=>e.muted')
+                  assert h.locator('.firebird-film').evaluate('e=>!e.muted')
+                  click(h,'.story-skip')
+                  assert h.locator('.firebird-film').count()==0
+                  click(v,'.story-skip')
               finally:
                   for p,n in [(h,'host'),(g,'guest')]:
                       if p.url.startswith(base):

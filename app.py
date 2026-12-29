@@ -9483,7 +9483,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def serve_static(self, name: str) -> None:
         if ((name.endswith(".mp4") and name[:-4] in studio_films.FILMS)
-                or name in ("ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4")):
+                or name in ("firebird-v2.mp4", "ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4")):
             clip = STATIC_DIR / name
             if not clip.is_file():
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
@@ -26035,7 +26035,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <h1><span class="live-dot" aria-hidden="true"></span> {esc(live["title"] or host["display_name"])}{self._ai_badge(host)}</h1>
         {'<p class="ai-label">' + icon("sparkles") + ' Ефір ШІ-персонажа, не реальної людини. ' + esc(host["ai_disclosure"]) + '</p>' if host["is_ai"] else ""}
-        <section class="card live-room" data-live-viewer="{esc(viewer['username']) if viewer else ''}" data-live-public="{int(not host['is_private'])}" data-live-session="{live['id']}"{' data-sfu="1"' if self._livekit_config() and not host["is_ai"] else ""}>
+        <section class="card live-room" data-firebird="{int(live_gifts.has_firebird())}" data-live-viewer="{esc(viewer['username']) if viewer else ''}" data-live-public="{int(not host['is_private'])}" data-live-session="{live['id']}"{' data-sfu="1"' if self._livekit_config() and not host["is_ai"] else ""}>
           <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
                   data-avatar-3d="{config_json}" data-avatar-hero="1"
                   role="img" aria-label="3D-аватар ведучого {esc(host["display_name"])}"></canvas>

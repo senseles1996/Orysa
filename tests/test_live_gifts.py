@@ -36,6 +36,20 @@ class LiveGiftTest(unittest.TestCase):
         code, _, body = user.request("GET", self.path + suffix, headers={"Accept":"application/json"})
         return code, json.loads(body)
 
+    def test_cinema_availability_and_room_cooldown(self):
+        first = {"kind":"firebird", "nonce":"firebird_test_0001"}
+        second = {"kind":"firebird", "nonce":"firebird_test_0002"}
+        with patch.object(live_gifts, "has_firebird", return_value=False):
+            self.assertEqual(self.fan.post_json(self.path, first)[0], 400)
+        with patch.object(live_gifts, "has_firebird", return_value=True), patch.object(live_gifts, "_clock") as now:
+            now.return_value=1700000000000
+            self.assertEqual(self.fan.post_json(self.path, first)[0], 201)
+            self.assertEqual(self.fan.post_json(self.path, first)[0], 200)
+            self.assertEqual(self.audience.post_json(self.path, second)[0], 429)
+            now.return_value+=30000
+            self.assertEqual(self.audience.post_json(self.path, second)[0], 201)
+            self.assertEqual(self.read(self.fan,"?hall=1")[1]["total"],0)
+
     def test_spending_levels(self):
         self.assertEqual(len(live_gifts.LEVELS), 50)
         for i, threshold in enumerate(live_gifts.LEVELS):

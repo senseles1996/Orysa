@@ -5,6 +5,7 @@ Only a fixed symbol key is accepted. Names are resolved at read time.
 """
 from datetime import datetime, timezone
 from bisect import bisect_right
+from pathlib import Path
 import re
 import time
 
@@ -79,7 +80,11 @@ CREATE INDEX IF NOT EXISTS idx_live_gift_room ON live_gift_events(live_id, id DE
 CREATE INDEX IF NOT EXISTS idx_live_gift_sender ON live_gift_events(sender_id, sent_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_live_gift_expiry ON live_gift_events(sent_ms);
 """
-KINDS = ("bloom", "comet", "heart", "wave")
+def has_firebird():
+    return (Path(__file__).resolve().parent / "static" / "firebird-v2.mp4").is_file()
+
+
+KINDS = ("bloom", "comet", "heart", "wave", "firebird")
 COOLDOWN = 4000
 WINDOW = 15000
 KEEP = 3600000
@@ -246,6 +251,10 @@ def _record(conn, live, sender, kind, nonce):
     wait = COOLDOWN + recent[0]["sent_ms"] - now if recent else 0
     if len(recent) >= 8:
         wait = max(wait, recent[-1]["sent_ms"] + 60000 - now)
+    if kind == "firebird":
+        last = conn.execute("SELECT max(sent_ms) FROM live_gift_events WHERE live_id=? AND kind='firebird' AND sent_ms>?", (live, now-30000)).fetchone()[0]
+        if last is not None:
+            wait = max(wait, last + 30000 - now)
     if wait > 0:
         return {"ok": False, "error": "Зачекай перед наступним подарунком.",
                 "retryAfter": (wait + 999) // 1000}, 429
@@ -284,7 +293,7 @@ def send(handler, live, immediate):
                 conn.execute("INSERT INTO live_rounds VALUES (?,?,?)",(live,seat["ticket"],now))
             return handler._send_json({"ok":True})
         nonce = data.get("nonce")
-        if (kind not in KINDS or not isinstance(nonce, str)
+        if (kind not in KINDS or (kind=="firebird" and not has_firebird()) or not isinstance(nonce, str)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{12,60}", nonce) or live > 2**63 - 1):
             return handler._send_json({"ok": False, "error": "Невідомий подарунок."}, 400)
         with immediate(conn):

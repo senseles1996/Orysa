@@ -271,3 +271,47 @@ body.broadcast .catalog-target{display:block;margin:8px 0}
 
 body.broadcast:has(.wallet-sheet[open]) dialog.broadcast-sheet:has(.gift-tabs),
 body.broadcast:has(.rank-sheet[open]) dialog.honor-dialog:not(.rank-sheet){opacity:0}
+
+/* Cinema layer stays below both camera faces and above the composer. */
+body.broadcast main > .live-applause:has(.firebird-film){
+ inset:auto 0 calc(74px + env(safe-area-inset-bottom));height:min(47dvh,110vw);
+ overflow:hidden;background:none;display:grid;place-items:center;isolation:isolate
+}
+.firebird-film{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 47%;background:#120e19;
+ mask-image:linear-gradient(transparent,#000 17%,#000 80%,transparent);animation:bird-in .42s ease-out}
+@keyframes bird-in{from{opacity:0;transform:translateY(25px)}}
+body.broadcast main .firebird-film + .live-applause-pill{position:absolute;bottom:9%;animation:none;opacity:1;transform:none;left:auto;max-width:82%;background:#170f12de;border:1px solid #ffcc80b3}
+body.broadcast .story-skip{pointer-events:auto;position:absolute;right:10px;top:12%;color:white;background:#0e0a0fb0;border:1px solid #ffffff52;border-radius:22px;padding:9px 14px;min-height:39px}
+body.broadcast main:has(.firebird-film) #broadcast-chat{opacity:.12}
+body.broadcast main:has(.firebird-film) #broadcast-chat:focus-within{opacity:1}
+body.broadcast .story-dialog video{max-height:48dvh;width:100%;display:block;object-fit:contain}
+body.broadcast dialog.story-dialog{max-height:76dvh}
+body.broadcast:has(.story-dialog[open]) dialog:has(.gift-tabs){opacity:0}
+body.broadcast .story-feature{display:flex;align-items:center;gap:6px;padding:5px 9px;margin:8px auto;border-radius:19px;background:radial-gradient(ellipse at 80% 120%,#b73d24a6,transparent 70%),linear-gradient(130deg,#30121d,#271317);border:1px solid #f59c4059}
+body.broadcast .story-feature .live-free-gift{order:-1;flex:1;display:flex;flex-flow:row wrap;align-items:center;border:0;background:none;text-align:left;gap:6px;color:#ffe6b2;font-size:14px}
+.live-charm[data-kind=firebird]{color:#ffbe59;filter:drop-shadow(0 0 8px #ff5c00)}
+.story-preview{background:#ffffff14;color:#fff2d7;padding:10px 13px;border-radius:22px;border:1px solid #ffdaa96b}
+body.broadcast .story-feature small{color:#ffbc76}
+body.broadcast .rank-sheet{--gem:#c5d4ff}
+body.broadcast .rank-sheet[data-band="1"]{--gem:#40aaff}
+body.broadcast .rank-sheet[data-band="2"]{--gem:#15e5ad}
+body.broadcast .rank-sheet[data-band="3"]{--gem:#c477ff}
+body.broadcast .rank-sheet[data-band="4"],body.broadcast .rank-sheet[data-band="7"]{--gem:#ffcb52}
+body.broadcast .rank-sheet[data-band="5"],body.broadcast .rank-sheet[data-band="9"]{--gem:#ff285d}
+body.broadcast .rank-sheet[data-band="6"]{--gem:#71ebff}
+body.broadcast .rank-sheet[data-band="8"],body.broadcast .rank-sheet[data-band="10"]{--gem:#ff82ff}
+body.broadcast dialog.rank-sheet[data-band]{background:radial-gradient(ellipse at 50% 27%,color-mix(in srgb,var(--gem) 24%,transparent),transparent 48%),#100d16f7}
+.rank-sheet .rank-jewel{width:112px;height:88px;padding-bottom:10px;box-sizing:border-box;background:linear-gradient(114deg,transparent 23%,#fff9 34%,transparent 45%) 100% 0/260% 100%,conic-gradient(from 45deg at 50% 33%,#fff,var(--gem),#493161,var(--gem),#fff,var(--gem),#342250,var(--gem),white);font-size:34px}
+@media(prefers-reduced-motion:no-preference){.rank-sheet[open] .rank-jewel{animation:gem-light 3.4s ease-in-out infinite alternate}}
+@keyframes gem-light{to{background-position:0 0,0 0}}
+.rank-sheet .rank-track{margin:12px 0}
+.rank-sheet .rank-track .current{border-color:var(--gem);color:var(--gem);box-shadow:0 0 16px color-mix(in srgb,var(--gem) 32%,transparent)}
+.rank-scale{margin-top:12px;text-align:left}
+.rank-scale summary{cursor:pointer;padding:12px;color:var(--gem);background:#ffffff0d;border-radius:14px}
+.rank-scale div{display:flex;justify-content:space-between;gap:8px;padding:12px;font-size:14px;border-bottom:1px solid #ffffff14}
+.rank-scale .earned{color:var(--gem);background:#ffffff0a}
+body.broadcast .honor-rail .honor-open{background:#1c1312a6;color:#ffe5a9}
+body.broadcast .honor-open::before{content:"♕ ";font-size:15px}
+body.broadcast .duel-bar b{font-variant-numeric:tabular-nums}
+body.broadcast .live-free-gift:is(:focus-visible,:active){outline:2px solid #fd437a;outline-offset:1px}
+body.broadcast dialog:has(.gift-tabs) .gift-tile[aria-pressed=true]{outline:1px solid #ff517b;outline-offset:-1px}
