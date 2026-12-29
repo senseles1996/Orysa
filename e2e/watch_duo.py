@@ -58,8 +58,16 @@ def test(port):
             heart.evaluate("b=>b.click()")
             expect(heart).to_have_attribute("aria-pressed","false")
             print("Heart like, unlike and persistence verified",flush=True)
-            x.goto(base+url)
-            y.goto(base+url.replace("marta","andrii"))
+            upload=b.post_multipart("/posts",fields={"body":"Сяйво","image_alt":"Нічне небо"},
+                file_field="image",filename="sky.mp4",file_type="video/mp4",
+                file_bytes=Path("static/northern-lights.mp4").read_bytes())
+            assert upload[0]==201,upload[2][:180]
+            for p,peer in ((x,"marta"),(y,"andrii")):
+                p.goto(base+"/messages/"+peer)
+                p.locator(".together-join").tap()
+                p.locator(".view-feed").tap()
+                p.wait_for_url("**/watch?duo=*")
+            print("Entered through chat on both devices",flush=True)
             for p in (x,y):
                 expect(p.locator("#slide-orysa-northern-lights")).to_be_in_viewport(ratio=.8)
                 assert p.locator(".duo-bar video").evaluate_all("els=>els.every(x=>!x.srcObject)")
@@ -73,6 +81,13 @@ def test(port):
                 expect(other.locator("#slide-orysa-"+name)).to_be_in_viewport(ratio=.8)
                 p.wait_for_timeout(500)
             print("Bidirectional shared scroll and play/pause verified",flush=True)
+            post=x.locator(".slide:has([data-like])").first
+            post.evaluate("s=>s.scrollIntoView({behavior:'instant'})")
+            expect(y.locator(".slide:has([data-like])").first).to_be_in_viewport(ratio=.8)
+            post.locator("[data-like]").tap()
+            expect(post.locator("[data-like]")).to_have_attribute("aria-pressed","true")
+            x.wait_for_timeout(700)
+            x.screenshot(path="review/post.png")
             x.locator(".duo-cam").tap()
             expect(y.locator(".duo-note")).to_contain_text("Запрошення",timeout=18000)
             assert y.locator(".duo-self").evaluate("v=>!v.srcObject")
