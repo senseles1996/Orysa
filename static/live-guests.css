@@ -174,3 +174,25 @@ body.broadcast main > span.live-charm.ruby-rise {
  width:34px;height:34px;overflow:visible;isolation:isolate;
 }
 @media(prefers-reduced-motion:reduce){body.broadcast main > span.live-charm.ruby-rise{display:none}}
+
+body.broadcast .honor-rail{position:absolute;z-index:8;left:12px;top:calc(68px + env(safe-area-inset-top));display:flex;gap:6px}
+body.broadcast main:has(.guest-tile:not([hidden]) .guest-screen:not([hidden])):has(.live-video:not([hidden])) .honor-rail{top:calc(190px + env(safe-area-inset-top) + min(40dvh,87vw));left:50%;transform:translateX(-50%)}
+body.broadcast .honor-rail button,.honor-close{white-space:nowrap;cursor:pointer;color:#fff2d8;background:#20172cbd;border:1px solid #ebb77e66;backdrop-filter:blur(14px);border-radius:22px;font:600 12px system-ui;padding:7px 12px}
+body.broadcast .honor-rail .honor-sound{color:#d8d4ff;border-color:#bcb4ff55}
+body.broadcast .honor-rail .honor-sound[aria-pressed=true]{background:#50327a}
+body.broadcast .honor-dialog{border:1px solid #dfc69844;background:linear-gradient(148deg,#292337f7,#100f1dfc);color:#fcf9ff;max-height:78dvh;overflow:auto;width:min(430px,96vw);margin:auto auto 0;border-radius:26px 26px 0 0;padding:20px 18px calc(24px + env(safe-area-inset-bottom));box-sizing:border-box}
+.honor-dialog .sheet-head{display:flex;justify-content:space-between;align-items:center}
+.honor-dialog :is(h2,h3){color:#fff5de;margin:12px 0}
+.honor-dialog .honor-close{font-size:20px;padding:5px 13px}
+.honor-self{padding:14px 16px;border-radius:18px;background:linear-gradient(120deg,#633977,#382451);margin:12px 0 22px}
+.honor-self div,.honor-row small{color:#d8cde6;font-size:12px;display:block;margin-top:3px}
+.honor-self progress{width:100%;accent-color:#ffca80;height:8px}
+.honor-row{display:grid;grid-template-columns:20px 36px minmax(0,1fr) auto;align-items:center;gap:6px;padding:9px 0;border-bottom:1px solid #ffffff12}
+.honor-row strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.honor-row>b:last-child,.honor-streak{color:#ffd283}
+.honor-streak{align-self:center;white-space:nowrap}
+body.broadcast .duel-board.bonus .round-time{background:#ffe9ae!important;color:#38152a!important;box-shadow:0 0 14px #ffc04688}
+.duel-pick[data-bonus=yes] button::after{content:" ×2";color:#ffdc82}
+body.broadcast main > .live-applause .duel-burst,body.broadcast main > .live-applause .live-applause-pill{animation-duration:6s}
+body.broadcast main > .live-applause .duel-burst canvas{filter:none}
+@media(max-height:690px),(orientation:landscape){body.broadcast main .honor-rail{top:auto!important;bottom:68px;left:auto!important;right:10px;transform:none!important}}
