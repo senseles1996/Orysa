@@ -9,6 +9,32 @@ import time
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS live_honors(
+ uid INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ gifts INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+ streak INTEGER NOT NULL DEFAULT 0, best INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS honors_wins ON live_honors(wins DESC,best DESC);
+CREATE INDEX IF NOT EXISTS honors_gifts ON live_honors(gifts DESC);
+CREATE TABLE IF NOT EXISTS live_results(
+ live_id INTEGER NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+ started INTEGER NOT NULL, host INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ guest INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ a INTEGER NOT NULL DEFAULT 0,b INTEGER NOT NULL DEFAULT 0,
+ settled INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(live_id,started));
+CREATE INDEX IF NOT EXISTS pending_results ON live_results(settled,started);
+CREATE TRIGGER IF NOT EXISTS honors_result AFTER UPDATE OF settled ON live_results
+WHEN OLD.settled=0 AND NEW.settled=1 BEGIN
+ INSERT OR IGNORE INTO live_honors(uid) VALUES (NEW.host),(NEW.guest);
+ UPDATE live_honors SET wins=wins+1,streak=streak+1,best=max(best,streak+1)
+ WHERE (uid=NEW.host AND NEW.a>NEW.b) OR (uid=NEW.guest AND NEW.b>NEW.a);
+ UPDATE live_honors SET streak=0
+ WHERE (uid=NEW.host AND NEW.a<=NEW.b) OR (uid=NEW.guest AND NEW.b<=NEW.a);
+END;
+CREATE TRIGGER IF NOT EXISTS honors_depart BEFORE DELETE ON live_guest_seats
+WHEN OLD.state='video' BEGIN
+ UPDATE live_results SET settled=CASE WHEN started+120000<=min(OLD.expires,unixepoch())*1000 THEN 1 ELSE -1 END
+ WHERE live_id=OLD.live_id AND settled=0 AND guest=OLD.user_id;
+END;
 CREATE TABLE IF NOT EXISTS live_rubies(live_id INTEGER REFERENCES live_sessions(id) ON DELETE CASCADE,sender INTEGER REFERENCES users(id) ON DELETE CASCADE,at_ms INTEGER NOT NULL,PRIMARY KEY(live_id,sender));
 CREATE TABLE IF NOT EXISTS live_rounds(
  live_id INTEGER PRIMARY KEY REFERENCES live_sessions(id) ON DELETE CASCADE,
@@ -69,6 +95,31 @@ def _seat(conn, live):
         WHERE s.live_id=? AND s.state='video' AND s.expires>?""",(live,int(time.time()))).fetchone()
 
 
+def _settle(conn):
+    now=_clock()
+    pending=conn.execute("SELECT live_id,started FROM live_results WHERE settled=0 AND started<=? ORDER BY started",(now-120000,)).fetchall()
+    for row in pending:
+        conn.execute("""UPDATE live_results SET settled=CASE WHEN EXISTS(
+            SELECT 1 FROM live_guest_seats s JOIN live_rounds r ON r.ticket=s.ticket
+            WHERE r.live_id=live_results.live_id AND r.started=live_results.started
+            AND s.expires*1000>=r.started+120000) THEN 1 ELSE -1 END
+            WHERE live_id=? AND started=? AND settled=0""",tuple(row))
+
+
+def _hall(conn,uid,stamp):
+    result={}
+    for key in ("wins","gifts"):
+        result[key]=[dict(r) for r in conn.execute(f"""
+            SELECT u.display_name name,h.wins,h.gifts,h.best,h.streak,p.revision photo
+            FROM live_honors h JOIN users u ON u.id=h.uid LEFT JOIN profile_photos p ON p.user_id=u.id
+            WHERE h.{key}>0 AND u.is_private=0 AND u.age_band='18+' AND u.is_ai=0
+            AND (u.banned_until IS NULL OR u.banned_until<=?)
+            AND NOT EXISTS (SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=u.id)
+                OR (blocker_id=u.id AND blocked_id=?))
+            ORDER BY h.{key} DESC,h.best DESC,h.uid LIMIT 8""",(stamp,uid,uid))]
+    return result
+
+
 def _board(conn,live,uid,host):
     seat = _seat(conn,live)
     if not seat:
@@ -81,20 +132,24 @@ def _board(conn,live,uid,host):
     left = max(0,start+120000-_clock()) if start else 0
     scores, names = [0,0], [[],[]]
     if start:
-        for r in conn.execute("""SELECT p.side,count(*) n,
+        for r in conn.execute("""SELECT p.side,sum(CASE WHEN e.sent_ms>=? THEN 2 ELSE 1 END) n,
             CASE WHEN u.is_private=0 OR u.id=? THEN u.display_name ELSE '' END label,
             max(CASE WHEN u.is_private=0 AND u.is_ai=0 THEN pic.revision END) photo
             FROM live_scores p JOIN live_gift_events e ON p.event=e.id JOIN users u ON u.id=e.sender_id
             LEFT JOIN profile_photos pic ON pic.user_id=u.id
             WHERE p.live_id=? AND NOT EXISTS (SELECT 1 FROM blocks WHERE
             (blocker_id=u.id AND blocked_id=?) OR (blocker_id=? AND blocked_id=u.id))
-            GROUP BY p.side,u.id ORDER BY n DESC,min(p.event)""",(uid,live,uid,uid)):
+            GROUP BY p.side,u.id ORDER BY n DESC,min(p.event)""",(start+100000,uid,live,uid,uid)):
             i=r["side"]
             if len(names[i])<3:
                 names[i].append([r["label"],r["n"],r["photo"]])
         for r in conn.execute("SELECT side,count(*) n FROM live_scores WHERE live_id=? GROUP BY side",(live,)):
             scores[r["side"]]=r["n"]
-    return dict(host=uid==host, spectator=uid not in (host,guest), guest=seat["username"],
+        totals=conn.execute("SELECT a,b FROM live_results WHERE live_id=? AND started=?",(live,start)).fetchone()
+        if totals:
+            scores=list(totals)
+    runs=[(conn.execute("SELECT streak FROM live_honors WHERE uid=?",(k,)).fetchone() or [0])[0] for k in (host,guest)]
+    return dict(streaks=runs,host=uid==host, spectator=uid not in (host,guest), guest=seat["username"],
                 round=start,left=left,scores=scores,names=names)
 
 
@@ -133,12 +188,16 @@ def read(handler, live, connect):
         ruby = conn.execute("""SELECT max(at_ms) FROM live_rubies r WHERE live_id=? AND sender<>?
              AND at_ms>? AND NOT EXISTS (SELECT 1 FROM blocks WHERE (blocker_id=r.sender AND blocked_id=?)
              OR (blocker_id=? AND blocked_id=r.sender))""",(live,uid,_clock()-6000,uid,uid)).fetchone()[0]
+        with conn:
+            _settle(conn)
+        hall=_hall(conn,uid,stamp) if handler.query.get("hall")==["1"] else None
+        total=(conn.execute("SELECT gifts FROM live_honors WHERE uid=?",(uid,)).fetchone() or [0])[0]
         board = _board(conn,live,uid,host["id"])
         events = [{"id": row["id"], "kind": row["kind"], "name": row["name"],
                    "mine": row["sender_id"] == uid} for row in reversed(rows)]
     finally:
         conn.close()
-    return handler._send_json({"viewer": user["username"], "events": events, "battle": board,"ruby":ruby})
+    return handler._send_json({"viewer": user["username"], "events": events, "battle": board,"ruby":ruby,"hall":hall,"total":total})
 
 
 def _record(conn, live, sender, kind, nonce):
@@ -192,6 +251,8 @@ def send(handler, live, immediate):
                 now=_clock()
                 if not host or host["id"]!=user["id"] or not seat or (seat["started"] and now<seat["started"]+120000):
                     return handler._send_json({"ok":False},409)
+                _settle(conn)
+                conn.execute("INSERT INTO live_results(live_id,started,host,guest) VALUES (?,?,?,?)",(live,now,user["id"],seat["user_id"]))
                 conn.execute("DELETE FROM live_rounds WHERE live_id=?",(live,))
                 conn.execute("INSERT INTO live_rounds VALUES (?,?,?)",(live,seat["ticket"],now))
             return handler._send_json({"ok":True})
@@ -201,11 +262,17 @@ def send(handler, live, immediate):
             return handler._send_json({"ok": False, "error": "Невідомий подарунок."}, 400)
         with immediate(conn):
             result, status = _record(conn, live, user["id"], kind, nonce)
+            if status==201:
+                conn.execute("INSERT INTO live_honors(uid,gifts) VALUES (?,1) ON CONFLICT(uid) DO UPDATE SET gifts=gifts+1",(user["id"],))
             if status==201 and type(data.get("side")) is int and data["side"] in (0,1):
                 seat=_seat(conn,live)
+                sent=conn.execute("SELECT sent_ms FROM live_gift_events WHERE id=?",(result["id"],)).fetchone()[0]
                 if (seat and seat["started"] and seat["started"]==data.get("round")
-                        and _clock()<seat["started"]+120000 and seat["user_id"]!=user["id"]
+                        and sent<seat["started"]+120000 and seat["user_id"]!=user["id"]
                         and _board(conn,live,user["id"],None)):
+                    column=("a","b")[data["side"]]
+                    points=2 if sent>=seat["started"]+100000 else 1
+                    conn.execute(f"UPDATE live_results SET {column}={column}+? WHERE live_id=? AND started=? AND settled=0",(points,live,seat["started"]))
                     conn.execute("INSERT INTO live_scores VALUES (?,?,?)",(result["id"],live,data["side"]))
     finally:
         conn.close()
