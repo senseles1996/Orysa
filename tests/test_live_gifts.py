@@ -110,10 +110,10 @@ class LiveGiftTest(unittest.TestCase):
                 self.assertEqual((code,body),(206,kind[:3]))
             for kind in ("wolf&film=dragon","other","../wolf"):
                 self.assertEqual(self.fan.request("GET",url+kind)[0],404)
-            self.assertEqual(self.read(self.fan)[1]["films"], ["wolf","lion","whale","panther","dragon"])
+            self.assertEqual(self.read(self.fan)[1]["films"], ["wolf","lion","whale","panther","dragon","stag","irbis","orca"])
             self.assertEqual(self.fan.post_json(self.path,dict(self.data,kind="wolf"))[0],201)
             self.assertEqual(self.audience.post_json(self.path,dict(self.data,kind="firebird"))[0],429)
-            for kind in ("dragon","whale","lion","panther"):
+            for kind in ("dragon","whale","lion","panther","orca","stag","irbis"):
                 self.assertEqual(self.audience.post_json(self.path,dict(self.data,kind=kind))[0],429)
 
     def test_bucket_firebird_range(self):

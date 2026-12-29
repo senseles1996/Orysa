@@ -15,13 +15,16 @@
   if(stage.dataset.firebird==="1"){
     kinds.firebird=[t("Жар-птиця","Firebird"),"M16 7 19 14 31 3 28 14 21 21 24 26 17 23 16 31 15 23 8 26 11 21 4 14 1 3 13 14Z"];
   }
-  const cinema={firebird:15,wolf:10,dragon:11,panther:9,whale:12,lion:9};
+  const cinema={firebird:15,wolf:10,dragon:11,panther:9,whale:12,lion:9,orca:15,irbis:15,stag:15};
   const filmURL=kind=>sceneURL+"?film="+kind;
   kinds.wolf=[t("Крижаний вартовий","Ice Guardian"),"M2 3L11 9H21L30 3L27 19L16 30L5 19Z M7 13L13 17L12 20Z M25 13L19 17L20 20Z"];
   kinds.lion=[t("Золотий лев","Golden Lion"),"M16 0L29 6L32 19L24 28L16 32L8 28L0 19L3 6Z M8 9L10 21L16 26L22 21L24 9L16 14Z"];
   kinds.whale=[t("Небесний кит","Sky Whale"),"M1 6Q10 4 16 14Q22 4 31 6Q30 17 20 19L23 27Q16 31 9 27L12 19Q2 17 1 6Z"];
   kinds.panther=[t("Чорна пантера","Black Panther"),"M1 3L10 7L16 5L22 7L31 3L28 20L16 30L4 20Z M6 12L14 15L13 18L9 17Z M26 12L18 15L19 18L23 17Z"];
   kinds.dragon=[t("Рубіновий дракон","Ruby Dragon"),"M1 5L11 13L16 2L21 13L31 5L26 24L16 31L6 24Z"];
+  kinds.stag=[t("Золотий світанок","Golden Dawn"),"M16 29L8 18L2 14L10 15L4 9L3 2L8 10L11 3L11 12L16 16L21 12L21 3L24 10L29 2L28 9L22 15L30 14L24 18Z"];
+  kinds.irbis=[t("Сніговий барс","Snow Leopard"),"M4 3L12 8H20L28 3L27 19L16 30L5 19Z M8 14L14 17L10 18Z M24 14L22 18L18 17Z"];
+  kinds.orca=[t("Косатка сяйва","Aurora Orca"),"M1 26Q8 14 13 12L12 4L19 10Q30 6 31 14Q28 20 20 20L13 27L15 21Q8 21 1 26Z"];
   function make(tag, cls, text) {
     const node = document.createElement(tag);
     node.className = cls;
@@ -565,6 +568,9 @@
     function choreography(kind,player,layer){
       const ice=kind==="wolf";
       const storyBeats={
+        orca:[[0,"depths"],[.25,"ascent"],[.5,"breach"],[.77,"aurora"]],
+        irbis:[[0,"frost"],[.25,"storm"],[.5,"leap"],[.77,"starlight"]],
+        stag:[[0,"buds"],[.25,"lake"],[.5,"dawn"],[.77,"leaves"]],
         dragon:[[0,"embers"],[.35,"ignition"],[.77,"ruby"]],
         panther:[[0,"rain"],[.39,"leap"],[.67,"neon"]],
         whale:[[0,"depths"],[.36,"breach"],[.7,"starlight"]],
@@ -593,8 +599,8 @@
         const [at,phase]=cues.filter(([time])=>time*scale<=t).pop()||cues[0];
         layer.dataset.cue=phase;
         const age=Math.max(0,t-at*scale);
-        const cold=ice||kind==="whale"||kind==="panther"||phase==="ice"||phase==="storm";
-        const color=({dragon:"255,63,87",lion:"255,203,82",whale:"79,213,255",panther:"188,107,255"})[kind]|| (cold?"112,241,255":"255,154,45");
+        const cold=ice||kind==="orca"||kind==="irbis"||kind==="whale"||kind==="panther"||phase==="ice"||phase==="storm";
+        const color=({orca:"84,255,237",irbis:"210,201,255",stag:"255,204,91",dragon:"255,63,87",lion:"255,203,82",whale:"79,213,255",panther:"188,107,255"})[kind]|| (cold?"112,241,255":"255,154,45");
         c.clearRect(0,0,800,800);
         c.globalCompositeOperation="lighter";
         if(["aurora","dawn","portal","ignition","ruby","neon","starlight","roar"].includes(phase)){
@@ -605,6 +611,31 @@
             c.globalAlpha=Math.min(1,age*2);
             c.fillStyle=g;c.fillRect(a-285,b-285,570,570);
           }
+        }
+        if(kind==="orca"||kind==="irbis"||kind==="stag"){
+          c.save();
+          for(let i=1;i<=78;i++){
+            const depth=.3+seed(i)*.8, wind=seed(i+23), offset=seed(i+74);
+            const u=(t*depth*.19+offset)%1;
+            let x=wind*900-50, y=800*u;
+            if(kind==="orca"){
+              const flight=(age*.53+offset*.5)%1;
+              if(phase==="breach"||phase==="aurora"){
+                x=400+(wind-.5)*(300+flight*910);
+                y=675-4*flight*(1-flight)*445*depth;
+              }else{ y=800-y; x+=24*Math.sin(t*1.5+i) }
+            }else if(kind==="irbis"){
+              x=(x+900+u*(phase==="leap"?450:170))%900-50;
+            }else{
+              if(phase!=="leaves")y=800-y;
+              x+=50*Math.sin(i+t*depth);
+            }
+            c.globalAlpha=.58*Math.min(1,y/110,(800-y)/100)*(.65+.34*Math.cos(4*t+i));
+            c.fillStyle="rgb("+color+")";
+            c.beginPath();c.ellipse(x,y,depth*2,depth*(phase==="leaves"?8:kind==="irbis"?5:3),
+              kind==="irbis"?-.65:t+i,0,tau);c.fill();
+          }
+          c.restore();
         }
         const impact=["shatter","ignition","storm","portal","breach","roar"].includes(phase)&&age<1.55;
         for(const [x,y,z,angle] of particles){
@@ -904,7 +935,7 @@
           clip.onerror=releaseCover;
           clip.onloadedmetadata=()=>{
             if(Number.isFinite(clip.duration))headline.firstChild.textContent=t("КІНОПОДАРУНОК  ·  "+Math.round(clip.duration)+" С","CINEMA GIFT  ·  "+Math.round(clip.duration)+" S");
-            const pos=({dragon:.90,panther:.80,whale:.40,lion:.62})[kind]||.65;
+            const pos=({orca:.62,irbis:.62,stag:.62,dragon:.90,panther:.80,whale:.40,lion:.62})[kind]||.65;
             clip.currentTime=Math.min(9.5,clip.duration*pos)};
           clip.onseeked=()=>{
             if(!clip.videoWidth||!clip.videoHeight)return releaseCover();

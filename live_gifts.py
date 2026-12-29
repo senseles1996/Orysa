@@ -93,7 +93,7 @@ FIREBIRD_KEY = "orysa-firebird-v2.mp4"
 _cached_film = (0, None)
 
 
-PRIVATE_STORIES = ("wolf", "lion", "whale", "panther", "dragon")
+PRIVATE_STORIES = ("wolf", "lion", "whale", "panther", "dragon", "stag", "irbis", "orca")
 FILMS = {"firebird": FIREBIRD_KEY, **{key: f"orysa-{key}.mp4" for key in PRIVATE_STORIES}}
 FILM_SLOTS = ",".join("?" for _ in FILMS)
 
