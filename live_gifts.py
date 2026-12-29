@@ -93,15 +93,20 @@ FIREBIRD_KEY = "orysa-firebird-v2.mp4"
 _cached_film = (0, None)
 
 
-def _film():
+FILMS = {"firebird": FIREBIRD_KEY, "wolf": "orysa-wolf.mp4", "dragon": "orysa-dragon.mp4"}
+
+
+def _film(kind="firebird"):
+    if kind not in FILMS:
+        return None
     # A test or private mounted directory takes precedence over object storage.
     directory = os.environ.get("ORYSA_PRIVATE_GIFTS")
     if directory:
-        path = Path(directory).resolve() / FIREBIRD_KEY
+        path = Path(directory).resolve() / FILMS[kind]
         if os.environ.get("ORYSA_GIFT_WEBM") == "1":
             path = path.with_suffix(".webm")
         return path if path.is_file() and not path.is_symlink() else None
-    if not os.environ.get("ORYSA_S3_BUCKET"):
+    if kind != "firebird" or not os.environ.get("ORYSA_S3_BUCKET"):
         return None
     global _cached_film
     now = time.monotonic()
@@ -131,14 +136,17 @@ def stream_firebird(handler, live, connect):
             return _unavailable(handler)
     finally:
         conn.close()
-    target = _film()
+    selection = handler.query.get("film", ["firebird"])
+    if len(selection) != 1:
+        return _unavailable(handler)
+    target = _film(selection[0])
     if not target:
         return _unavailable(handler)
     mime = "video/webm" if isinstance(target,Path) and target.suffix==".webm" else "video/mp4"
     return handler._serve_range(target,mime,"private, no-store")
 
 
-KINDS = ("bloom", "comet", "heart", "wave", "firebird")
+KINDS = ("bloom", "comet", "heart", "wave", *FILMS)
 COOLDOWN = 4000
 WINDOW = 15000
 KEEP = 3600000
@@ -294,7 +302,7 @@ def read(handler, live, connect):
                    "mine": row["sender_id"] == uid} for row in reversed(rows)]
     finally:
         conn.close()
-    return handler._send_json({"viewer": user["username"], "events": events, "entrances": entries, "battle": board,"ruby":ruby,"hall":hall,"total":total,"thresholds":LEVELS if hall is not None else None})
+    return handler._send_json({"viewer": user["username"], "events": events, "films": [k for k in ("wolf","dragon") if _film(k)], "entrances": entries, "battle": board,"ruby":ruby,"hall":hall,"total":total,"thresholds":LEVELS if hall is not None else None})
 
 
 def _record(conn, live, sender, kind, nonce):
@@ -316,8 +324,8 @@ def _record(conn, live, sender, kind, nonce):
     wait = COOLDOWN + recent[0]["sent_ms"] - now if recent else 0
     if len(recent) >= 8:
         wait = max(wait, recent[-1]["sent_ms"] + 60000 - now)
-    if kind == "firebird":
-        last = conn.execute("SELECT max(sent_ms) FROM live_gift_events WHERE live_id=? AND kind='firebird' AND sent_ms>?", (live, now-30000)).fetchone()[0]
+    if kind in FILMS:
+        last = conn.execute("SELECT max(sent_ms) FROM live_gift_events WHERE live_id=? AND kind IN ('firebird','wolf','dragon') AND sent_ms>?", (live, now-30000)).fetchone()[0]
         if last is not None:
             wait = max(wait, last + 30000 - now)
     if wait > 0:
@@ -374,7 +382,7 @@ def send(handler, live, immediate):
                 conn.execute("INSERT INTO live_rounds VALUES (?,?,?)",(live,seat["ticket"],now))
             return handler._send_json({"ok":True})
         nonce = data.get("nonce")
-        if (kind not in KINDS or (kind=="firebird" and not has_firebird()) or not isinstance(nonce, str)
+        if (kind not in KINDS or (kind=="firebird" and not has_firebird()) or (kind in ("wolf","dragon") and not _film(kind)) or not isinstance(nonce, str)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{12,60}", nonce) or live > 2**63 - 1):
             return handler._send_json({"ok": False, "error": "Невідомий подарунок."}, 400)
         with immediate(conn):

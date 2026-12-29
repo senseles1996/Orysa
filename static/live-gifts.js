@@ -15,6 +15,10 @@
   if(stage.dataset.firebird==="1"){
     kinds.firebird=[t("Жар-птиця","Firebird"),"M16 7 19 14 31 3 28 14 21 21 24 26 17 23 16 31 15 23 8 26 11 21 4 14 1 3 13 14Z"];
   }
+  const cinema={firebird:15,wolf:10,dragon:10};
+  const filmURL=kind=>sceneURL+"?film="+kind;
+  kinds.wolf=[t("Крижаний вартовий","Ice Guardian"),"M2 3L11 9H21L30 3L27 19L16 30L5 19Z M7 13L13 17L12 20Z M25 13L19 17L20 20Z"];
+  kinds.dragon=[t("Рубіновий дракон","Ruby Dragon"),"M1 5L11 13L16 2L21 13L31 5L26 24L16 31L6 24Z"];
   function make(tag, cls, text) {
     const node = document.createElement(tag);
     node.className = cls;
@@ -263,6 +267,31 @@
     const arrivals=make("div","live-arrival");
     arrivals.setAttribute("role","status");
     stage.parentElement.append(arrivals);
+    function regalia(id){
+      const frame=make("span","regalia");
+      frame.setAttribute("aria-hidden","true");
+      const metal="url(#metal-"+id+")";
+      frame.innerHTML=`<svg viewBox="0 0 160 100" fill="${metal}" xmlns="http://www.w3.org/2000/svg">
+      <defs><linearGradient id="metal-${id}" x2="1" y2=".3"><stop stop-color="#783100"/><stop offset=".15" stop-color="#ffcc54"/><stop offset=".3" stop-color="#fffac6"/><stop offset=".5" stop-color="#ba5900"/><stop offset=".68" stop-color="#ffda61"/><stop offset=".85" stop-color="#fff4a8"/><stop offset="1" stop-color="#a64900"/></linearGradient></defs>
+      <path stroke="#ffe397" d="M21 43L46 22L64 42L80 10L96 42L114 22L139 43L132 80Q80 91 28 80Z"/>
+      <path fill="#651530" d="M22 43Q80 5 138 43L127 70H33Z"/>
+      <path stroke="#ffedab" stroke-width="2" d="M9 28Q48 80 80 10Q112 80 151 28L133 79Q80 92 27 79Z"/>
+      <path d="M24 76Q80 88 136 76L133 88Q80 100 27 88Z" stroke="#fff5b7" stroke-width="2"/>
+      <path fill="#ff4379" stroke="#fff7ba" stroke-width="3" d="M80 31L96 54L80 76L64 54Z"/><path fill="#980020" d="M80 35V72L93 54Z"/><path fill="#fff9" d="M80 35L67 54L78 48Z"/>
+      ${[[9,28],[46,22],[80,10],[114,22],[151,28],[40,62],[120,62]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="6" stroke="#fff4ad"/><circle cx="${x-2}" cy="${y-2}" r="2" fill="white"/>`).join("")}
+      </svg>`;
+      return frame;
+    }
+    function glitter(parent){
+      const field=make("div","vip-stars");
+      field.setAttribute("aria-hidden","true");
+      for(let i=0;i<26;i++){
+        const spark=make("i","");
+        spark.style.cssText="left:"+(i*37%100)+"%;top:"+(i*61%100)+"%;animation-delay:"+(-i*.29)+"s;width:"+(3+i%4*2)+"px";
+        field.append(spark);
+      }
+      parent.append(field);
+    }
     let latestArrival=0, arrivalTimer;
     function greet(entries){
       const person=entries?.[0];
@@ -284,8 +313,16 @@
       details.append(make("strong","",person.name),make("small","",rankNames[band]+t(" · в ефірі"," · joined")));
       card.append(face,details,make("b","entry-level","✦ "+person.level));
       clearTimeout(arrivalTimer);
-      arrivals.replaceChildren(card);
-      arrivalTimer=setTimeout(()=>arrivals.replaceChildren(),3900);
+      if(person.level>=31){
+        const vip=make("div","vip-scene");
+        vip.dataset.tier=card.dataset.tier;
+        const ribbon=make("div","vip-ribbon","VIP  ·  "+rankNames[band].toUpperCase());
+        details.lastChild.textContent=t("В ефірі","Joined");
+        vip.append(ribbon,card,regalia("vip"));
+        glitter(vip);
+        arrivals.replaceChildren(vip);
+      }else arrivals.replaceChildren(card);
+      arrivalTimer=setTimeout(()=>arrivals.replaceChildren(),person.level>=31?5500:3900);
     }
     const levels = panel(t("Рівні дарувальників","Gifter levels"),"rank-sheet");
     const rankNames=["Silver","Sapphire","Emerald","Amethyst","Gold","Ruby","Diamond","Royal","Cosmic","Legend","Infinity"];
@@ -430,6 +467,21 @@
       try{await postJson(endpoint,{kind:"battle"},new AbortController().signal);schedule(0)}
       catch{clock.textContent=t("Повторити","Retry");board.disabled=false}
     };
+    const victory=make("div","victory-scene");
+    victory.hidden=true;
+    victory.setAttribute("role","status");
+    stage.append(victory);
+    function winner(d){
+      const side=!d?.round||d.left>0||d.scores[0]===d.scores[1]?null:d.scores[0]>d.scores[1]?0:1;
+      if(side===null){victory.hidden=true;victory.replaceChildren();delete victory.dataset.result;return}
+      const result=d.round+"-"+side;
+      if(victory.dataset.result===result)return;
+      victory.dataset.result=result;
+      victory.dataset.side=String(side);
+      victory.hidden=false;
+      victory.replaceChildren(regalia("winner"),make("strong","",t("ПЕРЕМОГА","WINNER")));
+      glitter(victory);
+    }
     function tick(){
       if(!current)return;
       const n=Math.max(0,Math.ceil((until-performance.now())/1000)), [a,b]=current.scores;
@@ -456,6 +508,7 @@
     }
     const ticker=setInterval(tick,300);
     function update(d){
+      winner(d);
       current=d;board.hidden=!d||(!d.round&&!d.host);fans.hidden=!d?.round;
       if(!d)return;
       until=performance.now()+d.left;tick();
@@ -512,6 +565,7 @@
       film.pause();
       film.removeAttribute("src");
       film.load();
+      delete toast.dataset.story;
       film=null;
     }
     function finishEffect(){
@@ -521,7 +575,9 @@
       toast.replaceChildren();
       display();
     }
-    function playStory(effect){
+    function playStory(effect,kind){
+      const duration=cinema[kind];
+      toast.dataset.story=kind;
       arrivals.replaceChildren();
       const player=film=make("video","firebird-film");
       player.muted=true;
@@ -530,7 +586,7 @@
       player.setAttribute("aria-hidden","true");
       const skip=action("story-skip","",finishEffect);
       skip.setAttribute("aria-label",t("Пропустити подарунок","Skip gift"));
-      const time=make("span","story-seconds","15");
+      const time=make("span","story-seconds",String(duration));
       skip.append(time,make("span","","×"));
       const sparks=make("div","story-sparks");
       sparks.setAttribute("aria-hidden","true");
@@ -547,7 +603,7 @@
       player.onplaying=()=>{
         if(player!==film)return;
         clearTimeout(hide);
-        hide=setTimeout(finishEffect,Math.max(0,15-player.currentTime)*1000+5000);
+        hide=setTimeout(finishEffect,Math.max(0,duration-player.currentTime)*1000+5000);
       };
       toast.replaceChildren(player,effect,skip,sparks);
       player.onended=finishEffect;
@@ -559,7 +615,7 @@
         clearTimeout(hide);
         hide=setTimeout(finishEffect,2400);
       };
-      player.src=sceneURL;
+      player.src=filmURL(kind);
       hide=setTimeout(finishEffect,19000);
       player.play().then(()=>{
         if(film===player)player.muted=sound.getAttribute("aria-pressed")!=="true";
@@ -578,8 +634,8 @@
       const name = make("strong", "", label);
       name.dir = "auto";
       effect.append(symbol, name, make("span", "", kinds[gift.kind][0]));
-      if(gift.kind==="firebird"){
-        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)return playStory(effect);
+      if(cinema[gift.kind]){
+        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)return playStory(effect,gift.kind);
         toast.replaceChildren(effect);
         hide=setTimeout(finishEffect,2400);
         return;
@@ -616,6 +672,10 @@
         if (data.viewer !== stage.dataset.liveViewer) return finish();
         backoff = 0;
         update(data.battle);
+        for(const card of document.querySelectorAll(".story-feature[data-story]:not([data-story=firebird])")){
+          const available=data.films?.includes(card.dataset.story)===true;
+          if(card.hidden===available)card.hidden=!available;
+        }
         greet(data.entrances);
         if(data.ruby>lastRuby){lastRuby=data.ruby;rubies()}
         for (const gift of data.events) {
@@ -724,12 +784,12 @@
           else lock(false);
         }
       };
-      if(kind==="firebird"){
+      if(cinema[kind]){
         button.replaceChildren(make("span","",t("Надіслати","Send")));
         const preview=action("story-preview",t("Перегляд","Preview"),()=>{
           const box=panel(label,"story-dialog");
           const player=make("video","story-sample");
-          player.src=sceneURL;
+          player.src=filmURL(kind);
           player.controls=true;
           player.playsInline=true;
           player.muted=true;
@@ -739,8 +799,10 @@
           player.play().catch(()=>{});
         });
         const feature=make("div","story-feature");
+        feature.dataset.story=kind;
+        feature.hidden=kind!=="firebird";
         const headline=make("div","story-heading");
-        headline.append(make("small","",t("КІНОПОДАРУНОК  ·  15 С","CINEMA GIFT  ·  15 S")),make("strong","",label));
+        headline.append(make("small","",t("КІНОПОДАРУНОК  ·  "+cinema[kind]+" С","CINEMA GIFT  ·  "+cinema[kind]+" S")),make("strong","",label));
         feature.append(headline,preview,button);
         // Only decode a cover when the viewer opens gifts. Keep it in memory.
         let source;
@@ -750,7 +812,7 @@
           source.removeAttribute("src");source.load();source=null;
         }
         const coverWatcher=new MutationObserver(()=>{
-          if(!dialog.open||closed)return releaseCover();
+          if(feature.hidden||!dialog.open||closed)return releaseCover();
           if(source||navigator.connection?.saveData)return;
           const clip=source=make("video","");
           clip.muted=true;clip.playsInline=true;clip.preload="auto";
@@ -764,9 +826,10 @@
             canvas.getContext("2d").drawImage(clip,0,0);
             feature.prepend(canvas);coverWatcher.disconnect();releaseCover();
           };
-          clip.src=sceneURL;
+          clip.src=filmURL(kind);
         });
         coverWatcher.observe(dialog,{attributes:true,attributeFilter:["open"]});
+        coverWatcher.observe(feature,{attributes:true,attributeFilter:["hidden"]});
         dialog.addEventListener("close",releaseCover);
         choices.after(feature);
       }else choices.append(button);

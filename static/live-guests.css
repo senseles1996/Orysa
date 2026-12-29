@@ -387,3 +387,47 @@ body.broadcast main:has(.firebird-film) :is(.ruby-tap,.duel-fans){opacity:0;poin
  body.broadcast main .duel-board .round-time{padding:7px 13px!important;font:700 13px system-ui;font-variant-numeric:tabular-nums;box-shadow:0 3px 12px #0003}
  body.broadcast main .duel-board.bonus .round-time{background:#ffdb85!important;color:#401f08!important}
 }
+
+/* Award the server-confirmed winning side, never a local countdown prediction. */
+.regalia{display:block;width:84px;filter:drop-shadow(0 3px 3px #401200ad) drop-shadow(0 0 9px #ffba34a6)}
+.regalia svg{display:block;width:100%;overflow:visible}
+.victory-scene:not([hidden]){position:absolute;z-index:7;pointer-events:none;top:calc(var(--pane-top) + var(--pane-h) - 168px);left:0;width:50%;display:grid;justify-items:center;gap:1px;padding-block:8px;background:radial-gradient(ellipse,#ffba3544,transparent 68%)}
+.victory-scene[data-side="1"]{left:50%}
+.victory-scene strong,.vip-ribbon{color:#ffecb9;background:linear-gradient(100deg,#411a08ee,#784314ee,#32100cef);font:800 11px system-ui;letter-spacing:1.7px;padding:5px 13px;border:1px solid #ffcf74;border-radius:24px;box-shadow:0 4px 13px #1c0e13aa}
+body.broadcast main:has(.firebird-film,.duel-burst) .victory-scene,body.broadcast main:has(.vip-scene) .victory-scene{visibility:hidden}
+body.broadcast main:not(:has(.guest-tile:not([hidden]) .guest-screen:not([hidden])):has(.live-video:not([hidden]))) .victory-scene{display:none}
+.vip-scene{--vip:#ae9aff;position:relative;display:grid;justify-items:center;align-content:center;gap:0;height:160px;background:radial-gradient(ellipse,color-mix(in srgb,var(--vip) 30%,transparent),transparent 69%);isolation:isolate}
+.vip-scene[data-tier=legend]{--vip:#ff5994}
+.vip-scene .regalia{position:absolute;top:0;width:68px}
+.vip-scene .entrance-card{--tone:var(--vip);max-width:93%;padding:7px 17px 7px 9px;animation:none;gap:12px;min-width:min(210px,72vw);background:linear-gradient(115deg,#130c26 16%,color-mix(in srgb,var(--vip) 30%,#130c22),#100920);border-color:#ffdd8d;box-shadow:0 0 22px color-mix(in srgb,var(--vip) 45%,transparent),inset 0 0 14px #fcbb4b22}
+.vip-scene .fan-face{width:46px;height:46px;border:2px solid #ffd38a}
+.vip-scene strong{font-size:17px}
+.vip-scene small{color:#fff9}
+.vip-scene .entry-level{margin-left:auto;color:#ffe5a5;font-size:18px}
+.vip-ribbon{margin-top:13px;margin-bottom:-3px;z-index:2}
+.vip-scene::before,.vip-scene::after{content:"";position:absolute;z-index:-1;width:46%;height:95px;top:29px;left:0;transform-origin:right bottom;background:linear-gradient(125deg,#fff2ae 3%,var(--vip) 35%,#6a2965 69%,#ffd785);clip-path:polygon(100% 80%,0 0,8% 28%,53% 59%,6% 34%,17% 60%,55% 75%,16% 66%,31% 86%,100% 100%)}
+.vip-scene::after{left:auto;right:0;transform:scaleX(-1);transform-origin:center}
+.vip-stars{position:absolute;inset:0;pointer-events:none}
+.vip-stars i{display:block;position:absolute;aspect-ratio:1;background:#fff3ab;clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%)}
+@media(prefers-reduced-motion:no-preference){
+ .vip-stars i{animation:vip-star 1.8s infinite alternate ease-in-out}
+ .vip-scene{animation:vip-appear .68s both,entry-fade .48s 4.95s forwards}
+ .vip-scene::before,.vip-scene::after{animation:vip-spread .85s ease-out both}
+ .regalia{animation:vip-drop .75s both,royal-float 2.4s .75s ease-in-out infinite}
+}
+@keyframes vip-spread{from{scale:.2;opacity:0}to{scale:1;opacity:1}}
+@keyframes vip-star{from{opacity:0;transform:translateY(14px) scale(.1)}to{opacity:1;transform:translateY(-8px) scale(1.2)}}
+@keyframes vip-appear{from{transform:perspective(380px) rotateX(65deg) scale(.15);opacity:0}75%{transform:scale(1.04)}}
+@keyframes vip-drop{from{transform:translateY(-36px) rotateY(145deg) scale(.4);opacity:0}75%{transform:translateY(3px) rotateY(-10deg)}}
+@keyframes royal-float{50%{transform:translateY(-4px) rotate(-3deg)}}
+@media(orientation:landscape),(max-height:599px){.victory-scene:not([hidden]){display:none}.vip-scene{transform:scale(.8)}}
+body.broadcast .story-feature[hidden]{display:none}
+body.broadcast .story-feature[data-story=wolf]{background:#081928;border-color:#79edff77}
+.story-feature[data-story=wolf]::before{background:linear-gradient(95deg,#041b2d 14%,#0a2339ea 36%,transparent 77%)}
+body.broadcast .story-feature[data-story=wolf] small{color:#9cf5ff}
+body.broadcast .story-feature[data-story=wolf] strong,.story-feature[data-story=dragon] strong{font-size:clamp(14px,4.4vw,20px);text-shadow:0 1px 7px #000}
+body.broadcast .story-feature[data-story=wolf] .live-free-gift{background:linear-gradient(120deg,#cbfcff,#51dcf7);box-shadow:0 2px 12px #0293ec45;color:#10253d}
+body.broadcast main .live-applause[data-story=wolf] .live-applause-pill{background:linear-gradient(110deg,#082335ee,#0c192eea);border-color:#abfaff99}
+.live-applause[data-story=wolf] .story-sparks i,.live-applause[data-story=wolf] .live-applause-pill::after{background:#d5ffff;box-shadow:0 0 7px #34eaff}
+.live-charm[data-kind=wolf]{color:#9eefff}
+.live-charm[data-kind=dragon]{color:#ff5a82}
