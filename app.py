@@ -61,6 +61,7 @@ import chat_boards
 import chat_solo
 import chat_sockets
 import watch_together
+import duo_feed
 import studio_films
 import sealed_chat
 import experiments
@@ -101,7 +102,7 @@ _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "sports-core", "c
                 "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
                 "chat-sky", "chat-catapult", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends",
+                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends", "duo-feed",
                     "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
                    for ext in ("css", "js"))
 
@@ -687,10 +688,12 @@ def _strip_mp4(data: bytes) -> bytes:
                 break
             box = blob[pos:pos + size]
             if kind in drop:
-                pass
+                # A fast-start file has absolute sample offsets after moov.
+                # Scrub metadata without moving mdat or exposing its old bytes.
+                out += box[:4] + b"free" + box[8:header] + bytes(size - header)
             elif kind in (b"moov", b"trak", b"mdia") and depth < 4:
                 inner = walk(box[header:], depth + 1)
-                out += (header + len(inner)).to_bytes(4, "big") + kind + inner
+                out += box[:header] + inner
             else:
                 out += box
             pos += size
@@ -7628,6 +7631,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             assets += ("live-guests", "live-gifts")
         if current_path == "/watch" or body_class == "news-page" or (current_path == "/" and user is not None):
             assets += ("watch-friends",)
+            if current_path == "/watch" and self.query.get("duo"):
+                assets += ("duo-feed",)
         if current_path == "/" and user is not None and body_class != "news-page" and self.query.get("world") != ["sofia"]:
             assets += ("feed-video", "feed-feedback")
         if current_path == "/live" or getattr(self, "_channel_thumbs", False):
@@ -10532,7 +10537,21 @@ class SocialHandler(BaseHTTPRequestHandler):
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             posts, learn = [], False
-            if clip_ids is not None:
+            pair = self.query.get("duo", [""])[0]
+            if pair:
+                if not viewer or not re.fullmatch("[A-Za-z0-9_]{3,30}", pair):
+                    return self._error("Сеанс недоступний.", HTTPStatus.FORBIDDEN)
+                conn.execute("BEGIN")
+                peer = self._together_partner(conn, viewer, pair, "together")
+                state = self._duo_state(conn, viewer, peer)
+                if not state or self.query.get("pair") != [str(state["id"])]:
+                    return self._error("Сеанс недоступний.", HTTPStatus.FORBIDDEN)
+                mode, mood, page, clip_ids = "foryou", "", 1, None
+                ids = duo_feed.playlist(self, conn, viewer, peer, state)
+                per_page = len(ids) + 1
+                posts, _ = self._posts_by_ids(conn, viewer["id"], ids)
+                posts = sorted(posts, key=lambda row:ids.index(row["id"]))
+            elif clip_ids is not None:
                 # Re-evaluate public visibility on playback as well as on the
                 # cover. Never substitute a recommended post when access changes.
                 if not conn.in_transaction:
@@ -10695,7 +10714,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </section>""")
         # Small communities start with the studio reel. Keep subscriptions and
         # chronological results personal, never interleave a synthetic post.
-        if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query):
+        if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query or pair):
             first = {"calm": "northern-lights", "energy": "solar-pulse",
                      "curious": "lunar-passage", "inspired": "sofia-feed"}.get(mood)
             for clip, film in studio_films.FILMS.items():
@@ -10732,7 +10751,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         if has_next:
             pager += f'<a class="btn btn-primary" data-infinite-next href="/watch?mode={mode}&page={page + 1}{suffix}">{t("next")}</a>'
         pager += "</nav>"
-        content = (f'<h1 class="visually-hidden">{t("vertical_feed")}</h1>'
+        if pair:
+            # The two-person controller is the only autoplay owner here.
+            slides = [slide.replace("data-autoplay-video", "data-duo-video") for slide in slides]
+        content = (f'<h1 class="visually-hidden">{t("vertical_feed")}</h1>' 
                    + tabs + '<div class="watch-feed">' + "".join(slides)
                    + "</div>" + pager)
         self._send_html(self._page(i18n.translate("watch", lang), content, viewer,
@@ -17935,6 +17957,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             return dict(state, src="/media/" + name, trimStart=edit["trim_start"],
                         trimEnd=edit["trim_end"], speed=edit["speed"])
 
+    def _duo_state(self, conn, user, peer):
+        if (not peer or self._is_restricted(user) or self._is_restricted(peer)
+                or not self._mutual_follow(conn, user["id"], peer["id"])
+                or not self._chat_allowed(conn, user, "direct", peer["id"])):
+            return None
+        uid, pid = user["id"], peer["id"]
+        state = watch_together.snapshot(conn, uid, pid, chat_organization.state(conn, uid, pid)[1])
+        if state and state["kind"] == "clip" and state["joined"] and state["peerJoined"]:
+            return self._watch_clip(conn, uid, pid, state)
+
     def api_together(self, username):
         """Refresh an already joined live radio without polling or reading chat history."""
         with connect(self.db_path) as conn:
@@ -17949,6 +17981,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not self._chat_allowed(conn, user, "direct", pid):
                 return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
             floor = chat_organization.state(conn, uid, pid)[1]
+            if "pair" in self.query:
+                state = self._duo_state(conn, user, peer)
+                if not state or self.query["pair"] != [str(state["id"])]:
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                return self._send_json({"together": state,
+                    "camera": duo_feed.signal(self.server, state, uid, pid)})
             state = watch_together.snapshot(conn, uid, pid, floor)
             if state and (not state["joined"] or "tuneVersion" not in state):
                 state = None
@@ -18008,7 +18046,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                     previous = watch_together.snapshot(conn, uid, pid, floor)
                     if previous and not self._watch_clip(conn, uid, pid, previous):
                         watch_together.close_pair(conn, uid, pid)
-                state = watch_together.change(conn, uid, pid, floor, data)
+                if action in ("swipe", "camera"):
+                    active = self._duo_state(conn, user, peer)
+                    if not active or any(active[key] != data.get(key) for key in ("session","id")):
+                        raise LookupError
+                    if action == "camera":
+                        result = duo_feed.signal(self.server, active, uid, pid, data)
+                        return self._send_json({"ok": True, "camera": result})
+                    state = duo_feed.swipe(self, conn, user, peer, active, floor, data)
+                else:
+                    state = watch_together.change(conn, uid, pid, floor, data)
                 if state and not (state := self._watch_clip(conn, uid, pid, state)):
                     raise LookupError
             created = bool(state and state.pop("created", False))

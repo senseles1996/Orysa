@@ -428,6 +428,12 @@
   const swap=control(rail,"swap",t("Поміняти місцями","Swap positions"),"⇄",()=>layout(mode,!reversed));
   const handle=control(rail,"handle",t("Змінити розмір","Resize"),"",()=>layout(modes[modes.indexOf(mode)+1]||"mini"));
   control(rail,"float",t("Плаваюче вікно","Floating player"),"▣",()=>layout("float"));
+  const feedButton=control(rail,"feed",t("Гортати вдвох","Scroll together"),"",()=>{
+    if(room?.kind==="clip" && room.peerJoined && local && !locked)
+      location.assign("/watch?duo="+encodeURIComponent(box.dataset.pollUser)+"&pair="+room.id);
+  });
+  feedButton.textContent=t("Стрічка ∞","Feed ∞");
+  feedButton.hidden=true;
   const expand=control(row,"expand",t("На весь екран","Full screen"),"⛶",()=>layout(mode==="full"?previous:"full"));
   expand.hidden=true;
   const write=control(rail,"write",t("Написати повідомлення","Send a message"),"✎",()=>{
@@ -650,6 +656,7 @@
   function render(){
     dock.hidden=!room;
     if(!room)return;
+    feedButton.hidden=!(room.kind==="clip" && room.peerJoined && local);
     const youtube=isVideo(room);
     const radio=live(room);
     const active=radio?!!local && ["playing","loading"].includes(window.OrysaRadio.liveState):room.playing;
@@ -871,6 +878,7 @@
   function apply(next,start,consent=false,audio=null){
     if(!next && !room){audio?.destroy();return;}
     const prev=room, same=prev && prev.session===next?.session;
+    const switched=same && local && prev.kind==="clip" && next.clip!==prev.clip;
     if(same && next.version<prev.version){audio?.destroy();return;}
     if(!same || (local && !next.joined) || (missing(next) && !missing(prev))) {
       // The server already cleared presence on leave or session replacement.
@@ -899,7 +907,7 @@
       expiry=setTimeout(()=>{
         if(room?.session===token){apply(null,now());box.dispatchEvent(new Event("chatrefresh"));}
       },Math.max(0,room.expires-room.now)+50);
-      if(consent && room.joined && !local)activate(audio);
+      if(switched || (consent && room.joined && !local))activate(audio);
       else audio?.destroy();
     }else audio?.destroy();
     render();

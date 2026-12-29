@@ -59,6 +59,13 @@
       name.dir = "auto";
       effect.append(symbol, name, make("span", "", kinds[gift.kind][0]));
       toast.replaceChildren(effect);
+      if (gift.kind === "heart") {
+        const pulse = make("span","live-floater pulse-live");
+        pulse.setAttribute("aria-hidden","true");
+        pulse.style.left = "79%";
+        stage.append(pulse);
+        setTimeout(()=>pulse.remove(),1200);
+      }
       hide = setTimeout(() => {
         hide = null;
         toast.replaceChildren();
