@@ -15,7 +15,7 @@
   if(stage.dataset.firebird==="1"){
     kinds.firebird=[t("Жар-птиця","Firebird"),"M16 7 19 14 31 3 28 14 21 21 24 26 17 23 16 31 15 23 8 26 11 21 4 14 1 3 13 14Z"];
   }
-  const cinema={firebird:15,wolf:10,dragon:7,panther:6,whale:7,lion:6};
+  const cinema={firebird:15,wolf:10,dragon:11,panther:9,whale:12,lion:9};
   const filmURL=kind=>sceneURL+"?film="+kind;
   kinds.wolf=[t("Крижаний вартовий","Ice Guardian"),"M2 3L11 9H21L30 3L27 19L16 30L5 19Z M7 13L13 17L12 20Z M25 13L19 17L20 20Z"];
   kinds.lion=[t("Золотий лев","Golden Lion"),"M16 0L29 6L32 19L24 28L16 32L8 28L0 19L3 6Z M8 9L10 21L16 26L22 21L24 9L16 14Z"];
@@ -586,6 +586,9 @@
         const t=player.currentTime;
         if(previous===t)return;
         previous=t;
+        if(Number.isFinite(player.duration)){
+          toast.style.setProperty("--veil",String(Math.min(1,Math.max(0,(player.duration-t)/.78))));
+        }
         const scale=storyBeats[kind]?(player.duration||cinema[kind]):1;
         const [at,phase]=cues.filter(([time])=>time*scale<=t).pop()||cues[0];
         layer.dataset.cue=phase;
@@ -620,7 +623,7 @@
           }
         }
       }
-      const frame=setInterval(draw,50);
+      const frame=setInterval(draw,40);
       player.addEventListener("seeked",draw);
       draw();
       return ()=>{clearInterval(frame);player.removeEventListener("seeked",draw);canvas.remove()};
@@ -634,6 +637,7 @@
       film.removeAttribute("src");
       film.load();
       delete toast.dataset.story;
+      toast.style.removeProperty("--veil");
       film=null;
     }
     function finishEffect(){
@@ -643,7 +647,7 @@
       toast.replaceChildren();
       display();
     }
-    function playStory(effect,kind,mine){
+    function playStory(effect,kind,gift){
       const duration=cinema[kind];
       toast.dataset.story=kind;
       arrivals.replaceChildren();
@@ -660,16 +664,30 @@
       sparks.setAttribute("aria-hidden","true");
       clearCues=choreography(kind,player,sparks);
       const sender=effect.querySelector("strong");
-      if(mine)sender.textContent=t("Ваш подарунок","Your gift");
+      sender.textContent=gift.name || (gift.mine?t("Ви","You"):t("Глядач","Viewer"));
+      const level=gift.level || 0;
+      const vip=level>=31;
+      effect.dataset.tier=level>=46?"legend":level>=41?"diamond":vip?"gold":"regular";
+      const byline=make("div","cinema-byline");
+      sender.replaceWith(byline);
+      byline.append(sender);
+      if(level)byline.append(make("b","cinema-rank",(vip?"VIP  ":t("Рів. ","Lv. "))+level));
+      if(vip){
+        const crest=make("div","cinema-crest");
+        crest.setAttribute("aria-hidden","true");
+        crest.append(make("i","cinema-crown"));
+        effect.firstElementChild.replaceWith(crest);
+      }
+      player.addEventListener("playing",()=>player.classList.add("on-air"),{once:true});
       player.ontimeupdate=()=>{
         if(!Number.isFinite(player.duration)||!player.duration)return;
-        time.textContent=String(Math.min(duration,Math.ceil(player.duration-player.currentTime)));
+        time.textContent=String(Math.min(Math.round(player.duration),Math.ceil(player.duration-player.currentTime)));
         effect.style.setProperty("--elapsed",(100*player.currentTime/player.duration)+"%");
       };
       player.onplaying=()=>{
         if(player!==film)return;
         clearTimeout(hide);
-        hide=setTimeout(finishEffect,Math.max(0,duration-player.currentTime)*1000+5000);
+        hide=setTimeout(finishEffect,Math.max(0,(player.duration||duration)-player.currentTime)*1000+5000);
       };
       toast.replaceChildren(player,effect,sparks,skip);
       player.onended=finishEffect;
@@ -701,7 +719,7 @@
       name.dir = "auto";
       effect.append(symbol, name, make("span", "", kinds[gift.kind][0]));
       if(cinema[gift.kind]){
-        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)return playStory(effect,gift.kind,gift.mine);
+        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)return playStory(effect,gift.kind,gift);
         toast.replaceChildren(effect);
         hide=setTimeout(finishEffect,2400);
         return;
@@ -834,7 +852,7 @@
           if (dialog.open && !dialog.querySelector(".gift-review:not([hidden])")) dialog.close();
           if (result.id > received) {
             received = result.id;
-            enqueue({kind, mine:true});
+            enqueue({kind, mine:true, name:result.name, level:result.level});
           }
           wait = 4000;
           status.textContent = t("Подарунок надіслано", "Gift sent");
@@ -884,7 +902,9 @@
           const clip=source=make("video","");
           clip.muted=true;clip.playsInline=true;clip.preload="auto";
           clip.onerror=releaseCover;
-          clip.onloadedmetadata=()=>{const pos=({dragon:.90,panther:.80,whale:.40,lion:.62})[kind]||.65;
+          clip.onloadedmetadata=()=>{
+            if(Number.isFinite(clip.duration))headline.firstChild.textContent=t("КІНОПОДАРУНОК  ·  "+Math.round(clip.duration)+" С","CINEMA GIFT  ·  "+Math.round(clip.duration)+" S");
+            const pos=({dragon:.90,panther:.80,whale:.40,lion:.62})[kind]||.65;
             clip.currentTime=Math.min(9.5,clip.duration*pos)};
           clip.onseeked=()=>{
             if(!clip.videoWidth||!clip.videoHeight)return releaseCover();

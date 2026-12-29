@@ -301,10 +301,19 @@ def read(handler, live, connect):
             ORDER BY e.id DESC LIMIT 3""",(live,_clock()-8000,stamp,host["id"],uid,uid))]
         board = _board(conn,live,uid,host["id"])
         events = [{"id": row["id"], "kind": row["kind"], "name": row["name"],
-                   "mine": row["sender_id"] == uid} for row in reversed(rows)]
+                   "mine": row["sender_id"] == uid,
+                   **_cinema_identity(conn, row["sender_id"], row["kind"], row["name"])} for row in reversed(rows)]
     finally:
         conn.close()
     return handler._send_json({"viewer": user["username"], "events": events, "films": [k for k in PRIVATE_STORIES if _film(k)], "entrances": entries, "battle": board,"ruby":ruby,"hall":hall,"total":total,"thresholds":LEVELS if hall is not None else None})
+
+
+def _cinema_identity(conn, uid, kind, name):
+    if kind not in FILMS or not name:
+        return {}
+    spent = conn.execute("""SELECT COALESCE(SUM(-amount),0) FROM coin_transactions
+        WHERE user_id=? AND reason='gift' AND amount<0""", (uid,)).fetchone()[0]
+    return {"level": gifter_level(spent)}
 
 
 def _record(conn, live, sender, kind, nonce):
@@ -389,6 +398,9 @@ def send(handler, live, immediate):
             return handler._send_json({"ok": False, "error": "Невідомий подарунок."}, 400)
         with immediate(conn):
             result, status = _record(conn, live, user["id"], kind, nonce)
+            if status in (200, 201) and kind in FILMS:
+                result["name"] = user["display_name"]
+                result.update(_cinema_identity(conn, user["id"], kind, result["name"]))
             if status==201 and type(data.get("side")) is int and data["side"] in (0,1):
                 seat=_seat(conn,live)
                 sent=conn.execute("SELECT sent_ms FROM live_gift_events WHERE id=?",(result["id"],)).fetchone()[0]

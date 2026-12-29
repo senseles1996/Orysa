@@ -75,6 +75,26 @@ class LiveGiftTest(unittest.TestCase):
                 self.conn.execute("UPDATE live_sessions SET ended_at=CURRENT_TIMESTAMP")
             self.assertEqual(self.fan.request("GET",path)[0],404)
 
+    def test_cinema_level_uses_gift_spend_and_respects_private_names(self):
+        import os
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ORYSA_PRIVATE_GIFTS=d, ORYSA_GIFT_WEBM="0"):
+            Path(d, "orysa-whale.mp4").write_bytes(b"test")
+            with self.conn:
+                self.conn.execute("UPDATE users SET is_private=0")
+                self.conn.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at) SELECT id,-320000,'gift',CURRENT_TIMESTAMP FROM users WHERE username='anastasia'")
+            status, _, receipt = self.fan.post_json(self.path, dict(self.data,kind="whale",level=50))
+            self.assertEqual(status, 201)
+            self.assertEqual(json.loads(receipt)["level"], 35)
+            event = self.read(self.audience)[1]["events"][0]
+            self.assertEqual(event["level"],35)
+            self.assertNotIn("spent",event)
+            with self.conn:
+                self.conn.execute("UPDATE users SET is_private=1 WHERE username='anastasia'")
+            event = self.read(self.audience)[1]["events"][0]
+            self.assertEqual(event["name"],"")
+            self.assertNotIn("level",event)
+
     def test_cinema_catalog_and_access(self):
         from pathlib import Path
         import os
