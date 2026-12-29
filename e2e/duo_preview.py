@@ -105,6 +105,7 @@ def check(port):
             page.evaluate("m=>window.mode(m)",mode)
             page.wait_for_timeout(650)
             assert page.evaluate("window.OrysaRadio.liveState")=='playing'
+            assert page.evaluate("""m=>document.querySelector(m==='Full'?'.eq5 i':'#fm .wave i').getBoundingClientRect().height>2""",mode)
             details(mode)
         assert not errors,errors
         browser.close()

@@ -66,12 +66,12 @@ async ()=>{
  #screen5.pip5 .vk svg{width:14px;height:14px}
  `);
  doc.adoptedStyleSheets=[...doc.adoptedStyleSheets,sheet];
- const tune=fm.innerHTML,base=film.innerHTML;
+ const tune=Array.from(fm.children,c=>c.cloneNode(true)),base=film.innerHTML;
  const photo=new Image();photo.src='/static/miso-journey.webp';await photo.decode();
  window.mode=m=>{
    doc.querySelector('#screen5')?.remove();
    duo.prepend(fm);
-   fm.innerHTML=tune;
+   fm.replaceChildren(...tune.map(c=>c.cloneNode(true)));
    duo.className='';
    film.innerHTML=base;
    film.querySelector('button').remove();
@@ -97,5 +97,6 @@ async ()=>{
      screen.innerHTML='<div class="scene"></div><div class="top5">'+key('close')+key('full')+'</div><div class="foot5">'+key('pause')+'01:12<div class="progress5"></div></div>';
    }
    doc.body.append(screen);
+   screen.querySelectorAll('.eq5 i').forEach((el,index)=>el.style.height=[5,10,17,11,7][index]+'px');
  };
 }
