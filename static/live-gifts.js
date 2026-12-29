@@ -3,6 +3,7 @@
   const stage = document.querySelector(".live-room[data-live-session]");
   if (!stage?.dataset.liveViewer || document.querySelector("main > .ai-label")) return;
   const endpoint = "/live/" + stage.dataset.liveSession + "/gifts";
+  const sceneURL = "/live/" + stage.dataset.liveSession + "/firebird";
   const uk = document.documentElement.lang === "uk";
   const t = (ua, en) => uk ? ua : en;
   const kinds = {
@@ -448,7 +449,12 @@
       const [a,b]=d.scores;
       bar.hidden=!d.round;
       bar.style.setProperty("--ratio",(a+b?Math.max(8,Math.min(92,100*a/(a+b))):50)+"%");
-      totals.forEach((v,i)=>v.textContent=d.scores[i]);
+      totals.forEach((v,i)=>{
+        if(v.textContent===String(d.scores[i]))return;
+        if(v.textContent && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+          v.animate([{transform:"scale(1)"},{transform:"scale(1.35)"},{transform:"scale(1)"}],{duration:360});
+        v.textContent=d.scores[i];
+      });
       const key=JSON.stringify([d.names,d.streaks]);
       if(fans.dataset.key===key)return;
       fans.dataset.key=key;
@@ -489,7 +495,7 @@
     let film;
     function stopFilm(){
       if(!film)return;
-      film.onended=film.onerror=null;
+      film.onended=film.onerror=film.ontimeupdate=film.onplaying=null;
       film.pause();
       film.removeAttribute("src");
       film.load();
@@ -509,18 +515,38 @@
       player.playsInline=true;
       player.disablePictureInPicture=true;
       player.setAttribute("aria-hidden","true");
-      const skip=action("story-skip",t("Пропустити","Skip"),finishEffect);
-      toast.replaceChildren(player,effect,skip);
+      const skip=action("story-skip","",finishEffect);
+      skip.setAttribute("aria-label",t("Пропустити подарунок","Skip gift"));
+      const time=make("span","story-seconds","15");
+      skip.append(time,make("span","","×"));
+      const sparks=make("div","story-sparks");
+      sparks.setAttribute("aria-hidden","true");
+      for(let i=0;i<24;i++){
+        const ember=make("i","");
+        ember.style.cssText="left:"+((i*37)%100)+"%;animation-delay:"+(-i*.37)+"s;animation-duration:"+(2.5+(i%6)*.45)+"s";
+        sparks.append(ember);
+      }
+      player.ontimeupdate=()=>{
+        if(!Number.isFinite(player.duration)||!player.duration)return;
+        time.textContent=String(Math.ceil(player.duration-player.currentTime));
+        effect.style.setProperty("--elapsed",(100*player.currentTime/player.duration)+"%");
+      };
+      player.onplaying=()=>{
+        if(player!==film)return;
+        clearTimeout(hide);
+        hide=setTimeout(finishEffect,Math.max(0,15-player.currentTime)*1000+5000);
+      };
+      toast.replaceChildren(player,effect,skip,sparks);
       player.onended=finishEffect;
       player.onerror=()=>{
         if(film!==player)return;
         stopFilm();
-        skip.remove();
+        skip.remove();sparks.remove();
         effect.classList.add("story-still");
         clearTimeout(hide);
         hide=setTimeout(finishEffect,2400);
       };
-      player.src="/live/"+stage.dataset.liveSession+"/firebird";
+      player.src=sceneURL;
       hide=setTimeout(finishEffect,19000);
       player.play().then(()=>{
         if(film===player)player.muted=sound.getAttribute("aria-pressed")!=="true";
@@ -686,11 +712,11 @@
         }
       };
       if(kind==="firebird"){
-        button.append(make("small","",t("15 с · Надіслати","15s · Send")));
+        button.replaceChildren(make("span","",t("Надіслати","Send")));
         const preview=action("story-preview",t("Перегляд","Preview"),()=>{
           const box=panel(label,"story-dialog");
           const player=make("video","story-sample");
-          player.src="/live/"+stage.dataset.liveSession+"/firebird";
+          player.src=sceneURL;
           player.controls=true;
           player.playsInline=true;
           player.muted=true;
@@ -700,7 +726,35 @@
           player.play().catch(()=>{});
         });
         const feature=make("div","story-feature");
-        feature.append(preview,button);
+        const headline=make("div","story-heading");
+        headline.append(make("small","",t("КІНОПОДАРУНОК  ·  15 С","CINEMA GIFT  ·  15 S")),make("strong","",label));
+        feature.append(headline,preview,button);
+        // Only decode a cover when the viewer opens gifts. Keep it in memory.
+        let source;
+        function releaseCover(){
+          if(!source)return;
+          source.onloadedmetadata=source.onseeked=source.onerror=null;
+          source.removeAttribute("src");source.load();source=null;
+        }
+        const coverWatcher=new MutationObserver(()=>{
+          if(!dialog.open||closed)return releaseCover();
+          if(source||navigator.connection?.saveData)return;
+          const clip=source=make("video","");
+          clip.muted=true;clip.playsInline=true;clip.preload="auto";
+          clip.onerror=releaseCover;
+          clip.onloadedmetadata=()=>{clip.currentTime=Math.min(9.5,clip.duration*.65)};
+          clip.onseeked=()=>{
+            if(!clip.videoWidth||!clip.videoHeight)return releaseCover();
+            const canvas=make("canvas","story-cover");
+            canvas.width=clip.videoWidth;canvas.height=clip.videoHeight;
+            canvas.setAttribute("aria-hidden","true");
+            canvas.getContext("2d").drawImage(clip,0,0);
+            feature.prepend(canvas);coverWatcher.disconnect();releaseCover();
+          };
+          clip.src=sceneURL;
+        });
+        coverWatcher.observe(dialog,{attributes:true,attributeFilter:["open"]});
+        dialog.addEventListener("close",releaseCover);
         choices.after(feature);
       }else choices.append(button);
     }

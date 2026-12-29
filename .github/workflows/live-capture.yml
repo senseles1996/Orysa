@@ -211,6 +211,8 @@ jobs:
                   h.wait_for_function("()=>document.querySelector('.duel-bar b').textContent==='0'")
                   snap(h,'12-rematch')
                   click(v,'.broadcast-gift')
+                  v.wait_for_selector('.story-cover')
+                  assert v.locator('.story-cover').evaluate('c=>c.width===480 && c.height===854')
                   click(v,'.story-preview')
                   moving(v,'.story-sample')
                   click(v,'.story-dialog .honor-close')
@@ -219,10 +221,12 @@ jobs:
                   moving(v,'.firebird-film')
                   assert v.locator('.firebird-film').evaluate('e=>e.muted')
                   assert h.locator('.firebird-film').evaluate('e=>!e.muted')
+                  v.wait_for_function("()=>Number(document.querySelector('.story-seconds')?.textContent)<15")
                   snap(h,'17-player-test')
                   click(h,'.story-skip')
                   assert h.locator('.firebird-film').count()==0
                   click(v,'.story-skip')
+                  assert not v.locator('.story-sparks,.story-seconds,.firebird-film').count()
                   assert not errors, errors
               finally:
                   for p,n in [(h,'host'),(g,'guest')]:
