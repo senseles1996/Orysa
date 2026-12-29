@@ -1003,7 +1003,11 @@
     } catch (error) {
       // A network change can briefly prevent the browser from creating SDP.
       // Retry through the existing status poll, within the same outage only.
-      if (!initial && error.name === "OperationError" && !restartRetried &&
+      if (initial && error?.name === "OperationError" && pc === connection &&
+          makingRestart && deadline === connectTimer && !wasConnected &&
+          connection.connectionState !== "connected" && connection.signalingState === "stable")
+        return true;
+      if (!initial && error?.name === "OperationError" && !restartRetried &&
           pc === connection && makingRestart && deadline === disconnectTimer &&
           connection.connectionState !== "connected" && connection.signalingState === "stable") {
         restartRetried = true;
@@ -1293,7 +1297,7 @@
   // A remote hangup can arrive before any peer connection exists.
   function watchCall(mine, isCaller) {
     var inFlight = null, offered = false, initialRetryAt = null;
-    var negotiating = false, startRetried = false;
+    var negotiating = false, startRetried = false, initialRestartRetried = false;
     function checkStatus() {
       if (inFlight || mine !== generation) return;
       var request = inFlight = new AbortController();
@@ -1321,9 +1325,19 @@
               pc.signalingState === "stable" && !disconnectTimer) {
             if (initialRetryAt === null) initialRetryAt = Date.now() + 10000;
             if (initialRetryAt !== Infinity &&
-                (pc.connectionState === "failed" || Date.now() >= initialRetryAt)) {
+                ((!initialRestartRetried && pc.connectionState === "failed") || Date.now() >= initialRetryAt)) {
               initialRetryAt = Infinity;
-              return restartIce(pc, true);
+              say(T.reconnecting);
+              var current = pc;
+              return restartIce(current, true).then(function (retryable) {
+                // A local SDP failure sent nothing. Allow one more attempt
+                // on the same call without extending its admission deadline.
+                if (retryable && !initialRestartRetried && mine === generation &&
+                    pc === current && !wasConnected && connectTimer) {
+                  initialRestartRetried = true;
+                  initialRetryAt = Date.now() + 1000;
+                }
+              });
             }
           }
           if (!isCaller || offered) return;

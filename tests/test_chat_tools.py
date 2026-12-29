@@ -15,12 +15,12 @@ class ChatToolsTests(unittest.TestCase):
           const empty={getAttribute:()=>'status',textContent:'empty'};
           let search,missed=false,observe;
           const filters={...control(),nextElementSibling:empty,before(x){search=x},
-            children:[null,{getAttribute:()=>String(missed)}]};
+            querySelectorAll:()=>[control(),{getAttribute:()=>String(missed)}]};
           const rows=['Анна','Іван'].map((textContent,i)=>({
             querySelector:()=>({textContent,pathname:'/profile/user'+i}),
             classList:{contains:()=>i===1}
           }));
-          const history={querySelector:()=>filters,querySelectorAll:()=>rows};
+          const history={...control(),querySelector:()=>filters,querySelectorAll:()=>rows};
           function note(){
             return {...control(),playbackRate:1,paused:true,pause(){this.paused=true},
               parentElement:{classList:{add(){}},append(x){this.speed=x}}};
