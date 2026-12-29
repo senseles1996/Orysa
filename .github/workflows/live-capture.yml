@@ -140,6 +140,7 @@ jobs:
                       v.wait_for_timeout(6200)
                   for p in [h,g,v]:
                       assert p.locator('.duel-bar b').all_text_contents()==['3','1']
+                      assert p.locator(".duel-bar").evaluate("bar=>bar.clientHeight>=bar.firstElementChild.offsetHeight")
                   v.wait_for_selector('.live-rank')
                   v.wait_for_function("()=>document.querySelector('.fan-face img')?.naturalWidth>0")
                   snap(v,'06-scores')

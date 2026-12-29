@@ -117,7 +117,7 @@ body.broadcast .ruby-rise{pointer-events:none;background:none;border:0;animation
 @keyframes ruby-fly{0%{opacity:0;transform:scale(.4)}20%{opacity:1}65%{transform:translate(-22px,-16dvh) rotate(-18deg)}100%{opacity:0;transform:translate(3px,-30dvh) scale(.5)}}
 body.broadcast .live-applause{inset:49% 0 auto;height:44dvh;align-items:end;overflow:visible;z-index:7}
 body.broadcast .live-applause .duel-burst{position:absolute;bottom:52px;width:min(60vw,31dvh);height:min(60vw,31dvh);background:radial-gradient(ellipse,color-mix(in srgb,currentColor 26%,transparent),transparent 70%);animation:duel-pop 2.15s both;filter:drop-shadow(0 0 24px currentColor)}
-@keyframes duel-pop{0%{opacity:0;transform:translateY(35%) scale(.15)}24%,68%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-15%) scale(.68)}}
+@keyframes duel-pop{0%{opacity:0;transform:translateY(35%) scale(.15)}17%,82%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-15%) scale(.68)}}
 @media(prefers-reduced-motion:reduce){body.broadcast .ruby-rise,body.broadcast .live-applause .duel-burst{display:none}}
 @media(orientation:landscape),(max-height:599px){.duel-fans{display:none!important}.duel-board{right:39%}.duel-clock{font-size:11px;padding:5px}}
 
@@ -263,8 +263,6 @@ body.broadcast .catalog-target{display:block;margin:8px 0}
   & .honor-rail{top:calc(110px + env(safe-area-inset-top));z-index:11}
   & #broadcast-chat{max-height:calc(100dvh - min(66dvh,100dvh - 294px - env(safe-area-inset-bottom)) - 211px - env(safe-area-inset-bottom) - var(--live-keyboard,0px))}
   & .broadcast-head{background:linear-gradient(#0c0719bf,transparent);backdrop-filter:none}
-  & .duel-bar{height:6px;box-shadow:0 0 8px #0005}
-  & .duel-bar b{background:#100b14ad;padding:3px 9px;border-radius:20px}
   & .round-time{background:#100a17df!important}
  }
 }
@@ -384,7 +382,7 @@ body.broadcast main .firebird-film + .live-applause-pill{overflow:hidden;padding
 body.broadcast main:has(.firebird-film) :is(.ruby-tap,.duel-fans){opacity:0;pointer-events:none!important}
 @media(prefers-reduced-motion:reduce){.story-sparks{display:none}}
 @media(orientation:portrait) and (min-height:700px){
- body.broadcast main .duel-board .duel-bar:not([hidden]){height:23px;border-radius:14px;padding:0 13px;box-shadow:0 2px 10px #13062555;overflow:hidden;background:linear-gradient(105deg,#bd104a,#fa365f var(--ratio),#10c7d4 var(--ratio),#0071ad)}
+ body.broadcast main .duel-board .duel-bar:not([hidden]){height:23px;border-radius:14px;padding:0 10px;box-shadow:0 2px 10px #13062555;overflow:visible;background:linear-gradient(105deg,#bd104a,#fa365f var(--ratio),#10c7d4 var(--ratio),#0071ad)}
  body.broadcast main .duel-board .duel-bar b{background:none;padding:0;font:800 15px system-ui;letter-spacing:.2px;text-shadow:0 1px 3px #0006}
  body.broadcast main .duel-board .round-time{padding:7px 13px!important;font:700 13px system-ui;font-variant-numeric:tabular-nums;box-shadow:0 3px 12px #0003}
  body.broadcast main .duel-board.bonus .round-time{background:#ffdb85!important;color:#401f08!important}

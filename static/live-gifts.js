@@ -441,6 +441,19 @@
       pick.hidden=!n||!current.spectator;
       pick.dataset.bonus=n>0&&n<=20?"yes":"no";
     }
+    // Preserve the latest message when opening the second video shrinks chat.
+    const chat=document.querySelector("#broadcast-chat");
+    if(chat){
+      let previous=chat.clientHeight;
+      const resize=new ResizeObserver(()=>{
+        const height=chat.clientHeight;
+        if(!height)return;
+        if(previous>height && chat.scrollHeight-chat.scrollTop-previous<12)
+          chat.scrollTop=chat.scrollHeight;
+        previous=height;
+      });
+      resize.observe(chat);
+    }
     const ticker=setInterval(tick,300);
     function update(d){
       current=d;board.hidden=!d||(!d.round&&!d.host);fans.hidden=!d?.round;
