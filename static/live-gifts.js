@@ -39,6 +39,86 @@
     ready.observe(document.body, {attributes:true, attributeFilter:["class"]});
   }
 
+  // Perspective-projected, depth-sorted triangular gems. No graphics dependency.
+  function jewel(node, kind) {
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+    if(!ctx)return;
+    canvas.width=canvas.height=720;
+    const {sin,cos,PI,hypot}=Math, tau=2*PI, faces=[];
+    const tri=(a,b,c,h)=>faces.push([a,b,c,h]);
+    function surface(n,m,point,h){
+      for(let i=0;i<n;i++)for(let j=0;j<m;j++){
+        const a=point(i/n,j/m),b=point((i+1)/n,j/m),c=point((i+1)/n,(j+1)/m),d=point(i/n,(j+1)/m);
+        tri(a,b,c,h+5*sin(i+j));tri(a,c,d,h+7*cos(i-j));
+      }
+    }
+    if(kind==="heart"){
+      surface(24,8,(u,v)=>{
+        const a=u*tau,r=sin(v*PI),y=13*cos(a)-5*cos(2*a)-2*cos(3*a)-cos(4*a);
+        return [r*sin(a)**3,-r*(y+2)/16,.48*cos(v*PI)];
+      },346);
+    }else if(kind==="bloom"){
+      for(let k=0;k<3;k++)for(let i=0;i<8;i++){
+        const a=i*tau/8+k*.39;
+        surface(6,5,(u,v)=>{
+          const r=.07+v*(.94-k*.255),w=sin(PI*v)*(.22-k*.034)*cos(tau*u);
+          return [r*cos(a)-w*sin(a),r*sin(a)+w*cos(a),.12*sin(tau*u)*sin(PI*v)+.18*k+.29*v*v];
+        },262+k*22);
+      }
+    }else if(kind==="comet"){
+      surface(14,9,(u,v)=>[.57*sin(v*PI)*cos(tau*u),.57*cos(v*PI),.57*sin(v*PI)*sin(tau*u)],33);
+      for(let i=0;i<2;i++)surface(36,5,(u,v)=>{
+        const r=.88+.15*i+.034*cos(v*tau),x=r*cos(u*tau),y=r*sin(u*tau)*.32+.045*sin(v*tau);
+        return [x*.87+y*.5,y*.87-x*.5,r*sin(u*tau)*.91];
+      },47);
+    }else{
+      for(let k=0;k<3;k++)surface(25,7,(u,v)=>{
+        const a=2.09*k+u*3.95,r=.19+.84*u+.19*cos(tau*v)*sin(PI*u);
+        return [r*cos(a),r*sin(a),.24*sin(tau*v)*sin(PI*u)+.25*cos(a*2)];
+      },178+k*13);
+    }
+    node.replaceChildren(canvas);
+    const start=performance.now();
+    let last=-100;
+    function frame(now){
+      if(!node.isConnected)return;
+      const t=(now-start)/1000;
+      if(t<3.9)requestAnimationFrame(frame);
+      if(now-last<32)return;
+      last=now;
+      const a=.52*sin(t*2.4),b=kind==="bloom"?-.64:.19*cos(t*2),roll=kind==="heart"?.06*sin(3*t):kind==="comet"?.16*sin(t*2):t*.48;
+      const rotate=([x,y,z])=>{
+        const X=x*cos(roll)-y*sin(roll),Y=x*sin(roll)+y*cos(roll),Z=z*cos(a)-X*sin(a);
+        return [X*cos(a)+z*sin(a),Y*cos(b)-Z*sin(b),Z*cos(b)+Y*sin(b)];
+      };
+      ctx.clearRect(0,0,720,720);
+      const list=faces.map(([p,q,r,h])=>{
+        const A=rotate(p),B=rotate(q),C=rotate(r);
+        return [A,B,C,h,A[2]+B[2]+C[2]];
+      }).sort((a,b)=>a[4]-b[4]);
+      for(const [p,q,r,h] of list){
+        const x=q[0]-p[0],y=q[1]-p[1],z=q[2]-p[2],u=r[0]-p[0],v=r[1]-p[1],w=r[2]-p[2];
+        const nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u,l=hypot(nx,ny,nz);
+        if(l<.00001)continue;
+        const light=Math.abs((-.44*nx-.66*ny+.61*nz)/l);
+        const spec=Math.abs((-.24*nx-.35*ny+.905*nz)/l)**22;
+        ctx.fillStyle="hsl("+h+" 93% "+Math.min(99,19+light*46+spec*54)+"%)";
+        ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=1.1;ctx.beginPath();
+        for(const [X,Y,Z] of [p,q,r]){const s=274/(1-Z*.22);ctx.lineTo(360+s*X,360+s*Y)}
+        ctx.closePath();ctx.fill();ctx.stroke();
+      }
+      for(let i=0;i<24;i++){
+        const a=i*2.4+t*.54,r=255+68*sin(i*4+t),x=360+cos(a)*r,y=360+sin(a)*r,s=1+10*Math.max(0,sin(i+t*4))**8;
+        ctx.fillStyle="white";ctx.beginPath();
+        for(let j=0;j<8;j++){const l=j%2?s*.2:s;ctx.lineTo(x+l*cos(j*PI/4),y+l*sin(j*PI/4))}
+        ctx.fill();
+      }
+      canvas.dataset.frame=String(Math.round(now));
+    }
+    requestAnimationFrame(frame);
+  }
+
   function start() {
     const toast = make("div", "live-applause");
     toast.setAttribute("role", "status");
@@ -87,11 +167,20 @@
       bar.hidden=!d.round;
       bar.style.setProperty("--ratio",(a+b?Math.max(8,Math.min(92,100*a/(a+b))):50)+"%");
       totals.forEach((v,i)=>v.textContent=d.scores[i]);
+      const key=JSON.stringify(d.names);
+      if(fans.dataset.key===key)return;
+      fans.dataset.key=key;
       fans.replaceChildren(...d.names.map((group,i)=>{
         const row=make("div","duel-team");
         if(!group.length)row.textContent=teams[i].textContent;
-        for(const [name,count] of group){
-          const chip=make("span","", (name||"•").slice(0,group.length===1?12:2)+" "+count);
+        for(const [name,count,photo] of group){
+          const chip=make("span","fan-chip");
+          const face=make("b","fan-face",(name||"•").slice(0,2).toUpperCase());
+          if(photo){
+            const img=new Image();img.alt="";img.src="/profile-photo/"+photo+".jpg";
+            img.onerror=()=>img.remove();face.append(img);
+          }
+          chip.append(face,make("small","",String(count)));
           chip.title=name||t("Глядач","Viewer"); row.append(chip);
         }
         return row;
@@ -101,13 +190,13 @@
       for(let i=0;i<5;i++){
         const ruby=art("heart");ruby.classList.add("ruby-rise");
         ruby.style.setProperty("--i",i);stage.parentElement.append(ruby);
-        setTimeout(()=>ruby.remove(),2900);
+        setTimeout(()=>ruby.remove(),4400);
       }
     }
     const like=make("button","ruby-tap");
     like.type="button";like.setAttribute("aria-label",t("Прихильність","Like"));like.append(art("heart"));
-    let lastTap=-1000;
-    like.onclick=()=>{if(performance.now()-lastTap>600){lastTap=performance.now();rubies()}};stage.parentElement.append(like);
+    let lastTap=-1500,lastRuby=0;
+    like.onclick=()=>{if(performance.now()-lastTap>1250){lastTap=performance.now();rubies();postJson(endpoint,{kind:"ruby"},new AbortController().signal).catch(()=>{})}};stage.parentElement.append(like);
     let highest = 0, received = 0, hide, timer, request, gone = false, closed = false;
     let backoff = 0;
     const cadence = navigator.connection?.saveData ? 4800 : 2200;
@@ -124,7 +213,7 @@
       name.dir = "auto";
       effect.append(symbol, name, make("span", "", kinds[gift.kind][0]));
       const burst=art(gift.kind);burst.classList.add("duel-burst");
-      toast.replaceChildren(effect,burst);
+      toast.replaceChildren(effect,burst);jewel(burst,gift.kind);
       if(gift.kind==="heart")rubies();
       hide = setTimeout(() => {
         hide = null;
@@ -159,6 +248,7 @@
         if (data.viewer !== stage.dataset.liveViewer) return finish();
         backoff = 0;
         update(data.battle);
+        if(data.ruby>lastRuby){lastRuby=data.ruby;rubies()}
         for (const gift of data.events) {
           if (gift.id <= highest) continue;
           highest = gift.id;
