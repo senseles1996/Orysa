@@ -1,7 +1,7 @@
 name: Disposable Live browser check
 on:
   push:
-    branches: ['qa/live-6023cd6-screens']
+    branches: ['qa/orysa-duel-live']
 permissions:
   contents: read
 jobs:
@@ -61,6 +61,14 @@ jobs:
                       click(p,'dialog[open] .btn-primary')
                       moving(p,'.live-video')
                   join(h)
+                  v=page('ira_live')
+                  v.goto(h.url)
+                  def say(p,msg):
+                      p.locator('form[action$="/chat"] input[name=body]').fill(msg)
+                      p.locator('form[action$="/chat"] input[name=body]').press('Enter')
+                      p.wait_for_timeout(1400)
+                  say(v,'Привіт зі Львова! Як настрій?')
+                  say(h,'Вітаю! Сьогодні граємо разом 💜')
                   snap(h,'02-host')
                   g.goto(h.url)
                   join(g)
@@ -77,18 +85,30 @@ jobs:
                   click(h,'.guest-watch')
                   moving(h,'.guest-screen')
                   moving(g,'.live-video')
+                  click(h,'.duel-clock')
+                  h.wait_for_selector('.duel-bar')
+                  v.reload()
+                  join(v)
+                  click(v,'.guest-open')
+                  click(v,'.guest-watch')
+                  moving(v,'.guest-screen')
+                  say(v,'Підтримую обох! ✨')
                   snap(h,'03-duo')
-                  click(g,'.broadcast-gift')
-                  g.wait_for_selector('.live-free-gift')
+                  click(v,'.broadcast-gift')
+                  v.wait_for_selector('.duel-pick button')
                   g.wait_for_timeout(600)
-                  snap(g,'04-gifts')
+                  snap(v,'04-gifts')
                   for kind in ['heart','bloom','comet','wave']:
-                      if not g.locator('.live-free-gift').first.is_visible(): click(g,'.broadcast-gift')
-                      click(g,'.live-free-gift[data-kind='+kind+']')
+                      if not v.locator('.live-free-gift').first.is_visible(): click(v,'.broadcast-gift')
+                      v.locator('.duel-pick button').nth(int(kind=='bloom')).click()
+                      click(v,'.live-free-gift[data-kind='+kind+']')
                       h.wait_for_selector('.live-applause-pill [data-kind='+kind+']')
-                      h.wait_for_timeout(350)
+                      h.wait_for_timeout(690)
                       snap(h,'05-'+kind)
-                      g.wait_for_timeout(4200)
+                      v.wait_for_timeout(4500)
+                  for p in [h,g,v]:
+                      assert p.locator('.duel-bar b').all_text_contents()==['3','1']
+                  snap(v,'06-scores')
               finally:
                   for p,n in [(h,'host'),(g,'guest')]:
                       if p.url.startswith(base):
