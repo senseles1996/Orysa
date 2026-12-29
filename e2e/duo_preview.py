@@ -96,6 +96,7 @@ def check(port):
             b=page.locator(sel).bounding_box()
             return b["x"]+b["width"]/2,b["y"]+b["height"]/2
         def details(name):
+            page.evaluate("""()=>{const c=document.querySelector(".conversation"),r=c.getBoundingClientRect();const y=document.querySelector(".message-form").getBoundingClientRect().top-r.top; c.style.maskImage="linear-gradient(black 0,black "+(y-14)+"px,transparent "+(y+15)+"px)";}""")
             print(name,page.locator('.conversation-head').bounding_box(),page.locator('.message-form').bounding_box(),errors)
             shot(name)
         page.wait_for_timeout(600)

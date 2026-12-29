@@ -6,7 +6,12 @@
   backdrop-filter:blur(21px) saturate(150%);-webkit-backdrop-filter:blur(21px) saturate(150%);
  }
  body.direct-chat main#main .message-form::before{content:"";position:absolute;inset:-8px -8px;z-index:-1;border-radius:0;box-shadow:inset 0 1px #decaff24}
- body.direct-chat main#main .message-form{background:transparent!important;isolation:isolate}
+ body.direct-chat main#main .message-form{background:transparent!important;isolation:auto!important;backdrop-filter:none!important;filter:none!important}
+ body.direct-chat main#main .message-form::before{background:linear-gradient(100deg,#261936ba,#17142bc7 60%,#321e47ba)!important;backdrop-filter:blur(24px) saturate(165%)!important;-webkit-backdrop-filter:blur(24px) saturate(165%)!important}
+ body.direct-chat main#main .message-form .chat-write{backdrop-filter:blur(20px)}
+ body.direct-chat main#main .conversation-head .chat-presence {font-size:0!important}
+ body.direct-chat main#main .conversation-head .chat-presence:after{content:"онлайн";font-size:13px;color:#e5def5}
+ body.direct-chat main#main .conversation-head .chat-presence:before{width:7px;height:7px}
  body.direct-chat main#main .message-form .chat-write {background:#e6dfff0e!important;box-shadow:inset 0 0 0 1px #dfceff46!important}
  body.direct-chat main#main .conversation-head{padding-bottom:0!important;gap:1px!important}
  body.direct-chat main#main .conversation-head .radio-mini,body.direct-chat .unread-top,body.direct-chat .chat-jump {display:none!important}
@@ -25,7 +30,7 @@
  #fm:before {position:absolute;inset:0;border-radius:inherit;content:'';padding:1.4px;background:linear-gradient(108deg,#9982ff,#e490ff,#ff92b5);
  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;pointer-events:none}
  #duo #film {flex:var(--ratio) 1 0;display:flex;align-items:center;background:#211e3a;box-shadow:inset 0 0 0 1px #cbb0ff40}
- #film .scene {position:absolute;inset:4px auto 4px 4px;width:49px;background:url(/static/riviera.webp) center 17%/cover;border-radius:12px;transition:all .25s}
+ #film .scene {position:absolute;inset:4px auto 4px 4px;width:49px;background:url(/static/riviera.webp) center 33%/cover;border-radius:12px;transition:all .25s}
  #film .scene:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 40%,#080820ab)}
  #duo b,#duo small{display:block;font-family:system-ui;white-space:nowrap;color:white}
  #duo b {font-size:12px;font-weight:650}
@@ -98,4 +103,7 @@
  };
  document.querySelector('.bubble').lastElementChild?.blur();
  window.scrollTo(0,0);
+ const log=document.querySelector('.conversation');
+ log.style.maskImage='linear-gradient(black 0,black calc(100% - 68px),transparent calc(100% - 20px))';
+ 
 }
