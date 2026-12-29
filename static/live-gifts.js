@@ -23,6 +23,7 @@
     node.setAttribute("aria-hidden", "true");
     node.innerHTML = '<svg viewBox="0 0 32 32" fill="currentColor"><path d="' + kinds[kind][1] +
       '"/></svg>';
+    if(kind==="heart")node.innerHTML='<svg viewBox="0 0 40 38"><path fill="#a00436" d="M1 14 5 5 14 2 20 6 26 2 35 5 39 14 35 23 20 36 5 23Z"/><path fill="#ff3965" d="M1 14 5 5 14 2 20 6 26 2 35 5 39 14 30 18 10 18Z"/><path fill="#ff9dac" d="M5 5 14 2 10 18 4 13ZM20 6 26 2 35 5 29 8Z"/><path fill="#ec003f" d="M10 18 20 6 30 18 20 36Z"/><path fill="#ff6082" d="M10 18 5 23 20 36Z"/><path fill="#fff" d="M6 10 8 7 13 5 10 9Z"/></svg>';
     return node;
   }
 
@@ -43,6 +44,61 @@
     toast.setAttribute("role", "status");
     toast.setAttribute("aria-atomic", "true");
     stage.append(toast);
+    const board=make("div","duel-board"), clock=make("button","duel-clock"), bar=make("div","duel-bar"), fans=make("div","duel-fans"), pick=make("div","duel-pick");
+    board.hidden=fans.hidden=pick.hidden=true;
+    const totals=[0,1].map(()=>make("b",""));
+    bar.append(...totals);board.append(bar,clock);stage.append(board,fans);
+    let current, until=0,side=0;
+    const teams=[t("Ведучий","Host"),t("Гість","Guest")].map((label,i)=>{
+      const b=make("button","",label);b.type="button";pick.append(b);
+      b.onclick=()=>{side=i;teams.forEach((x,j)=>x.setAttribute("aria-pressed",String(i===j)))};
+      return b;
+    });
+    teams[0].click();
+    clock.onclick=async()=>{
+      if(!current?.host||clock.disabled)return;
+      clock.disabled=true;
+      try{await postJson(endpoint,{kind:"battle"},new AbortController().signal);schedule(0)}
+      catch{clock.textContent=t("Повторити","Retry");clock.disabled=false}
+    };
+    function tick(){
+      if(!current)return;
+      const n=Math.max(0,Math.ceil((until-performance.now())/1000)), [a,b]=current.scores;
+      clock.disabled=!!n||!current.host;
+      const result=a===b?t("Нічия","Draw"):a>b?teams[0].textContent:teams[1].textContent;
+      clock.textContent=n?"1:1 · "+Math.floor(n/60)+":"+String(n%60).padStart(2,"0"):
+       current.round?result+(current.host?t(" · Реванш"," · Rematch"):""):t("Батл 1 на 1","Battle 1 vs 1");
+      pick.hidden=!n||!current.spectator;
+    }
+    const ticker=setInterval(tick,300);
+    function update(d){
+      current=d;board.hidden=!d||(!d.round&&!d.host);fans.hidden=!d?.round;
+      if(!d)return;
+      until=performance.now()+d.left;tick();
+      const [a,b]=d.scores;
+      bar.hidden=!d.round;
+      bar.style.setProperty("--ratio",(a+b?Math.max(8,Math.min(92,100*a/(a+b))):50)+"%");
+      totals.forEach((v,i)=>v.textContent=d.scores[i]);
+      fans.replaceChildren(...d.names.map((group,i)=>{
+        const row=make("div","duel-team");
+        if(!group.length)row.textContent=teams[i].textContent;
+        for(const [name,count] of group){
+          const chip=make("span","", (name||"•").slice(0,2).toUpperCase()+" "+count);
+          chip.title=name||t("Глядач","Viewer"); row.append(chip);
+        }
+        return row;
+      }));
+    }
+    function rubies(){
+      for(let i=0;i<5;i++){
+        const ruby=art("heart");ruby.classList.add("ruby-rise");
+        ruby.style.setProperty("--i",i);stage.append(ruby);
+        setTimeout(()=>ruby.remove(),2900);
+      }
+    }
+    const like=make("button","ruby-tap");
+    like.type="button";like.setAttribute("aria-label",t("Прихильність","Like"));like.append(art("heart"));
+    like.onclick=rubies;stage.append(like);
     let highest = 0, received = 0, hide, timer, request, gone = false, closed = false;
     let backoff = 0;
     const cadence = navigator.connection?.saveData ? 4800 : 2200;
@@ -58,7 +114,9 @@
       const name = make("strong", "", label);
       name.dir = "auto";
       effect.append(symbol, name, make("span", "", kinds[gift.kind][0]));
-      toast.replaceChildren(effect);
+      const burst=art(gift.kind);burst.classList.add("duel-burst");
+      toast.replaceChildren(effect,burst);
+      if(gift.kind==="heart")rubies();
       hide = setTimeout(() => {
         hide = null;
         toast.replaceChildren();
@@ -91,6 +149,7 @@
         if (request !== controller || !active()) return;
         if (data.viewer !== stage.dataset.liveViewer) return finish();
         backoff = 0;
+        update(data.battle);
         for (const gift of data.events) {
           if (gift.id <= highest) continue;
           highest = gift.id;
@@ -115,7 +174,7 @@
       toast.replaceChildren();
     }
     function finish() {
-      closed = true;
+      closed = true;clearInterval(ticker);update(null);
       pause();
       const section = document.querySelector(".live-free-gifts");
       if (section) section.textContent = t("Ефір більше недоступний.", "This live is no longer available.");
@@ -137,7 +196,7 @@
     const choices = make("div", "live-free-list");
     const status = make("div","live-free-status");
     status.setAttribute("role", "status");
-    tray.append(title, choices, status);
+    tray.append(title,pick, choices, status);
     tabs.before(tray);
     let busy = false, cooldown;
     function lock(value) {
@@ -160,7 +219,7 @@
         const deadline = setTimeout(() => controller.abort(), 8500);
         try {
           const nonce = crypto.randomUUID();
-          const result = await postJson(endpoint, {kind, nonce}, controller.signal);
+          const result = await postJson(endpoint, {kind, nonce, side, round:current?.round}, controller.signal);
           if (closed) return;
           if (!result.ok) throw Error();
           if (dialog.open && !dialog.querySelector(".gift-review:not([hidden])")) dialog.close();
