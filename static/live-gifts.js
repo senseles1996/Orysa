@@ -235,6 +235,85 @@
     top.append(make("h2","",t("Зал слави","Hall of fame")),close);
     hall.append(top,ranks);document.body.append(hall);
     const level=n=>1+Math.floor(Math.sqrt(n/3));
+    const fmt = n => n.toLocaleString(uk ? "uk-UA" : "en-US");
+    function action(cls, label, run) {
+      const button = make("button", cls, label);
+      button.type = "button";
+      button.onclick = run;
+      return button;
+    }
+    function panel(name, cls) {
+      const box = make("dialog","broadcast-sheet honor-dialog "+cls);
+      const head = make("div","sheet-head");
+      const exit = action("honor-close","×",()=>box.close());
+      exit.setAttribute("aria-label",t("Закрити","Close"));
+      head.append(make("h2","",name),exit);
+      box.setAttribute("aria-label",name);
+      box.append(head);
+      document.body.append(box);
+      return box;
+    }
+    const levels = panel(t("Рівні дарувальників","Gifter levels"),"rank-sheet");
+    function showLevel(total) {
+      const lvl=level(total), next=3*lvl*lvl;
+      const badge=make("section","rank-jewel",String(lvl));
+      const progress=make("progress","");
+      progress.max=next; progress.value=total;
+      progress.setAttribute("aria-label",t("Подарунки","Gifts"));
+      const track=make("div","rank-track");
+      for(let n=Math.max(1,lvl-2);n<Math.max(1,lvl-2)+5;n++){
+        const item=make("b",n===lvl?"current":"",String(n));
+        track.append(item);
+      }
+      levels.replaceChildren(levels.firstChild,badge,
+        make("h3","",t("Рівень ","Level ")+lvl),progress,
+        make("p","",fmt(total)+" / "+fmt(next)+t(" подарунків"," gifts")),track,
+        make("p","",t("До наступного рівня залишилось ","Gifts to next level: ")+fmt(next-total)),
+        make("small","",t("Кожен безкоштовний подарунок в ефірі додає 1 до прогресу. Множник діє лише на рахунок батлу.","Each free live gift counts once. Multipliers only affect battle scores.")));
+      levels.showModal();
+    }
+    const wallet=panel(t("Гаманець","Wallet"),"wallet-sheet");
+    const walletBody=make("div","wallet-body");
+    wallet.append(walletBody);
+    let walletRequest;
+    wallet.onclose=()=>{walletRequest?.abort();walletBody.replaceChildren()};
+    async function openWallet(){
+      walletBody.textContent="…";
+      wallet.showModal();
+      const request=walletRequest=new AbortController();
+      const deadline=setTimeout(()=>request.abort(),8000);
+      try{
+        const response=await fetch("/api/v1/me/wallet?limit=10",{signal:request.signal,cache:"no-store",redirect:"error",headers:{Accept:"application/json"}});
+        if(!response.ok)throw Error();
+        const {data}=await response.json();
+        if(!wallet.open||walletRequest!==request)return;
+        const balance=make("section","wallet-card");
+        balance.append(make("small","",t("Мій баланс","My balance")),make("strong","",fmt(data.balance)),make("span","",t("монет","coins")));
+        const packs=make("div","wallet-packs"), notice=make("p","wallet-demo",t("Демо · Поповнення недоступне","Demo · Top-ups unavailable"));
+        notice.setAttribute("role","status");
+        for(const amount of [100,500,1000,2000,5000,10000]){
+          const price="$"+(amount/100).toFixed(2);
+          const tile=action("wallet-pack","",()=>{
+            for(const child of packs.children)child.setAttribute("aria-pressed",String(child===tile));
+            notice.textContent=t("Демо · ","Demo · ")+fmt(amount)+" · "+price+t(" · Без списання"," · No charge");
+          });
+          tile.setAttribute("aria-pressed","false");
+          tile.append(make("b","",fmt(amount)),make("small","",price));
+          packs.append(tile);
+        }
+        const history=make("details","wallet-history");
+        history.append(make("summary","",t("Останні операції","Recent transactions")));
+        if(!data.transactions.length)history.append(make("p","",t("Операцій ще немає","No transactions yet")));
+        for(const tx of data.transactions){
+          const row=make("div","");
+          row.append(make("span","",tx.reason),make("b","",(tx.amount>0?"+":"")+fmt(tx.amount)));
+          history.append(row);
+        }
+        walletBody.replaceChildren(balance,make("h3","",t("Пакети монет · Демо","Coin packs · Demo")),packs,notice,history);
+      }catch{
+        if(wallet.open&&walletRequest===request)walletBody.replaceChildren(action("wallet-retry",t("Повторити","Retry"),openWallet));
+      }finally{clearTimeout(deadline)}
+    }
     trophy.onclick=async()=>{
       ranks.textContent="…";hall.showModal();
       try{
@@ -243,21 +322,33 @@
         const data=await res.json();
         if(data.viewer!==stage.dataset.liveViewer)throw Error();
         const lvl=level(data.total),next=3*lvl*lvl;
-        const self=make("section","honor-self");
+        const self=action("honor-self","",()=>showLevel(data.total));
         self.append(make("strong","",t("Мій рівень · ","My level · ")+lvl),make("div","",data.total+" / "+next+t(" подарунків"," gifts")));
         const progress=make("progress","");progress.max=next;progress.value=data.total;self.append(progress);
-        ranks.replaceChildren(self);
-        for(const key of ["wins","gifts"]){
+        const modes=make("div","honor-modes");
+        ranks.replaceChildren(self,modes);
+        const panels=[];
+        const select=key=>panels.forEach(([id,button,section])=>{
+          section.hidden=id!==key;
+          button.setAttribute("aria-pressed",String(id===key));
+        });
+        for(const key of ["gifts","wins"]){
           const win=key==="wins";
-          ranks.append(make("h3","",win?t("Перемоги в батлах","Battle wins"):t("Дарувальники","Gift leaders")));
-          if(!data.hall[key].length)ranks.append(make("p","",win?t("Ще немає переможців","No winners yet"):t("Ще немає подарунків","No gifts yet")));
+          const section=make("section","honor-list");
+          const mode=action("",win?t("Перемоги","Wins"):t("Дарувальники","Gift leaders"),()=>select(key));
+          panels.push([key,mode,section]);
+          modes.append(mode);
+          section.append(make("small","",t("За весь час","All time")));
+          ranks.append(section);
+          if(!data.hall[key].length)section.append(make("p","",win?t("Ще немає переможців","No winners yet"):t("Ще немає подарунків","No gifts yet")));
           data.hall[key].forEach((u,i)=>{
             const row=make("div","honor-row"),face=make("b","fan-face",u.name.slice(0,2));
             if(u.photo){const img=new Image();img.alt="";img.src="/profile-photo/"+u.photo+".jpg";img.onerror=()=>img.remove();face.append(img)}
             const info=make("div","");info.append(make("strong","",u.name),make("small","",win?t("Серія ","Streak ")+u.streak+t(" · Рекорд "," · Best ")+u.best:t("Рівень ","Level ")+level(u.gifts)));
-            row.append(make("span","",String(i+1)),face,info,make("b","",String(u[key])));ranks.append(row);
+            row.append(make("span","",String(i+1)),face,info,make("b","",String(u[key])));section.append(row);
           })
         }
+        select("gifts");
       }catch{ranks.textContent=t("Не вдалося завантажити","Could not load")}
     };
     const board=make("button","duel-board duel-clock"), clock=make("span","round-time"), bar=make("div","duel-bar"), fans=make("div","duel-fans"), pick=make("div","duel-pick");
@@ -436,6 +527,11 @@
     status.setAttribute("role", "status");
     tray.append(title,pick, choices, status);
     tabs.before(tray);
+    const walletButton=action("wallet-open",t("Гаманець","Wallet"),openWallet);
+    title.lastChild.replaceWith(walletButton);
+    const target=make("small","catalog-target",t("Каталог · лише для ведучого","Catalog · host only"));
+    tabs.before(target);
+    dialog.addEventListener("close",()=>teams[0].click());
     let busy = false, cooldown;
     function lock(value) {
       busy = value;
@@ -483,3 +579,4 @@
     }
   }
 })();
+
