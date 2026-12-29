@@ -1,0 +1,26 @@
+name: Orysa shared feed previews
+on:
+  push:
+    branches: [review-watch-together-6023cd6]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.55.0 websockets==16.0
+      - run: python scripts/decode_assets.py
+      - run: python e2e/feed_demo.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orysa-feed
+          path: review/
+          retention-days: 2
