@@ -1,6 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+# Use an explicit build number for distribution. Local and CI builds stay unsigned.
+number=${ORYSA_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-1}}
+if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Expected a positive integer ORYSA_BUILD_NUMBER" >&2
+    exit 2
+fi
+python3 -m unittest discover -s . -p test_check_release.py
 python3 ../prepare.py ios
 plutil -lint Orysa/Info.plist
 swiftc Orysa/Routes.swift RouteChecks.swift -o build/routes
@@ -8,10 +15,11 @@ build/routes
 xcodegen generate
 xcodebuild -quiet -project Orysa.xcodeproj -scheme Orysa -configuration Debug \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath build/Derived \
-    CODE_SIGNING_ALLOWED=NO build
+    CURRENT_PROJECT_VERSION="$number" CODE_SIGNING_ALLOWED=NO build
 xcodebuild -quiet -project Orysa.xcodeproj -scheme Orysa -configuration Release \
     -destination 'generic/platform=iOS' -derivedDataPath build/Derived \
-    CODE_SIGNING_ALLOWED=NO build
+    CURRENT_PROJECT_VERSION="$number" CODE_SIGNING_ALLOWED=NO build
+python3 check_release.py build/Derived/Build/Products/Release-iphoneos/Orysa.app "$number"
 app=build/Derived/Build/Products/Debug-iphonesimulator/Orysa.app
 ditto -c -k --keepParent "$app" build/Orysa-simulator.zip
 if [[ "${1:-}" == "--smoke" ]]; then
