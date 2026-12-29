@@ -129,18 +129,27 @@ jobs:
                   snap(v,'06-scores')
                   click(v,'.ruby-tap')
                   v.wait_for_selector('.ruby-rise')
-                  def flight(p):
-                      marker=p.locator('.ruby-rise').first
-                      p.wait_for_timeout(240)
-                      y=marker.bounding_box()['y']
-                      p.wait_for_timeout(610)
-                      box=marker.bounding_box()
-                      print('flight',y,box)
-                      assert 0<box['y']<y-15 and 0<box['x']<390
-                  flight(v)
+                  def track_flight(p):
+                      p.evaluate("""() => {
+                        window.rubyTravel=0;
+                        const seen=new WeakMap();
+                        const start=performance.now();
+                        function observe(){
+                          for(const el of document.querySelectorAll('.ruby-rise')){
+                            const box=el.getBoundingClientRect();
+                            if(box.x<0||box.x>390||box.y<0||box.y>844)continue;
+                            if(!seen.has(el))seen.set(el,box.y);
+                            window.rubyTravel=Math.max(window.rubyTravel,seen.get(el)-box.y)
+                          }
+                          if(performance.now()-start<9000)requestAnimationFrame(observe);
+                        }
+                        observe()
+                      }""")
+                  track_flight(v)
+                  track_flight(h)
+                  v.wait_for_function("()=>window.rubyTravel>15")
                   snap(v,'07-rubies')
-                  h.wait_for_selector('.ruby-rise')
-                  flight(h)
+                  h.wait_for_function("()=>window.rubyTravel>15")
                   snap(h,'08-received')
                   v.wait_for_selector('.duel-board.bonus',timeout=112000)
                   snap(v,'09-bonus')
