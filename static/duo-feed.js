@@ -35,13 +35,31 @@
   const playIcon=glyph("M6 4l14 8-14 8Z"),pauseIcon=glyph("M9 5v14M15 5v14");
   const play=button("duo-play",t("Відтворення","Playback"),playIcon,toggle,tools);
   const sound=button("duo-sound",t("Звук ролика","Clip sound"),glyph("M3 9h4l5-4v14l-5-4H3ZM16 9l6 6m0-6-6 6"),()=>{
-    soundOn=!soundOn;
-    if(video)video.muted=!soundOn;
-    sound.setAttribute("aria-pressed",String(soundOn));
-    sound.innerHTML=glyph(soundOn?"M3 9h4l5-4v14l-5-4H3ZM16 8Q20 12 16 16M19 5Q26 12 19 19":"M3 9h4l5-4v14l-5-4H3ZM16 9l6 6m0-6-6 6");
+    setSound(!soundOn);
     if(soundOn&&room?.playing)resume();
   },tools);
-  let soundOn=false;
+  let soundOn=false,voice=false;
+  function setSound(on){
+    soundOn=on;
+    if(on)window.OrysaRadio?.pause();
+    if(video){
+      video.muted=!on;
+      // Some mobile browsers only support hardware volume controls.
+      try{video.volume=voice ? 0.22 : 1;}catch{}
+    }
+    sound.setAttribute("aria-pressed",String(soundOn));
+    sound.innerHTML=glyph(soundOn?"M3 9h4l5-4v14l-5-4H3ZM16 8Q20 12 16 16M19 5Q26 12 19 19":"M3 9h4l5-4v14l-5-4H3ZM16 9l6 6m0-6-6 6");
+  }
+  function voiceFocus(active){
+    if(active===voice)return;
+    voice=active;
+    if(active)window.OrysaRadio?.pause();
+    // Do not restore loud playback when a call ends unexpectedly.
+    setSound(false);
+    if(active)tell(t("Голос увімкнено · звук відео за бажанням","Voice on · tap for clip audio"));
+  }
+  const radioFocus=()=>setSound(false);
+  document.addEventListener("orysa:radio-play",radioFocus);
   const cam=button("duo-cam",t("Увімкнути камеру й мікрофон","Enable camera and microphone"),glyph("M3 5h13v14H3ZM16 10l6-4v12l-6-4"),connect,tools);
   const mic=button("duo-mic",t("Мікрофон","Microphone"),glyph("M9 6a3 3 0 1 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3"),()=>{
     for(const track of stream?.getAudioTracks()||[]){
@@ -95,7 +113,7 @@
       slide=slides.find(s=>key(s)===room.clip);
       if(!slide){exit();return;}
       video=slide.querySelector("video");
-      video.muted=!soundOn;
+      setSound(soundOn);
       video.playsInline=video.loop=true;
       video.controls=false;
       video.onloadedmetadata=()=>sync();
@@ -104,7 +122,7 @@
       };
       focus();
     }
-    play.innerHTML=room.playing&&!video.paused?pauseIcon:playIcon;
+    play.innerHTML=room.playing?pauseIcon:playIcon;
     play.setAttribute("aria-pressed",String(room.playing));
     sync();
   }
@@ -148,6 +166,7 @@
   const camera=(op,nonce,sdp)=>postJson(path,{action:"camera",id,session:room.session,op,token:nonce,sdp},AbortSignal.timeout(6500));
   function disconnect(notify=true){
     generation++;
+    voiceFocus(false);
     clearInterval(heartbeat);clearTimeout(limit);
     if(token&&notify)camera("stop",token).catch(()=>{});
     token="";pending=null;
@@ -167,6 +186,7 @@
       const media=await navigator.mediaDevices.getUserMedia({audio:true,video:{width:{ideal:360},height:{ideal:360},facingMode:"user"}});
       if(generation!==mine||closed||document.hidden){media.getTracks().forEach(tr=>tr.stop());return;}
       stream=media;
+      voiceFocus(true);
       const wire=pc=window.orysaCallPeer();
       media.getTracks().forEach(tr=>wire.addTrack(tr,media));
       cameras[0].srcObject=media;cameras[0].hidden=false;
@@ -229,6 +249,7 @@
   }
   let connectedAt=0;
   function clean(){
+    document.removeEventListener("orysa:radio-play",radioFocus);
     closed=true;disconnect();video?.pause();
     [settle,timer,launch,tap,notice].forEach(clearTimeout);
   }
