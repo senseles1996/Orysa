@@ -1,7 +1,7 @@
 name: Disposable Live browser check
 on:
   push:
-    branches: ['qa/live-ruby-flight']
+    branches: ['qa/live-cinema-league']
 permissions:
   contents: read
 jobs:
@@ -102,6 +102,8 @@ jobs:
                   click(v,'.guest-watch')
                   moving(v,'.guest-screen')
                   say(v,'Підтримую обох! ✨')
+                  click(h,'.honor-sound')
+                  h.wait_for_selector('.honor-sound[aria-pressed=true]')
                   snap(h,'03-duo')
                   click(v,'.broadcast-gift')
                   v.wait_for_selector('.duel-pick button')
@@ -115,10 +117,11 @@ jobs:
                       canvas=h.locator('.duel-burst canvas')
                       canvas.wait_for()
                       first=canvas.get_attribute('data-frame')
-                      h.wait_for_timeout(680)
+                      h.wait_for_timeout(1650)
+                      assert float(h.locator('.honor-sound').get_attribute('data-peak') or 0)>0
                       assert canvas.get_attribute('data-frame') not in (None,first)
                       snap(h,'05-'+kind)
-                      v.wait_for_timeout(4500)
+                      v.wait_for_timeout(6200)
                   for p in [h,g,v]:
                       assert p.locator('.duel-bar b').all_text_contents()==['3','1']
                   v.wait_for_selector('.live-rank')
@@ -139,6 +142,31 @@ jobs:
                   h.wait_for_selector('.ruby-rise')
                   flight(h)
                   snap(h,'08-received')
+                  import live_gifts,time
+                  def skip_to(ms):
+                      with sqlite3.connect(db) as con:
+                          start=con.execute("select started from live_rounds").fetchone()[0]
+                      before=time.monotonic()
+                      live_gifts._clock=lambda:start+ms+int(1000*(time.monotonic()-before))
+                  skip_to(100500)
+                  v.wait_for_selector('.duel-board.bonus')
+                  snap(v,'09-bonus')
+                  click(v,'.broadcast-gift')
+                  click(v,'.live-free-gift[data-kind=heart]')
+                  for p in [h,v,g]:
+                      p.wait_for_function("()=>document.querySelector('.duel-bar b').textContent==='5'")
+                  h.wait_for_timeout(6100)
+                  skip_to(120500)
+                  v.wait_for_selector('.honor-streak')
+                  snap(v,'10-winner')
+                  click(v,'.honor-open')
+                  v.wait_for_selector('.honor-row')
+                  assert v.locator('.honor-row').count()>=2
+                  snap(v,'11-hall')
+                  click(v,'.honor-close')
+                  click(h,'.duel-clock')
+                  h.wait_for_function("()=>document.querySelector('.duel-bar b').textContent==='0'")
+                  snap(h,'12-rematch')
               finally:
                   for p,n in [(h,'host'),(g,'guest')]:
                       if p.url.startswith(base):
