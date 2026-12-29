@@ -43,7 +43,7 @@
     const toast = make("div", "live-applause");
     toast.setAttribute("role", "status");
     toast.setAttribute("aria-atomic", "true");
-    stage.append(toast);
+    stage.parentElement.append(toast);
     const board=make("button","duel-board duel-clock"), clock=make("span","round-time"), bar=make("div","duel-bar"), fans=make("div","duel-fans"), pick=make("div","duel-pick");
     board.hidden=fans.hidden=pick.hidden=true;
     const totals=[0,1].map(()=>make("b",""));
@@ -91,7 +91,7 @@
         const row=make("div","duel-team");
         if(!group.length)row.textContent=teams[i].textContent;
         for(const [name,count] of group){
-          const chip=make("span","", (name||"•").slice(0,2).toUpperCase()+" "+count);
+          const chip=make("span","", (name||"•").slice(0,group.length===1?12:2)+" "+count);
           chip.title=name||t("Глядач","Viewer"); row.append(chip);
         }
         return row;
@@ -100,13 +100,14 @@
     function rubies(){
       for(let i=0;i<5;i++){
         const ruby=art("heart");ruby.classList.add("ruby-rise");
-        ruby.style.setProperty("--i",i);stage.append(ruby);
+        ruby.style.setProperty("--i",i);stage.parentElement.append(ruby);
         setTimeout(()=>ruby.remove(),2900);
       }
     }
     const like=make("button","ruby-tap");
     like.type="button";like.setAttribute("aria-label",t("Прихильність","Like"));like.append(art("heart"));
-    like.onclick=rubies;stage.parentElement.append(like);
+    let lastTap=-1000;
+    like.onclick=()=>{if(performance.now()-lastTap>600){lastTap=performance.now();rubies()}};stage.parentElement.append(like);
     let highest = 0, received = 0, hide, timer, request, gone = false, closed = false;
     let backoff = 0;
     const cadence = navigator.connection?.saveData ? 4800 : 2200;
@@ -129,7 +130,7 @@
         hide = null;
         toast.replaceChildren();
         display();
-      }, 2200);
+      }, 3850);
     }
     function enqueue(gift) {
       if (!active() || !Object.hasOwn(kinds, gift.kind)) return;
