@@ -386,7 +386,7 @@
   const captions=el(dock,"div","view-lines");
   captions.hidden=true;
   const modes=["mini","wide","cinema","full"];
-  const form=menu.closest("form");
+  const form=document.querySelector("main .message-form");
   const main=header.closest("main");
   let mode="", reversed=false, radioStrip, previous="mini", drag, suppress=0;
   const viewIcons={
@@ -493,7 +493,7 @@
   function finishViews(){if(mode)layout("");}
   for(const surface of [rail,grip]){
     surface.addEventListener("pointerdown",e=>{
-      if(!e.isPrimary||e.button!==0||e.target.closest("button:not(.view-handle)"))return;
+      if(!e.isPrimary||e.button!==0||e.target.closest("button:not(.view-handle)") || surface===rail&&!e.target.closest(".view-handle"))return;
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:stage.offsetLeft,top:stage.offsetTop};
       e.target.setPointerCapture(e.pointerId);
     });
