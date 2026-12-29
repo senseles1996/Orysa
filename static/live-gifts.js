@@ -40,6 +40,109 @@
   }
 
   // Perspective-projected, depth-sorted triangular gems. No graphics dependency.
+  // Four short stories, rendered in the same projection as the faceted core.
+  function setScene(ctx,kind,t){
+    const hue={heart:347,bloom:282,comet:37,wave:191}[kind],pi=Math.PI;
+    const {sin,cos,pow}=Math;
+    function glow(x,y,r,alpha,h=hue){
+      const g=ctx.createRadialGradient(x,y,0,x,y,r);
+      g.addColorStop(0,"hsla("+h+",100%,85%,"+alpha+")");
+      g.addColorStop(1,"hsla("+h+",95%,55%,0)");
+      ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);
+    }
+    const inT=Math.min(1,t/1.6),out=Math.max(0,(t-4.25)/1.75);
+    glow(360,360,360,.36);
+    ctx.save();ctx.globalCompositeOperation="lighter";
+    for(let i=0;i<64;i++){
+      const a=i*2.4+t*.33,d=70+260*((i*.614+t*.07)%1);
+      glow(360+d*cos(a),360+d*sin(a),3+6*(1+sin(i+t*3)),.6);
+    }
+    if(kind==="heart"){
+      // Two sparks spiral into one and leave expanding pulse rings.
+      for(const sign of [-1,1])for(let i=0;i<25;i++){
+        const u=Math.max(0,Math.min(1,(t-i*.021)/1.7)),d=sign*(1-u)*300;
+        glow(360+d*cos(u*5),360+d*sin(u*5),36-i,1-i/25,sign<0?340:20);
+      }
+      for(let i=0;i<3;i++){
+        const k=(t-1.55-i*.92)/2;
+        if(k>0&&k<1){ctx.strokeStyle="rgba(255,116,169,"+(1-k)+")";ctx.lineWidth=4;ctx.beginPath();ctx.arc(360,360,60+290*k,0,2*pi);ctx.stroke()}
+      }
+    }else if(kind==="bloom"){
+      for(let j=0;j<5;j++){
+        const r=((t*.4+j*.2)%1);
+        ctx.strokeStyle="rgba(189,139,255,"+(1-r)+")";ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(360,560,320*r,56*r,0,0,pi*2);ctx.stroke();
+      }
+      for(let j=0;j<17;j++){const u=(j*.369+t*.22)%1;glow(360+sin(j*27+u*2)*u*305,540-460*u,18,1-u,44)}
+    }else if(kind==="comet"){
+      for(let j=0;j<3;j++)for(let i=0;i<34;i++){
+        const a=t*2+j*2.094-i*.027;glow(360+302*cos(a),360+184*sin(a)-132*cos(a),22-i*.52,1-i/34,35+j*12)
+      }
+    }else{
+      for(let j=0;j<5;j++)for(let i=0;i<50;i++){
+        const a=t*1.7+j*1.257-i*.036,d=315-i*3;
+        glow(360+d*cos(a),360+d*sin(a),16-i*.23,.84-i*.014,182+i*.64)
+      }
+    }
+    if(out>0)for(let j=0;j<66;j++){
+      const a=j*2.4,r=out*(235+110*sin(j*613));
+      glow(360+r*cos(a),360+r*sin(a),14,1-out);
+    }
+    ctx.restore();
+    const grow=kind==="heart"?Math.min(1,Math.max(0,(t-1.16)*1.5)):inT;
+    const size=(.03+.83*(1-pow(1-grow,3)))*(1-out*.88);
+    ctx.translate(360+(kind==="comet"?-340*(1-inT)**2:0),360+(kind==="bloom"?180*(1-inT)**2:0));
+    const pulse=kind==="heart"?1+.075*Math.pow(Math.max(0,sin(t*7)),6):1;
+    ctx.scale(size*pulse,size*(kind==="bloom"?.25+.75*inT:pulse));
+    ctx.translate(-360,-360);
+  }
+  function effects(button){
+    let ac,master,meter;
+    function paint(){
+      const on=ac?.state==="running"&&master?.gain.value>0;
+      button.textContent=on?t("Звук ✓","Sound ✓"):t("Звук","Sound");
+      button.setAttribute("aria-pressed",String(!!on));
+    }
+    paint();
+    button.onclick=async()=>{
+      try{
+        if(!ac){
+          ac=new AudioContext();master=ac.createGain();master.gain.value=0;
+          meter=ac.createAnalyser();meter.fftSize=512;
+          master.connect(meter);meter.connect(ac.destination);
+        }
+        await ac.resume();master.gain.value=master.gain.value?0:.23;paint();
+      }catch{button.textContent=t("Без звуку","Muted")}
+    };
+    document.addEventListener("visibilitychange",()=>{if(document.hidden&&master){master.gain.value=0;paint()}});
+    window.addEventListener("pagehide",()=>{if(master)master.gain.value=0;paint()});
+    return kind=>{
+      if(!ac||!master.gain.value||ac.state!=="running")return;
+      const base=ac.currentTime;
+      function hit(delay,duration,hz,end,vol,noise=false){
+        const at=base+delay,amp=ac.createGain();let src;
+        if(noise){
+          const buf=ac.createBuffer(1,Math.ceil(ac.sampleRate*duration),ac.sampleRate);
+          const data=buf.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+          src=ac.createBufferSource();src.buffer=buf;
+          const f=ac.createBiquadFilter();f.type="bandpass";f.frequency.setValueAtTime(hz,at);f.frequency.exponentialRampToValueAtTime(end,at+duration);
+          src.connect(f);f.connect(amp);
+        }else{
+          src=ac.createOscillator();src.frequency.setValueAtTime(hz,at);src.frequency.exponentialRampToValueAtTime(end,at+duration);src.connect(amp);
+        }
+        amp.gain.setValueAtTime(.0001,at);amp.gain.exponentialRampToValueAtTime(vol,at+(noise?.31:.035)*duration);
+        amp.gain.exponentialRampToValueAtTime(.0001,at+duration);amp.connect(master);src.start(at);src.stop(at+duration);
+      }
+      hit(0,1.8,180,kind==="wave"?950:3200,.65,true);
+      if(kind==="heart")for(const d of [1.55,2.47,3.39]){hit(d,.42,144,42,.86);hit(d+.18,.22,108,38,.46)}
+      if(kind==="comet"){hit(1.1,2.6,6100,90,.92,true);hit(1.52,1.1,182,26,.84)}
+      if(kind==="bloom")for(let i=0;i<9;i++)hit(.6+i*.35,.38,420+Math.random()*360,1680,.21);
+      if(kind==="wave")for(let i=0;i<3;i++)hit(.58+i*1.05,1.9,2100,155,.9,true);
+      hit(4.18,1.52,4100,460,.48,true);
+      const samples=new Float32Array(meter.fftSize);
+      setTimeout(()=>{meter.getFloatTimeDomainData(samples);button.dataset.peak=String(Math.max(...samples.map(Math.abs)))},530)
+    };
+  }
+
   function jewel(node, kind) {
     if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
     const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
@@ -84,7 +187,7 @@
     function frame(now){
       if(!node.isConnected)return;
       const t=(now-start)/1000;
-      if(t<3.9)requestAnimationFrame(frame);
+      if(t<6)requestAnimationFrame(frame);
       if(now-last<32)return;
       last=now;
       const a=.52*sin(t*2.4),b=kind==="bloom"?-.64:.19*cos(t*2),roll=kind==="heart"?.06*sin(3*t):kind==="comet"?.16*sin(t*2):t*.48;
@@ -92,7 +195,7 @@
         const X=x*cos(roll)-y*sin(roll),Y=x*sin(roll)+y*cos(roll),Z=z*cos(a)-X*sin(a);
         return [X*cos(a)+z*sin(a),Y*cos(b)-Z*sin(b),Z*cos(b)+Y*sin(b)];
       };
-      ctx.clearRect(0,0,720,720);
+      ctx.clearRect(0,0,720,720);ctx.save();setScene(ctx,kind,t);
       const list=faces.map(([p,q,r,h])=>{
         const A=rotate(p),B=rotate(q),C=rotate(r);
         return [A,B,C,h,A[2]+B[2]+C[2]];
@@ -114,7 +217,7 @@
         for(let j=0;j<8;j++){const l=j%2?s*.2:s;ctx.lineTo(x+l*cos(j*PI/4),y+l*sin(j*PI/4))}
         ctx.fill();
       }
-      canvas.dataset.frame=String(Math.round(now));
+      ctx.restore();canvas.dataset.frame=String(Math.round(now));
     }
     requestAnimationFrame(frame);
   }
@@ -124,6 +227,39 @@
     toast.setAttribute("role", "status");
     toast.setAttribute("aria-atomic", "true");
     stage.parentElement.append(toast);
+    const rail=make("div","honor-rail"), trophy=make("button","honor-open",t("Зал слави","Hall of fame")), sound=make("button","honor-sound");
+    const playFx=effects(sound);
+    rail.append(trophy,sound);stage.parentElement.append(rail);
+    const hall=make("dialog","broadcast-sheet honor-dialog"), close=make("button","honor-close","×"), top=make("div","sheet-head"), ranks=make("div","honor-ranks");
+    close.setAttribute("aria-label",t("Закрити","Close"));close.onclick=()=>hall.close();
+    top.append(make("h2","",t("Зал слави","Hall of fame")),close);
+    hall.append(top,ranks);document.body.append(hall);
+    const level=n=>1+Math.floor(Math.sqrt(n/3));
+    trophy.onclick=async()=>{
+      ranks.textContent="…";hall.showModal();
+      try{
+        const res=await fetch(endpoint+"?hall=1",{cache:"no-store",headers:{Accept:"application/json"}});
+        if(!res.ok)throw Error();
+        const data=await res.json();
+        if(data.viewer!==stage.dataset.liveViewer)throw Error();
+        const lvl=level(data.total),next=3*lvl*lvl;
+        const self=make("section","honor-self");
+        self.append(make("strong","",t("Мій рівень · ","My level · ")+lvl),make("div","",data.total+" / "+next+t(" подарунків"," gifts")));
+        const progress=make("progress","");progress.max=next;progress.value=data.total;self.append(progress);
+        ranks.replaceChildren(self);
+        for(const key of ["wins","gifts"]){
+          const win=key==="wins";
+          ranks.append(make("h3","",win?t("Перемоги в батлах","Battle wins"):t("Дарувальники","Gift leaders")));
+          if(!data.hall[key].length)ranks.append(make("p","",win?t("Ще немає переможців","No winners yet"):t("Ще немає подарунків","No gifts yet")));
+          data.hall[key].forEach((u,i)=>{
+            const row=make("div","honor-row"),face=make("b","fan-face",u.name.slice(0,2));
+            if(u.photo){const img=new Image();img.alt="";img.src="/profile-photo/"+u.photo+".jpg";img.onerror=()=>img.remove();face.append(img)}
+            const info=make("div","");info.append(make("strong","",u.name),make("small","",win?t("Серія ","Streak ")+u.streak+t(" · Рекорд "," · Best ")+u.best:t("Рівень ","Level ")+level(u.gifts)));
+            row.append(make("span","",String(i+1)),face,info,make("b","",String(u[key])));ranks.append(row);
+          })
+        }
+      }catch{ranks.textContent=t("Не вдалося завантажити","Could not load")}
+    };
     const board=make("button","duel-board duel-clock"), clock=make("span","round-time"), bar=make("div","duel-bar"), fans=make("div","duel-fans"), pick=make("div","duel-pick");
     board.hidden=fans.hidden=pick.hidden=true;
     const totals=[0,1].map(()=>make("b",""));
@@ -154,9 +290,11 @@
       const n=Math.max(0,Math.ceil((until-performance.now())/1000)), [a,b]=current.scores;
       board.disabled=!!n||!current.host;
       const result=a===b?t("Нічия","Draw"):a>b?teams[0].textContent:teams[1].textContent;
-      clock.textContent=n?"1:1 · "+Math.floor(n/60)+":"+String(n%60).padStart(2,"0"):
+      board.classList.toggle("bonus",n>0&&n<=20);
+      clock.textContent=n?(n<=20?"×2 · ":"1:1 · ")+Math.floor(n/60)+":"+String(n%60).padStart(2,"0"):
        current.round?result+(current.host?t(" · Реванш"," · Rematch"):""):t("Батл 1 на 1","Battle 1 vs 1");
       pick.hidden=!n||!current.spectator;
+      pick.dataset.bonus=n>0&&n<=20?"yes":"no";
     }
     const ticker=setInterval(tick,300);
     function update(d){
@@ -167,12 +305,13 @@
       bar.hidden=!d.round;
       bar.style.setProperty("--ratio",(a+b?Math.max(8,Math.min(92,100*a/(a+b))):50)+"%");
       totals.forEach((v,i)=>v.textContent=d.scores[i]);
-      const key=JSON.stringify(d.names);
+      const key=JSON.stringify([d.names,d.streaks]);
       if(fans.dataset.key===key)return;
       fans.dataset.key=key;
       fans.replaceChildren(...d.names.map((group,i)=>{
         const row=make("div","duel-team");
         if(!group.length)row.textContent=teams[i].textContent;
+        if(d.streaks?.[i])row.prepend(make("b","honor-streak","⚡"+d.streaks[i]));
         for(const [name,count,photo] of group){
           const chip=make("span","fan-chip");
           const face=make("b","fan-face",(name||"•").slice(0,2).toUpperCase());
@@ -213,13 +352,13 @@
       name.dir = "auto";
       effect.append(symbol, name, make("span", "", kinds[gift.kind][0]));
       const burst=art(gift.kind);burst.classList.add("duel-burst");
-      toast.replaceChildren(effect,burst);jewel(burst,gift.kind);
+      toast.replaceChildren(effect,burst);jewel(burst,gift.kind);playFx(gift.kind);
       if(gift.kind==="heart")rubies();
       hide = setTimeout(() => {
         hide = null;
         toast.replaceChildren();
         display();
-      }, 3850);
+      }, 6100);
     }
     function enqueue(gift) {
       if (!active() || !Object.hasOwn(kinds, gift.kind)) return;
