@@ -377,8 +377,6 @@ body.broadcast main .story-skip{top:8%;right:12px;display:flex;align-items:cente
 body.broadcast main .firebird-film + .live-applause-pill{overflow:hidden;padding:9px 18px;background:linear-gradient(110deg,#301415ed,#140e18ed);border-color:#ffc57388;box-shadow:0 4px 24px #16060699}
 .firebird-film + .live-applause-pill::after{content:"";position:absolute;bottom:0;left:0;height:2px;width:var(--elapsed,0%);background:#ffcb73;box-shadow:0 0 8px #ff9933;transition:width .25s linear}
 .story-sparks{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-.story-sparks i{position:absolute;bottom:6%;width:2px;height:4px;border-radius:100%;background:#ffedaa;box-shadow:0 0 6px 2px #ff7900aa;animation:live-ember linear infinite}
-@keyframes live-ember{0%{opacity:0;transform:translateY(0)}26%{opacity:.9}64%{opacity:.7;transform:translate(-14px,-22dvh) rotate(35deg)}100%{opacity:0;transform:translate(13px,-39dvh) scale(.4)}}
 body.broadcast main:has(.firebird-film) :is(.ruby-tap,.duel-fans){opacity:0;pointer-events:none!important}
 @media(prefers-reduced-motion:reduce){.story-sparks{display:none}}
 @media(orientation:portrait) and (min-height:700px){
@@ -428,6 +426,16 @@ body.broadcast .story-feature[data-story=wolf] small{color:#9cf5ff}
 body.broadcast .story-feature[data-story=wolf] strong,.story-feature[data-story=dragon] strong{font-size:clamp(14px,4.4vw,20px);text-shadow:0 1px 7px #000}
 body.broadcast .story-feature[data-story=wolf] .live-free-gift{background:linear-gradient(120deg,#cbfcff,#51dcf7);box-shadow:0 2px 12px #0293ec45;color:#10253d}
 body.broadcast main .live-applause[data-story=wolf] .live-applause-pill{background:linear-gradient(110deg,#082335ee,#0c192eea);border-color:#abfaff99}
-.live-applause[data-story=wolf] .story-sparks i,.live-applause[data-story=wolf] .live-applause-pill::after{background:#d5ffff;box-shadow:0 0 7px #34eaff}
+.live-applause[data-story=wolf] .live-applause-pill::after{background:#d5ffff;box-shadow:0 0 7px #34eaff}
 .live-charm[data-kind=wolf]{color:#9eefff}
 .live-charm[data-kind=dragon]{color:#ff5a82}
+
+/* Frame-synchronised cinema cues stay inside the existing lower overlay. */
+.cinema-fx{display:block;width:100%;height:100%;mask-image:linear-gradient(transparent,#000 14%,#000 80%,transparent)}
+body.broadcast main .firebird-film + .live-applause-pill{z-index:2;display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:10px;row-gap:1px;align-items:center;justify-items:start;max-width:88%;padding:8px 22px 9px 13px;text-align:left}
+.firebird-film + .live-applause-pill .live-charm{grid-row:1/3;width:36px;height:36px}
+.firebird-film + .live-applause-pill strong{font:500 11px system-ui;color:#ffe4ba;max-width:100%}
+body.broadcast .firebird-film + .live-applause-pill span:last-child{font:700 15px system-ui;letter-spacing:-.3px;color:white}
+.live-applause[data-story=wolf] .live-applause-pill strong{color:#9deeff}
+.live-applause[data-story=wolf] .firebird-film{mask-image:linear-gradient(transparent,#000 11%,#000 78%,transparent)}
+body.broadcast .live-applause .story-skip{z-index:3}

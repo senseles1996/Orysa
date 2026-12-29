@@ -558,9 +558,67 @@
     const cadence = navigator.connection?.saveData ? 4800 : 2200;
     const active = () => !closed && !gone && !document.hidden && navigator.onLine !== false;
     const batch = [];
-    let film;
+    // All cues use media time so buffering and seeking cannot shift the finale.
+    function choreography(kind,player,layer){
+      const ice=kind==="wolf";
+      const cues=ice?[[0,"lake"],[1.65,"shatter"],[3.35,"run"],[5.05,"portal"],[7.72,"aurora"]]:
+        kind==="firebird"?[[0,"ice"],[3,"flight"],[5.9,"storm"],[8.5,"ignition"],[11,"dawn"]]:[[0,"flight"]];
+      const canvas=make("canvas","cinema-fx");
+      canvas.setAttribute("aria-hidden","true");
+      canvas.width=800;canvas.height=800;
+      layer.append(canvas);
+      const c=canvas.getContext("2d");
+      if(!c)return ()=>{};
+      const tau=2*Math.PI;
+      const seed=i=>((i*127+73)%257)/257;
+      const particles=Array.from({length:60},(_,i)=>[seed(i*31)*800,seed(i*7)*800,seed(i*29),seed(i*43)*tau]);
+      let previous=-1;
+      function draw(){
+        const t=player.currentTime;
+        if(previous===t)return;
+        previous=t;
+        const [at,phase]=cues.filter(([time])=>time<=t).pop()||cues[0];
+        layer.dataset.cue=phase;
+        const age=Math.max(0,t-at);
+        const cold=ice||phase==="ice"||phase==="storm";
+        const color=cold?"112,241,255":"255,154,45";
+        c.clearRect(0,0,800,800);
+        c.globalCompositeOperation="lighter";
+        if(["aurora","dawn","portal","ignition"].includes(phase)){
+          for(let i=0;i<2;i++){
+            const a=i?800:0,b=370+160*Math.sin(t*2+i);
+            const g=c.createRadialGradient(a,b,0,a,b,285);
+            g.addColorStop(0,"rgba("+color+",.46)");g.addColorStop(1,"rgba("+color+",0)");
+            c.globalAlpha=Math.min(1,age*2);
+            c.fillStyle=g;c.fillRect(a-285,b-285,570,570);
+          }
+        }
+        const impact=["shatter","ignition","storm","portal"].includes(phase)&&age<1.55;
+        for(const [x,y,z,angle] of particles){
+          const speed=40+95*z, r=1+z*3;
+          const px=x+Math.sin(angle+t)*23,py=(y+(cold?1:-1)*t*speed+4000)%800;
+          c.globalAlpha=(.38+.26*Math.sin(t*4+angle))*Math.min(1,py/100,(800-py)/100);
+          c.fillStyle="rgb("+color+")";
+          c.beginPath();c.arc(px,py,r*.64,0,tau);c.fill();
+          if(impact){
+            const f=age/1.55,dist=100+(1-(1-f)**3)*(210+180*z);
+            c.save();c.translate(400+dist*Math.cos(angle),420+dist*Math.sin(angle)+f*f*135);
+            c.rotate(angle+age*(1+z));c.globalAlpha=Math.sin(Math.PI*f)*.85;
+            c.fillStyle=cold?"#96e6ff":"#ffab45";
+            c.beginPath();c.moveTo(-r*4,0);c.lineTo(r,-r);c.lineTo(r*3,r);c.lineTo(0,r*1.8);c.closePath();c.fill();
+            c.fillStyle="#fff";c.beginPath();c.moveTo(-r*4,0);c.lineTo(r,-r);c.lineTo(0,r*.35);c.fill();c.restore();
+          }
+        }
+      }
+      const frame=setInterval(draw,50);
+      player.addEventListener("seeked",draw);
+      draw();
+      return ()=>{clearInterval(frame);player.removeEventListener("seeked",draw);canvas.remove()};
+    }
+    let film,clearCues;
     function stopFilm(){
       if(!film)return;
+      clearCues?.();clearCues=null;
       film.onended=film.onerror=film.ontimeupdate=film.onplaying=null;
       film.pause();
       film.removeAttribute("src");
@@ -575,7 +633,7 @@
       toast.replaceChildren();
       display();
     }
-    function playStory(effect,kind){
+    function playStory(effect,kind,mine){
       const duration=cinema[kind];
       toast.dataset.story=kind;
       arrivals.replaceChildren();
@@ -590,11 +648,9 @@
       skip.append(time,make("span","","×"));
       const sparks=make("div","story-sparks");
       sparks.setAttribute("aria-hidden","true");
-      for(let i=0;i<24;i++){
-        const ember=make("i","");
-        ember.style.cssText="left:"+((i*37)%100)+"%;animation-delay:"+(-i*.37)+"s;animation-duration:"+(2.5+(i%6)*.45)+"s";
-        sparks.append(ember);
-      }
+      clearCues=choreography(kind,player,sparks);
+      const sender=effect.querySelector("strong");
+      if(mine)sender.textContent=t("Ваш подарунок","Your gift");
       player.ontimeupdate=()=>{
         if(!Number.isFinite(player.duration)||!player.duration)return;
         time.textContent=String(Math.ceil(player.duration-player.currentTime));
@@ -605,7 +661,7 @@
         clearTimeout(hide);
         hide=setTimeout(finishEffect,Math.max(0,duration-player.currentTime)*1000+5000);
       };
-      toast.replaceChildren(player,effect,skip,sparks);
+      toast.replaceChildren(player,effect,sparks,skip);
       player.onended=finishEffect;
       player.onerror=()=>{
         if(film!==player)return;
@@ -635,7 +691,7 @@
       name.dir = "auto";
       effect.append(symbol, name, make("span", "", kinds[gift.kind][0]));
       if(cinema[gift.kind]){
-        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)return playStory(effect,gift.kind);
+        if(!matchMedia("(prefers-reduced-motion: reduce)").matches)return playStory(effect,gift.kind,gift.mine);
         toast.replaceChildren(effect);
         hide=setTimeout(finishEffect,2400);
         return;
