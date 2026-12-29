@@ -1,7 +1,7 @@
 name: Disposable Live browser check
 on:
   push:
-    branches: ['qa/live-jewels-3d']
+    branches: ['qa/live-ruby-flight']
 permissions:
   contents: read
 jobs:
@@ -126,10 +126,18 @@ jobs:
                   snap(v,'06-scores')
                   click(v,'.ruby-tap')
                   v.wait_for_selector('.ruby-rise')
-                  v.wait_for_timeout(920)
+                  def flight(p):
+                      marker=p.locator('.ruby-rise').first
+                      p.wait_for_timeout(240)
+                      y=marker.bounding_box()['y']
+                      p.wait_for_timeout(610)
+                      box=marker.bounding_box()
+                      print('flight',y,box)
+                      assert 0<box['y']<y-15 and 0<box['x']<390
+                  flight(v)
                   snap(v,'07-rubies')
                   h.wait_for_selector('.ruby-rise')
-                  h.wait_for_timeout(500)
+                  flight(h)
                   snap(h,'08-received')
               finally:
                   for p,n in [(h,'host'),(g,'guest')]:
