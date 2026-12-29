@@ -7985,8 +7985,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if viewer and r["grade"] is not None:
                 label = "Відеовідповідь" if self._language(viewer) == "uk" else "Video reply"
                 media = (f'<video id="video-{r["id"]}" aria-label="{label} @{esc(r["username"])}" controls playsinline preload="none" tabindex="0" '
-                         f'style="display:block;width:100%;max-width:360px;max-height:55vh;border-radius:16px;background:#111" '
-                         f'class="filter-{esc(r["grade"])}" src="/comments/{r["id"]}/video"></video>')
+                         f'class="comment-video filter-{esc(r["grade"])}" src="/comments/{r["id"]}/video"></video>')
                 target = r["target_id"]
                 if target in authors:
                     media += f'<a href="#comment-{target}">↩ @{esc(authors[target])}</a> '
@@ -11724,7 +11723,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <div class="screen-head"><h1>{self._p('Люди')}</h1></div>
         <p class="muted screen-sub">{self._p('Люди та їхні образи — знайомтеся.')}</p>
-        {('<p class="meet-entry"><a href="/meet">' + self._p('Знайомства') + '</a></p>')
+        {(f'<p class="meet-entry"><a href="/meet">{self._p("Знайомства")}</a></p>')
          if viewer is not None and viewer["age_band"] == "18+" else ""}
         <form method="get" action="/people" class="search-form" role="search">
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}" maxlength="{LIMITS["search"]}"
@@ -11778,7 +11777,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 </svg>{self._p("Пауза")}
               </button>
             </form></div>{pairs}
-            <p class="muted meet-note" role="status">{self._p("Спочатку люди зі спільними інтересами. Симпатія видима лише за взаємності.")}</p>
+            <p class="muted meet-note" role="status">{self._p("Спочатку люди зі спільними інтересами. Фото на бал не впливає. Симпатія видима лише за взаємності.")}</p>
             <div class="meet-stage" aria-live="polite">{cards or
                 '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
             <div class="meet-actions">
@@ -15374,7 +15373,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </label>
             <button type="submit" class="btn btn-secondary">{self._p('Зберегти')}</button>
           </form>
-          <p class="muted">Orysa+, сезонний пропуск, 70% авторам.</p>
+          <p class="muted">{self._p("Orysa+, сезонний пропуск, 70% авторам.")}</p>
         </section>
         <section class="card" id="install-app">
           <h2>{icon('install')} {"Встановити Orysa" if self._language(viewer) == "uk" else "Install Orysa"}</h2>
@@ -32300,7 +32299,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             label = row["body"].strip()[:90] or ("Відео" if uk else "Video") + f' #{row["id"]}'
             parts.append(f'<p class="card"><a href="/posts/{row["id"]}/comments">{icon("play")} {esc(label)}</a></p>')
         if not rows:
-            parts.append('<p>' + ("Тут немає відео." if uk else "No videos here.") + '</p>')
+            parts.append(f'<p>{self._p("Тут немає відео.")}</p>')
         if page > 1:
             parts.append(f'<a class="btn btn-secondary" href="/series?page={page-1}">{"Новіші" if uk else "Newer"}</a>')
         if len(rows) > 20 and page < 1000:
@@ -32345,10 +32344,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             title = "Відеовідповідь" if uk else "Video reply"
             thread = f'/posts/{target["post_id"]}/comments'
             content = f"""
-            <section class="card" style="max-width:560px;margin:auto;overflow-wrap:anywhere">
+            <section class="card video-reply-card">
               <a href="{thread}#comment-{key}">← {"До коментаря" if uk else "Back to comment"}</a>
               <h1>{title}</h1>
-              <blockquote style="margin:0 0 1rem;padding:.75rem;border-inline-start:3px solid currentColor">
+              <blockquote>
                 <strong>@{esc(target["username"])}</strong>
                 <div dir="auto">{esc(target["body"][:180])}{"…" if len(target["body"]) > 180 else ""}</div>
               </blockquote>

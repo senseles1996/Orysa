@@ -227,6 +227,12 @@ textarea { resize: vertical; }
   flex: 1; background: var(--surface); border: 1px solid var(--border);
   border-radius: 14px; padding: 0.45rem 0.75rem;
 }
+.comment-body .comment-video {
+  display: block; width: 100%; max-width: 360px; max-height: 55vh;
+  border-radius: 16px; background: #111;
+}
+.card.video-reply-card { max-width: 560px; margin: auto; overflow-wrap: anywhere; }
+.video-reply-card blockquote { margin: 0 0 1rem; padding: .75rem; border-inline-start: 3px solid currentColor; }
 .comment-body p { margin: 0.15rem 0 0; white-space: pre-wrap; word-wrap: break-word; }
 .comment-form { display: flex; gap: 0.6rem; align-items: center; margin-top: 0.7rem; }
 .comment-form input { flex: 1; border-radius: 999px; }
