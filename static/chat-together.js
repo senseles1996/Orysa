@@ -431,16 +431,14 @@
       main.style.setProperty("--view-top",(window.visualViewport?.offsetTop||0)+"px");
     }
   }
-  function layout(next,flip=reversed){
+  function layout(next,flip=reversed,animate=true){
     const old=mode;
     const nodes=[stage,row,radioStrip,rail].filter(Boolean);
     const before=nodes.map(n=>n.getBoundingClientRect());
     if(next==="full" && old!=="full")previous=old||"mini";
     mode=next;
     reversed=flip;
-    if(!next||next==="full"||next==="float") {
-      if(next!==old)main.classList.remove("view-writing");
-    }
+
     if(next!=="full")main.classList.remove("view-writing");
     main.classList.toggle("view-full",next==="full");
     write.hidden=captions.hidden=next!=="full";
@@ -454,7 +452,8 @@
     stage.hidden=rail.hidden=expand.hidden=!next;
     if(!next){
       if(radioStrip?.parentNode===dock)header.append(radioStrip);
-      dock.insertBefore(mount,alert);
+      if(dock.moveBefore)dock.moveBefore(mount,alert);
+      else dock.insertBefore(mount,alert);
       delete dock.dataset.view;
       dock.classList.remove("view-flipped");
       radioStrip=null;
@@ -464,7 +463,7 @@
     dock.classList.toggle("view-flipped",flip);
     if(mode==="float" && old!=="float")clampFloat(innerWidth,innerHeight);
     else resized();
-    if(!old || matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    if(!animate || !old || matchMedia("(prefers-reduced-motion: reduce)").matches)return;
     nodes.forEach((n,i)=>{
       const a=before[i],b=n.getBoundingClientRect();
       if(!a.width||!b.width||!a.height||!b.height)return;
@@ -476,7 +475,8 @@
     if(dock.parentNode!==header||mode)return;
     radioStrip=header.querySelector(".radio-mini");
     if(radioStrip)dock.append(radioStrip);
-    stage.append(mount);
+    if(stage.moveBefore)stage.moveBefore(mount,null);
+    else stage.append(mount);
     layout("mini");
   }
   function finishViews(){if(mode)layout("");}
@@ -796,7 +796,11 @@
       const dest=target||header;
       if(dock.parentElement===dest)return;
       if(dest!==header && mode)layout("");
-      if(dest.moveBefore){dest.moveBefore(dock,null);return;}
+      if(dest.moveBefore){
+        dest.moveBefore(dock,null);
+        if(dest===header && this.active())beginViews();
+        return;
+      }
       const restore=this.active();
       dest.append(dock);
       if(restore){activate();align(null);}
@@ -816,6 +820,11 @@
         listening=false;
         launch=setTimeout(()=>{align(null);status();},Math.ceil(remaining));
         return;
+      }
+      // Embedded video needs a visible 200 x 200 surface for a new start.
+      if(!listening && room.kind==="youtube" && mode && mode!=="full" &&
+         (mode==="mini" || mount.clientHeight<200 || mount.clientWidth<200)){
+        layout("cinema",reversed,false);
       }
       if(!listening || jump){
         hush();

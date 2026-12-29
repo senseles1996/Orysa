@@ -95,6 +95,7 @@ def run(port):
             params = parse_qs(urlsplit(url).query)
             assert params["origin"] == [base] and params["autoplay"] == ["0"] and params["start"] == ["43"]
         Path("review").mkdir(exist_ok=True)
+        a.screenshot(path="review/initial.png")
         a.emulate_media(reduced_motion="no-preference")
         cdp = a.context.new_cdp_session(a)
         def check(mode):
@@ -107,7 +108,7 @@ def run(port):
             r = a.locator(".view-handle").bounding_box()
             cx,cy = r["x"]+r["width"]/2,r["y"]+14
             for event,points in [("touchStart",[dict(x=cx,y=cy)]),("touchMove",[dict(x=cx+x,y=cy+y)]),("touchEnd",[])]:
-                cdp.send("Input.dispatchTouchEvent",type=event,touchPoints=points)
+                cdp.send("Input.dispatchTouchEvent",{"type":event,"touchPoints":points})
         check("mini")
         swipe(55,0)
         expect(a.locator(".view-swap")).to_be_visible()
@@ -118,7 +119,7 @@ def run(port):
         a.locator(".view-write").tap()
         text.fill("Світлячки!")
         a.screenshot(path="review/write.png")
-        text.press("Enter")
+        a.locator(".message-form button[type=submit]").tap()
         expect(b.locator(".bubble > p",has_text="Світлячки!")).to_be_visible(timeout=10000)
         expect(a.locator(".view-lines")).to_contain_text("Світлячки!")
         text.fill(draft)
@@ -131,6 +132,12 @@ def run(port):
         check("full")
         a.locator(".view-expand").tap()
         check("mini")
+        submit(a, ".together-play", "play")
+        for tab in (a,b):
+            expect(tab.frame_locator("iframe.together-youtube").locator("body")).to_have_attribute("data-state", "playing", timeout=12000)
+        check("cinema")
+        swipe(0,-45)
+        check("wide")
         assert not errors,errors
         browser.close()
 
