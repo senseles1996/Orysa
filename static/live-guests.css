@@ -133,3 +133,16 @@ body.broadcast main:not(:has(.live-video:not([hidden])):has(.guest-tile:not([hid
 body.broadcast main > .duel-board:disabled {pointer-events:none!important}
 body.broadcast main > .ruby-tap {pointer-events:auto!important;z-index:9}
 body.broadcast main > .ruby-tap .live-charm {pointer-events:none}
+
+body.broadcast main > .live-applause {z-index:15;inset:48% 0 auto;height:42dvh;pointer-events:none}
+body.broadcast main > .live-applause .duel-burst {animation-duration:3.8s;width:min(61vw,31dvh);height:min(61vw,31dvh);bottom:58px;filter:drop-shadow(0 5px 12px #0d071baa)}
+body.broadcast main > .live-applause .duel-burst svg {filter:drop-shadow(0 0 14px currentColor);animation-duration:1.5s}
+body.broadcast main > .live-applause .live-applause-pill {animation-duration:3.8s}
+body.broadcast main > .live-applause:not(:empty) {background:radial-gradient(ellipse,#160b27de 0%,#160b2766 46%,transparent 72%)}
+body.broadcast main > .ruby-rise {z-index:18;pointer-events:none}
+body.broadcast .duel-team{max-width:49%;overflow:hidden}
+body.broadcast .duel-team span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(prefers-reduced-motion:no-preference){
+body.broadcast main:has(.duel-burst) #broadcast-chat:not(:focus-within){opacity:.28}
+body.broadcast #broadcast-chat{transition:opacity .2s}
+}
