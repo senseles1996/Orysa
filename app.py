@@ -17491,7 +17491,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _header_state(self, user: sqlite3.Row) -> tuple[int, int, int, dict]:
         """Бейджі, нагадування й перевірені станції в одному підключенні."""
         try:
-            with connect(self.db_path) as conn:
+            with self.server.page_connection() as conn:
                 row = chat_counts(conn, user)
                 community_radio = radio_library.approved(conn)
             return row["m"], row["n"], row["reminder"], community_radio
@@ -18124,7 +18124,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         group = re.fullmatch(r"/chats/(\d+)(/.*)?", path)
         if not folder and not direct and not group:
             return False
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if not viewer:
                 return False
@@ -18480,7 +18480,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             '<p class="muted">Знайдіть своїх людей і напишіть першим.</p>'
             '<p><a class="btn btn-primary" href="/people">Знайти людей</a></p>'
             '</section>')
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             # Inbox links open the general stream. Keep the topic-aware unread
             # total but never borrow another topic's text, author or timestamp.
             chats = conn.execute(f"""

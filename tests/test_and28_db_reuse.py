@@ -96,6 +96,11 @@ class SessionIsolation(unittest.TestCase):
                         status, _, body = clients[i].request("GET", "/api/v1/me")
                         self.assertEqual(status, 200)
                         self.assertEqual(json.loads(body)["data"]["username"], f"account{i}")
+                    if sqlite3.threadsafety == 3:
+                        self.assertEqual(clients[0].request("GET", "/messages")[0], 200)
+                        with patch.object(social_app, "connect", wraps=social_app.connect) as opened:
+                            self.assertEqual(clients[1].request("GET", "/messages")[0], 200)
+                            opened.assert_not_called()
                     stale = Client(server.server_port)
                     stale.cookies = clients[0].cookies.copy()
                     self.assertEqual(clients[0].post_json("/logout")[0], 200)
