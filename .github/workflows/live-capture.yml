@@ -117,6 +117,7 @@ jobs:
                   click(v,'.broadcast-gift')
                   v.wait_for_selector('.duel-pick button')
                   g.wait_for_timeout(600)
+                  v.wait_for_function("()=>document.querySelectorAll('.live-free-list canvas[data-frame]').length===4")
                   snap(v,'04-gifts')
                   for kind in ['heart','bloom','comet','wave']:
                       if not v.locator('.live-free-gift').first.is_visible(): click(v,'.broadcast-gift')
@@ -211,6 +212,7 @@ jobs:
                   moving(v,'.firebird-film')
                   assert v.locator('.firebird-film').evaluate('e=>e.muted')
                   assert h.locator('.firebird-film').evaluate('e=>!e.muted')
+                  snap(h,'17-player-test')
                   click(h,'.story-skip')
                   assert h.locator('.firebird-film').count()==0
                   click(v,'.story-skip')

@@ -146,11 +146,12 @@
     };
   }
 
-  function jewel(node, kind) {
-    if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  function jewel(node, kind, thumbnail=false) {
+    if(!thumbnail && matchMedia("(prefers-reduced-motion: reduce)").matches)return;
     const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
     if(!ctx)return;
-    canvas.width=canvas.height=720;
+    canvas.width=canvas.height=thumbnail?180:720;
+    if(thumbnail)ctx.scale(.25,.25);
     const {sin,cos,PI,hypot}=Math, tau=2*PI, faces=[];
     const tri=(a,b,c,h)=>faces.push([a,b,c,h]);
     function surface(n,m,point,h){
@@ -189,8 +190,8 @@
     let last=-100;
     function frame(now){
       if(!node.isConnected)return;
-      const t=(now-start)/1000;
-      if(t<6)requestAnimationFrame(frame);
+      const t=thumbnail?2.8:(now-start)/1000;
+      if(!thumbnail && t<6)requestAnimationFrame(frame);
       if(now-last<32)return;
       last=now;
       const a=.52*sin(t*2.4),b=kind==="bloom"?-.64:.19*cos(t*2),roll=kind==="heart"?.06*sin(3*t):kind==="comet"?.16*sin(t*2):t*.48;
@@ -279,6 +280,7 @@
       const first=Math.min(thresholds.length-4,Math.max(1,lvl-2));
       for(let n=first;n<first+5;n++){
         const item=make("b",n===lvl?"current":"",String(n));
+        item.title=fmt(thresholds[n-1])+t(" монет"," coins");
         track.append(item);
       }
       levels.replaceChildren(levels.firstChild,badge,
@@ -420,15 +422,16 @@
         const row=make("div","duel-team");
         if(!group.length)row.textContent=teams[i].textContent;
         if(d.streaks?.[i])row.prepend(make("b","honor-streak","⚡"+d.streaks[i]));
-        for(const [name,count,photo] of group){
+        for(const [place,[name,count,photo]] of group.entries()){
           const chip=make("span","fan-chip");
           const face=make("b","fan-face",(name||"•").slice(0,2).toUpperCase());
           if(photo){
             const img=new Image();img.alt="";img.src="/profile-photo/"+photo+".jpg";
             img.onerror=()=>img.remove();face.append(img);
           }
-          chip.append(face,make("small","",String(count)));
-          chip.title=name||t("Глядач","Viewer"); row.append(chip);
+          chip.append(face,make("small","",String(place+1)));
+          chip.setAttribute("aria-label",String(place+1)+" · "+name+" · "+count);
+          chip.title=(name||t("Глядач","Viewer"))+" · "+count; row.append(chip);
         }
         return row;
       }));
@@ -594,6 +597,13 @@
     const target=make("small","catalog-target",t("Каталог · лише для ведучого","Catalog · host only"));
     tabs.before(target);
     dialog.addEventListener("close",()=>teams[0].click());
+    // Render a single frame per icon on first open, with no idle animation.
+    const icons=new MutationObserver(()=>{
+      if(!dialog.open)return;
+      icons.disconnect();
+      for(const node of choices.querySelectorAll(".live-charm"))jewel(node,node.dataset.kind,true);
+    });
+    icons.observe(dialog,{attributes:true,attributeFilter:["open"]});
     let busy = false, cooldown;
     function lock(value) {
       busy = value;
@@ -638,7 +648,7 @@
         }
       };
       if(kind==="firebird"){
-        button.append(make("small","",t("15 с · Кіно","15s · Cinema")));
+        button.append(make("small","",t("15 с · Надіслати","15s · Send")));
         const preview=action("story-preview",t("Перегляд","Preview"),()=>{
           const box=panel(label,"story-dialog");
           const player=make("video","story-sample");
