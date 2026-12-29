@@ -18,6 +18,10 @@ def validate(info, build):
     errors = [key for key, value in expected.items() if info.get(key) != value]
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", info.get("CFBundleShortVersionString", "")):
         errors.append("CFBundleShortVersionString")
+    # Inspect the SDK recorded in the product, independent of the deployment target.
+    sdk = re.fullmatch(r"iphoneos([0-9]+)(?:[.][0-9]+)*", info.get("DTSDKName", ""))
+    if not sdk or int(sdk[1]) < 26:
+        errors.append("DTSDKName")
     for key in ("NSCameraUsageDescription", "NSMicrophoneUsageDescription",
                 "NSPhotoLibraryUsageDescription"):
         if not str(info.get(key) or "").strip():

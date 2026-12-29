@@ -8,6 +8,17 @@ if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
     exit 2
 fi
 python3 -m unittest discover -s . -p test_check_release.py
+# Use the hosted runner's Xcode 26 when its default still targets an older SDK.
+if [[ -z "${DEVELOPER_DIR:-}" && "${GITHUB_ACTIONS:-}" == true &&
+      -d /Applications/Xcode_26.3.app/Contents/Developer ]]; then
+    export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+fi
+xcodebuild -version
+sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+if [[ ! "$sdk" =~ ^[0-9]+([.][0-9]+)*$ ]] || (( ${sdk%%.*} < 26 )); then
+    echo "Select Xcode 26 or newer with the iOS 26 SDK or newer" >&2
+    exit 2
+fi
 python3 ../prepare.py ios
 plutil -lint Orysa/Info.plist
 swiftc Orysa/Routes.swift RouteChecks.swift -o build/routes

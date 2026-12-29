@@ -10,9 +10,9 @@ from check_release import validate
 class ReleaseMetadata(unittest.TestCase):
     def test_device_product(self):
         info = dict(ios_info(), CFBundleIdentifier=APP_ID, CFBundleSupportedPlatforms=["iPhoneOS"],
-                    CFBundleVersion="27", CFBundleShortVersionString="0.1.0", UIDeviceFamily=[1])
+                    DTSDKName="iphoneos26.2", CFBundleVersion="27", CFBundleShortVersionString="0.1.0", UIDeviceFamily=[1])
         validate(info, "27")
-        for key, value in (("CFBundleVersion", "26"), ("OrysaHost", "localhost"),
+        for key, value in (("DTSDKName", "iphoneos18.5"), ("CFBundleVersion", "26"), ("OrysaHost", "localhost"),
                            ("CFBundleSupportedPlatforms", ["iPhoneSimulator"]),
                            ("CFBundleShortVersionString", "$(MARKETING_VERSION)"),
                            ("NSMicrophoneUsageDescription", " "), ("UIBackgroundModes", []),
