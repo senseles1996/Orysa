@@ -513,7 +513,7 @@
       }else layout(modes[Math.max(0,Math.min(3,modes.indexOf(mode)+Math.sign(y)))]);
     });
     surface.addEventListener("click",e=>{
-      if(e.detail&&now()<suppress){e.preventDefault();e.stopImmediatePropagation();}
+      if(e.target.closest(".view-handle")&&e.detail&&now()<suppress){e.preventDefault();e.stopImmediatePropagation();}
     },true);
   }
   document.addEventListener("keydown",e=>{

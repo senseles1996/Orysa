@@ -455,3 +455,6 @@ body.direct-chat main#main .conversation-head:has([data-view]) {gap:2px!importan
 .together-bar[data-view] .view-rail :is(button[hidden],.view-swap:only-child),
 .together-bar:is([data-view=full],[data-view=float],:not(:has(.radio-mini:not([hidden])))) .view-rail .view-swap,
 .together-bar[data-view=float] .view-rail .view-float {display:none}
+body.direct-chat main#main.view-full .conversation-head {margin:0!important;max-height:none!important;box-sizing:border-box!important}
+body.direct-chat main#main .together-bar[data-view] .radio-launch span {min-width:0;max-width:100%;text-overflow:ellipsis;overflow:hidden}
+.together-bar[data-view] .pair-mount .together-clip {min-height:0}

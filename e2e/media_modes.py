@@ -23,6 +23,8 @@ def run(port):
         browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                      args=["--disable-webgl"])
 
+        import subprocess
+        tone = subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i","sine=frequency=220:duration=50","-f","mp3","pipe:1"])
         def chat(user, other, width):
             page = browser.new_page(viewport={"width": width, "height": 680}, has_touch=True,
                                     locale="uk-UA", is_mobile=True, reduced_motion="reduce", service_workers="block")
@@ -36,7 +38,9 @@ def run(port):
                     return route.continue_()
                 if url.startswith("https://www.youtube-nocookie.com/embed/"):
                     requests[other].append((url, route.request.headers.get("referer")))
-                    return route.fulfill(content_type="text/html", body=PLAYER)
+                    return route.fulfill(content_type="text/html", body=PLAYER.replace("<body ",'<body style="background:#23163d" '))
+                if route.request.resource_type=="media":
+                    return route.fulfill(content_type="audio/mpeg",body=tone)
                 errors.append(f"Unexpected external request to {urlsplit(url).netloc}")
                 route.abort()
 
@@ -120,6 +124,7 @@ def run(port):
             check(mode)
         a.locator(".view-write").tap()
         a.wait_for_timeout(280)
+        a.screenshot(path="review/open.png")
         text.fill("Світлячки!")
         a.screenshot(path="review/write.png")
         a.locator(".message-form button[type=submit]").tap()
