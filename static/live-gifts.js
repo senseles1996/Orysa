@@ -15,9 +15,12 @@
   if(stage.dataset.firebird==="1"){
     kinds.firebird=[t("Жар-птиця","Firebird"),"M16 7 19 14 31 3 28 14 21 21 24 26 17 23 16 31 15 23 8 26 11 21 4 14 1 3 13 14Z"];
   }
-  const cinema={firebird:15,wolf:10,dragon:10};
+  const cinema={firebird:15,wolf:10,dragon:7,panther:6,whale:7,lion:6};
   const filmURL=kind=>sceneURL+"?film="+kind;
   kinds.wolf=[t("Крижаний вартовий","Ice Guardian"),"M2 3L11 9H21L30 3L27 19L16 30L5 19Z M7 13L13 17L12 20Z M25 13L19 17L20 20Z"];
+  kinds.lion=[t("Золотий лев","Golden Lion"),"M16 0L29 6L32 19L24 28L16 32L8 28L0 19L3 6Z M8 9L10 21L16 26L22 21L24 9L16 14Z"];
+  kinds.whale=[t("Небесний кит","Sky Whale"),"M1 6Q10 4 16 14Q22 4 31 6Q30 17 20 19L23 27Q16 31 9 27L12 19Q2 17 1 6Z"];
+  kinds.panther=[t("Чорна пантера","Black Panther"),"M1 3L10 7L16 5L22 7L31 3L28 20L16 30L4 20Z M6 12L14 15L13 18L9 17Z M26 12L18 15L19 18L23 17Z"];
   kinds.dragon=[t("Рубіновий дракон","Ruby Dragon"),"M1 5L11 13L16 2L21 13L31 5L26 24L16 31L6 24Z"];
   function make(tag, cls, text) {
     const node = document.createElement(tag);
@@ -561,8 +564,14 @@
     // All cues use media time so buffering and seeking cannot shift the finale.
     function choreography(kind,player,layer){
       const ice=kind==="wolf";
-      const cues=ice?[[0,"lake"],[1.65,"shatter"],[3.35,"run"],[5.05,"portal"],[7.72,"aurora"]]:
-        kind==="firebird"?[[0,"ice"],[3,"flight"],[5.9,"storm"],[8.5,"ignition"],[11,"dawn"]]:[[0,"flight"]];
+      const storyBeats={
+        dragon:[[0,"embers"],[.35,"ignition"],[.77,"ruby"]],
+        panther:[[0,"rain"],[.39,"leap"],[.67,"neon"]],
+        whale:[[0,"depths"],[.36,"breach"],[.7,"starlight"]],
+        lion:[[0,"eclipse"],[.44,"roar"],[.72,"dawn"]]
+      };
+      const cues=storyBeats[kind]|| (ice?[[0,"lake"],[1.65,"shatter"],[3.35,"run"],[5.05,"portal"],[7.72,"aurora"]]:
+        kind==="firebird"?[[0,"ice"],[3,"flight"],[5.9,"storm"],[8.5,"ignition"],[11,"dawn"]]:[[0,"flight"]]);
       const canvas=make("canvas","cinema-fx");
       canvas.setAttribute("aria-hidden","true");
       canvas.width=800;canvas.height=800;
@@ -577,14 +586,15 @@
         const t=player.currentTime;
         if(previous===t)return;
         previous=t;
-        const [at,phase]=cues.filter(([time])=>time<=t).pop()||cues[0];
+        const scale=storyBeats[kind]?(player.duration||cinema[kind]):1;
+        const [at,phase]=cues.filter(([time])=>time*scale<=t).pop()||cues[0];
         layer.dataset.cue=phase;
-        const age=Math.max(0,t-at);
-        const cold=ice||phase==="ice"||phase==="storm";
-        const color=cold?"112,241,255":"255,154,45";
+        const age=Math.max(0,t-at*scale);
+        const cold=ice||kind==="whale"||kind==="panther"||phase==="ice"||phase==="storm";
+        const color=({dragon:"255,63,87",lion:"255,203,82",whale:"79,213,255",panther:"188,107,255"})[kind]|| (cold?"112,241,255":"255,154,45");
         c.clearRect(0,0,800,800);
         c.globalCompositeOperation="lighter";
-        if(["aurora","dawn","portal","ignition"].includes(phase)){
+        if(["aurora","dawn","portal","ignition","ruby","neon","starlight","roar"].includes(phase)){
           for(let i=0;i<2;i++){
             const a=i?800:0,b=370+160*Math.sin(t*2+i);
             const g=c.createRadialGradient(a,b,0,a,b,285);
@@ -593,7 +603,7 @@
             c.fillStyle=g;c.fillRect(a-285,b-285,570,570);
           }
         }
-        const impact=["shatter","ignition","storm","portal"].includes(phase)&&age<1.55;
+        const impact=["shatter","ignition","storm","portal","breach","roar"].includes(phase)&&age<1.55;
         for(const [x,y,z,angle] of particles){
           const speed=40+95*z, r=1+z*3;
           const px=x+Math.sin(angle+t)*23,py=(y+(cold?1:-1)*t*speed+4000)%800;
@@ -867,13 +877,15 @@
           source.onloadedmetadata=source.onseeked=source.onerror=null;
           source.removeAttribute("src");source.load();source=null;
         }
-        const coverWatcher=new MutationObserver(()=>{
+        const coverWatcher=new IntersectionObserver(([entry])=>{
+          if(!entry.isIntersecting)return releaseCover();
           if(feature.hidden||!dialog.open||closed)return releaseCover();
           if(source||navigator.connection?.saveData)return;
           const clip=source=make("video","");
           clip.muted=true;clip.playsInline=true;clip.preload="auto";
           clip.onerror=releaseCover;
-          clip.onloadedmetadata=()=>{clip.currentTime=Math.min(9.5,clip.duration*.65)};
+          clip.onloadedmetadata=()=>{const pos=({dragon:.74,panther:.68,whale:.61,lion:.79})[kind]||.65;
+            clip.currentTime=Math.min(9.5,clip.duration*pos)};
           clip.onseeked=()=>{
             if(!clip.videoWidth||!clip.videoHeight)return releaseCover();
             const canvas=make("canvas","story-cover");
@@ -883,9 +895,8 @@
             feature.prepend(canvas);coverWatcher.disconnect();releaseCover();
           };
           clip.src=filmURL(kind);
-        });
-        coverWatcher.observe(dialog,{attributes:true,attributeFilter:["open"]});
-        coverWatcher.observe(feature,{attributes:true,attributeFilter:["hidden"]});
+        },{root:dialog,rootMargin:"60px"});
+        coverWatcher.observe(feature);
         dialog.addEventListener("close",releaseCover);
         choices.after(feature);
       }else choices.append(button);

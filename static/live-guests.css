@@ -439,3 +439,21 @@ body.broadcast .firebird-film + .live-applause-pill span:last-child{font:700 15p
 .live-applause[data-story=wolf] .live-applause-pill strong{color:#9deeff}
 .live-applause[data-story=wolf] .firebird-film{mask-image:linear-gradient(transparent,#000 11%,#000 78%,transparent)}
 body.broadcast .live-applause .story-skip{z-index:3}
+
+/* Story artwork is decoded only as the cards enter the gift sheet. */
+[data-story=dragon],.live-charm[data-kind=dragon]{--accent:#ff7996;--deep:#3a0718}
+[data-story=panther],.live-charm[data-kind=panther]{--accent:#c4a4ff;--deep:#1d0a36}
+[data-story=whale],.live-charm[data-kind=whale]{--accent:#78e5ff;--deep:#021d38}
+[data-story=lion],.live-charm[data-kind=lion]{--accent:#ffda76;--deep:#351903}
+body.broadcast .story-feature:is([data-story=panther],[data-story=whale],[data-story=dragon],[data-story=lion]){
+ background:var(--deep);border-color:color-mix(in srgb,var(--accent) 46%,transparent);
+ &::before{background:linear-gradient(95deg,var(--deep) 11%,color-mix(in srgb,var(--deep) 94%,transparent) 32%,transparent 80%)}
+ & small{color:var(--accent)}
+ & strong{font-size:clamp(15px,4.5vw,20px);text-shadow:0 2px 6px #000}
+ & .live-free-gift{background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 65%,white),var(--accent));color:var(--deep);box-shadow:none}
+}
+body.broadcast main .live-applause:is([data-story=panther],[data-story=whale],[data-story=dragon],[data-story=lion]) .live-applause-pill{
+ background:linear-gradient(100deg,var(--deep),#09091dec);border-color:color-mix(in srgb,var(--accent) 60%,transparent);
+ & strong,& .live-charm{color:var(--accent)}
+ &::after{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+}

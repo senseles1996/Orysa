@@ -93,7 +93,9 @@ FIREBIRD_KEY = "orysa-firebird-v2.mp4"
 _cached_film = (0, None)
 
 
-FILMS = {"firebird": FIREBIRD_KEY, "wolf": "orysa-wolf.mp4", "dragon": "orysa-dragon.mp4"}
+PRIVATE_STORIES = ("wolf", "lion", "whale", "panther", "dragon")
+FILMS = {"firebird": FIREBIRD_KEY, **{key: f"orysa-{key}.mp4" for key in PRIVATE_STORIES}}
+FILM_SLOTS = ",".join("?" for _ in FILMS)
 
 
 def _film(kind="firebird"):
@@ -302,7 +304,7 @@ def read(handler, live, connect):
                    "mine": row["sender_id"] == uid} for row in reversed(rows)]
     finally:
         conn.close()
-    return handler._send_json({"viewer": user["username"], "events": events, "films": [k for k in ("wolf","dragon") if _film(k)], "entrances": entries, "battle": board,"ruby":ruby,"hall":hall,"total":total,"thresholds":LEVELS if hall is not None else None})
+    return handler._send_json({"viewer": user["username"], "events": events, "films": [k for k in PRIVATE_STORIES if _film(k)], "entrances": entries, "battle": board,"ruby":ruby,"hall":hall,"total":total,"thresholds":LEVELS if hall is not None else None})
 
 
 def _record(conn, live, sender, kind, nonce):
@@ -325,7 +327,7 @@ def _record(conn, live, sender, kind, nonce):
     if len(recent) >= 8:
         wait = max(wait, recent[-1]["sent_ms"] + 60000 - now)
     if kind in FILMS:
-        last = conn.execute("SELECT max(sent_ms) FROM live_gift_events WHERE live_id=? AND kind IN ('firebird','wolf','dragon') AND sent_ms>?", (live, now-30000)).fetchone()[0]
+        last = conn.execute(f"SELECT max(sent_ms) FROM live_gift_events WHERE live_id=? AND kind IN ({FILM_SLOTS}) AND sent_ms>?", (live, *FILMS, now-30000)).fetchone()[0]
         if last is not None:
             wait = max(wait, last + 30000 - now)
     if wait > 0:
@@ -382,7 +384,7 @@ def send(handler, live, immediate):
                 conn.execute("INSERT INTO live_rounds VALUES (?,?,?)",(live,seat["ticket"],now))
             return handler._send_json({"ok":True})
         nonce = data.get("nonce")
-        if (kind not in KINDS or (kind=="firebird" and not has_firebird()) or (kind in ("wolf","dragon") and not _film(kind)) or not isinstance(nonce, str)
+        if (kind not in KINDS or (kind=="firebird" and not has_firebird()) or (kind in PRIVATE_STORIES and not _film(kind)) or not isinstance(nonce, str)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{12,60}", nonce) or live > 2**63 - 1):
             return handler._send_json({"ok": False, "error": "Невідомий подарунок."}, 400)
         with immediate(conn):

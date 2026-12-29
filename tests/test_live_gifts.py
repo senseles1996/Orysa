@@ -81,19 +81,20 @@ class LiveGiftTest(unittest.TestCase):
         url = self.path.replace("/gifts", "/firebird?film=")
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ORYSA_PRIVATE_GIFTS=d, ORYSA_GIFT_WEBM="0"):
             self.assertEqual(self.read(self.fan)[1]["films"], [])
-            for kind in ("wolf", "dragon"):
+            for kind in live_gifts.PRIVATE_STORIES:
                 self.assertEqual(self.fan.post_json(self.path, dict(self.data,kind=kind))[0],400)
-            for kind in ("firebird", "wolf", "dragon"):
+            for kind in live_gifts.FILMS:
                 Path(d, live_gifts.FILMS[kind]).write_bytes(kind.encode())
                 self.assertEqual(self.anon.request("GET",url+kind)[0],404)
                 code,_,body = self.fan.request("GET",url+kind,headers={"Range":"bytes=0-2"})
                 self.assertEqual((code,body),(206,kind[:3]))
             for kind in ("wolf&film=dragon","other","../wolf"):
                 self.assertEqual(self.fan.request("GET",url+kind)[0],404)
-            self.assertEqual(self.read(self.fan)[1]["films"], ["wolf","dragon"])
+            self.assertEqual(self.read(self.fan)[1]["films"], ["wolf","lion","whale","panther","dragon"])
             self.assertEqual(self.fan.post_json(self.path,dict(self.data,kind="wolf"))[0],201)
             self.assertEqual(self.audience.post_json(self.path,dict(self.data,kind="firebird"))[0],429)
-            self.assertEqual(self.audience.post_json(self.path,dict(self.data,kind="dragon"))[0],429)
+            for kind in ("dragon","whale","lion","panther"):
+                self.assertEqual(self.audience.post_json(self.path,dict(self.data,kind=kind))[0],429)
 
     def test_bucket_firebird_range(self):
         import io, os
