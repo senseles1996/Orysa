@@ -16,7 +16,7 @@ def run(port):
     import subprocess
     def portrait(client, name):
         raw=subprocess.check_output(["ffmpeg","-v","error","-i","static/"+name+".webp",
-            "-vf","scale=512:512:force_original_aspect_ratio=increase,crop=512:512","-frames:v","1","-threads","1","-f","mjpeg","pipe:1"])
+            "-vf","scale=512:512:force_original_aspect_ratio=increase,crop=512:512:0:0","-frames:v","1","-threads","1","-f","mjpeg","pipe:1"])
         ProfilePhotoTest().request(client,"/settings/profile-photo",raw)
     portrait(a,"riviera")
     png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
@@ -151,6 +151,34 @@ def run(port):
         p.wait_for_url("**/stories/andrii_demo")
         expect(p.locator('article.story-card')).to_have_count(1)
         p.goto(base+"/messages")
+        p.evaluate("""async () => {
+            const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+            window.tracks=[];
+            const images=await Promise.all(['riviera','miso-journey'].map(async name=>{
+                const image=new Image();image.src='/static/'+name+'.webp';
+                await image.decode();return image;
+            }));
+            navigator.mediaDevices.getUserMedia=async opts=>{
+                if(!opts.video) return real(opts);
+                const side=opts.video.facingMode.exact || opts.video.facingMode;
+                if(window.denySecond && side==='environment') throw Error();
+                const source=document.createElement('canvas');
+                source.width=720;source.height=1280;
+                const ctx=source.getContext('2d');
+                const image=images[side==='user'?0:1];
+                const k=Math.max(720/image.width,1280/image.height);
+                function paint(){
+                    if(side==='user') ctx.drawImage(image,360-image.width*k/2,640-image.height*k/2,image.width*k,image.height*k);
+                    else ctx.drawImage(image,0,image.height/2,image.width/2,image.height/2,360-image.width*k/2,640-image.height*k/2,image.width*k,image.height*k);
+                }
+                paint();
+                const stream=source.captureStream(20);
+                const track=stream.getVideoTracks()[0];
+                tracks.push(track);
+                const id=setInterval(()=>track.readyState==='ended'?clearInterval(id):paint(),100);
+                return stream;
+            };
+        }""")
         p.locator('.moment-stack').tap()
         p.wait_for_timeout(400)
         p.locator('.moment-create').tap()

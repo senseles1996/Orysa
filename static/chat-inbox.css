@@ -261,3 +261,7 @@ body:has(.moment-studio[open]) {overflow:hidden}
 .moment-shape:not([hidden]) {display:flex;position:absolute;bottom:calc(150px + env(safe-area-inset-bottom));
   gap:4px;border-radius:28px;padding:4px;background:#181526cc}
 .moment-shape button {font-size:13px;padding:0 10px}
+main.chat-inbox .screen-head .moment-stack {border-radius:22px}
+main.chat-inbox .screen-head .moment-stack:has(svg) {background:var(--fluid-tint);width:44px}
+main.chat-inbox .screen-head .moment-stack:has(svg):after {display:none}
+main.chat-inbox .screen-head .moment-stack svg {width:21px;height:21px}

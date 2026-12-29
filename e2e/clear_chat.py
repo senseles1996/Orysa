@@ -71,7 +71,8 @@ def check(port):
                     return svg && getComputedStyle(svg).color === getComputedStyle(el).color;
                 }"""), "The selected icon must stay readable on the dark dock in both themes"
             actions = page.locator(".screen-head :is(a,button)")
-            expect(actions).to_have_count(4)
+            expect(actions).to_have_count(5)
+            expect(page.locator(".screen-head .moment-stack")).to_have_attribute("aria-controls", "moments")
             expect(page.locator(".screen-head .inbox-play")).to_have_accessible_name("Грати самому")
             assert actions.evaluate_all("""els => els.every(el => {
                 const box = el.getBoundingClientRect();
