@@ -1,7 +1,7 @@
 name: Disposable Live browser check
 on:
   push:
-    branches: ['qa/live-cinema-league']
+    branches: ['qa/live-cinema-realtime']
 permissions:
   contents: read
 jobs:
@@ -142,25 +142,18 @@ jobs:
                   h.wait_for_selector('.ruby-rise')
                   flight(h)
                   snap(h,'08-received')
-                  import live_gifts,time
-                  def skip_to(ms):
-                      with sqlite3.connect(db) as con:
-                          start=con.execute("select started from live_rounds").fetchone()[0]
-                      before=time.monotonic()
-                      live_gifts._clock=lambda:start+ms+int(1000*(time.monotonic()-before))
-                  skip_to(100500)
-                  v.wait_for_selector('.duel-board.bonus')
+                  v.wait_for_selector('.duel-board.bonus',timeout=112000)
                   snap(v,'09-bonus')
                   click(v,'.broadcast-gift')
                   click(v,'.live-free-gift[data-kind=heart]')
                   for p in [h,v,g]:
                       p.wait_for_function("()=>document.querySelector('.duel-bar b').textContent==='5'")
                   h.wait_for_timeout(6100)
-                  skip_to(120500)
-                  v.wait_for_selector('.honor-streak')
+                  v.wait_for_selector('.honor-streak',timeout=30000)
                   snap(v,'10-winner')
                   click(v,'.honor-open')
                   v.wait_for_selector('.honor-row')
+                  v.wait_for_timeout(600)
                   assert v.locator('.honor-row').count()>=2
                   snap(v,'11-hall')
                   click(v,'.honor-close')
