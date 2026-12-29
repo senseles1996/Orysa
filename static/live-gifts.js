@@ -570,8 +570,8 @@
       const c=canvas.getContext("2d");
       if(!c)return ()=>{};
       const tau=2*Math.PI;
-      const seed=i=>((i*127+73)%257)/257;
-      const particles=Array.from({length:60},(_,i)=>[seed(i*31)*800,seed(i*7)*800,seed(i*29),seed(i*43)*tau]);
+      const seed=i=>{const n=Math.sin(i*12.9898+78.233)*43758.5453;return n-Math.floor(n)};
+      const particles=Array.from({length:60},(_,i)=>[seed(i*4)*800,seed(i*4+1)*800,seed(i*4+2),seed(i*4+3)*tau]);
       let previous=-1;
       function draw(){
         const t=player.currentTime;
@@ -601,7 +601,7 @@
           c.fillStyle="rgb("+color+")";
           c.beginPath();c.arc(px,py,r*.64,0,tau);c.fill();
           if(impact){
-            const f=age/1.55,dist=100+(1-(1-f)**3)*(210+180*z);
+            const f=age/1.55,dist=90+(1-(1-f)**(1.4+x/300))*(190+255*y/800);
             c.save();c.translate(400+dist*Math.cos(angle),420+dist*Math.sin(angle)+f*f*135);
             c.rotate(angle+age*(1+z));c.globalAlpha=Math.sin(Math.PI*f)*.85;
             c.fillStyle=cold?"#96e6ff":"#ffab45";
