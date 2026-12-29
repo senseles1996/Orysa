@@ -8812,18 +8812,21 @@ class SocialHandler(BaseHTTPRequestHandler):
             placeholders = ",".join("?" for _ in posts)
             rows = conn.execute(
                 f"""
-                SELECT * FROM (
-                    SELECT c.*, u.username, u.display_name, u.avatar_config, u.is_ai,
-                           EXISTS(SELECT 1 FROM comment_videos cv WHERE cv.comment_id=c.id) AS has_clip,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY c.post_id ORDER BY c.id DESC
-                           ) AS rn
-                    FROM comments c JOIN users u ON u.id = c.author_id
-                    WHERE c.post_id IN ({placeholders})
+                -- At most three visible IDs per post, before fetching bodies
+                -- and avatars. Keep the audience filter inside the limit.
+                SELECT c.*, u.username, u.display_name, u.avatar_config, u.is_ai,
+                       EXISTS(SELECT 1 FROM comment_videos cv WHERE cv.comment_id=c.id) AS has_clip
+                FROM posts page CROSS JOIN comments c
+                JOIN users u ON u.id = c.author_id
+                WHERE page.id IN ({placeholders}) AND c.id IN (
+                    SELECT recent.id FROM comments recent
+                    WHERE recent.post_id = page.id
                       AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
-                          (b.blocker_id = ? AND b.blocked_id = c.author_id)
-                          OR (b.blocker_id = c.author_id AND b.blocked_id = ?))
-                ) WHERE rn <= 3 ORDER BY post_id, id ASC
+                          (b.blocker_id = ? AND b.blocked_id = recent.author_id)
+                          OR (b.blocker_id = recent.author_id AND b.blocked_id = ?))
+                    ORDER BY recent.id DESC LIMIT 3
+                )
+                ORDER BY c.post_id, c.id ASC
                 """,
                 [p["id"] for p in posts] + [viewer_id or 0, viewer_id or 0],
             ).fetchall()
@@ -18407,18 +18410,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 """, {"uid":viewer["id"]}).fetchone()[0]
             dialogs = conn.execute(
                 f"""
-                WITH ranked AS (
-                    SELECT m.*,
-                           CASE WHEN m.sender_id = :uid THEN m.recipient_id
-                                ELSE m.sender_id END AS partner_id,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY CASE WHEN m.sender_id = :uid
-                                                 THEN m.recipient_id
-                                                 ELSE m.sender_id END
-                               ORDER BY m.id DESC) AS rn
-                    FROM messages m
-                    WHERE (m.sender_id = :uid OR m.recipient_id = :uid)
-                      AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                -- Discover peers via narrow indexes, then seek only their last
+                -- visible message in each direction. A hidden row must not
+                -- mask an older preview. MAX ignores a missing direction.
+                WITH peers(peer) AS (
+                    SELECT DISTINCT recipient_id FROM messages WHERE sender_id=:uid
+                    UNION
+                    SELECT DISTINCT sender_id FROM messages WHERE recipient_id=:uid
                 )
                 SELECT r.id AS last_id, r.body AS last_body, r.created_at AS last_at,
                        r.voice_name IS NOT NULL AND r.voice_name != '' AS is_voice,
@@ -18430,9 +18428,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                           AND {chat_organization.NOT_GAME.format(mid='x.id')}
                           AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=x.id)
                           AND x.id>coalesce(i.cleared_through,0) AND x.read_at IS NULL) AS unread
-                FROM ranked r JOIN users u ON u.id = r.partner_id
+                FROM peers l JOIN users u ON u.id = l.peer
+                JOIN messages r ON r.id = (SELECT MAX(candidate) FROM (
+                    SELECT (SELECT m.id FROM messages m
+                        WHERE m.sender_id=:uid AND m.recipient_id=l.peer
+                          AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                        ORDER BY m.id DESC LIMIT 1) AS candidate UNION ALL
+                    SELECT (SELECT m.id FROM messages m
+                        WHERE m.recipient_id=:uid AND m.sender_id=l.peer
+                          AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                        ORDER BY m.id DESC LIMIT 1) AS candidate)
+                )
                 LEFT JOIN dm_inbox i ON i.user_id=:uid AND i.peer_id=u.id
-                WHERE r.rn = 1 AND coalesce(i.hidden,0)=:hidden
+                WHERE coalesce(i.hidden,0)=:hidden
                   AND r.id>coalesce(i.cleared_through,0) AND {chat_spaces.CONTACT}
                 ORDER BY r.id DESC
                 """,
