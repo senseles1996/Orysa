@@ -190,7 +190,7 @@
     let last=-100;
     function frame(now){
       if(!node.isConnected)return;
-      const t=thumbnail?2.8:(now-start)/1000;
+      const t=thumbnail?2.8:Math.max(0,now-start)/1000;
       if(!thumbnail && t<6)requestAnimationFrame(frame);
       if(now-last<32)return;
       last=now;

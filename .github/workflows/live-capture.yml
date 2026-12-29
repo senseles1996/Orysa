@@ -45,6 +45,7 @@ jobs:
               threading.Thread(target=srv.serve_forever,daemon=True).start()
               base=f'http://127.0.0.1:{srv.server_port}'
               browser=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),args=['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required'])
+              errors=[]
               def page(name):
                   u=register(srv.server_port,name)
                   with sqlite3.connect(db) as con:
@@ -53,6 +54,7 @@ jobs:
                   p.context.add_cookies([dict(name=k,value=v,url=base) for k,v in u.cookies.items()])
                   p.set_default_timeout(16000)
                   p.on('pageerror',lambda e:print('error',str(e)[:180]))
+                  p.on('pageerror',lambda e:errors.append(str(e)[:180]))
                   import base64,secrets
                   portrait=p.evaluate("""name=>{
                     const a=document.createElement('canvas');a.width=a.height=128;
@@ -221,6 +223,7 @@ jobs:
                   click(h,'.story-skip')
                   assert h.locator('.firebird-film').count()==0
                   click(v,'.story-skip')
+                  assert not errors, errors
               finally:
                   for p,n in [(h,'host'),(g,'guest')]:
                       if p.url.startswith(base):
