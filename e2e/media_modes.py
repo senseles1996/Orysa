@@ -100,7 +100,6 @@ def run(port):
             assert params["origin"] == [base] and params["autoplay"] == ["0"] and params["start"] == ["43"]
         Path("review").mkdir(exist_ok=True)
         a.screenshot(path="review/initial.png")
-        a.on("console",lambda e:print("TRACE",e.text[:120],flush=True) if e.type=="log" else None)
         a.emulate_media(reduced_motion="no-preference")
         cdp = a.context.new_cdp_session(a)
         def check(mode):
@@ -123,18 +122,16 @@ def run(port):
         for mode in ("wide","cinema","full"):
             swipe(0,48)
             check(mode)
-        a.evaluate("""()=>{for(const k of ["pointerdown","pointerup","click","focusin"])document.addEventListener(k,e=>console.log(k,e.target.tagName,e.target.closest("button")?.className),true)}""")
         a.locator(".view-write").tap()
         a.wait_for_timeout(280)
         a.screenshot(path="review/open.png")
-        print("TRACE",a.evaluate("""()=>[document.querySelector("main").className,document.querySelector(".view-write").outerHTML,document.querySelector("#reply-box").getBoundingClientRect(),getComputedStyle(document.querySelector("#reply-box")).visibility]"""),flush=True)
+        assert a.locator(".view-write").get_attribute("aria-expanded")=="true"
         text.fill("Світлячки!")
         a.screenshot(path="review/write.png")
         a.locator(".message-form button[type=submit]").tap()
         expect(b.locator(".bubble > p",has_text="Світлячки!")).to_be_visible(timeout=10000)
         expect(a.locator(".view-lines")).to_contain_text("Світлячки!")
         text.fill(draft)
-        a.evaluate("""()=>{for(const k of ["pointerdown","pointerup","click","focusin"])document.addEventListener(k,e=>console.log(k,e.target.tagName,e.target.closest("button")?.className),true)}""")
         a.locator(".view-write").tap()
         a.wait_for_timeout(280)
         a.locator(".view-float").tap()

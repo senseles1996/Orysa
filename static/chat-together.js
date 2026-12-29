@@ -404,7 +404,23 @@
     b.innerHTML=viewIcon(symbol);
     b.title=label;
     b.setAttribute("aria-label",label);
-    b.onclick=fn;
+    // A browser may eat the compatibility click immediately after a swipe.
+    // Commit on touch release, retaining click for keyboard and mouse.
+    let touch, release=-Infinity;
+    if(key!=="handle"){
+      b.addEventListener("pointerdown",e=>{
+        touch=e.isPrimary && e.pointerType==="touch"?e:null;
+      });
+      b.addEventListener("pointercancel",()=>{touch=null;});
+      b.addEventListener("pointerup",e=>{
+        const start=touch;
+        touch=null;
+        if(start?.pointerId!==e.pointerId || Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)>12)return;
+        release=now();
+        fn();
+      });
+    }
+    b.onclick=e=>{if(!e.detail || now()-release>500)fn();};
     return b;
   }
   const swap=control(rail,"swap",t("Поміняти місцями","Swap positions"),"⇄",()=>layout(mode,!reversed));
