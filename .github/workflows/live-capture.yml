@@ -1,7 +1,7 @@
 name: Disposable Live browser check
 on:
   push:
-    branches: ['qa/live-battle-portrait']
+    branches: ['qa/live-jewels-3d']
 permissions:
   contents: read
 jobs:
@@ -46,6 +46,15 @@ jobs:
                   p.context.add_cookies([dict(name=k,value=v,url=base) for k,v in u.cookies.items()])
                   p.set_default_timeout(16000)
                   p.on('pageerror',lambda e:print('error',str(e)[:180]))
+                  import base64,secrets
+                  portrait=p.evaluate("""name=>{
+                    const a=document.createElement('canvas');a.width=a.height=128;
+                    const c=a.getContext('2d');c.fillStyle=name.startsWith('ira')?'#354b95':'#ad426e';c.fillRect(0,0,128,128);
+                    c.font='92px sans-serif';c.textAlign='center';c.fillText(name.startsWith('ira')?'🌻':'🌷',64,96);
+                    return a.toDataURL('image/jpeg').split(',')[1]
+                  }""",name)
+                  with sqlite3.connect(db) as con:
+                      con.execute("insert into profile_photos select id,?,? from users where username=?",(secrets.token_hex(16),base64.b64decode(portrait),name))
                   return p
               h,g=page('marta_live'),page('denys_live')
               try:
@@ -103,16 +112,25 @@ jobs:
                       v.locator('.duel-pick button').nth(int(kind=='bloom')).click()
                       click(v,'.live-free-gift[data-kind='+kind+']')
                       h.wait_for_selector('.live-applause-pill [data-kind='+kind+']')
-                      h.wait_for_timeout(420)
+                      canvas=h.locator('.duel-burst canvas')
+                      canvas.wait_for()
+                      first=canvas.get_attribute('data-frame')
+                      h.wait_for_timeout(680)
+                      assert canvas.get_attribute('data-frame') not in (None,first)
                       snap(h,'05-'+kind)
                       v.wait_for_timeout(4500)
                   for p in [h,g,v]:
                       assert p.locator('.duel-bar b').all_text_contents()==['3','1']
+                  v.wait_for_selector('.live-rank')
+                  v.wait_for_function("()=>document.querySelector('.fan-face img')?.naturalWidth>0")
                   snap(v,'06-scores')
                   click(v,'.ruby-tap')
                   v.wait_for_selector('.ruby-rise')
-                  v.wait_for_timeout(550)
+                  v.wait_for_timeout(920)
                   snap(v,'07-rubies')
+                  h.wait_for_selector('.ruby-rise')
+                  h.wait_for_timeout(500)
+                  snap(h,'08-received')
               finally:
                   for p,n in [(h,'host'),(g,'guest')]:
                       if p.url.startswith(base):
