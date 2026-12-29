@@ -69,6 +69,82 @@ def run(port):
                 snap("Small")
         p.locator('.moment-stack').tap()
         p.wait_for_timeout(350)
+        def action(key):
+            return p.locator(f'.moment-studio [data-a="{key}"]')
+
+        p.locator('.moment-create').tap()
+        expect(action('shoot')).to_be_enabled()
+        action('exit').tap()
+        # Simulate two independent cameras with local Orysa artwork.
+        p.evaluate("""async () => {
+            const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+            window.tracks=[];
+            const images=await Promise.all(['riviera','miso'].map(async name=>{
+                const image=new Image();image.src='/static/'+name+'.webp';
+                await image.decode();return image;
+            }));
+            navigator.mediaDevices.getUserMedia=async opts=>{
+                if(!opts.video) return real(opts);
+                const side=opts.video.facingMode.exact || opts.video.facingMode;
+                if(window.denySecond && side==='environment') throw Error();
+                const source=document.createElement('canvas');
+                source.width=720;source.height=1280;
+                const ctx=source.getContext('2d');
+                const image=images[side==='user'?0:1];
+                const k=Math.max(720/image.width,1280/image.height);
+                function paint(){
+                    ctx.drawImage(image,360-image.width*k/2,640-image.height*k/2,image.width*k,image.height*k);
+                }
+                paint();
+                const stream=source.captureStream(20);
+                const track=stream.getVideoTracks()[0];
+                tracks.push(track);
+                const id=setInterval(()=>track.readyState==='ended'?clearInterval(id):paint(),100);
+                return stream;
+            };
+        }""")
+        p.locator('.moment-create').tap()
+        expect(action('shoot')).to_be_enabled()
+        p.evaluate("window.denySecond=true")
+        action('dual').tap()
+        expect(p.locator('.moment-studio output')).to_contain_text('недоступні')
+        p.evaluate("window.denySecond=false")
+        action('dual').tap()
+        expect(action('dual')).to_have_attribute("aria-pressed","true")
+        snap("Dual")
+        box=p.locator('.moment-studio canvas').bounding_box()
+        x,y=box['x']+box['width']*.76,box['y']+box['height']*.244
+        p.touchscreen.tap(x,y)
+        snap("Swap")
+        action("flip").tap()
+        swipe(x,y,-185,96)
+        snap("Move")
+        action('shoot').tap()
+        expect(action('next')).to_be_visible()
+        assert p.evaluate("tracks.every(t=>t.readyState==='ended')")
+        p.locator('.moment-type input').fill("На краю літа")
+        action("star").tap()
+        p.locator('[data-style="2"]').last.tap()
+        snap("Edit")
+        action("next").tap()
+        expect(p.locator('.moment-form .story-review img')).to_be_visible()
+        p.locator('.moment-form .story-review select').select_option('close')
+        snap("Publish")
+        p.locator('.moment-form .story-review .btn-secondary').last.tap()
+        p.locator('.moment-create').tap()
+        expect(action("shoot")).to_be_enabled()
+        action("dual").tap()
+        expect(action("dual")).to_have_attribute("aria-pressed","true")
+        action("mode").tap()
+        action("shoot").tap()
+        expect(p.locator('.moment-studio.recording')).to_be_visible()
+        action("flip").tap()
+        action("dual").tap()
+        expect(action("dual")).to_have_attribute("aria-pressed","false")
+        p.wait_for_timeout(1300)
+        action("shoot").tap()
+        expect(p.locator('.moment-form .story-review video')).to_be_visible()
+        assert p.evaluate("tracks.every(t=>t.readyState==='ended')")
         assert not errors, errors
         browser.close()
 
