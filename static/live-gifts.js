@@ -44,14 +44,17 @@
     toast.setAttribute("role", "status");
     toast.setAttribute("aria-atomic", "true");
     stage.append(toast);
-    const board=make("div","duel-board"), clock=make("button","duel-clock"), bar=make("div","duel-bar"), fans=make("div","duel-fans"), pick=make("div","duel-pick");
+    const board=make("button","duel-board duel-clock"), clock=make("span","round-time"), bar=make("div","duel-bar"), fans=make("div","duel-fans"), pick=make("div","duel-pick");
     board.hidden=fans.hidden=pick.hidden=true;
     const totals=[0,1].map(()=>make("b",""));
     bar.append(...totals);board.append(bar,clock);stage.parentElement.append(board);
     board.style.setProperty("--pane-top","calc(104px + env(safe-area-inset-top))");
     board.style.height="28px";
     board.style.zIndex="10";
-    clock.type="button";
+    board.type="button";
+    board.style.cssText="position:absolute;inset:calc(68px + env(safe-area-inset-top)) 8px auto;transform:none;width:calc(100% - 16px);height:36px;padding:0;border:0;z-index:20;pointer-events:auto!important;touch-action:manipulation;background:transparent";
+    clock.style.cssText="position:absolute;top:0;left:50%;transform:translateX(-50%);white-space:nowrap;color:white;border:1px solid #bfa8ee66;border-radius:24px;padding:8px 14px;background:#241936;pointer-events:none";
+    bar.style.pointerEvents="none";
     stage.append(fans);
     let current, until=0,side=0;
     const teams=[t("Ведучий","Host"),t("Гість","Guest")].map((label,i)=>{
@@ -60,16 +63,16 @@
       return b;
     });
     teams[0].click();
-    clock.onclick=async()=>{
-      if(!current?.host||clock.disabled)return;
-      clock.disabled=true;
+    board.onclick=async()=>{
+      if(!current?.host||board.disabled)return;
+      board.disabled=true;
       try{await postJson(endpoint,{kind:"battle"},new AbortController().signal);schedule(0)}
-      catch{clock.textContent=t("Повторити","Retry");clock.disabled=false}
+      catch{clock.textContent=t("Повторити","Retry");board.disabled=false}
     };
     function tick(){
       if(!current)return;
       const n=Math.max(0,Math.ceil((until-performance.now())/1000)), [a,b]=current.scores;
-      clock.disabled=!!n||!current.host;
+      board.disabled=!!n||!current.host;
       const result=a===b?t("Нічия","Draw"):a>b?teams[0].textContent:teams[1].textContent;
       clock.textContent=n?"1:1 · "+Math.floor(n/60)+":"+String(n%60).padStart(2,"0"):
        current.round?result+(current.host?t(" · Реванш"," · Rematch"):""):t("Батл 1 на 1","Battle 1 vs 1");
