@@ -7983,7 +7983,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         def comment_html(r, depth=0):
             media = ""
             if viewer and r["grade"] is not None:
-                media = (f'<video id="video-{r["id"]}" controls playsinline preload="none" tabindex="0" '
+                label = "Відеовідповідь" if self._language(viewer) == "uk" else "Video reply"
+                media = (f'<video id="video-{r["id"]}" aria-label="{label} @{esc(r["username"])}" controls playsinline preload="none" tabindex="0" '
                          f'style="display:block;width:100%;max-width:360px;max-height:55vh;border-radius:16px;background:#111" '
                          f'class="filter-{esc(r["grade"])}" src="/comments/{r["id"]}/video"></video>')
                 target = r["target_id"]
