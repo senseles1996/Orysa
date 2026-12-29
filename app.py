@@ -6130,6 +6130,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         # HTTP/1.1 may carry a different session, cookie or language next time.
         self._viewer_id = None
         self._lang_memo = None
+        # Keep translated and escaped labels local to one HTTP request.
+        self._translations = {}
+        self._phrases = {}
         self._news_embeds = self._channel_thumbs = False
         self._radio_view = self._radio_page = False
         parsed = urlparse(self.path)
@@ -7487,11 +7490,17 @@ class SocialHandler(BaseHTTPRequestHandler):
         return lang
 
     def _t(self, key: str, lang: str) -> str:
-        return esc(i18n.translate(key, lang))
+        pair = (lang, key)
+        if pair not in self._translations:
+            self._translations[pair] = esc(i18n.translate(key, lang))
+        return self._translations[pair]
 
     def _p(self, text: str) -> str:
         """Підпис екрана мовою глядача."""
-        return esc(i18n.phrase(text, self._language()))
+        pair = (self._language(), text)
+        if pair not in self._phrases:
+            self._phrases[pair] = esc(i18n.phrase(text, pair[0]))
+        return self._phrases[pair]
 
     def _day1_hint(self, lang: str) -> str:
         """Ідея дня з контенту першого дня (№63), ротація за датою."""
@@ -7876,9 +7885,16 @@ class SocialHandler(BaseHTTPRequestHandler):
         url = self._profile_pictures.get(username)
         return f'data-picture="{esc(url)}" data-person="{esc(username)}" ' if url else ""
 
+    _default_avatar_attr = esc(json.dumps(DEFAULT_AVATAR))
+
     def _mini_avatar(self, row: object, size: str = "") -> str:
         """Use an authorized photo with initials as the offline fallback."""
-        config = avatar_config_of(row)
+        try:
+            raw = row["avatar_config"]
+        except (KeyError, IndexError, TypeError):
+            raw = None
+        config_attr = (self._default_avatar_attr if not raw or raw == "{}"
+                       else esc(json.dumps(avatar_config_of(row))))
         cls = f"avatar-mini {size}".strip()
         try:
             name = row["display_name"] or row["username"]
@@ -7887,7 +7903,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         ini = initials(name, "") if name else ""
         username = row["username"] if row is not None and "username" in row.keys() else ""
         return (f'<canvas class="{cls}" width="96" height="96" {self._picture_attrs(username)}'
-                f'data-avatar-mini="{esc(json.dumps(config))}" '
+                f'data-avatar-mini="{config_attr}" '
                 f'data-initials="{esc(ini)}" aria-hidden="true"></canvas>')
 
     def _follow_button(self, viewer: sqlite3.Row | None, target: sqlite3.Row,
@@ -9173,10 +9189,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.execute("PRAGMA busy_timeout = 50")
             try:
                 with conn:
-                    conn.executemany(
-                    "INSERT OR IGNORE INTO post_views"
-                    " (post_id, viewer_id, viewed_on) VALUES (?, ?, ?)",
-                    rows)
+                    # Limit bound parameters even on SQLite builds with a 999-variable cap.
+                    for start in range(0, len(rows), 300):
+                        batch = rows[start:start + 300]
+                        marks = ",".join(["(?,?,?)"] * len(batch))
+                        conn.execute("INSERT OR IGNORE INTO post_views"
+                                     " (post_id, viewer_id, viewed_on) VALUES " + marks,
+                                     [value for row in batch for value in row])
             finally:
                 conn.execute("PRAGMA busy_timeout = 5000")
         except sqlite3.Error:
