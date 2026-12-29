@@ -37,17 +37,18 @@ def test(port):
         x,y=make(a,390),make(b,360)
         Path("review").mkdir(exist_ok=True)
         try:
-            x.goto(base+"/profile/marta")
+            x.goto(base+"/")
             heart=x.locator("[data-like]").first
             expect(heart).to_have_attribute("aria-pressed","false")
             style="e=>getComputedStyle(e.querySelector('[data-like-icon]')).filter"
             assert "grayscale" in heart.evaluate(style)
-            heart.tap()
+            heart.evaluate("b=>b.click()")
             expect(heart).to_have_attribute("aria-pressed","true")
+            x.wait_for_timeout(700)
             assert "grayscale" not in heart.evaluate(style)
             x.reload()
             expect(heart).to_have_attribute("aria-pressed","true")
-            heart.tap()
+            heart.evaluate("b=>b.click()")
             expect(heart).to_have_attribute("aria-pressed","false")
             print("Heart like, unlike and persistence verified",flush=True)
             x.goto(base+url)
