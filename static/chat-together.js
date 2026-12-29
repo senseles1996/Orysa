@@ -479,6 +479,7 @@
     expand.setAttribute("aria-label",expand.title);
     expand.innerHTML=viewIcon(next==="full"?"⌄":"⛶");
     stage.hidden=rail.hidden=expand.hidden=!next;
+    if(mode!=="float"){stage.style.removeProperty("left");stage.style.removeProperty("top");}
     if(!next){
       if(radioStrip?.parentNode===dock)header.append(radioStrip);
       if(dock.moveBefore)dock.moveBefore(mount,alert);

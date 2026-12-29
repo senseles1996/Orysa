@@ -45,7 +45,6 @@ def run(port):
                 route.abort()
 
             page.context.route("**/*", intercept)
-            page.on("pageerror",lambda e:print("ERROR",e,flush=True))
             page.goto(base + "/messages/" + other)
             return page
 
@@ -138,6 +137,11 @@ def run(port):
         expect(a.locator(".together-bar")).to_have_attribute("data-view","full")
         a.locator(".view-float").tap()
         check("float")
+        grip = a.locator(".view-grip span").bounding_box()
+        x,y = grip["x"]+6,grip["y"]+6
+        for event,points in [("touchStart",[dict(x=x,y=y)]),("touchMove",[dict(x=x-65,y=y-70)]),("touchEnd",[])]:
+            cdp.send("Input.dispatchTouchEvent",{"type":event,"touchPoints":points})
+        assert a.locator(".view-grip span").bounding_box()["x"] < grip["x"]-40
         a.locator(".view-return").tap()
         a.wait_for_timeout(300)
         expect(text).to_have_value(draft)
@@ -146,10 +150,6 @@ def run(port):
         a.locator(".view-expand").tap()
         check("mini")
         submit(a, ".together-play", "play")
-        a.wait_for_timeout(4500)
-        for i,tab in enumerate((a,b)):
-            tab.screenshot(path=f"review/ready{i}.png")
-            print("TRACE",i,tab.evaluate("""()=>[document.hidden,document.querySelector(".together-youtube")?.getBoundingClientRect(),document.querySelector(".pair-info").textContent,document.querySelector(".pair-fallback").textContent]"""),flush=True)
         for tab in (a,b):
             expect(tab.frame_locator("iframe.together-youtube").locator("body")).to_have_attribute("data-state", "playing", timeout=12000)
         check("cinema")
