@@ -363,3 +363,86 @@ dialog.together-hub .pair-other.pair-track-entry {
   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background:radial-gradient(ellipse at 40% 0,#fff1,transparent 65%),linear-gradient(160deg,#050a2400,#0a061c59);
 }
+
+/* Together layouts. Keep the media node mounted while moving the cards. */
+body.direct-chat main#main .conversation-head:has([data-view]) {
+  position:sticky;top:0;overflow:visible;backdrop-filter:none;filter:none;transform:none;
+}
+body.direct-chat main#main .together-bar[data-view] {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:3px 4px 0;
+  grid-template-areas:"radio" "line" "stage" "rail" "error";min-width:0;overflow:visible;
+}
+.together-bar[data-view] .pair-line {grid-area:line;min-width:0;gap:1px;color:white;background:#191630ed;border-radius:16px;padding:0 3px}
+.together-bar[data-view] .pair-fallback {grid-area:error}
+.together-bar[data-view] .pair-about {color:white}
+.together-bar[data-view] .pair-info small {color:#decff8}
+body.direct-chat main#main .together-bar[data-view] .radio-mini {
+  grid-area:radio;width:100%;min-width:0;margin:0;color:white;border-radius:16px;
+  background:linear-gradient(110deg,#1a1237,#311533);box-shadow:inset 0 0 0 1px #ff9ee5,0 0 8px #b961fc66;
+}
+.together-bar[data-view] .radio-launch {min-width:0;color:white}
+.together-bar[data-view] .radio-launch span {font-size:12px}
+.together-bar[data-view] :is(.pair-eq,.pair-listeners,.pair-album) {display:none}
+.together-bar[data-view] .view-stage {grid-area:stage;position:relative;min-width:0;overflow:hidden;border-radius:14px;background:#0a0914}
+body.direct-chat main#main .together-bar[data-view] .pair-mount {
+  margin:0;width:100%;height:100%;min-height:0;border-radius:0;aspect-ratio:auto;
+}
+.together-bar[data-view] .view-rail,.together-bar[data-view] .view-grip {
+  display:flex;align-items:center;justify-content:space-between;touch-action:none;user-select:none;color:#f1dbff;
+}
+.together-bar[data-view] .view-rail {grid-area:rail;height:30px}
+.together-bar[data-view] button[class^=view-] {color:inherit;font:500 21px system-ui;min-width:36px;min-height:30px;padding:0;background:#9983da22;border-radius:14px}
+.together-bar[data-view] button.view-handle {flex:1;background:transparent;cursor:ns-resize}
+.view-handle::before {content:"";display:block;margin:auto;width:54px;height:4px;background:#b9acd7;border-radius:5px}
+.together-bar:not([data-view=float]) .view-grip,
+.together-bar:is([data-view=full],[data-view=float],:not(:has(.radio-mini:not([hidden])))) .view-swap,
+.together-bar[data-view=float] .view-float {display:none}
+body.direct-chat main#main .together-bar:is([data-view=mini],[data-view=wide]):has(.radio-mini:not([hidden])) {
+  grid-template-columns:minmax(0,42fr) minmax(0,58fr);grid-template-areas:"radio line" "radio stage" "rail rail" "error error";column-gap:7px;
+}
+body.direct-chat main#main .together-bar.view-flipped:is([data-view=mini],[data-view=wide]):has(.radio-mini:not([hidden])) {
+  grid-template-columns:minmax(0,58fr) minmax(0,42fr);grid-template-areas:"line radio" "stage radio" "rail rail" "error error";
+}
+.together-bar:is([data-view=mini],[data-view=wide]):has(.radio-mini:not([hidden])) :is(.radio-share,.radio-remove,.together-end) {display:none}
+.together-bar:is([data-view=mini],[data-view=wide]):has(.radio-mini:not([hidden])) .pair-info strong {font-size:12px}
+.together-bar[data-view=mini] .view-stage {position:absolute;width:1px;height:1px;pointer-events:none;opacity:0}
+body.direct-chat main#main .together-bar[data-view=mini] .pair-mount {width:356px;height:200px}
+.together-bar[data-view=wide] .view-stage {height:112px}
+body.direct-chat main#main .together-bar[data-view=wide] .radio-mini {flex-direction:column;justify-content:center}
+.together-bar[data-view=wide] .radio-launch {flex-direction:column;max-width:100%;flex:none;height:auto;gap:8px}
+.together-bar[data-view=wide] .radio-launch svg {height:38px;width:38px}
+body.direct-chat main#main .together-bar.view-flipped[data-view=cinema] {grid-template-areas:"line" "stage" "radio" "rail" "error"}
+.together-bar[data-view=cinema] .view-stage {height:clamp(200px,56vw,38dvh)}
+.together-bar:is([data-view=wide],[data-view=float]) .together-youtube {min-height:0}
+.together-bar[data-view=float] .view-stage {
+  position:fixed;z-index:5;width:min(51vw,280px);height:min(35dvh,calc(30vw + 32px));box-shadow:0 4px 24px #0009;
+}
+.together-bar[data-view=float] .view-grip {height:32px;cursor:move}
+body.direct-chat main#main .together-bar[data-view=float] .pair-mount {height:calc(100% - 32px)}
+body.direct-chat main#main.view-full .conversation-head {
+  position:fixed!important;inset:var(--view-top,0px) 0 auto!important;height:var(--view-height,100dvh)!important;
+  width:100%;max-width:none;padding:0!important;z-index:80!important;background:#080711!important;
+}
+body.direct-chat main#main.view-full .conversation-head > :not(.together-bar) {display:none!important}
+body.direct-chat main#main.view-full .together-bar[data-view=full] {
+  position:absolute;inset:0;box-sizing:border-box;padding:env(safe-area-inset-top) 6px env(safe-area-inset-bottom);
+  grid-template-rows:auto auto minmax(0,1fr) 42px auto;
+}
+.together-bar[data-view=full] .view-rail {height:42px}
+.together-bar[data-view=full] .view-lines {
+  position:absolute;bottom:calc(110px + env(safe-area-inset-bottom));inset-inline:12px;display:grid;gap:5px;
+  pointer-events:none;color:white;font:14px/1.4 system-ui;
+}
+.view-lines > div {justify-self:start;max-width:75%;overflow-wrap:anywhere;background:#15102daa;backdrop-filter:blur(10px);border-radius:16px;padding:7px 12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.view-lines > .mine {justify-self:end;background:#652b94b8}
+body.direct-chat main#main.view-full:not(.view-writing) .message-form {visibility:hidden}
+body.direct-chat main#main.view-full.view-writing .message-form {
+  position:fixed!important;inset:auto 0 calc(100dvh - var(--view-top) - var(--view-height))!important;
+  z-index:85!important;width:100%;margin:0!important;background:#141021cd!important;backdrop-filter:blur(18px);
+}
+body.direct-chat main#main.view-full.view-writing .together-bar {padding-bottom:76px}
+@media (max-height:480px) {
+  .view-lines {display:none!important}
+  body.direct-chat main#main.view-full .together-bar[data-view=full] .radio-mini {display:none}
+  .together-bar[data-view=full] .together-youtube {min-height:0}
+}
