@@ -411,6 +411,8 @@
       b.addEventListener("pointerdown",e=>{
         touch=e.isPrimary && e.pointerType==="touch"?e:null;
       });
+      // Do not retarget the compatibility click to a newly exposed control.
+      b.addEventListener("touchend",e=>{if(e.cancelable)e.preventDefault();},{passive:false});
       b.addEventListener("pointercancel",()=>{touch=null;});
       b.addEventListener("pointerup",e=>{
         const start=touch;

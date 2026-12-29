@@ -460,3 +460,4 @@ body.direct-chat main#main .together-bar[data-view] .radio-launch span {min-widt
 .together-bar[data-view] .pair-mount .together-clip {min-height:0}
 .together-bar[data-view] button[class^=view-] svg {pointer-events:none}
 body.direct-chat main#main.view-full.view-writing form.message-form {visibility:visible!important}
+.view-writing .together-bar[data-view=full] .view-lines {bottom:calc(172px + env(safe-area-inset-bottom))}

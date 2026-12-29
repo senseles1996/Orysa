@@ -100,6 +100,8 @@ def run(port):
             assert params["origin"] == [base] and params["autoplay"] == ["0"] and params["start"] == ["43"]
         Path("review").mkdir(exist_ok=True)
         a.screenshot(path="review/initial.png")
+        a.on("console",lambda e:print("TRACE",e.text[:140],flush=True) if e.type=="log" else None)
+        a.evaluate("""()=>{for(const k of ["pointerup","click"])document.addEventListener(k,e=>console.log(k,e.target.tagName,e.target.closest("button")?.className),true);new MutationObserver(()=>console.log("view",document.querySelector(".together-bar").dataset.view)).observe(document.querySelector(".together-bar"),{attributeFilter:["data-view"]})}""")
         a.emulate_media(reduced_motion="no-preference")
         cdp = a.context.new_cdp_session(a)
         def check(mode):
@@ -131,9 +133,11 @@ def run(port):
         a.locator(".message-form button[type=submit]").tap()
         expect(b.locator(".bubble > p",has_text="Світлячки!")).to_be_visible(timeout=10000)
         expect(a.locator(".view-lines")).to_contain_text("Світлячки!")
+        a.screenshot(path="review/sent.png")
         text.fill(draft)
         a.locator(".view-write").tap()
         a.wait_for_timeout(280)
+        expect(a.locator(".together-bar")).to_have_attribute("data-view","full")
         a.locator(".view-float").tap()
         check("float")
         a.locator(".view-return").tap()
