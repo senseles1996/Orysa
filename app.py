@@ -7701,11 +7701,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         if current_path == "/live":
             scripts += ("live-directory",)
         before_app = ""
+        if 'id="moments"' in content:
+            scripts += ("story-studio",)
         if self._radio_view:
             before_app = f'<script src="/static/radio-navigation.js?v={static_version()}" defer></script>'
             scripts += ("radio-room",)
-        if 'id="moments"' in content:
-            scripts += ("story-studio",)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in scripts)
         head = f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
@@ -18558,7 +18558,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not hidden:
             faces = "".join(self._mini_avatar(a) for a in stories[:3])
             stack = (f'<button type="button" class="moment-stack" aria-expanded="false" '
-                     f'aria-controls="moments" aria-label="{self._tr("stories")}">{faces or icon("plus")}</button>')
+                     f'aria-controls="moments" aria-label="{self._tr("stories")}">{faces or icon("camera")}</button>')
             links = "".join(
                 f'<a href="/stories/{quote(a["username"])}">{self._mini_avatar(a)}'
                 f'<span>{esc(a["display_name"])}</span></a>' for a in stories)
