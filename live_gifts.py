@@ -9,6 +9,7 @@ import time
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS live_rubies(live_id INTEGER REFERENCES live_sessions(id) ON DELETE CASCADE,sender INTEGER REFERENCES users(id) ON DELETE CASCADE,at_ms INTEGER NOT NULL,PRIMARY KEY(live_id,sender));
 CREATE TABLE IF NOT EXISTS live_rounds(
  live_id INTEGER PRIMARY KEY REFERENCES live_sessions(id) ON DELETE CASCADE,
  ticket TEXT NOT NULL REFERENCES live_guest_seats(ticket) ON DELETE CASCADE,
@@ -26,6 +27,7 @@ CREATE TABLE IF NOT EXISTS live_gift_events (
     sent_ms BIGINT NOT NULL,
     UNIQUE(live_id, sender_id, nonce)
 );
+CREATE INDEX IF NOT EXISTS live_chat_participant ON live_chat(live_id,user_id);
 CREATE INDEX IF NOT EXISTS idx_live_gift_room ON live_gift_events(live_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_live_gift_sender ON live_gift_events(sender_id, sent_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_live_gift_expiry ON live_gift_events(sent_ms);
@@ -80,14 +82,16 @@ def _board(conn,live,uid,host):
     scores, names = [0,0], [[],[]]
     if start:
         for r in conn.execute("""SELECT p.side,count(*) n,
-            CASE WHEN u.is_private=0 OR u.id=? THEN u.display_name ELSE '' END label
+            CASE WHEN u.is_private=0 OR u.id=? THEN u.display_name ELSE '' END label,
+            max(CASE WHEN u.is_private=0 AND u.is_ai=0 THEN pic.revision END) photo
             FROM live_scores p JOIN live_gift_events e ON p.event=e.id JOIN users u ON u.id=e.sender_id
+            LEFT JOIN profile_photos pic ON pic.user_id=u.id
             WHERE p.live_id=? AND NOT EXISTS (SELECT 1 FROM blocks WHERE
             (blocker_id=u.id AND blocked_id=?) OR (blocker_id=? AND blocked_id=u.id))
             GROUP BY p.side,u.id ORDER BY n DESC,min(p.event)""",(uid,live,uid,uid)):
             i=r["side"]
             if len(names[i])<3:
-                names[i].append([r["label"],r["n"]])
+                names[i].append([r["label"],r["n"],r["photo"]])
         for r in conn.execute("SELECT side,count(*) n FROM live_scores WHERE live_id=? GROUP BY side",(live,)):
             scores[r["side"]]=r["n"]
     return dict(host=uid==host, spectator=uid not in (host,guest), guest=seat["username"],
@@ -126,12 +130,15 @@ def read(handler, live, connect):
             ORDER BY e.id DESC LIMIT 6""",
             (uid, uid, live, int(value), _clock() - WINDOW, stamp, stamp,
              uid, host["id"], uid, host["id"])).fetchall()
+        ruby = conn.execute("""SELECT max(at_ms) FROM live_rubies r WHERE live_id=? AND sender<>?
+             AND at_ms>? AND NOT EXISTS (SELECT 1 FROM blocks WHERE (blocker_id=r.sender AND blocked_id=?)
+             OR (blocker_id=? AND blocked_id=r.sender))""",(live,uid,_clock()-6000,uid,uid)).fetchone()[0]
         board = _board(conn,live,uid,host["id"])
         events = [{"id": row["id"], "kind": row["kind"], "name": row["name"],
                    "mine": row["sender_id"] == uid} for row in reversed(rows)]
     finally:
         conn.close()
-    return handler._send_json({"viewer": user["username"], "events": events, "battle": board})
+    return handler._send_json({"viewer": user["username"], "events": events, "battle": board,"ruby":ruby})
 
 
 def _record(conn, live, sender, kind, nonce):
@@ -170,6 +177,14 @@ def send(handler, live, immediate):
     conn, user, data = ctx
     try:
         kind = data.get("kind")
+        if kind=="ruby":
+            with immediate(conn):
+                now=_clock()
+                if not _host(conn,live,user["id"],datetime.now(timezone.utc).isoformat(timespec="seconds")):
+                    return _unavailable(handler)
+                conn.execute("""INSERT INTO live_rubies VALUES (?,?,?) ON CONFLICT(live_id,sender)
+                    DO UPDATE SET at_ms=excluded.at_ms WHERE live_rubies.at_ms<=excluded.at_ms-1200""",(live,user["id"],now))
+            return handler._send_json({"ok":True})
         if kind=="battle":
             with immediate(conn):
                 seat=_seat(conn,live)
