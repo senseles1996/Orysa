@@ -8149,3 +8149,22 @@ dialog[data-testid="video-editor"] > .btn:is(.oc-pro,.oc-open,.quick-pick,.oc-fu
 dialog[data-testid="video-editor"] > .btn:is(.oc-open,.oc-pro){grid-column:auto;font-size:13px;padding:7px;border-color:var(--muted)}
 dialog[data-testid="video-editor"][open]{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 dialog[data-testid="video-editor"] > .btn.cut-preview{grid-column:1/-1;max-width:none}
+
+/* The same transparent Orysa heart for posts, double taps and live reactions. */
+[data-like] [data-like-icon] svg,.heart-burst svg,.live-charm[data-kind=heart] svg {display:none!important}
+[data-like] [data-like-icon],.heart-burst,.fluid-photo-like,.pulse-live,.live-charm[data-kind=heart] {
+  background-image:url("/static/orysa-pulse.webp");background-position:center;background-repeat:no-repeat;background-size:contain;
+}
+[data-like] [data-like-icon]{display:inline-block;flex:none;width:25px;height:28px;filter:grayscale(1) brightness(1.55) contrast(.84);vertical-align:middle}
+.watch-page .slide-rail [data-like] [data-like-icon]{width:34px;height:35px}
+[data-like][aria-pressed=true] [data-like-icon]{filter:drop-shadow(0 1px 4px #fc296c80)}
+.fluid-photo-like,.pulse-live{color:transparent!important;text-shadow:none!important}
+.fluid-photo-like{width:85px;height:96px}
+.live-react-bar button.pulse-live{background-size:auto 83%;background-repeat:no-repeat;background-position:center;background-image:url("/static/orysa-pulse.webp");min-width:42px;min-height:42px}
+.live-floater.pulse-live{width:40px;height:50px;display:block}
+@media(prefers-reduced-motion:no-preference){
+  [data-like].pop [data-like-icon],.live-charm[data-kind=heart]::before{animation:orysa-heartbeat .85s ease-out}
+  .live-charm[data-kind=heart]::before{content:"";position:absolute;inset:0;background:inherit}
+  @keyframes orysa-heartbeat{0%,52%,100%{transform:scale(1)}14%{transform:scale(1.25)}28%{transform:scale(.94)}39%{transform:scale(1.11)}}
+}
+@media(prefers-reduced-motion:reduce){.live-floater.pulse-live{animation:none}}

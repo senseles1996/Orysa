@@ -1,0 +1,42 @@
+name: Orysa duo checks
+on:
+  push:
+    branches: [review-duo-pulse-6023cd6]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*.py
+            /tests/*.py
+            /e2e/*.py
+            /e2e/feed_overlay.js
+            /static/*.css
+            /static/*.js
+            /static/*.svg
+            /static/*.json
+            /static/*.mp4
+            /assets-b64/static/*.mp4.b64*
+            /assets-b64/static/orysa-pulse.webp.b64
+            /static/portrait-*.webp
+            /static/*.woff*
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.55.0 websockets==16.0
+      - run: python -c "import pathlib,base64; src=pathlib.Path('assets-b64/static'); [pathlib.Path('static',path.name.split('.b64')[0]).write_bytes(base64.b64decode(b''.join(p.read_bytes() for p in sorted(src.glob(path.name.split('.b64')[0]+'.b64*'))))) for path in src.glob('*.b64*')]"
+      - run: python -m unittest discover -s tests -p test_watch_together.py
+      - run: python e2e/watch_duo.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orysa-feed
+          path: review/
+          retention-days: 2
