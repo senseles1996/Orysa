@@ -32395,6 +32395,7 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, *args, max_connections: int = 64, **kwargs):
         self.request_slots = threading.BoundedSemaphore(max_connections)
+        self._saturated = False
         self.wakeups = realtime.Wakeups()
         self.practice = chat_solo.Practice()
         self.tables = chat_sockets.Tables()
@@ -32442,15 +32443,20 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
             return (peer_id, viewer_id) in self._chat_visits
 
     def process_request(self, request, client_address):
-        if not self.request_slots.acquire(blocking=False):
+        # The accept loop owns this flag. Absorb a short burst without adding
+        # worker threads. After a timeout, fail fast until a slot is free.
+        wait = 0.0 if self._saturated else 0.2
+        if not self.request_slots.acquire(timeout=wait):
+            self._saturated = True
             try:
                 request.sendall(
-                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\n"
                     b"Content-Length: 0\r\nConnection: close\r\n\r\n")
             except OSError:
                 pass
             self.shutdown_request(request)
             return
+        self._saturated = False
         super().process_request(request, client_address)
 
     def transfer_slot(self):
