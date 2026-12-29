@@ -36,6 +36,36 @@ class LiveGiftTest(unittest.TestCase):
         code, _, body = user.request("GET", self.path + suffix, headers={"Accept":"application/json"})
         return code, json.loads(body)
 
+    def test_spending_levels(self):
+        self.assertEqual(len(live_gifts.LEVELS), 50)
+        for i, threshold in enumerate(live_gifts.LEVELS):
+            self.assertEqual(live_gifts.gifter_level(threshold-1), i)
+            self.assertEqual(live_gifts.gifter_level(threshold), i+1)
+        self.assertEqual(live_gifts.gifter_level(999999999), 50)
+        def spent(client):
+            return self.read(client, "?hall=1")[1]["total"]
+        url = "/users/singer/gift"
+        payload = {"gift_key":"star", "idem":"identical_paid_request"}
+        self.assertEqual(self.fan.post_json(url, payload)[0], 400)
+        self.assertEqual(self.fan.post_json(self.path, self.data)[0], 201)
+        with self.conn:
+            self.conn.execute("UPDATE users SET is_private=0")
+            for name in ("anastasia", "seagull"):
+                uid = self.conn.execute("SELECT id FROM users WHERE username=?", (name,)).fetchone()[0]
+                social_app.earn_coins(self.conn, uid, "season")
+        self.assertEqual(spent(self.fan), 0)
+        self.assertEqual(self.fan.post_json(url, payload)[0], 201)
+        self.assertEqual(self.fan.post_json(url, payload)[0], 200)
+        for _ in range(5):
+            self.assertEqual(self.audience.post_json(url, {"gift_key":"rose"})[0], 201)
+        self.assertEqual(spent(self.fan), 50)
+        self.assertEqual(spent(self.audience), 50)
+        self.assertEqual(spent(self.host), 0)
+        self.assertEqual(self.audience.post_json(url, {"gift_key":"rose"})[0], 201)
+        rows = self.read(self.host, "?hall=1")[1]["hall"]["spent"]
+        self.assertEqual([r["level"] for r in rows], [5, 4])
+        self.assertNotIn("spent", rows[0])
+
     def test_free_rooms_do_not_charge_or_notify(self):
         self.assertEqual(self.read(self.anon)[0], 401)
         self.assertEqual(self.fan.post_json(self.path, self.data, csrf=False)[0], 403)

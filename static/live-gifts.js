@@ -234,7 +234,9 @@
     close.setAttribute("aria-label",t("Закрити","Close"));close.onclick=()=>hall.close();
     top.append(make("h2","",t("Зал слави","Hall of fame")),close);
     hall.append(top,ranks);document.body.append(hall);
-    const level=n=>1+Math.floor(Math.sqrt(n/3));
+    let thresholds=[];
+    const level=spent=>thresholds.filter(min=>spent>=min).length;
+    const meter=(spent,next)=>fmt(spent)+(next?" / "+fmt(next):"")+t(" монет"," coins");
     const fmt = n => n.toLocaleString(uk ? "uk-UA" : "en-US");
     function action(cls, label, run) {
       const button = make("button", cls, label);
@@ -255,21 +257,22 @@
     }
     const levels = panel(t("Рівні дарувальників","Gifter levels"),"rank-sheet");
     function showLevel(total) {
-      const lvl=level(total), next=3*lvl*lvl;
+      const lvl=level(total), next=thresholds[lvl];
       const badge=make("section","rank-jewel",String(lvl));
       const progress=make("progress","");
-      progress.max=next; progress.value=total;
-      progress.setAttribute("aria-label",t("Подарунки","Gifts"));
+      progress.max=next||thresholds.at(-1); progress.value=total;
+      progress.setAttribute("aria-label",t("Витрачено монет","Coins spent"));
       const track=make("div","rank-track");
-      for(let n=Math.max(1,lvl-2);n<Math.max(1,lvl-2)+5;n++){
+      const first=Math.min(thresholds.length-4,Math.max(1,lvl-2));
+      for(let n=first;n<first+5;n++){
         const item=make("b",n===lvl?"current":"",String(n));
         track.append(item);
       }
       levels.replaceChildren(levels.firstChild,badge,
         make("h3","",t("Рівень ","Level ")+lvl),progress,
-        make("p","",fmt(total)+" / "+fmt(next)+t(" подарунків"," gifts")),track,
-        make("p","",t("До наступного рівня залишилось ","Gifts to next level: ")+fmt(next-total)),
-        make("small","",t("Кожен безкоштовний подарунок в ефірі додає 1 до прогресу. Множник діє лише на рахунок батлу.","Each free live gift counts once. Multipliers only affect battle scores.")));
+        make("p","",meter(total,next)),track,
+        make("p","",next?t("Монет до наступного рівня · ","Coins to next level · ")+fmt(next-total):t("Найвищий рівень","Maximum level")),
+        make("small","",t("Враховуємо лише монети, списані за подарунки. Безкоштовні реакції та ×2 не впливають на рівень.","Only coins spent on gifts count. Free reactions and multipliers do not affect levels.")));
       levels.showModal();
     }
     const wallet=panel(t("Гаманець","Wallet"),"wallet-sheet");
@@ -321,10 +324,11 @@
         if(!res.ok)throw Error();
         const data=await res.json();
         if(data.viewer!==stage.dataset.liveViewer)throw Error();
-        const lvl=level(data.total),next=3*lvl*lvl;
+        thresholds=data.thresholds;
+        const lvl=level(data.total),next=thresholds[lvl];
         const self=action("honor-self","",()=>showLevel(data.total));
-        self.append(make("strong","",t("Мій рівень · ","My level · ")+lvl),make("div","",data.total+" / "+next+t(" подарунків"," gifts")));
-        const progress=make("progress","");progress.max=next;progress.value=data.total;self.append(progress);
+        self.append(make("strong","",t("Мій рівень · ","My level · ")+lvl),make("div","",meter(data.total,next)));
+        const progress=make("progress","");progress.max=next||thresholds.at(-1);progress.value=data.total;self.append(progress);
         const modes=make("div","honor-modes");
         ranks.replaceChildren(self,modes);
         const panels=[];
@@ -332,7 +336,7 @@
           section.hidden=id!==key;
           button.setAttribute("aria-pressed",String(id===key));
         });
-        for(const key of ["gifts","wins"]){
+        for(const key of ["spent","wins"]){
           const win=key==="wins";
           const section=make("section","honor-list");
           const mode=action("",win?t("Перемоги","Wins"):t("Дарувальники","Gift leaders"),()=>select(key));
@@ -344,11 +348,11 @@
           data.hall[key].forEach((u,i)=>{
             const row=make("div","honor-row"),face=make("b","fan-face",u.name.slice(0,2));
             if(u.photo){const img=new Image();img.alt="";img.src="/profile-photo/"+u.photo+".jpg";img.onerror=()=>img.remove();face.append(img)}
-            const info=make("div","");info.append(make("strong","",u.name),make("small","",win?t("Серія ","Streak ")+u.streak+t(" · Рекорд "," · Best ")+u.best:t("Рівень ","Level ")+level(u.gifts)));
-            row.append(make("span","",String(i+1)),face,info,make("b","",String(u[key])));section.append(row);
+            const info=make("div","");info.append(make("strong","",u.name),make("small","",win?t("Серія ","Streak ")+u.streak+t(" · Рекорд "," · Best ")+u.best:t("Дарувальник","Gifter")));
+            row.append(make("span","",String(i+1)),face,info,make("b","",win?String(u.wins):"✦ "+u.level));section.append(row);
           })
         }
-        select("gifts");
+        select("spent");
       }catch{ranks.textContent=t("Не вдалося завантажити","Could not load")}
     };
     const board=make("button","duel-board duel-clock"), clock=make("span","round-time"), bar=make("div","duel-bar"), fans=make("div","duel-fans"), pick=make("div","duel-pick");
@@ -579,4 +583,3 @@
     }
   }
 })();
-

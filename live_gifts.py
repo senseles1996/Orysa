@@ -4,11 +4,32 @@ These effects never enter a wallet, inventory, private chat or alert count.
 Only a fixed symbol key is accepted. Names are resolved at read time.
 """
 from datetime import datetime, timezone
+from bisect import bisect_right
 import re
 import time
 
 
+# Orysa lifetime thresholds, indexed from level 1. Free reactions are separate.
+LEVELS = (
+    1, 5, 18, 34, 56, 100, 160, 250, 400, 650,
+    1000, 1400, 2000, 2800, 3800, 5000, 6600, 8800, 11600, 15200,
+    20000, 24000, 29000, 35000, 42000, 50000, 62000, 78000, 97000, 120000,
+    150000, 180000, 220000, 265000, 320000, 400000, 480000, 580000, 700000, 840000,
+    1000000, 1200000, 1450000, 1750000, 2100000, 2500000, 3000000, 3600000, 4250000, 5000000,
+)
+
+
+def gifter_level(spent):
+    return bisect_right(LEVELS, spent)
+
+
 SCHEMA = """
+CREATE INDEX IF NOT EXISTS live_paid_gifts ON coin_transactions(user_id,amount)
+ WHERE reason='gift' AND amount<0;
+CREATE VIEW IF NOT EXISTS live_gift_spend AS
+ SELECT user_id uid, SUM(-amount) spent FROM coin_transactions
+ WHERE reason='gift' AND amount<0 GROUP BY user_id;
+
 CREATE TABLE IF NOT EXISTS live_honors(
  uid INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
  gifts INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
@@ -108,15 +129,19 @@ def _settle(conn):
 
 def _hall(conn,uid,stamp):
     result={}
-    for key in ("wins","gifts"):
+    for key,source in (("wins","live_honors"),("spent","live_gift_spend")):
+        fields = "h.wins,h.best,h.streak" if key=="wins" else "h.spent"
         result[key]=[dict(r) for r in conn.execute(f"""
-            SELECT u.display_name name,h.wins,h.gifts,h.best,h.streak,p.revision photo
-            FROM live_honors h JOIN users u ON u.id=h.uid LEFT JOIN profile_photos p ON p.user_id=u.id
+            SELECT u.display_name name,{fields},p.revision photo
+            FROM {source} h JOIN users u ON u.id=h.uid LEFT JOIN profile_photos p ON p.user_id=u.id
             WHERE h.{key}>0 AND u.is_private=0 AND u.age_band='18+' AND u.is_ai=0
             AND (u.banned_until IS NULL OR u.banned_until<=?)
             AND NOT EXISTS (SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=u.id)
                 OR (blocker_id=u.id AND blocked_id=?))
-            ORDER BY h.{key} DESC,h.best DESC,h.uid LIMIT 8""",(stamp,uid,uid))]
+            ORDER BY h.{key} DESC,{"h.best DESC," if key=="wins" else ""}h.uid LIMIT 8""",(stamp,uid,uid))]
+    for row in result["spent"]:
+        # Public ranking shows only the badge, never another person's exact spend.
+        row["level"] = gifter_level(row.pop("spent"))
     return result
 
 
@@ -191,13 +216,15 @@ def read(handler, live, connect):
         with conn:
             _settle(conn)
         hall=_hall(conn,uid,stamp) if handler.query.get("hall")==["1"] else None
-        total=(conn.execute("SELECT gifts FROM live_honors WHERE uid=?",(uid,)).fetchone() or [0])[0]
+        total = 0
+        if hall is not None:
+            total = (conn.execute("SELECT spent FROM live_gift_spend WHERE uid=?", (uid,)).fetchone() or [0])[0]
         board = _board(conn,live,uid,host["id"])
         events = [{"id": row["id"], "kind": row["kind"], "name": row["name"],
                    "mine": row["sender_id"] == uid} for row in reversed(rows)]
     finally:
         conn.close()
-    return handler._send_json({"viewer": user["username"], "events": events, "battle": board,"ruby":ruby,"hall":hall,"total":total})
+    return handler._send_json({"viewer": user["username"], "events": events, "battle": board,"ruby":ruby,"hall":hall,"total":total,"thresholds":LEVELS if hall is not None else None})
 
 
 def _record(conn, live, sender, kind, nonce):
@@ -262,8 +289,6 @@ def send(handler, live, immediate):
             return handler._send_json({"ok": False, "error": "Невідомий подарунок."}, 400)
         with immediate(conn):
             result, status = _record(conn, live, user["id"], kind, nonce)
-            if status==201:
-                conn.execute("INSERT INTO live_honors(uid,gifts) VALUES (?,1) ON CONFLICT(uid) DO UPDATE SET gifts=gifts+1",(user["id"],))
             if status==201 and type(data.get("side")) is int and data["side"] in (0,1):
                 seat=_seat(conn,live)
                 sent=conn.execute("SELECT sent_ms FROM live_gift_events WHERE id=?",(result["id"],)).fetchone()[0]

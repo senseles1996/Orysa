@@ -25979,7 +25979,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 chat = conn.execute(
                     """
                     SELECT c.*, u.username, u.display_name, pic.revision,
-                        COALESCE((SELECT gifts FROM live_honors WHERE uid=c.user_id),0) gifts,
+                        COALESCE((SELECT spent FROM live_gift_spend WHERE uid=c.user_id),0) spent,
                         (SELECT count(*) FROM live_chat m WHERE m.live_id=c.live_id AND m.user_id=c.user_id) comments
                     FROM live_chat c JOIN users u ON u.id = c.user_id
                     LEFT JOIN profile_photos pic ON pic.user_id=u.id AND u.is_private=0 AND u.is_ai=0
@@ -26005,12 +26005,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f'title="Видалити з ефіру">×</button>')
         def live_identity(m):
             label = esc(m["display_name"])
-            level = 1 + int((m["gifts"] // 3) ** 0.5)
+            level = live_gifts.gifter_level(m["spent"])
             face = esc(initials(m["display_name"], m["username"]))
             if m["revision"] and viewer:
                 face = f'<img alt="" src="/profile-photo/{esc(m["revision"])}.jpg">'
+            badge = (f'<span class="live-rank" title="Рівень дарувальника">✦ {level}</span> ' if level else "")
             return (f'<span class="live-face" aria-hidden="true">{face}</span>'
-                    f'<span class="live-rank" title="Рівень дарувальника">✦ {level}</span> <strong>{label}</strong> ')
+                    f'{badge}<strong>{label}</strong> ')
 
         chat_items = "".join(
             f'<div class="live-chat-item">{live_identity(m)}'

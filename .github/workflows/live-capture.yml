@@ -71,6 +71,9 @@ jobs:
                       moving(p,'.live-video')
                   join(h)
                   v=page('ira_live')
+                  # Seed a previous catalog debit only in the disposable test wallet.
+                  with sqlite3.connect(db) as con:
+                      con.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at) SELECT id,-50,'gift',CURRENT_TIMESTAMP FROM users WHERE username='ira_live'")
                   v.goto(h.url)
                   def say(p,msg):
                       p.locator('form[action$="/chat"] input[name=body]').fill(msg)
@@ -167,6 +170,9 @@ jobs:
                   snap(v,'11-hall')
                   click(v,'.honor-self')
                   v.wait_for_selector('.rank-track .current')
+                  assert v.locator('.rank-track .current').inner_text()=='4'
+                  assert v.locator('.rank-sheet progress').evaluate('p=>p.value===50 && p.max===56')
+                  assert v.locator('.live-rank').first.inner_text().endswith('4')
                   snap(v,'13-levels')
                   click(v,'.rank-sheet .honor-close')
                   click(v,'.honor-modes button:last-child')
