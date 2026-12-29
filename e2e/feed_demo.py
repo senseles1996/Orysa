@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     p.screenshot(path='review/base.png',scale='css')
     if Path('e2e/feed_overlay.js').exists():
         p.evaluate(Path('e2e/feed_overlay.js').read_text())
-        for i,name in enumerate(['Duo','Host','Turns']):
+        for i,name in enumerate(['Duo','Host','Turns','Swipe','Chat']):
             p.evaluate('i=>window.showView(i)',i)
             p.wait_for_timeout(500)
             p.screenshot(path='review/'+name+'.png',scale='css')
