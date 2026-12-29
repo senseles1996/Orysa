@@ -15,6 +15,17 @@ jobs:
       - run: |
           python3 -m pip install playwright==1.55.0 websockets==16.0
           python3 scripts/decode_assets.py
+          # Assemble the offline mobile QA kit for private assets outside CI.
+          mkdir -p /tmp/live-kit
+          PLAYWRIGHT_BROWSERS_PATH=/tmp/live-kit/pw python3 -m playwright install chromium --only-shell
+          tar -czf /tmp/live-kit.tgz -C /tmp live-kit
+          tar -czf /tmp/live-sources.tgz --exclude='*/__pycache__' *.py e2e/*.py static/*.js static/*.css
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-live-qa
+          path: /tmp/live-*.tgz
+          retention-days: 1
+      - run: |
           # No private Runway uploads. Use a disposable moving test pattern if needed.
           if [ ! -s static/firebird-v2.mp4 ]; then
             python3 -m pip install imageio-ffmpeg
