@@ -27,7 +27,7 @@ import radio_stations
 import radio_library
 import round_video
 import media_bucket
-from contextlib import closing
+from contextlib import closing, contextmanager
 import gzip
 import hashlib
 import hmac
@@ -2936,9 +2936,9 @@ _wal_ready: set = set()
 _wal_lock = threading.Lock()
 
 
-def connect(db_path: str) -> sqlite3.Connection:
+def connect(db_path: str, *, reusable: bool = False) -> sqlite3.Connection:
     Path(db_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=10)
+    conn = sqlite3.connect(db_path, timeout=10, check_same_thread=not reusable)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     # journal_mode=WAL на кожному підключенні коштує мілісекунди й
@@ -7465,7 +7465,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return cached[1]
         if viewer_id is not None:
             try:
-                with connect(self.db_path) as conn:
+                with self.server.page_connection() as conn:
                     row = conn.execute(
                         "SELECT language FROM user_prefs WHERE user_id = ?",
                         (viewer_id,)).fetchone()
@@ -10156,7 +10156,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             feed_mode = "all"
         page = self._page_number()
         per_page = 20
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             # No feed queries, media or navigation until a guest chooses to explore.
             if (viewer is None and self.query.get("world") != ["sofia"]
@@ -17602,7 +17602,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                          post_id=post_id)
 
     def page_notifications(self) -> None:
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
@@ -18387,7 +18387,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
 
     def page_messages(self) -> None:
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
@@ -21729,7 +21729,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         })
 
     def api_v1_me(self) -> None:
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
         if viewer is None:
             return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
@@ -32391,10 +32391,13 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     """Ліміт одночасних з'єднань: надлишок отримує 503, а не новий потік."""
 
     daemon_threads = True
-    request_queue_size = 128
+    request_queue_size = 512
 
     def __init__(self, *args, max_connections: int = 64, **kwargs):
         self.request_slots = threading.BoundedSemaphore(max_connections)
+        self._db_lock = threading.Lock()
+        self._idle_db = []
+        self._idle_limit = min(16, max_connections) if sqlite3.threadsafety == 3 else 0
         self._saturated = False
         self.wakeups = realtime.Wakeups()
         self.practice = chat_solo.Practice()
@@ -32403,6 +32406,33 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
         self._chat_visits = {}
         self._chat_lock = threading.Lock()
         super().__init__(*args, **kwargs)
+
+    @contextmanager
+    def page_connection(self):
+        """Exclusive lease for short page queries, with no shared viewer state."""
+        with self._db_lock:
+            conn = self._idle_db.pop() if self._idle_db else None
+        if conn is None:
+            conn = connect(self.RequestHandlerClass.db_path, reusable=bool(self._idle_limit))
+        try:
+            with conn:
+                yield conn
+            with self._db_lock:
+                if len(self._idle_db) < self._idle_limit:
+                    self._idle_db.append(conn)
+                    conn = None
+        finally:
+            # Discard on query/commit failure, overflow or shutdown.
+            if conn is not None:
+                conn.close()
+
+    def server_close(self):
+        with self._db_lock:
+            self._idle_limit = 0
+            idle, self._idle_db = self._idle_db, []
+        for conn in idle:
+            conn.close()
+        super().server_close()
 
     _next_delivery = 0.0
 
