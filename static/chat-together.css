@@ -446,3 +446,12 @@ body.direct-chat main#main.view-full.view-writing .together-bar {padding-bottom:
   body.direct-chat main#main.view-full .together-bar[data-view=full] .radio-mini {display:none}
   .together-bar[data-view=full] .together-youtube {min-height:0}
 }
+body.direct-chat main#main .conversation-head:has([data-view]) > div:not([class]) {
+  flex:1 1 0!important;min-width:0!important;
+}
+body.direct-chat main#main .conversation-head:has([data-view]) {gap:2px!important}
+.view-rail svg,.view-grip svg,.view-expand svg {width:18px;height:18px}
+.together-bar[data-view] .view-rail button,.together-bar[data-view] .view-grip button {display:grid;place-items:center}
+.together-bar[data-view] .view-rail :is(button[hidden],.view-swap:only-child),
+.together-bar:is([data-view=full],[data-view=float],:not(:has(.radio-mini:not([hidden])))) .view-rail .view-swap,
+.together-bar[data-view=float] .view-rail .view-float {display:none}

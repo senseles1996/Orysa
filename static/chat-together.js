@@ -389,8 +389,19 @@
   const form=menu.closest("form");
   const main=header.closest("main");
   let mode="", reversed=false, radioStrip, previous="mini", drag, suppress=0;
+  const viewIcons={
+    "⛶":"M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6",
+    "⌄":"M5 9l7 7 7-7",
+    "▣":"M21 10V4H3v16h6 M11 12h11v8H11z",
+    "⇄":"M3 8h17l-4-4M21 16H4l4 4",
+    "✎":"M4 4h16v12h-9l-6 4v-4H4z"
+  };
+  function viewIcon(symbol){
+    return symbol?'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="'+viewIcons[symbol]+'"/></svg>':"";
+  }
   function control(parent,key,label,symbol,fn){
-    const b=el(parent,"button","view-"+key,symbol);
+    const b=el(parent,"button","view-"+key);
+    b.innerHTML=viewIcon(symbol);
     b.title=label;
     b.setAttribute("aria-label",label);
     b.onclick=fn;
@@ -448,7 +459,7 @@
     updateLines();
     expand.title=next==="full"?t("Назад до чату","Back to chat"):t("На весь екран","Full screen");
     expand.setAttribute("aria-label",expand.title);
-    expand.textContent=next==="full"?"⌄":"⛶";
+    expand.innerHTML=viewIcon(next==="full"?"⌄":"⛶");
     stage.hidden=rail.hidden=expand.hidden=!next;
     if(!next){
       if(radioStrip?.parentNode===dock)header.append(radioStrip);
