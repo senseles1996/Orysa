@@ -120,3 +120,11 @@ body.broadcast .live-applause .duel-burst{position:absolute;bottom:52px;width:mi
 @keyframes duel-pop{0%{opacity:0;transform:translateY(35%) scale(.15)}24%,68%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-15%) scale(.68)}}
 @media(prefers-reduced-motion:reduce){body.broadcast .ruby-rise,body.broadcast .live-applause .duel-burst{display:none}}
 @media(orientation:landscape),(max-height:599px){.duel-fans{display:none!important}.duel-board{right:39%}.duel-clock{font-size:11px;padding:5px}}
+
+body.broadcast .live-room .duel-clock,body.broadcast .live-room .ruby-tap {pointer-events:auto!important;touch-action:manipulation;cursor:pointer}
+body.broadcast .live-room .duel-board {pointer-events:none;z-index:12}
+body.broadcast .live-room .duel-clock {top:-6px;min-height:36px}
+body.broadcast .live-room .ruby-tap .live-charm {pointer-events:none}
+body.broadcast #broadcast-chat .live-chat-item {display:block;text-align:left;font-size:16px;line-height:1.4;padding:6px 0}
+body.broadcast #broadcast-chat .live-chat-item strong{font-size:14px}
+body.broadcast .live-room .duel-fans {pointer-events:none}
