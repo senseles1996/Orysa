@@ -6,6 +6,13 @@ import tempfile, threading
 from playwright.sync_api import sync_playwright, expect
 from chat_flow import register,social_app
 
+def wait(page,expr,timeout=10000):
+    for _ in range(timeout//100):
+        if page.evaluate(expr):
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError((page.url,expr,page.locator(".duo-note").all_text_contents()))
+
 def test(port):
     base=f"http://127.0.0.1:{port}"
     a,b,c=[register(port,n) for n in ("andrii","marta","other")]
@@ -58,9 +65,9 @@ def test(port):
                 assert p.locator(".duo-bar video").evaluate_all("els=>els.every(x=>!x.srcObject)")
             x.locator(".duo-play").tap()
             for p in (x,y):
-                p.wait_for_function("!document.querySelector('#slide-orysa-northern-lights video').paused")
+                wait(p,"!document.querySelector('#slide-orysa-northern-lights video').paused")
             y.locator(".duo-play").tap()
-            x.wait_for_function("document.querySelector('#slide-orysa-northern-lights video').paused")
+            wait(x,"document.querySelector('#slide-orysa-northern-lights video').paused")
             for p,other,name in ((x,y,"lunar-passage"),(y,x,"northern-lights")):
                 p.locator("#slide-orysa-"+name).evaluate("s=>s.scrollIntoView({behavior:'instant'})")
                 expect(other.locator("#slide-orysa-"+name)).to_be_in_viewport(ratio=.8)
@@ -71,14 +78,14 @@ def test(port):
             assert y.locator(".duo-self").evaluate("v=>!v.srcObject")
             y.locator(".duo-cam").tap()
             for p in (x,y):
-                p.wait_for_function("document.querySelector('.duo-remote').videoWidth>0",timeout=22000)
+                wait(p,"document.querySelector('.duo-remote').videoWidth>0",timeout=22000)
                 assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
             x.screenshot(path="review/pair.png")
             x.locator(".duo-mic").tap()
             assert x.locator(".duo-self").evaluate("v=>!v.srcObject.getAudioTracks()[0].enabled")
             x.locator(".duo-cam").tap()
             for p in (x,y):
-                p.wait_for_function("!document.querySelector('.duo-self').srcObject")
+                wait(p,"!document.querySelector('.duo-self').srcObject")
             print("Opt-in WebRTC with fake cameras, microphone and hangup verified",flush=True)
             x.locator(".duo-exit").tap()
             y.wait_for_url("**/messages/andrii")
