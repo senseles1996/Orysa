@@ -19,7 +19,7 @@ async()=>{
  #co img{width:100%;height:100%;object-fit:cover;display:block}
  #co .name{position:absolute;bottom:0;inset-inline:0;background:linear-gradient(transparent,#080516e0);padding:25px 8px 9px;justify-content:space-between;font-size:12px;font-weight:650}
  #co .name svg{width:16px;height:16px;color:#9bffd9}
- #co .self{width:46px;height:58px;position:absolute;right:98px;top:197px;border:1.5px solid #e0bffa;border-radius:14px;overflow:hidden;background:#21172b}
+ #co .self{width:46px;height:58px;position:absolute;right:107px;top:180px;border:1.5px solid #e0bffa;border-radius:14px;overflow:hidden;background:#21172b}
  #co .input{position:absolute;bottom:81px;left:12px;right:12px;gap:8px}
  #co .field{flex:1;border-radius:25px;height:44px;padding:0 14px;justify-content:space-between;color:#f6eef9d6;font-size:14px}
  #co .field svg{color:white}
@@ -41,7 +41,7 @@ async()=>{
  #co .panel .pull{width:38px;height:4px;background:#ddd0eb90;border-radius:5px;margin:auto}
  #co .heading{padding:7px 4px 13px;font-weight:650;font-size:15px;justify-content:space-between}
  #co .heading small{font-size:12px;color:#d3c2ea;font-weight:500}
- body.watch-page .slide .slide-info{bottom:231px!important;left:15px!important;right:67px!important;max-height:70px}
+ body.watch-page .slide .slide-info{bottom:240px!important;left:15px!important;right:67px!important;max-height:70px}
  body.watch-page .slide-info .slide-body{font:620 16px/1.25 system-ui;margin:3px 0}
  body.watch-page .slide-info .film-credit{font-size:12px;color:#ffffffd6}
  body.watch-page .slide .slide-rail{bottom:137px!important}
@@ -57,21 +57,21 @@ async()=>{
  document.adoptedStyleSheets=[...document.adoptedStyleSheets,styles];
  const art=document.createElement("div");art.id="co";document.body.append(art);
  const sheet=new CSSStyleSheet();sheet.replaceSync(`
- body.watch-page .slide .watch-fit,body.watch-page .slide .watch-seek,body.watch-page .slide .watch-sound,body.watch-page .mood-open,.watch-page .watch-progress,.watch-page .watch-play{display:none!important}
+ body.watch-page .slide .watch-fit,body.watch-page .slide .watch-seek,body.watch-page .slide .watch-sound,body.watch-page .mood-open,.watch-page .watch-time,.watch-page .watch-progress,.watch-page .watch-play{display:none!important}
  body.watch-page .slide .slide-info .slide-body{font-size:19px!important;font-weight:700!important}
  #co .square,#co .self{background:radial-gradient(ellipse at 95% 0%,#ffdea4,#8c5755 50%,#4c3651)}
  #co .me{background:linear-gradient(135deg,#a19cb5,#24344b)}
- #co .square img,#co .self img{position:absolute;width:222%;height:auto;left:-61%;top:-8%}
+ #co .square img,#co .self img{position:absolute;width:215%!important;max-width:none!important;max-height:none!important;height:auto!important;left:-57.5%;top:-10%;object-fit:contain}
  #co .timeline{position:absolute;bottom:222px;left:14px;right:68px;font-size:11px;font-variant-numeric:tabular-nums;gap:9px;color:#fffd}
  #co .line{height:3px;border-radius:3px;flex:1;background:linear-gradient(90deg,#97deff,#eaaeff 33%,#ffffff59 33%)}
  #co .timeline svg{width:13px;height:13px}
  #co .thumb{position:absolute;left:14px;top:129px;padding:6px 10px 6px 6px;border-radius:21px;font-size:12px}
  #co .thumb .round{width:26px;height:26px}
  #co .thumb svg{width:16px;height:16px;color:#f6d1ff}
- body.chatPreview .slide .slide-info{bottom:398px!important}
- body.chatPreview #co .timeline{bottom:385px}
+ body.chatPreview .slide .slide-info{bottom:405px!important}
+ body.chatPreview #co .timeline{bottom:392px}
  body.motionPreview .slide :is(.slide-info,.slide-rail){visibility:hidden}
- #co .now{position:absolute;left:14px;bottom:238px;text-shadow:0 1px 5px #000}
+ #co .now{position:absolute;left:14px;bottom:243px;text-shadow:0 1px 5px #000}
  #co .now b{display:block;font-size:19px;margin-top:3px}
  #co .edge{position:absolute;top:43%;left:50%;transform:translate(-50%,-50%);padding:10px 16px;border-radius:23px;font-size:13px;white-space:nowrap}
  #co .edge svg{color:#f9b9ff}
@@ -90,7 +90,7 @@ async()=>{
  const wait=n=>new Promise(r=>setTimeout(r,n));
  const feed=q('.watch-feed');
  window.showView=async i=>{
-   const n=[0,2,6,0,2][i], slide=feed.querySelectorAll('.slide')[n], video=slide.querySelector('video');
+   const n=[0,2,6,0,1][i], slide=feed.querySelectorAll('.slide')[n], video=slide.querySelector('video');
    document.body.classList.toggle('chatPreview',i===4);document.body.classList.toggle('motionPreview',i===3);
    slide.scrollIntoView({behavior:'instant',block:'start'});
    await wait(450);
@@ -108,14 +108,14 @@ async()=>{
      await wait(200)
    }
    const title=['Удвох','Ведучий','По черзі','Удвох','Удвох'][i];
-   let header='<div class="bar glass f">'+logo+'<div class="state"><strong>Разом · '+title+'</strong><small>'+['Гортаєте обоє','Ви керуєте стрічкою','Зараз гортає Марта','Гортає Марта','Гортаєте обоє'][i]+'</small></div><div class="down">'+icon('down')+'</div><div class="round">'+icon('mic')+'</div><div class="round">'+icon('cam')+'</div><div class="round hang">'+icon('hang')+'</div></div>';
-   let camera=i===2?'<div class="side">'+me+marta.replace('square','square active')+'</div>':i===1?marta.replace("square","square bigger")+'<div class="self me" style="right:119px;top:218px">'+face(18)+'</div>':marta+'<div class="self me">'+face(18)+'</div>';
+   let header='<div class="bar glass f">'+logo+'<div class="state"><strong>Разом · '+title+'</strong><small>'+['Гортаєте обоє','Ви керуєте стрічкою','Зараз гортає Марта','Ви дивитеся разом','Гортаєте обоє'][i]+'</small></div><div class="down">'+icon('down')+'</div><div class="round">'+icon('mic')+'</div><div class="round">'+icon('cam')+'</div><div class="round hang">'+icon('hang')+'</div></div>';
+   let camera=i===2?'<div class="side">'+me+marta.replace('square','square active')+'</div>':i===1?marta.replace("square","square bigger")+'<div class="self me" style="right:128px;top:201px">'+face(18)+'</div>':marta+'<div class="self me">'+face(18)+'</div>';
    let notice=['', '<div class="thumb f glass"><div class="round">'+icon('turn')+'</div>Передати Марті</div>', '<div class="thumb f glass"><div class="round">'+icon('turn')+'</div>Далі ви</div>', '<div class="edge f glass">'+icon('up')+'Марта гортає</div><div class="now">Orysa Studio<b>Ніч над гірським озером</b></div>',''][i];
    let messages=[msg('Це ж наш знак ∞')+msg('Точно! Зберігаю 💜',true),msg('А можна ще раз цей момент?')+msg('Зараз відмотаю',true),msg('Дивись, які кольори!')+msg('Хочу побачити наживо',true),msg('Покажу тобі ще одне')+msg('Давай 💜',true),msg('Ти тут?','', '21:08')+msg('Так, бачу тебе',true,'21:08')+msg('Бачиш відображення у воді?',false,'21:09')+msg('Так, наче два неба 💜',true,'21:09')+msg('Збережемо в «Наше»?',false,'21:09')][i];
    let chat='<div class="thread">'+messages+'</div>';
    if(i===4)chat='<div class="panel"><div class="pull"></div><div class="heading f">Чат із Мартою <small>Лише для вас двох</small>'+icon('down')+'</div>'+chat+'</div>';
    let input='<div class="input f"><div class="field f glass">'+(i===4?'Уже зберігаю':'Написати Марті…')+icon('smile')+'</div><div class="round send">'+icon(i===4?'send':'heart')+'</div></div>';
-   const duration=Math.floor(video.duration||9);
+   const duration=Math.floor((i===3?feed.querySelectorAll(".slide")[1].querySelector("video"):video).duration||9);
    art.innerHTML=header+camera+notice+chat+input+'<div class="timeline f">'+icon('pause')+'<div class="line"></div>0:'+String(duration).padStart(2,'0')+'</div>';
    await Promise.all([...art.querySelectorAll('img')].map(im=>im.decode()))
  }
