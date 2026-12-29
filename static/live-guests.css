@@ -196,3 +196,11 @@ body.broadcast .duel-board.bonus .round-time{background:#ffe9ae!important;color:
 body.broadcast main > .live-applause .duel-burst,body.broadcast main > .live-applause .live-applause-pill{animation-duration:6s}
 body.broadcast main > .live-applause .duel-burst canvas{filter:none}
 @media(max-height:690px),(orientation:landscape){body.broadcast main .honor-rail{top:auto!important;bottom:68px;left:auto!important;right:10px;transform:none!important}}
+
+@media (orientation:portrait) and (min-height:691px){
+body.broadcast main:has(.guest-tile:not([hidden]) .guest-screen:not([hidden])):has(.live-video:not([hidden])) #broadcast-chat {
+ max-height:clamp(60px,calc(100dvh - min(40dvh,87vw) - 350px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--live-keyboard,0px)),25dvh);
+ gap:4px;overflow-y:auto;padding-top:4px;
+}
+body.broadcast main:has(.guest-tile:not([hidden])) #broadcast-chat .live-chat-item {font-size:14px;line-height:1.28;padding-block:4px}
+}
