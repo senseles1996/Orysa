@@ -6139,7 +6139,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         path = parsed.path.rstrip("/") or "/"
         self.query = parse_qs(parsed.query)
         try:
-            self._route(method, path)
+            # Short page reads compete for Python and SQLite time under bursts.
+            # Never queue calls, chat delivery or writes behind page rendering.
+            limited = (method == "GET" and path in ("/", "/messages", "/notifications", "/api/v1/me")
+                       and self.server.page_slots.acquire(timeout=0.12))
+            try:
+                self._route(method, path)
+            finally:
+                if limited:
+                    self.server.page_slots.release()
             if os.environ.get("ORYSA_JSON_LOG"):
                 print(json.dumps({"method": method, "path": path}),
                       flush=True)
@@ -32414,6 +32422,7 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, *args, max_connections: int = 64, **kwargs):
         self.request_slots = threading.BoundedSemaphore(max_connections)
+        self.page_slots = threading.BoundedSemaphore(4)
         self._db_lock = threading.Lock()
         self._idle_db = []
         self._idle_limit = min(16, max_connections) if sqlite3.threadsafety == 3 else 0

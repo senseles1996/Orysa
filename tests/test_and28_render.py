@@ -2,7 +2,7 @@
 import json
 import sqlite3
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from test_app import social_app as app
 
@@ -11,6 +11,7 @@ class Rendering(unittest.TestCase):
     def setUp(self):
         self.handler = object.__new__(app.SocialHandler)
         self.handler.path = "/"
+        self.handler.server = Mock()
 
     def test_translations_expire_on_the_next_keepalive_request(self):
         h = self.handler
@@ -47,3 +48,29 @@ class Rendering(unittest.TestCase):
         self.assertEqual(sum(q.startswith("INSERT") for q in sql), 6)
         self.assertEqual(db.execute("SELECT COUNT(*), SUM(post_id=300) FROM post_views").fetchone(), (604, 0))
         self.assertEqual(db.execute("PRAGMA busy_timeout").fetchone()[0], 5000)
+
+    def test_only_page_reads_wait_and_a_timeout_falls_back_to_normal_dispatch(self):
+        h = self.handler
+        slots = h.server.page_slots
+        slots.acquire.return_value = False
+        h._route = Mock()
+        for method, path in [("GET", "/messages/anna"), ("POST", "/messages"),
+                             ("GET", "/health"), ("GET", "/calls"), ("GET", "/events")]:
+            h.path = path
+            h._dispatch(method)
+            h._route.assert_called_with(method, path)
+        slots.acquire.assert_not_called()
+        for path in ("/", "/messages", "/notifications", "/api/v1/me"):
+            h.path = path + "?page=1"
+            h._dispatch("GET")
+            h._route.assert_called_with("GET", path)
+        self.assertEqual(slots.acquire.call_count, 4)
+        slots.acquire.assert_called_with(timeout=0.12)
+        slots.release.assert_not_called()
+
+    def test_slot_is_released_when_client_disconnects(self):
+        h = self.handler
+        h._route = Mock(side_effect=BrokenPipeError)
+        h.server.page_slots.acquire.return_value = True
+        h._dispatch("GET")
+        h.server.page_slots.release.assert_called_once_with()
