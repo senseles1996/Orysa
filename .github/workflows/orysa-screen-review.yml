@@ -1,0 +1,30 @@
+name: Chat Together review
+on:
+  push:
+    branches: [review-together-6023cd6]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.55.0 websockets==16.0
+      - run: |
+          pip install imageio-ffmpeg==0.6.0
+          ln -s "$(python -c "import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())")" "$RUNNER_TEMP/ffmpeg"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: python scripts/decode_assets.py
+      - run: python e2e/together_preview.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-review
+          path: review/
+          retention-days: 3
