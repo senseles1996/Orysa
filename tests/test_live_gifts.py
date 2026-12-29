@@ -75,6 +75,23 @@ class LiveGiftTest(unittest.TestCase):
                 self.conn.execute("UPDATE live_sessions SET ended_at=CURRENT_TIMESTAMP")
             self.assertEqual(self.fan.request("GET",path)[0],404)
 
+    def test_bucket_firebird_range(self):
+        import io, os
+        path = self.path.replace('/gifts','/firebird')
+        with (patch.dict(os.environ, ORYSA_PRIVATE_GIFTS="", ORYSA_S3_BUCKET="test-media"),
+              patch.object(live_gifts, "_cached_film", (0,None)),
+              patch.object(live_gifts.media_bucket, "client") as make_client):
+            client = make_client.return_value
+            client.head_object.return_value = {"ContentLength": 6}
+            client.get_object.return_value = {"ContentLength": 3, "ContentRange": "bytes 1-3/6",
+                                             "Body": io.BytesIO(b"bcd")}
+            self.assertEqual(self.anon.request("GET",path)[0],404)
+            client.head_object.assert_not_called()
+            code, headers, body = self.fan.request("GET",path,headers={"Range":"bytes=1-3"})
+            self.assertEqual((code,body),(206,"bcd"))
+            self.assertIn("private, no-store",headers["cache-control"])
+            client.get_object.assert_called_once_with(Bucket="test-media",Key=live_gifts.FIREBIRD_KEY,Range="bytes=1-3")
+
     def test_spending_levels(self):
         self.assertEqual(len(live_gifts.LEVELS), 50)
         for i, threshold in enumerate(live_gifts.LEVELS):
