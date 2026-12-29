@@ -663,7 +663,7 @@
       if(mine)sender.textContent=t("Ваш подарунок","Your gift");
       player.ontimeupdate=()=>{
         if(!Number.isFinite(player.duration)||!player.duration)return;
-        time.textContent=String(Math.ceil(player.duration-player.currentTime));
+        time.textContent=String(Math.min(duration,Math.ceil(player.duration-player.currentTime)));
         effect.style.setProperty("--elapsed",(100*player.currentTime/player.duration)+"%");
       };
       player.onplaying=()=>{
@@ -884,7 +884,7 @@
           const clip=source=make("video","");
           clip.muted=true;clip.playsInline=true;clip.preload="auto";
           clip.onerror=releaseCover;
-          clip.onloadedmetadata=()=>{const pos=({dragon:.74,panther:.68,whale:.61,lion:.79})[kind]||.65;
+          clip.onloadedmetadata=()=>{const pos=({dragon:.90,panther:.80,whale:.40,lion:.62})[kind]||.65;
             clip.currentTime=Math.min(9.5,clip.duration*pos)};
           clip.onseeked=()=>{
             if(!clip.videoWidth||!clip.videoHeight)return releaseCover();
