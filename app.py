@@ -6196,6 +6196,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             return
         if self._chat_guard(method, path):
             return
+        if method in ("GET","HEAD") and (m := re.fullmatch(r"/live/([0-9]{1,18})/firebird", path)):
+            return live_gifts.stream_firebird(self, int(m[1]), connect)
         if method in ("GET", "POST") and (m := re.fullmatch(r"/live/([0-9]{1,18})/guests", path)):
             return live_guests.handle(self, int(m[1]), method, connect, immediate)
         if method in ("GET", "POST") and (m := re.fullmatch(r"/live/([0-9]{1,18})/gifts", path)):
@@ -9482,8 +9484,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                          extra_headers=[("Cache-Control", cache)])
 
     def serve_static(self, name: str) -> None:
+        if Path(name).name.lower() in ("firebird-v2.mp4","orysa-firebird-v2.mp4"):
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         if ((name.endswith(".mp4") and name[:-4] in studio_films.FILMS)
-                or name in ("firebird-v2.mp4", "ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4")):
+                or name in ("ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4")):
             clip = STATIC_DIR / name
             if not clip.is_file():
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)

@@ -50,6 +50,31 @@ class LiveGiftTest(unittest.TestCase):
             self.assertEqual(self.audience.post_json(self.path, second)[0], 201)
             self.assertEqual(self.read(self.fan,"?hall=1")[1]["total"],0)
 
+    def test_private_firebird_and_entry(self):
+        from pathlib import Path
+        import os
+        path = self.path.replace('/gifts','/firebird')
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, ORYSA_PRIVATE_GIFTS=d, ORYSA_GIFT_WEBM="0"):
+            Path(d,live_gifts.FIREBIRD_KEY).write_bytes(b'abcdef')
+            self.assertEqual(self.anon.request("GET",path)[0],404)
+            self.assertEqual(self.fan.request("GET","/static/firebird-v2.mp4")[0],404)
+            code,headers,body=self.fan.request("GET",path,headers={"Range":"bytes=1-3"})
+            self.assertEqual((code,body),(206,"bcd"))
+            self.assertIn("private, no-store",headers["cache-control"])
+            with self.conn:
+                self.conn.execute("UPDATE users SET is_private=0")
+                self.conn.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at) SELECT id,-50000,'gift',CURRENT_TIMESTAMP FROM users WHERE username='anastasia'")
+            for _ in range(2):
+                self.assertEqual(self.fan.post_json(self.path,{"kind":"enter","level":50})[0],200)
+            rows=self.read(self.host)[1]["entrances"]
+            self.assertEqual([r["level"] for r in rows],[26])
+            with self.conn:
+                self.conn.execute("UPDATE users SET is_private=1 WHERE username='anastasia'")
+            self.assertFalse(self.read(self.host)[1]["entrances"])
+            with self.conn:
+                self.conn.execute("UPDATE live_sessions SET ended_at=CURRENT_TIMESTAMP")
+            self.assertEqual(self.fan.request("GET",path)[0],404)
+
     def test_spending_levels(self):
         self.assertEqual(len(live_gifts.LEVELS), 50)
         for i, threshold in enumerate(live_gifts.LEVELS):

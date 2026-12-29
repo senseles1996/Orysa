@@ -259,6 +259,33 @@
       document.body.append(box);
       return box;
     }
+    const arrivals=make("div","live-arrival");
+    arrivals.setAttribute("role","status");
+    stage.parentElement.append(arrivals);
+    let latestArrival=0, arrivalTimer;
+    function greet(entries){
+      const person=entries?.[0];
+      if(!person || person.id<=latestArrival)return;
+      latestArrival=person.id;
+      if(film || document.hidden)return;
+      const band=rankBand(person.level);
+      const card=make("div","entrance-card");
+      card.dataset.tier=band<2?"silver":band<4?"aqua":band<6?"gold":band<8?"diamond":"legend";
+      const face=make("b","fan-face",person.name.slice(0,2));
+      if(person.photo){
+        const img=new Image();
+        img.alt="";
+        img.src="/profile-photo/"+person.photo+".jpg";
+        img.onerror=()=>img.remove();
+        face.append(img);
+      }
+      const details=make("div","");
+      details.append(make("strong","",person.name),make("small","",rankNames[band]+t(" · в ефірі"," · joined")));
+      card.append(face,details,make("b","entry-level","✦ "+person.level));
+      clearTimeout(arrivalTimer);
+      arrivals.replaceChildren(card);
+      arrivalTimer=setTimeout(()=>arrivals.replaceChildren(),3900);
+    }
     const levels = panel(t("Рівні дарувальників","Gifter levels"),"rank-sheet");
     const rankNames=["Silver","Sapphire","Emerald","Amethyst","Gold","Ruby","Diamond","Royal","Cosmic","Legend","Infinity"];
     const rankBand=n=>n===50?10:Math.max(0,Math.floor((n-1)/5));
@@ -360,11 +387,18 @@
           section.append(make("small","",t("За весь час","All time")));
           ranks.append(section);
           if(!data.hall[key].length)section.append(make("p","",win?t("Ще немає переможців","No winners yet"):t("Ще немає подарунків","No gifts yet")));
+          const podium=make("div","gold-podium");
+          if(!win && data.hall[key].length)section.append(podium);
           data.hall[key].forEach((u,i)=>{
             const row=make("div","honor-row"),face=make("b","fan-face",u.name.slice(0,2));
             if(u.photo){const img=new Image();img.alt="";img.src="/profile-photo/"+u.photo+".jpg";img.onerror=()=>img.remove();face.append(img)}
             const info=make("div","");info.append(make("strong","",u.name),make("small","",win?t("Серія ","Streak ")+u.streak+t(" · Рекорд "," · Best ")+u.best:t("Дарувальник","Gifter")));
-            row.append(make("span","",String(i+1)),face,info,make("b","",win?String(u.wins):"✦ "+u.level));section.append(row);
+            row.append(make("span","",String(i+1)),face,info,make("b","",win?String(u.wins):"✦ "+u.level));if(!win && i<3){
+              row.dataset.place=String(i+1);
+              row.classList.add("medalist");
+              row.querySelector("small").remove();
+              podium.append(row);
+            }else section.append(row);
           })
         }
         select("spent");
@@ -469,6 +503,7 @@
       display();
     }
     function playStory(effect){
+      arrivals.replaceChildren();
       const player=film=make("video","firebird-film");
       player.muted=true;
       player.playsInline=true;
@@ -485,7 +520,7 @@
         clearTimeout(hide);
         hide=setTimeout(finishEffect,2400);
       };
-      player.src="/static/firebird-v2.mp4";
+      player.src="/live/"+stage.dataset.liveSession+"/firebird";
       hide=setTimeout(finishEffect,19000);
       player.play().then(()=>{
         if(film===player)player.muted=sound.getAttribute("aria-pressed")!=="true";
@@ -542,6 +577,7 @@
         if (data.viewer !== stage.dataset.liveViewer) return finish();
         backoff = 0;
         update(data.battle);
+        greet(data.entrances);
         if(data.ruby>lastRuby){lastRuby=data.ruby;rubies()}
         for (const gift of data.events) {
           if (gift.id <= highest) continue;
@@ -558,6 +594,7 @@
       }
     }
     function pause() {
+      arrivals.replaceChildren();clearTimeout(arrivalTimer);
       clearTimeout(timer);
       request?.abort();
       request = null;
@@ -579,6 +616,7 @@
     window.addEventListener("pagehide", () => { gone = true; pause(); });
     window.addEventListener("pageshow", e => { gone = false; if (e.persisted) schedule(0); });
     schedule(0);
+    if(!document.hidden)postJson(endpoint,{kind:"enter"},new AbortController().signal).catch(()=>{});
 
     const tabs = document.querySelector(".broadcast-sheet .gift-tabs");
     if (!tabs) return; // Host receives animations without a send control.
@@ -652,7 +690,7 @@
         const preview=action("story-preview",t("Перегляд","Preview"),()=>{
           const box=panel(label,"story-dialog");
           const player=make("video","story-sample");
-          player.src="/static/firebird-v2.mp4";
+          player.src="/live/"+stage.dataset.liveSession+"/firebird";
           player.controls=true;
           player.playsInline=true;
           player.muted=true;

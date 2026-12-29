@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   live:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
@@ -15,22 +15,12 @@ jobs:
       - run: |
           python3 -m pip install playwright==1.55.0 websockets==16.0
           python3 scripts/decode_assets.py
-          # Assemble the offline mobile QA kit for private assets outside CI.
-          mkdir -p /tmp/live-kit
-          PLAYWRIGHT_BROWSERS_PATH=/tmp/live-kit/pw python3 -m playwright install chromium --only-shell
-          tar -czf /tmp/live-kit.tgz -C /tmp live-kit
-          tar -czf /tmp/live-sources.tgz --exclude='*/__pycache__' *.py e2e/*.py static/*.js static/*.css
-      - uses: actions/upload-artifact@v4
-        with:
-          name: local-live-qa
-          path: /tmp/live-*.tgz
-          retention-days: 1
-      - run: |
           # No private Runway uploads. Use a disposable moving test pattern if needed.
-          if [ ! -s static/firebird-v2.mp4 ]; then
+          export ORYSA_PRIVATE_GIFTS="$(mktemp -d)"
+          if [ ! -s "$ORYSA_PRIVATE_GIFTS/orysa-firebird-v2.mp4" ]; then
             python3 -m pip install imageio-ffmpeg
             encoder=$(python3 -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')
-            "$encoder" -loglevel error -f lavfi -i testsrc2=size=480x854:rate=24 -t 15 -c:v libx264 -preset ultrafast static/firebird-v2.mp4
+            "$encoder" -loglevel error -f lavfi -i testsrc2=size=480x854:rate=24 -t 15 -c:v libx264 -preset ultrafast "$ORYSA_PRIVATE_GIFTS/orysa-firebird-v2.mp4"
           fi
           mkdir shots
           cat > e2e/live_capture_tmp.py <<'PY'
@@ -91,7 +81,10 @@ jobs:
                   # Seed a previous catalog debit only in the disposable test wallet.
                   with sqlite3.connect(db) as con:
                       con.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at) SELECT id,-50,'gift',CURRENT_TIMESTAMP FROM users WHERE username='ira_live'")
+                      con.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at) SELECT id,-20,'gift',CURRENT_TIMESTAMP FROM users WHERE username IN ('marta_live','denys_live')")
                   v.goto(h.url)
+                  h.wait_for_selector('.entrance-card')
+                  snap(h,'18-entry')
                   def say(p,msg):
                       p.locator('form[action$="/chat"] input[name=body]').fill(msg)
                       p.locator('form[action$="/chat"] input[name=body]').press('Enter')
@@ -185,6 +178,7 @@ jobs:
                   v.wait_for_selector('.honor-row')
                   v.wait_for_timeout(600)
                   assert v.locator('.honor-row').count()>=2
+                  assert v.locator('.medalist').count()==3
                   snap(v,'11-hall')
                   click(v,'.honor-self')
                   v.wait_for_selector('.rank-track .current')

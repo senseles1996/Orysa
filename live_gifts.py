@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from bisect import bisect_right
 from pathlib import Path
 import re
+import os
+import media_bucket
 import time
 
 
@@ -25,6 +27,13 @@ def gifter_level(spent):
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS live_entrances(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ live_id INTEGER NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+ uid INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ at_ms INTEGER NOT NULL, level INTEGER NOT NULL, UNIQUE(live_id,uid));
+CREATE INDEX IF NOT EXISTS live_entry_window ON live_entrances(live_id,at_ms);
+
 CREATE INDEX IF NOT EXISTS live_paid_gifts ON coin_transactions(user_id,amount)
  WHERE reason='gift' AND amount<0;
 CREATE VIEW IF NOT EXISTS live_gift_spend AS
@@ -80,8 +89,53 @@ CREATE INDEX IF NOT EXISTS idx_live_gift_room ON live_gift_events(live_id, id DE
 CREATE INDEX IF NOT EXISTS idx_live_gift_sender ON live_gift_events(sender_id, sent_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_live_gift_expiry ON live_gift_events(sent_ms);
 """
+FIREBIRD_KEY = "orysa-firebird-v2.mp4"
+_cached_film = (0, None)
+
+
+def _film():
+    # A test or private mounted directory takes precedence over object storage.
+    directory = os.environ.get("ORYSA_PRIVATE_GIFTS")
+    if directory:
+        path = Path(directory).resolve() / FIREBIRD_KEY
+        if os.environ.get("ORYSA_GIFT_WEBM") == "1":
+            path = path.with_suffix(".webm")
+        return path if path.is_file() and not path.is_symlink() else None
+    if not os.environ.get("ORYSA_S3_BUCKET"):
+        return None
+    global _cached_film
+    now = time.monotonic()
+    if now < _cached_film[0]:
+        return _cached_film[1]
+    try:
+        bucket = media_bucket.bucket_name()
+        info = media_bucket.client().head_object(Bucket=bucket, Key=FIREBIRD_KEY)
+        size = info["ContentLength"]
+        target = media_bucket.StoredVideo(bucket,FIREBIRD_KEY,size) if 0 < size <= 25000000 else None
+    except Exception:
+        target = None
+    _cached_film = (now + (300 if target else 30), target)
+    return target
+
+
 def has_firebird():
-    return (Path(__file__).resolve().parent / "static" / "firebird-v2.mp4").is_file()
+    return _film() is not None
+
+
+def stream_firebird(handler, live, connect):
+    conn = connect(handler.db_path)
+    try:
+        user = handler.current_user(conn)
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if not user or not _host(conn,live,user["id"],stamp):
+            return _unavailable(handler)
+    finally:
+        conn.close()
+    target = _film()
+    if not target:
+        return _unavailable(handler)
+    mime = "video/webm" if isinstance(target,Path) and target.suffix==".webm" else "video/mp4"
+    return handler._serve_range(target,mime,"private, no-store")
 
 
 KINDS = ("bloom", "comet", "heart", "wave", "firebird")
@@ -100,6 +154,7 @@ def _host(conn, live, uid, stamp):
         SELECT h.id FROM live_sessions l JOIN users h ON h.id = l.host_id
         JOIN users u ON u.id = ?
         WHERE l.id = ? AND l.ended_at IS NULL AND l.is_ai = 0 AND h.is_ai = 0
+          AND NOT EXISTS (SELECT 1 FROM live_bans WHERE host_id=h.id AND user_id=u.id)
           AND h.age_band = '18+' AND u.age_band = '18+' AND u.is_ai = 0
           AND (h.banned_until IS NULL OR h.banned_until <= ?)
           AND (u.banned_until IS NULL OR u.banned_until <= ?)
@@ -224,12 +279,22 @@ def read(handler, live, connect):
         total = 0
         if hall is not None:
             total = (conn.execute("SELECT spent FROM live_gift_spend WHERE uid=?", (uid,)).fetchone() or [0])[0]
+        entries = [dict(r) for r in conn.execute("""
+            SELECT e.id,e.level,u.display_name name,p.revision photo
+            FROM live_entrances e JOIN users u ON u.id=e.uid
+            LEFT JOIN profile_photos p ON p.user_id=u.id
+            WHERE e.live_id=? AND e.at_ms>? AND u.is_private=0 AND u.is_ai=0
+              AND u.age_band='18+' AND (u.banned_until IS NULL OR u.banned_until<=?)
+              AND NOT EXISTS (SELECT 1 FROM live_bans WHERE host_id=? AND user_id=e.uid)
+              AND NOT EXISTS (SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=e.uid)
+                OR (blocker_id=e.uid AND blocked_id=?))
+            ORDER BY e.id DESC LIMIT 3""",(live,_clock()-8000,stamp,host["id"],uid,uid))]
         board = _board(conn,live,uid,host["id"])
         events = [{"id": row["id"], "kind": row["kind"], "name": row["name"],
                    "mine": row["sender_id"] == uid} for row in reversed(rows)]
     finally:
         conn.close()
-    return handler._send_json({"viewer": user["username"], "events": events, "battle": board,"ruby":ruby,"hall":hall,"total":total,"thresholds":LEVELS if hall is not None else None})
+    return handler._send_json({"viewer": user["username"], "events": events, "entrances": entries, "battle": board,"ruby":ruby,"hall":hall,"total":total,"thresholds":LEVELS if hall is not None else None})
 
 
 def _record(conn, live, sender, kind, nonce):
@@ -272,6 +337,22 @@ def send(handler, live, immediate):
     conn, user, data = ctx
     try:
         kind = data.get("kind")
+        if kind=="enter":
+            with immediate(conn):
+                stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                host = _host(conn,live,user["id"],stamp)
+                if not host:
+                    return _unavailable(handler)
+                if user["id"] != host["id"] and not user["is_private"]:
+                    total = conn.execute("SELECT spent FROM live_gift_spend WHERE uid=?", (user["id"],)).fetchone()
+                    if total:
+                        now = _clock()
+                        conn.execute("""INSERT INTO live_entrances(live_id,uid,at_ms,level)
+                            VALUES (?,?,?,?) ON CONFLICT(live_id,uid) DO UPDATE SET
+                            at_ms=excluded.at_ms,level=excluded.level,id=excluded.id
+                            WHERE live_entrances.at_ms<=excluded.at_ms-60000""",
+                            (live,user["id"],now,gifter_level(total[0])))
+            return handler._send_json({"ok":True})
         if kind=="ruby":
             with immediate(conn):
                 now=_clock()
