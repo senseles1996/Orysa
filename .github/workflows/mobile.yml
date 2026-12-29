@@ -58,8 +58,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   ios:
-    runs-on: macos-15
-    timeout-minutes: 16
+    # Keep the device target arm64 even when the hosted Mac pool is Intel.
+    runs-on: macos-15-intel
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
@@ -71,12 +72,21 @@ jobs:
       - run: command -v xcodegen || brew install xcodegen
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
-      - run: bash mobile/ios/build.sh --smoke
+      - name: Build simulator and verify unsigned iPhone Release
+        run: bash mobile/ios/build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Orysa-iPhone-simulator
-          path: |
-            mobile/ios/build/Orysa-simulator.zip
-            mobile/ios/build/launch.png
+          path: mobile/ios/build/Orysa-simulator.zip
           if-no-files-found: error
           retention-days: 14
+      - name: Verify signed-out chat route on iPhone simulator
+        id: login
+        run: bash mobile/ios/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.login.outcome != 'skipped'
+        with:
+          name: Orysa-iPhone-smoke
+          path: mobile/ios/build/launch.png
+          if-no-files-found: warn
+          retention-days: 7
