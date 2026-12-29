@@ -84,6 +84,9 @@ def test(port):
             post=x.locator(".slide:has([data-like])").first
             post.evaluate("s=>s.scrollIntoView({behavior:'instant'})")
             expect(y.locator(".slide:has([data-like])").first).to_be_in_viewport(ratio=.8)
+            for p in (x,y):
+                wait(p,"Array.from(document.querySelectorAll('.slide:has([data-like]) video')).some(v=>v.videoWidth>0&&!v.paused&&v.currentTime>.2)")
+            print("MP4 decoding on both devices verified",flush=True)
             post.locator("[data-like]").tap()
             expect(post.locator("[data-like]")).to_have_attribute("aria-pressed","true")
             x.wait_for_timeout(700)

@@ -688,10 +688,12 @@ def _strip_mp4(data: bytes) -> bytes:
                 break
             box = blob[pos:pos + size]
             if kind in drop:
-                pass
+                # A fast-start file has absolute sample offsets after moov.
+                # Scrub metadata without moving mdat or exposing its old bytes.
+                out += box[:4] + b"free" + box[8:header] + bytes(size - header)
             elif kind in (b"moov", b"trak", b"mdia") and depth < 4:
                 inner = walk(box[header:], depth + 1)
-                out += (header + len(inner)).to_bytes(4, "big") + kind + inner
+                out += box[:header] + inner
             else:
                 out += box
             pos += size
