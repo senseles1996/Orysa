@@ -2,7 +2,7 @@
 from pathlib import Path
 from shutil import which
 import argparse
-import tempfile, threading, json
+import tempfile, threading, json, sqlite3
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from chat_flow import Client, social_app
 from mobile_bounds import BOUNDS
@@ -35,6 +35,12 @@ def test():
             base=f"http://127.0.0.1:{server.server_port}"
             me=register(server.server_port,"orysa_demo","Андрій")
             peer=register(server.server_port,"lilia_demo","Лілія")
+            # Exercise the same public catalogue portrait used by chats and calls.
+            with sqlite3.connect(str(Path(tmp)/"demo.db")) as db:
+                for username, model in (("lilia_demo",8),("orysa_demo",2)):
+                    settings=dict(social_app.model_studio.DEFAULT, active=1, model=model)
+                    db.execute("INSERT INTO profile_models(user_id,settings,revision) "
+                               "SELECT id,?,1 FROM users WHERE username=?",(json.dumps(settings),username))
             for c,path,msg in ((peer,"/messages/orysa_demo","Привіт! Як твій день?"),(me,"/messages/lilia_demo","Чудово! Давай сьогодні разом подивимося відео."),(peer,"/messages/orysa_demo","З радістю 💜")):
                 status,_,raw=c.post_json(path,{"body":msg})
                 assert status==201, raw
@@ -74,6 +80,8 @@ def test():
                         page.locator(".aura-choice").wait_for(state="visible")
                         page.wait_for_function("""() => [...document.querySelectorAll(".poster-note")].every(e =>
                             !e.checkVisibility({visibilityProperty:true}) || !/завантаж|loading/i.test(e.textContent))""", timeout=25000)
+                    if screen=="Profile":
+                        page.locator("#world-room.pm-active .pm-set").wait_for(state="visible",timeout=15000)
                     if screen=="Chat":
                         page.locator(".message-form textarea[name=body]").fill("Зустрінемось увечері?")
                         page.locator(".message-form textarea[name=body]").blur()
@@ -95,11 +103,23 @@ def test():
                         face=page.locator(".call-person-link .chat-face").first
                         if not face.count() or face.evaluate("e=>Math.abs(e.getBoundingClientRect().width-e.getBoundingClientRect().height)>1"):
                             result["problems"].append("missing or non-circular call portrait")
+                        else:
+                            page.wait_for_function("e => e.classList.contains('face-ready') && e.querySelector('img')?.naturalWidth>0",
+                                                   arg=face.element_handle(),timeout=10000)
+                            if not face.evaluate("e=>getComputedStyle(e.querySelector('img')).opacity==='1'"):
+                                result["problems"].append("call portrait image is hidden")
+                        if dev not in ("Compact320","Landscape"):
+                            page.screenshot(path=OUT/f"Calls-{dev}.png",animations="disabled",caret="hide")
                     if screen=="Chat":
                         row=page.locator(f"#msg-{message_id}")
                         face=row.locator(".reaction-people [data-reaction-person=peer]")
                         if not face.count():
                             result["problems"].append("missing reaction portrait")
+                        else:
+                            page.wait_for_function("e => e.classList.contains('face-ready') && e.querySelector('img')?.naturalWidth>0",
+                                                   arg=face.element_handle(),timeout=10000)
+                        if dev not in ("Compact320","Landscape"):
+                            page.screenshot(path=OUT/f"Chat-{dev}.png",animations="disabled",caret="hide")
                         row.locator(".bubble > p").tap()
                         page.locator("dialog.dm-popover[open]").wait_for(state="visible")
                         locked=row.evaluate("""r=>{

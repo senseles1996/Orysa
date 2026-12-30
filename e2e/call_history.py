@@ -57,6 +57,8 @@ def check(port):
         expect(rows.locator(".call-person-link .chat-face")).to_have_count(3)
         expect(rows.first.locator(".call-person-link .chat-face")).to_have_css("border-radius", "50%")
         expect(rows.first.locator(".call-person-link .chat-face")).to_have_css("width", "44px")
+        assert rows.first.locator(".call-person-link .chat-face").evaluate(
+            "e=>e.classList.contains('face-ready') || getComputedStyle(e,'::before').content !== 'none'"), "empty portrait fallback"
         expect(rows.last).to_contain_text("Без відповіді")
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 740})

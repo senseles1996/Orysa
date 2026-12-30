@@ -2307,3 +2307,15 @@ main .conversation .reaction-people .chat-face {
 main .conversation .reaction-count {
   position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;
 }
+
+/* History is a list, not a promotional banner. Give the list the space. */
+main.calls-log > h1 {
+  padding:6px 0;min-height:44px;gap:10px;margin-bottom:8px;
+  border:0;border-radius:0;background:none;color:var(--text);font-size:1.45rem;
+}
+main.calls-log > h1 svg {
+  width:30px;height:30px;padding:5px;background:transparent;color:var(--link);
+}
+main.calls-log .personal-history .personal-call:not([hidden]) {
+  padding:7px 4px;border-radius:0;background:transparent;border-bottom:1px solid var(--border);
+}

@@ -8028,7 +8028,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             assets += ("video-notes", "duel-chat", "chat-gallery", "chat-four", "chat-together", *_CHAT_EXTRAS)
         if section == "messages" and re.fullmatch(r"/messages(?:/[A-Za-z0-9_]+)?", current_path):
             assets += ("chat-portraits",)
-        if body_class == "call-page":
+        if body_class == "call-page" or current_path == "/calls":
             assets += ("chat-portraits",)
         assets += ("orysa-ui",)
         self._radio_page = (user is not None and section not in {"calls", "live", "watch", "studio", "tryon", "photo3d"}
