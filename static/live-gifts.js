@@ -364,11 +364,42 @@
     const wallet=panel(t("Гаманець","Wallet"),"wallet-sheet");
     const walletBody=make("div","wallet-body");
     wallet.append(walletBody);
+    const walletReasons = {
+      mission:t("Місія","Mission"), season:t("Сезон","Season"),
+      post:t("Допис","Post"), comment:t("Коментар","Comment"), game:t("Гра","Game"),
+      post_delete:t("Видалення допису","Post removed"), comment_delete:t("Видалення коментаря","Comment removed"),
+      world_feed:t("Годування улюбленця","Feeding your pet"), world_play:t("Гра з улюбленцем","Playing with your pet"),
+      world_spin:t("Щоденне колесо","Daily spin"), shop:t("Покупка в магазині","Shop purchase"),
+      gift:t("Надісланий подарунок","Gift sent"), gift_income:t("Отриманий подарунок","Gift received"),
+      orysa_plus:"Orysa+", season_pass:t("Сезонний пропуск","Season pass")
+    };
+    function recentTransactions(transactions){
+      const history=make("details","wallet-history");
+      history.append(make("summary","",t("Останні операції","Recent transactions")));
+      if(!transactions.length)history.append(make("p","",t("Операцій ще немає","No transactions yet")));
+      const dates=new Intl.DateTimeFormat(uk?"uk-UA":"en-US",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+      for(const tx of transactions){
+        const row=make("div","wallet-row");
+        const fallback=tx.amount>0?t("Нарахування","Credit"):t("Списання","Debit");
+        const label=make("span","",Object.hasOwn(walletReasons,tx.reason)?walletReasons[tx.reason]:fallback);
+        const date=new Date(tx.created_at);
+        if(Number.isFinite(date.getTime())){
+          const time=make("time","",dates.format(date));
+          time.dateTime=date.toISOString();
+          label.append(time);
+        }
+        row.append(label,make("b",tx.amount>0?"wallet-credit":"",(tx.amount>0?"+":"")+fmt(tx.amount)+" OC"));
+        history.append(row);
+      }
+      return history;
+    }
     let walletRequest;
     wallet.onclose=()=>{walletRequest?.abort();walletBody.replaceChildren()};
     async function openWallet(){
-      walletBody.textContent="…";
-      wallet.showModal();
+      const status=make("p","",t("Завантажуємо баланс…","Loading balance…"));
+      status.setAttribute("role","status");
+      walletBody.replaceChildren(status);
+      if(!wallet.open)wallet.showModal();
       const request=walletRequest=new AbortController();
       const deadline=setTimeout(()=>request.abort(),8000);
       try{
@@ -377,30 +408,18 @@
         const {data}=await response.json();
         if(!wallet.open||walletRequest!==request)return;
         const balance=make("section","wallet-card");
-        balance.append(make("small","",t("Мій баланс","My balance")),make("strong","",fmt(data.balance)),make("span","",t("монет","coins")));
-        const packs=make("div","wallet-packs"), notice=make("p","wallet-demo",t("Демо · Поповнення недоступне","Demo · Top-ups unavailable"));
-        notice.setAttribute("role","status");
-        for(const amount of [100,500,1000,2000,5000,10000]){
-          const price="$"+(amount/100).toFixed(2);
-          const tile=action("wallet-pack","",()=>{
-            for(const child of packs.children)child.setAttribute("aria-pressed",String(child===tile));
-            notice.textContent=t("Демо · ","Demo · ")+fmt(amount)+" · "+price+t(" · Без списання"," · No charge");
-          });
-          tile.setAttribute("aria-pressed","false");
-          tile.append(make("b","",fmt(amount)),make("small","",price));
-          packs.append(tile);
-        }
-        const history=make("details","wallet-history");
-        history.append(make("summary","",t("Останні операції","Recent transactions")));
-        if(!data.transactions.length)history.append(make("p","",t("Операцій ще немає","No transactions yet")));
-        for(const tx of data.transactions){
-          const row=make("div","");
-          row.append(make("span","",tx.reason),make("b","",(tx.amount>0?"+":"")+fmt(tx.amount)));
-          history.append(row);
-        }
-        walletBody.replaceChildren(balance,make("h3","",t("Пакети монет · Демо","Coin packs · Demo")),packs,notice,history);
+        balance.append(make("small","",t("Мій баланс","My balance")),make("strong","",fmt(data.balance)+" OC"),
+          make("small","",t("Тестові монети · Поповнення недоступне","Test coins · Top-ups unavailable")));
+        const earn=make("section","wallet-earn");
+        earn.append(make("h3","",t("Як заробити OC","How to earn OC")),
+          make("p","",t("Виконуй місії або годуй улюбленця та грай з ним у «Моєму світі». Монети доступні з 18 років.",
+            "Complete missions or feed and play with your pet in My World. Coins are available to adults aged 18+.")));
+        walletBody.replaceChildren(balance,earn,recentTransactions(data.transactions));
       }catch{
-        if(wallet.open&&walletRequest===request)walletBody.replaceChildren(action("wallet-retry",t("Повторити","Retry"),openWallet));
+        if(wallet.open&&walletRequest===request){
+          status.textContent=t("Не вдалося завантажити баланс.","Couldn’t load your balance.");
+          walletBody.append(action("wallet-retry",t("Повторити","Retry"),openWallet));
+        }
       }finally{clearTimeout(deadline)}
     }
     trophy.onclick=async()=>{

@@ -186,6 +186,7 @@ dialog.profile-wardrobe {
 .profile-wardrobe .wc-logo {min-width:0;max-width:calc(100% - 100px);text-align:left}
 .wc-logo span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 clamp(16px,4.6vw,22px)/1.3 system-ui}
 .wc-logo small {display:block;color:#fff9fe;font:450 12px/1.35 system-ui;letter-spacing:0;text-shadow:0 1px 6px #271427}
+.wc-logo small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wc-logo img {width:1.65em}
 .profile-wardrobe .wc-sections {font:inherit;gap:2px;min-height:40px}
 .profile-wardrobe .wc-sections svg {width:15px;rotate:90deg;transition:rotate .3s}
@@ -640,6 +641,22 @@ dialog.wc-scenery.wc-clear .wc-head {
 }
 .profile-wardrobe .wc-actions .wc-save:disabled {
   background:var(--wc-control);color:var(--wc-control-ink);opacity:var(--orysa-action-disabled,.42);box-shadow:none
+}
+.wc-offer {
+  order:1;margin:0 auto 4px;padding:4px 10px;width:fit-content;max-width:100%;
+  background:#1e1829db;color:#faf8ff;border-radius:14px;text-align:center;
+  font:550 13px/1.3 system-ui,sans-serif;font-variant-numeric:tabular-nums;text-wrap:balance
+}
+.wc-scenery .wc-offer {margin-bottom:0}
+.profile-wardrobe .wc-buttons .wc-buy {
+  color:var(--orysa-on-orbit,#261632);background:var(--fluid-orbit,#ecd6ff);font-weight:600
+}
+@media(max-height:400px) and (min-aspect-ratio:9/10) {
+  .profile-wardrobe:not(.wc-scenery) .wc-bottom:has(.wc-offer:not([hidden])) {
+    max-height:calc(100dvh - 2 * var(--foot));overflow:auto;overscroll-behavior:contain;
+    scrollbar-width:none;pointer-events:auto
+  }
+  .wc-offer {font-size:12px;margin-bottom:0}
 }
 .profile-wardrobe .wc-buttons :is(button,a),.profile-wardrobe.wc-scenery .wc-actions .wc-compare {
   border-radius:var(--orysa-button-radius,16px)

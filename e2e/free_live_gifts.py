@@ -7,7 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 from live_room import Client, social_app
 
 
-def check(port):
+def check(port, db):
     url = f"http://127.0.0.1:{port}"
     host, fan, audience = [Client(port) for _ in range(3)]
     for client, username, name in ((host, "my_host", "Катя"), (fan, "my_fan", "Тарас"),
@@ -16,9 +16,14 @@ def check(port):
             "username": username, "display_name": name, "password": "temporary123",
             "date_of_birth": "1990-01-01", "rules_accepted": "1"})
         assert status == 303
+    assert audience.post_json("/settings/language", {"language":"en"})[0] == 200
+    with social_app.connect(db) as conn:
+        uid = conn.execute("SELECT id FROM users WHERE username='my_audience'").fetchone()[0]
+        earned = social_app.earn_coins(conn, uid, "mission")
+        conn.commit()
     assert host.post_json("/live/start", {"title":"Музика на заході сонця"})[0] == 201
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+        browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                      args=["--disable-webgl"])
         errors, posts = [], []
 
@@ -47,6 +52,30 @@ def check(port):
         f.locator(".broadcast-gift").tap()
         expect(f.locator(".live-free-gift:visible")).to_have_count(4)
         expect(f.locator(".gift-tile")).to_have_count(60)
+        a.locator(".broadcast-gift").tap()
+        for page, amount, heading, activity in (
+            (f, 0, "Як заробити OC", "Операцій ще немає"),
+            (a, earned, "How to earn OC", "Mission"),
+        ):
+            wallet = page.locator(".wallet-sheet")
+            if page is a:
+                page.route("**/api/v1/me/wallet?*", lambda route: route.fulfill(status=503), times=1)
+            page.locator(".wallet-open").tap()
+            if page is a:
+                wallet.locator(".wallet-retry").tap()
+            expect(wallet.locator(".wallet-card strong")).to_have_text(f"{amount} OC")
+            expect(wallet.locator(".wallet-earn h3")).to_have_text(heading)
+            expect(wallet.locator(".wallet-body a, .wallet-body button")).to_have_count(0)
+            expect(wallet).not_to_contain_text("$")
+            wallet.locator("summary").tap()
+            expect(wallet.locator(".wallet-history")).to_contain_text(activity)
+            if amount:
+                expect(wallet.locator(".wallet-row b")).to_have_text(f"+{amount} OC")
+            assert wallet.evaluate("d => d.scrollWidth <= d.clientWidth")
+            wallet.locator(".honor-close").tap()
+            expect(page.locator(".wallet-open")).to_be_visible()
+            assert page.url == url + "/live/my_host"
+        a.keyboard.press("Escape")
         for width, height in [(320,568), (390,844), (568,320)]:
             f.set_viewport_size({"width":width, "height":height})
             assert f.locator(".broadcast-sheet[open]").evaluate("d => d.scrollWidth <= d.clientWidth")
@@ -64,7 +93,7 @@ def check(port):
                 page.wait_for_timeout(100)
             assert page.evaluate("window.roomEffects.length") == 1
             data = page.evaluate("window.roomEffects[0]")
-            assert name in data["text"] and "Комета" in data["text"], data
+            assert name in data["text"] and ("Comet" if page is a else "Комета") in data["text"], data
             assert (data["animation"] != "none") == motion
         for page in (h, f, a):
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
@@ -82,10 +111,11 @@ def check(port):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
-        server = social_app.make_server("127.0.0.1", 0, folder + "/test.db")
+        db = folder + "/test.db"
+        server = social_app.make_server("127.0.0.1", 0, db)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            check(server.server_port)
+            check(server.server_port, db)
         finally:
             server.shutdown()
             server.server_close()

@@ -88,6 +88,7 @@ def check(port):
             expect(floor).to_be_visible()
             floor.tap()
             expect(pet).not_to_have_attribute("aria-busy", "true")
+            pet.locator(".ch-more").tap()
             pet.locator(".miso-tabs button").last.tap()
             pet.locator(".award-room").tap()
             expect(pet).to_be_hidden()

@@ -1,0 +1,38 @@
+name: Companion room preview
+on:
+  push:
+    branches: ['preview/chalet-3012']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.55.0 websockets==16.0 imageio-ffmpeg
+          python scripts/decode_assets.py
+          python e2e/chalet.py
+      - name: Encode silent phone recording
+        if: always()
+        run: |
+          cd chalet-record
+          if [ -s frames.txt ]; then
+            encoder=$(python -c "import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())")
+            "$encoder" -loglevel error -f concat -safe 0 -i frames.txt -vf "fps=30,format=yuv420p" -c:v libx264 -preset veryfast -crf 16 -movflags +faststart Orysa-Chalet.mp4
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chalet-preview
+          path: |
+            chalet-record/*.mp4
+            chalet-record/*.png
+          retention-days: 2

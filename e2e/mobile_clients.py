@@ -154,6 +154,7 @@ def verify_aura(browser, server, account, name, device, gpu):
     assert abs(profile_cat.bounding_box()["width"] - size) < 1
     profile_cat.tap()
     expect(page.locator("dialog.miso")).to_be_visible()
+    page.locator(".ch-more").tap()
     # The floor pet scales with the room. The new care portrait fills its
     # own scene, with a height cap to keep care and game controls reachable.
     frame = page.locator(".miso-field").bounding_box()
@@ -236,6 +237,7 @@ def verify_aura(browser, server, account, name, device, gpu):
     miso.tap()
     expect(page.locator("dialog.miso")).to_be_visible()
     expect(page.locator("dialog.miso")).not_to_have_attribute("aria-busy","true")
+    page.locator(".ch-more").tap()
     page.locator(".miso-invite").tap()
     expect(miso).to_have_attribute("data-greeting","miso")
     expect(miso.locator(".miso-view")).to_be_visible()
@@ -243,6 +245,7 @@ def verify_aura(browser, server, account, name, device, gpu):
         page.emulate_media(reduced_motion="no-preference")
         miso.tap()
         expect(page.locator("dialog.miso")).not_to_have_attribute("aria-busy","true")
+        page.locator(".ch-more").tap()
         page.locator(".miso-invite").tap()
         expect(miso).to_have_attribute("data-greeting", "together" if gpu else "miso")
         page.emulate_media(reduced_motion="reduce")
@@ -338,6 +341,7 @@ def verify_daily(page, base, name, writes, errors):
     def ready():
         expect(pet).not_to_have_attribute("aria-busy", "true")
     ready()
+    pet.locator(".ch-more").tap()
     pet.locator(".pet-open").tap()
     expect(pet.locator(".pet-option:visible")).to_have_count(4)
     pet.locator('.pet-option[data-look="aurora"]').tap()
@@ -534,6 +538,7 @@ def verify_daily(page, base, name, writes, errors):
     expect(page.locator(".miso-placed canvas")).to_be_visible()
     page.locator(".miso-open").tap()
     ready()
+    pet.locator(".ch-more").tap()
     expect(pet.locator(".miso-feed")).to_be_disabled()
     expect(pet.locator(".miso-play")).to_have_text("Ще раз")
     expect(pet.locator(".miso-view")).to_have_attribute("data-coat","0")

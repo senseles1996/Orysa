@@ -116,7 +116,7 @@ def static_version() -> str:
     if _static_version_cache[1] and now - _static_version_cache[0] < 1.0:
         return _static_version_cache[1]
     parts = []
-    for name in ("styles.css", "orysa-ui.css", "app.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
+    for name in ("styles.css", "orysa-ui.css", "app.js", "feed-views.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
                  "live-room.js", "live-sfu.js", "camera-tools.js",
                  "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
@@ -1785,6 +1785,19 @@ CREATE TABLE IF NOT EXISTS gift_ledger (
     platform_share INTEGER NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS post_deliveries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    receipt TEXT NOT NULL UNIQUE,
+    confirmed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_delivery_stream ON post_deliveries(user_id, mode, id);
+CREATE INDEX IF NOT EXISTS idx_delivery_expiry ON post_deliveries(created_at);
+CREATE INDEX IF NOT EXISTS idx_delivery_post ON post_deliveries(post_id);
 CREATE TABLE IF NOT EXISTS post_impressions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -3992,6 +4005,8 @@ def cleanup_expired(db_path: str, upload_dir: str) -> dict:
             counts["impressions"] = conn.execute(
                 "DELETE FROM post_impressions WHERE created_at < ?",
                 (impression_cutoff,)).rowcount
+            conn.execute("DELETE FROM post_deliveries WHERE created_at < ?",
+                         ((datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),))
             scrub_mail_tokens(conn)
     # TTL карантину доказів: старіші за 90 днів файли стираються
     # (обидві історичні локації), щоб докази не жили вічно.
@@ -6193,15 +6208,25 @@ def icon(name: str, cls: str = "icon") -> str:
             f'{_ICON_PATHS[name]}</svg>')
 
 
+_POST_LINK = re.compile(f"(?:{HASHTAG_RE.pattern})|(?:{MENTION_RE.pattern})")
+
+
 def linkify_hashtags(body: str) -> str:
-    """Екранує текст; #теги та @згадки стають посиланнями."""
-    linked = HASHTAG_RE.sub(
-        lambda m: f'<a href="/tags/{quote(m.group(1).lower())}">#{esc(m.group(1))}</a>',
-        esc(body))
-    return MENTION_RE.sub(
-        lambda m: (f'<a class="mention" href="/profile/{quote(m.group(1).lower())}">'
-                   f'@{esc(m.group(1))}</a>'),
-        linked)
+    """Розпізнаємо посилання до екранування, щоб апостроф не ставав тегом #x27."""
+    body = body or ""
+    parts = []
+    last = 0
+    for match in _POST_LINK.finditer(body):
+        parts.append(esc(body[last:match.start()]))
+        tag, handle = match.groups()
+        if tag:
+            parts.append(f'<a href="/tags/{quote(tag.lower())}">#{esc(tag)}</a>')
+        else:
+            parts.append(f'<a class="mention" href="/profile/{quote(handle.lower())}">'
+                         f'@{esc(handle)}</a>')
+        last = match.end()
+    parts.append(esc(body[last:]))
+    return "".join(parts)
 
 
 def format_date(iso_value: str) -> str:
@@ -6467,6 +6492,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _dispatch(self, method: str) -> None:
         # HTTP/1.1 may carry a different session, cookie or language next time.
+        self._feed_views = {}
         self._viewer_id = None
         self._lang_memo = None
         # Keep translated and escaped labels local to one HTTP request.
@@ -7322,6 +7348,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 path)
             if m:
                 return self.action_report(m.group(1), int(m.group(2)))
+            if path == "/feed/views":
+                return self.action_feed_views()
             m = re.fullmatch(r"/posts/(\d+)/completion", path)
             if m:
                 return self.action_completion(int(m.group(1)))
@@ -8073,6 +8101,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             scripts = ("radio-player", "radio-library") + scripts
         if current_path == "/live":
             scripts += ("live-directory",)
+        if ' data-feed-view="' in content:
+            scripts += ("feed-views",)
         before_app = ""
         if 'id="moments"' in content:
             scripts += ("story-studio",)
@@ -8552,7 +8582,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </div>""")
 
         return f"""
-        <article class="card post" id="post-{post["id"]}">
+        <article class="card post" id="post-{post["id"]}"{self._feed_view_attr(post["id"])}>
           <div class="post-head">
             {self._mini_avatar(post)}
             <div class="post-meta">
@@ -9013,13 +9043,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                      group_id: int | None = None,
                      before_id: int | None = None, *,
                      video_only: bool = False, lookahead: bool = False,
-                     mood: str = "", newer_than: tuple[str, int] | None = None) -> tuple[list, dict]:
+                     track_views: bool = True, mood: str = "", newer_than: tuple[str, int] | None = None) -> tuple[list, dict]:
         """Дописи стрічки. mode: latest | following | foryou (ранжування).
 
         Ранжування «Для вас» прозоре: лайки й коментарі, бонус за підписку
         та свіжість. Користувач завжди може перемкнутися на хронологію
         або лише підписки — контроль лишається за ним.
         """
+        self._feed_views = {}
         self._publish_due(conn)
         conditions: list[str] = [
             "(p.status = 'published' OR p.author_id = ?)",
@@ -9181,16 +9212,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                 posts = posts[offset:offset + limit]
         else:
             self._following_arm = None
-        if mode == "foryou" and viewer_id and author_id is None \
-                and group_id is None:
+        stream = "other"
+        if mode == "foryou" and viewer_id and author_id is None and group_id is None:
+            stream = ("watch_mix" if mood else "watch") if video_only else "foryou"
             posts = self._rank_foryou(conn, posts, viewer_id, limit, offset,
-                                       lookahead=lookahead, video_only=video_only,
-                                       mood=mood if video_only else "")
+                                       mode=stream, mood=mood if video_only else "")
+        if track_views and posts and viewer_id and self._personalizes(conn, viewer_id):
+            self._issue_feed_views(conn, viewer_id, posts[:limit - int(lookahead)], stream, offset)
         comments_by_post: dict[int, list] = {p["id"]: [] for p in posts}
         if video_only:
             # Watch renders comment counts and authors only. Embedded posts
             # have already passed the visibility check in _watch_window.
-            self._record_views(conn, posts[:limit - int(lookahead)], viewer_id)
             self._post_pictures(conn, viewer_id, posts, comments_by_post)
             return posts, comments_by_post
         if posts:
@@ -9218,7 +9250,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             for row in rows:
                 comments_by_post[row["post_id"]].append(row)
         posts = self._hide_blocked_embeds(conn, posts, viewer_id)
-        self._record_views(conn, posts[:limit - int(lookahead)], viewer_id)
         self._polls = self._attach_polls(conn, posts, viewer_id)
         self._reactions = self._attach_reactions(conn, posts, viewer_id)
         self._collaborators = self._attach_collaborators(
@@ -9354,7 +9385,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _rank_foryou(self, conn: sqlite3.Connection, posts: list,
                      viewer_id: int, limit: int, offset: int, *,
-                     lookahead=False, video_only=False, mood="") -> list:
+                     mode="foryou", mood="") -> list:
         """Етап 1 рекомендацій: прозорий скоринг + MMR (reco.py).
 
         Оптимізуємо задоволеність (збереження/додивлення/підписки),
@@ -9363,23 +9394,26 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not posts:
             return posts
         now = datetime.now(timezone.utc)
-        # Keep the mood queue separate without recording the chosen mood.
-        mode = "watch_mix" if mood else ("watch" if video_only else "foryou")
         personalize = self._personalizes(conn, viewer_id)
         # Reuse recent page positions to continue a ranked stream. Applying
         # the offset again after demoting page one used to skip a whole page.
         history = conn.execute(
-            "SELECT post_id, mode, position FROM post_impressions"
+            "SELECT post_id FROM post_impressions"
             " WHERE user_id = ? AND created_at >= ?"
             " ORDER BY created_at DESC, id DESC LIMIT 1000",
             (viewer_id, (now - timedelta(days=7)).isoformat())).fetchall() if personalize else []
         seen_ids: dict[int, int] = {}
-        stream = []
         for row in history:
             pid = row["post_id"]
             seen_ids[pid] = seen_ids.get(pid, 0) + 1
-            if row["mode"] == mode and len(stream) < offset:
-                stream.append(row)
+        # Pagination follows the delivered order even when the viewer scrolls
+        # past a card. Only confirmed impressions affect the seen penalty.
+        stream = conn.execute(
+            "SELECT post_id, position FROM post_deliveries"
+            " WHERE user_id = ? AND mode = ? AND created_at >= ?"
+            " ORDER BY id DESC LIMIT ?",
+            (viewer_id, mode, (now - timedelta(days=1)).isoformat(), offset)
+        ).fetchall() if personalize and 0 < offset <= 1000 else []
         skip = offset
         if (offset and len(stream) == offset and all(
                 row["position"] == offset - i - 1 for i, row in enumerate(stream))):
@@ -9434,11 +9468,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             "SELECT following_id, COUNT(*) AS c FROM follows"
             f" WHERE following_id IN ({','.join('?' for _ in author_ids)})"
             " GROUP BY following_id", author_ids)}
-        gift_counts = {row["recipient_id"]: row["c"] for row in conn.execute(
-            "SELECT recipient_id, COUNT(*) AS c FROM gifts"
-            f" WHERE recipient_id IN ({','.join('?' for _ in author_ids)})"
-            " AND created_at >= ? GROUP BY recipient_id",
-            [*author_ids, (now - timedelta(days=30)).isoformat()])}
         by_id = {}
         reco_posts = []
         for post in posts:
@@ -9454,7 +9483,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                 age_hours=age_hours, tags=tags_by_post[post["id"]],
                 likes=post["like_count"], comments=post["comment_count"],
                 saves=saves.get(post["id"], 0),
-                gifts=min(40, gift_counts.get(post["author_id"], 0)),
                 impressions=impressions.get(post["id"], 0),
                 completion=completions.get(post["id"], 0.0) or 0.0,
                 author_followers=followers.get(post["author_id"], 0)))
@@ -9466,26 +9494,90 @@ class SocialHandler(BaseHTTPRequestHandler):
                            if mood else ())
         page = ranked[skip:skip + limit]
         self._why = {post.id: reasons for post, _score, reasons in page}
-        if not personalize:
-            return [by_id[post.id] for post, _s, _r in page]
-        # Покази — не критичні: GET стрічки ніколи не чекає write-lock
-        # і не падає на піку. Зайнята база — показ просто пропускаємо.
+        return [by_id[post.id] for post, _s, _r in page]
+
+    def _issue_feed_views(self, conn, viewer_id, posts, mode, offset):
+        """One-day pagination log. Issuing a receipt never increments either counter."""
+        stamp = now_iso()
+        rows = [(viewer_id, p["id"], mode, offset + i, stamp, secrets.token_hex(16))
+                for i, p in enumerate(posts) if mode != "other" or p["author_id"] != viewer_id]
+        if not rows:
+            return
         try:
-            stamp = now_iso()
+            conn.execute("PRAGMA busy_timeout = 50")
+            # Recheck consent after acquiring the lock in case another tab
+            # disabled personalization while the page was being assembled.
+            with conn:
+                if not conn.in_transaction:
+                    conn.execute("BEGIN IMMEDIATE")
+                if not self._personalizes(conn, viewer_id):
+                    return
+                conn.executemany(
+                    "INSERT INTO post_deliveries"
+                    " (user_id, post_id, mode, position, created_at, receipt)"
+                    " VALUES (?, ?, ?, ?, ?, ?)", rows)
+            self._feed_views = {row[1]: row[5] for row in rows}
+        except sqlite3.OperationalError:
+            # A busy analytics writer must never block the feed.
+            pass
+        finally:
+            conn.execute("PRAGMA busy_timeout = 5000")
+
+    def _feed_view_attr(self, post_id):
+        receipt = getattr(self, "_feed_views", {}).get(post_id)
+        return f' data-feed-view="{receipt}"' if receipt else ""
+
+    def action_feed_views(self):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            views = data.get("views")
+            if not isinstance(views, list) or not 1 <= len(views) <= 50 or any(
+                    not isinstance(v, dict) or type(v.get("id")) is not int
+                    or not 0 < v["id"] < 2**63 or not isinstance(v.get("receipt"), str)
+                    or not re.fullmatch(r"[0-9a-f]{32}", v["receipt"]) for v in views):
+                return self._error("Некоректний список показів.", HTTPStatus.BAD_REQUEST)
             conn.execute("PRAGMA busy_timeout = 50")
             try:
-                with conn:
-                    conn.executemany(
+                self._confirm_feed_views(conn, user["id"], views)
+            except sqlite3.OperationalError:
+                return self._error("Спробуйте пізніше.", HTTPStatus.SERVICE_UNAVAILABLE)
+        finally:
+            conn.close()
+        self._send_json({"ok": True})
+
+    def _confirm_feed_views(self, conn, viewer_id, views):
+        # Ignore stale, foreign and already spent receipts. Recheck access and
+        # consent inside the same transaction as both writes, even on retries.
+        claimed = {v["receipt"]: v["id"] for v in views}
+        with immediate(conn):
+            if not self._personalizes(conn, viewer_id):
+                return
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+            rows = conn.execute(
+                "SELECT id, post_id, mode, position, receipt FROM post_deliveries"
+                " WHERE user_id = ? AND confirmed = 0 AND created_at >= ?"
+                f" AND receipt IN ({','.join('?' for _ in claimed)})",
+                (viewer_id, cutoff, *claimed)).fetchall()
+            if not rows:
+                return
+            visible = {p["id"] for p in self._visible_posts(conn, viewer_id, set(claimed.values()))
+                       if p["author_id"] != viewer_id}
+            valid = [r for r in rows if r["post_id"] in visible and claimed[r["receipt"]] == r["post_id"]]
+            if not valid:
+                return
+            stamp = now_iso()
+            conn.execute(f"UPDATE post_deliveries SET confirmed=1 WHERE id IN ({','.join('?' for _ in valid)})",
+                         [r["id"] for r in valid])
+            ranked = [(viewer_id, r["post_id"], r["mode"], r["position"], stamp)
+                      for r in valid if r["mode"] != "other"]
+            if ranked:
+                conn.executemany(
                     "INSERT INTO post_impressions"
-                    " (user_id, post_id, mode, position, created_at)"
-                    " VALUES (?, ?, ?, ?, ?)",
-                    [(viewer_id, post.id, mode, offset + position, stamp)
-                     for position, (post, _s, _r) in enumerate(page[:limit - int(lookahead)])])
-            finally:
-                conn.execute("PRAGMA busy_timeout = 5000")
-        except sqlite3.Error:
-            pass
-        return [by_id[post.id] for post, _s, _r in page]
+                    " (user_id, post_id, mode, position, created_at) VALUES (?, ?, ?, ?, ?)", ranked)
+            self._insert_daily_views(conn, [(r["post_id"], viewer_id, stamp[:10]) for r in valid])
 
     def _learn_interests(self, conn: sqlite3.Connection, user_id: int,
                          post_id: int, weight: float,
@@ -9561,17 +9653,21 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.execute("PRAGMA busy_timeout = 50")
             try:
                 with conn:
-                    # Limit bound parameters even on SQLite builds with a 999-variable cap.
-                    for start in range(0, len(rows), 300):
-                        batch = rows[start:start + 300]
-                        marks = ",".join(["(?,?,?)"] * len(batch))
-                        conn.execute("INSERT OR IGNORE INTO post_views"
-                                     " (post_id, viewer_id, viewed_on) VALUES " + marks,
-                                     [value for row in batch for value in row])
+                    self._insert_daily_views(conn, rows)
             finally:
                 conn.execute("PRAGMA busy_timeout = 5000")
         except sqlite3.Error:
             pass
+
+    @staticmethod
+    def _insert_daily_views(conn, rows):
+        # Limit bound parameters even on SQLite builds with a 999-variable cap.
+        for start in range(0, len(rows), 300):
+            batch = rows[start:start + 300]
+            marks = ",".join(["(?,?,?)"] * len(batch))
+            conn.execute("INSERT OR IGNORE INTO post_views"
+                         " (post_id, viewer_id, viewed_on) VALUES " + marks,
+                         [value for row in batch for value in row])
 
     def _hide_blocked_embeds(self, conn: sqlite3.Connection,
                              posts: list, viewer_id: int | None) -> list:
@@ -11109,7 +11205,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                             f'aria-label="{t("save_post")}">{icon("bookmark")}</a>')
             signal = ' data-learn-watch' if learn and post["author_id"] != viewer["id"] else ''
             slides.append(f"""
-            <section class="slide" data-hue="{hue}" id="slide-{post["id"]}"{signal}>
+            <section class="slide" data-hue="{hue}" id="slide-{post["id"]}"{signal}{self._feed_view_attr(post["id"])}>
               {media}{playback}
               <div class="slide-info">
                 <div class="watch-byline">
@@ -13107,7 +13203,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             posts, comments = self._fetch_posts(
                 conn, viewer["id"] if viewer else None,
                 limit=per_page + 1, offset=(page - 1) * per_page,
-                group_id=group["id"])
+                group_id=group["id"], lookahead=True)
             vis_sql, vis_params = self._people_visibility(viewer)
             members = conn.execute(
                 f"""
@@ -14685,6 +14781,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "INSERT INTO user_prefs (user_id, personalization) VALUES (?, ?)"
                 " ON CONFLICT(user_id) DO UPDATE SET personalization = excluded.personalization",
                 (user["id"], int(enabled)))
+            if enabled == "0":
+                conn.execute("DELETE FROM post_deliveries WHERE user_id = ?", (user["id"],))
         conn.close()
         if self._wants_json():
             return self._send_json({"ok": True, "enabled": enabled == "1"})
@@ -14700,6 +14798,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.execute("DELETE FROM interest_sources WHERE user_id = ?", (user["id"],))
             conn.execute("DELETE FROM post_completions WHERE user_id = ?", (user["id"],))
             conn.execute("DELETE FROM post_impressions WHERE user_id = ?", (user["id"],))
+            conn.execute("DELETE FROM post_deliveries WHERE user_id = ?", (user["id"],))
         conn.close()
         if self._wants_json():
             self._send_json({"ok": True})
@@ -22179,7 +22278,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             posts, comments = self._fetch_posts(
                 conn, viewer["id"] if viewer else None,
-                limit=20, offset=(page - 1) * 20, mode=mode)
+                limit=20, offset=(page - 1) * 20, mode=mode, track_views=False)
         self._send_json({"ok": True, "posts": [
             {
                 "id": p["id"], "body": p["body"], "created_at": p["created_at"],
@@ -22216,7 +22315,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             posts, _ = self._fetch_posts(
                 conn, viewer["id"] if viewer else None,
-                limit=limit + 1, offset=0, mode="latest",
+                limit=limit + 1, offset=0, mode="latest", track_views=False,
                 before_id=before_id)
         has_more = len(posts) > limit
         posts = posts[:limit]
@@ -28797,6 +28896,71 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._back("/")
 
+    @staticmethod
+    def _social_return(conn: sqlite3.Connection, as_of: str) -> tuple[str, str]:
+        """Two independent mature cohorts. Read only DM endpoints and time.
+
+        Drive both indexed lookups from recent accounts, never join each
+        message against all replies. A day starts at registration + n × 24h.
+        Only aggregate counts leave SQLite, with no tracking or event writes.
+        """
+        query = """
+            WITH cohort AS MATERIALIZED (
+                SELECT id, unixepoch(created_at) AS start,
+                       unixepoch(created_at) <= unixepoch(:now, '-7 days') AS full_week
+                FROM users
+                WHERE age_band = '18+' AND is_admin = 0 AND is_ai = 0 AND is_assistant = 0
+                  AND unixepoch(created_at) BETWEEN unixepoch(:now, '-30 days')
+                                               AND unixepoch(:now, '-1 day')
+            ), traffic AS (
+                SELECT c.id AS member, m.recipient_id AS peer, 1 AS sent,
+                       unixepoch(m.created_at) - c.start AS elapsed, c.full_week
+                FROM cohort c CROSS JOIN messages m ON m.sender_id = c.id
+                UNION ALL
+                SELECT c.id, m.sender_id, 0, unixepoch(m.created_at) - c.start, c.full_week
+                FROM cohort c CROSS JOIN messages m ON m.recipient_id = c.id
+            ), mutual_days AS (
+                SELECT t.member, t.peer, t.elapsed / 86400 AS day_index
+                FROM traffic t
+                WHERE t.elapsed >= 0 AND t.elapsed < (CASE WHEN t.full_week THEN 7 ELSE 1 END) * 86400
+                  AND t.member <> t.peer
+                  AND (SELECT p.age_band = '18+' AND p.is_admin = 0
+                              AND p.is_ai = 0 AND p.is_assistant = 0
+                       FROM users p WHERE p.id = t.peer)
+                GROUP BY t.member, t.peer, day_index
+                HAVING MIN(t.sent) <> MAX(t.sent)
+            ), pairs AS (
+                SELECT member, peer, MIN(day_index) = 0 AS first_day, COUNT(*) >= 2 AS repeated
+                FROM mutual_days GROUP BY member, peer
+            ), people AS (
+                SELECT member, MAX(first_day) AS first_day, MAX(repeated) AS repeated
+                FROM pairs GROUP BY member
+            )
+            SELECT (SELECT COUNT(*) FROM cohort), COUNT(*) FILTER (WHERE first_day),
+                   (SELECT COUNT(*) FROM cohort WHERE full_week), COUNT(*) FILTER (WHERE repeated)
+            FROM people
+        """
+        # This owner-only page uses its own connection. Prefer no estimate
+        # over a biased sample when the beta grows beyond the query budget.
+        deadline = time.monotonic() + 0.25
+        conn.set_progress_handler(lambda: time.monotonic() >= deadline, 10_000)
+        try:
+            day, first, week, repeat = conn.execute(query, {"now": as_of}).fetchone()
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
+                raise
+            return ("Час підрахунку вичерпано",) * 2
+        finally:
+            conn.set_progress_handler(None, 0)
+
+        def share(active, total):
+            if total < 5:
+                return "Недостатньо даних"
+            percent = f"{active * 100 / total:.1f}".replace(".", ",")
+            return f"{active} з {total} ({percent}%)"
+
+        return share(first, day), share(repeat, week)
+
     def page_owner_metrics(self) -> None:
         """Дашборд власника: WMEU, когорти, анти-метрики (помічник №17).
 
@@ -28810,6 +28974,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not viewer["is_admin"]:
                 return self._error("Дашборд власника — лише для оператора.",
                                    HTTPStatus.FORBIDDEN)
+            first_dm, repeat_dm = self._social_return(conn, now_iso())
             week_ago = (datetime.now(timezone.utc)
                         - timedelta(days=7)).isoformat(timespec="seconds")
             wmeu = conn.execute(
@@ -28964,6 +29129,18 @@ class SocialHandler(BaseHTTPRequestHandler):
              <strong>{conversations_7d if conversations_7d is not None else '— (k&lt;5)'}</strong>.
              Кожен допис враховано один раз, окремо від WMEU.</p>
           <p>D7 — частка людей з осмисленою дією на восьму добу після реєстрації. Враховуємо лише повні доби.</p>
+        </section>
+        <section class="card" id="social-return">
+          <h2>Взаємне листування</h2>
+          <p>За перші 24 години — <strong>{first_dm}</strong> серед тих, хто зареєструвався щонайменше добу тому.</p>
+          <p>У дві або більше різних діб першого тижня з тією самою людиною —
+             <strong>{repeat_dm}</strong> серед усіх, для кого минуло 7 діб.</p>
+          <p class="muted">Беремо реєстрації за останні 30 днів. Доби відлічуємо від моменту реєстрації.
+             За кожну таку добу обидва учасники мають надіслати хоча б одне повідомлення одне одному.
+             Кожну людину рахуємо один раз у кожному показнику.</p>
+          <p class="muted">Лише особисті чати між дорослими, без адміністраторів і ШІ.
+             Враховуємо збережені повідомлення, включно із запрошеннями.
+             Зміст не читаємо. Для кожного показника потрібно щонайменше 5 користувачів.</p>
         </section>
         <section class="card">
           <h2>{self._p('Анти-метрики (7 днів)')}</h2>
@@ -29443,6 +29620,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             <li>{icon('trend')} Залученість: <strong>{engagement}%</strong>
                 <span class="muted">(лайки+коментарі / перегляди)</span></li>
           </ul>
+          <p class="muted">Нові перегляди рахуємо раз на добу для кожного читача й допису.
+             Потрібна секунда видимості щонайменше половини картки або половини екрана для довгих дописів.
+             Власні перегляди не враховуємо. Дані надходять від повнолітніх користувачів з увімкненою персоналізацією.</p>
         </section>
         <section class="card">
           <h2>{self._p('Зростання')}</h2>

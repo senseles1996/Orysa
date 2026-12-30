@@ -519,9 +519,13 @@ class Features2Test(unittest.TestCase):
         fan = self.register("analytics_fan")
         post_id = self.make_post(author, "популярний допис")
         # Перегляд стрічки фанатом рахується один раз на день
-        fan.request("GET", "/")
-        fan.request("GET", "/")
-        fan.request("GET", "/watch")
+        for _ in range(2):
+            _, _, html = fan.request("GET", "/?feed=all")
+            view = re.search(fr'id="post-{post_id}" data-feed-view="([0-9a-f]{{32}})"', html)
+            self.assertIsNotNone(view)
+            self.assertEqual(fan.post_json("/feed/views", {
+                "views": [{"id": post_id, "receipt": view[1]}]})[0], 200)
+        self.assertFalse(self.db("SELECT 1 FROM post_impressions WHERE post_id=?", (post_id,)))
         views = self.db(
             "SELECT COUNT(*) AS c FROM post_views WHERE post_id = ?",
             (post_id,))[0]["c"]
@@ -806,7 +810,14 @@ class Features2Test(unittest.TestCase):
         impressions = self.db(
             "SELECT COUNT(*) AS c FROM post_impressions WHERE user_id = ?",
             (self.user_id("reco_viewer"),))[0]["c"]
-        self.assertGreater(impressions, 0)
+        self.assertEqual(impressions, 0)
+        self.assertIn("/static/feed-views.js", feed)
+        post, receipt = re.search(r'id="post-(\d+)" data-feed-view="([0-9a-f]{32})"', feed).groups()
+        packet = {"views": [{"id": int(post), "receipt": receipt}]}
+        for _ in range(2):
+            self.assertEqual(viewer.post_json("/feed/views", packet)[0], 200)
+        self.assertEqual(len(self.db("SELECT id FROM post_impressions WHERE user_id=?",
+                                     (self.user_id("reco_viewer"),))), 1)
         # Додивлення відео
         status, _, _ = viewer.post_json(
             f"/posts/{dance_post}/completion", {"fraction": 0.95})
