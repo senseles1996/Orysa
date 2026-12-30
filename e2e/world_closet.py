@@ -309,6 +309,11 @@ def check(port, db_path):
         assert urlsplit(dialog.locator(".wc-runway img").get_attribute("src")).path == "/static/portrait-16.webp"
         for w,h in [(390,844),(568,320),(844,390)]:
             page.set_viewport_size({"width":w,"height":h})
+            # Device emulation can deliver the landscape media query before
+            # dynamic viewport units adopt the new visual viewport.
+            page.wait_for_function("""([w,h])=>innerWidth===w && innerHeight===h &&
+              Math.round(visualViewport.width)===w && Math.round(visualViewport.height)===h""",arg=[w,h])
+            page.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
             box=dialog.locator(".wc-runway").bounding_box()
             panel=dialog.locator(".wc-bottom").bounding_box()
             assert box["y"]>=-1 and box["y"]+box["height"]<=h+1, box
