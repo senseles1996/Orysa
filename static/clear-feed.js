@@ -46,40 +46,133 @@
     const dock = document.querySelector("nav.bottom-nav")?.getBoundingClientRect();
     const top = Math.max(viewport?.offsetTop || 0, bar?.bottom || 0);
     const end = viewport ? viewport.offsetTop + viewport.height : innerHeight;
-    const bottom = Math.min(end, dock?.top > innerHeight / 2 ? dock.top : innerHeight);
+    const bottom = dock?.height && dock.top >= top && dock.top < end ? dock.top : end;
     return {top, bottom};
   }
-  // Place the native menus on the side with room, also on short text posts.
-  let openMenu;
+  // Anchor both native post menus to their action row. Measure the actual
+  // panel after limiting its height, because long share lists and a short
+  // viewport can otherwise push it behind the header or bottom navigation.
+  let openMenu, menuFrame, settleUntil = 0;
+  const menuObserver = typeof ResizeObserver === "function" ?
+    new ResizeObserver(() => scheduleMenuPlacement()) : null;
   function placeMenu() {
-    if (!openMenu?.open) return;
-    // The share panel anchors to the entire actions row, not the icon.
+    if (!openMenu?.open || !openMenu.isConnected) return;
     const panel = openMenu.querySelector(":scope > div");
-    const box = (panel?.offsetParent || openMenu).getBoundingClientRect();
+    const row = openMenu.closest(".post-actions")?.getBoundingClientRect();
+    if (!panel || !row) return;
+    const floating = !!panel.showPopover && panel.matches(":popover-open");
+    if (!floating && !panel.offsetParent) return;
     const {top,bottom} = feedBounds();
-    const above = box.top - top;
-    const below = bottom - box.bottom;
-    openMenu.classList.toggle("feed-below", below > above);
-    openMenu.style.setProperty("--menu-height", Math.max(88, Math.max(above, below) - 16) + "px");
+    const room = Math.max(0, bottom - top);
+    const gap = Math.min(12, room / 4);
+    const above = row.top - top;
+    const below = bottom - row.bottom;
+    const goesBelow = below > above;
+    const sideRoom = Math.max(above, below) - 2 * gap;
+    // When very little room remains on either side, prioritize a scrollable
+    // visible menu over preserving the anchor's exact vertical alignment.
+    const usable = Math.max(0, Math.floor(Math.min(room - 2 * gap,
+      sideRoom >= 64 ? sideRoom : room - 2 * gap)));
+    openMenu.classList.toggle("feed-below", goesBelow);
+    openMenu.style.setProperty("--menu-height", usable + "px");
+    panel.style.boxSizing = "border-box";
+    panel.style.minHeight = "0";
+    panel.style.setProperty("max-height", usable + "px", "important");
+    if (floating) {
+      const rtl = getComputedStyle(openMenu).direction === "rtl";
+      const alignRight = openMenu.matches(".share-menu") !== rtl;
+      const width = panel.getBoundingClientRect().width;
+      const left = Math.max(4, Math.min(innerWidth - width - 4,
+        alignRight ? row.right - width : row.left));
+      panel.style.setProperty("left", left + "px", "important");
+    }
+    panel.style.bottom = "auto";
+    panel.style.overflowAnchor = "none";
+    let offset = Number.parseFloat(panel.style.top);
+    if (!Number.isFinite(offset)) {
+      offset = 0;
+      panel.style.top = "0px";
+    }
+    // Correct from the measured on-screen position rather than jumping to
+    // zero every frame. This avoids perturbing scroll anchoring on long posts.
+    const actual = panel.getBoundingClientRect();
+    const height = actual.height;
+    const desired = goesBelow ? row.bottom + gap : row.top - gap - height;
+    const target = Math.min(Math.max(desired, top + gap),
+      Math.max(top + gap, bottom - gap - height));
+    if (floating) {
+      panel.style.setProperty("top", target + "px", "important");
+    } else if (Math.abs(target - actual.top) > 0.1) {
+      panel.style.top = (offset + target - actual.top) + "px";
+    }
   }
   main.addEventListener("toggle", event => {
     const menu = event.target;
     if (!menu.matches(".post-actions > :is(.reaction-menu,.share-menu)")) return;
     if (menu.open) {
       if (openMenu && openMenu !== menu) openMenu.open = false;
+      menuObserver?.disconnect();
       openMenu = menu;
+      // The story shelf, fonts and author suggestions can shift a post
+      // without resizing the post itself or producing a scroll event.
+      settleUntil = performance.now() + 1000;
+      const panel = menu.querySelector(":scope > div");
+      // Use viewport coordinates in the top layer, independent of the
+      // post's transforms, containment, scroll position or stacking context.
+      if (panel?.showPopover && menu.isConnected) {
+        panel.popover = "manual";
+        if (!panel.matches(":popover-open")) panel.showPopover();
+      }
       placeMenu();
-    } else if (openMenu === menu) openMenu = null;
+      if (panel) menuObserver?.observe(panel);
+      const row = menu.closest('.post-actions');
+      if (row) menuObserver?.observe(row);
+      const post = menu.closest("article.post");
+      if (post) menuObserver?.observe(post);
+      for (const bar of document.querySelectorAll('.topbar, nav.bottom-nav')) menuObserver?.observe(bar);
+      scheduleMenuPlacement();
+    } else {
+      const panel = menu.querySelector(":scope > div");
+      if (panel?.hasAttribute("popover")) {
+        if (panel.matches(":popover-open")) panel.hidePopover();
+        panel.removeAttribute("popover");
+      }
+      for (const property of ["left","box-sizing","min-height","max-height","top","bottom","overflow-anchor"]) {
+        panel?.style.removeProperty(property);
+      }
+      menu.style.removeProperty("--menu-height");
+      menu.classList.remove("feed-below");
+      if (openMenu === menu) {
+        openMenu = null;
+        cancelAnimationFrame(menuFrame);
+        menuFrame = 0;
+        menuObserver?.disconnect();
+      }
+    }
   }, true);
-  // A keyboard or a scroll can change which side has room even without a
-  // window resize. Coalesce viewport updates to one measurement per frame.
-  let menuFrame;
+  // A keyboard, expanding share list or scroll can change the available
+  // space. Coalesce all geometry updates to one measurement per frame.
   function scheduleMenuPlacement() {
     if (!openMenu?.open || !openMenu.isConnected || menuFrame) return;
-    menuFrame = requestAnimationFrame(() => { menuFrame = 0; placeMenu(); });
+    menuFrame = requestAnimationFrame(now => {
+      menuFrame = 0;
+      placeMenu();
+      if (now < settleUntil) scheduleMenuPlacement();
+    });
+  }
+  // On supported browsers continue to follow late shifts without a
+  // perpetual animation loop. Menu positioning does not affect layout flow.
+  if (window.PerformanceObserver?.supportedEntryTypes?.includes("layout-shift")) {
+    const shifts = new PerformanceObserver(scheduleMenuPlacement);
+    shifts.observe({type:"layout-shift"});
+    window.addEventListener("orysa:depart", () => shifts.disconnect(), {once:true});
   }
   window.addEventListener("resize", scheduleMenuPlacement);
   window.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
+  // Scroll anchoring and nested scrolling can move the row without resizing it.
+  document.addEventListener("scroll", event => {
+    if (!openMenu?.contains(event.target)) scheduleMenuPlacement();
+  }, {capture:true,passive:true});
   window.visualViewport?.addEventListener("resize", scheduleMenuPlacement);
   window.visualViewport?.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
   main.addEventListener("pointerdown", event => {
@@ -200,14 +293,25 @@
   };
   setDensity();
 
+  // Mutating a sibling while ResizeObserver delivers entries can invalidate
+  // the parent and cause a second layout in the same delivery cycle.
+  const pendingCaptions = new Set();
+  let captionFrame = 0;
   const captionResize = window.ResizeObserver && new ResizeObserver(entries => {
-    for (const {target} of entries) {
+    for (const {target} of entries) pendingCaptions.add(target);
+    if (!captionFrame) captionFrame = requestAnimationFrame(updateCaptions);
+  });
+  function updateCaptions() {
+    captionFrame = 0;
+    for (const target of pendingCaptions) {
+      if (!target.isConnected) continue;
       const more = target.nextElementSibling;
       if (more?.classList.contains("feed-read") && !target.classList.contains("caption-open")) {
         more.hidden = target.scrollHeight <= target.clientHeight + 2;
       }
     }
-  });
+    pendingCaptions.clear();
+  }
   function enhance(post) {
     if (!post.matches?.("article.post") || post.dataset.feedReady) return;
     const existing = post.querySelector(":scope > .feed-caption");
@@ -552,7 +656,7 @@
     };
     const modeBar = root.querySelector(".news-modes");
     const all = modeBar.querySelector('[data-topic="all"]');
-    all.textContent = label("Усі", "All");
+    all.textContent = label("Головне", "Top");
     const star = '<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" ' +
       'stroke-linejoin="round"><path d="m12 2.7 3 6 6.6 1-4.8 4.7 1.1 6.6-5.9-3.1L6.1 21l1.1-6.6-4.8-4.7 6.6-1Z"/></svg>';
     const channels = document.createElement("button");

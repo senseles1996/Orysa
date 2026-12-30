@@ -213,40 +213,19 @@
   const actions=[
     ['post',t('Допис','Post'),t('Текст, фото, опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',compose],
     ['story',t('Історія','Story'),t('Фото чи відео на 24 години','Photo or video for 24 hours'),'M12 3a9 9 0 1 1-9 9M4 7l.2-.3M7 4l.3-.2M8 12h8m-4-4v8',story],
-    ['video',t('Відео','Video'),t('Камера й монтаж','Record, edit and publish'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>location.assign('/video-editor')],
+    ['video',t('Створити відео','Create video'),t('Камера й монтаж','Record, edit and publish'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>location.assign('/video-editor')],
     ['live',t('Прямий ефір','Live'),t('Налаштувати трансляцію','Set up a broadcast'),'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8m-2-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',live],
-    ['model',t('3D-студія','3D studio'),t('Створити образ персонажа','Style your avatar'),'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',()=>location.assign('/model')]
   ];
-  function section(title, name) {
-    const heading=document.createElement('h3');
-    heading.textContent=title;
-    const group=document.createElement('div');
-    group.className=name;
-    sheet.append(heading,group);
-    return group;
-  }
-  const formats=section(t('Опублікувати','Publish'),'publish-options');
-  const workshop=section(t('Майстерня','Workshop'),'create-workshop');
-  // The library and the editor have different destinations. Keep normal
-  // link semantics for the library and existing handlers for all actions.
-  const library=document.createElement('a');
-  library.href='/studio';
-  library.innerHTML=svg('M3 5h18v15H3zM3 10h18M6 5l3 5m3-5 3 5m3-5 3 5')+
-    '<span>'+t('Відеостудія','Video studio')+'</span>';
-  library.addEventListener('click',close);
-  workshop.append(library);
+  const formats=document.createElement('div');
+  formats.className='publish-options';
+  sheet.append(formats);
   for (const [key,title,sub,path,run] of actions) {
     const item=document.createElement('button');
     item.type='button';
     item.dataset.create=key;
     item.onclick=()=>{close();run();};
-    if(key==='model'){
-      item.innerHTML=svg(path)+'<span>'+title+'</span>';
-      workshop.append(item);
-    }else{
-      item.innerHTML='<i>'+svg(path)+'</i><span>'+title+'<small>'+sub+'</small></span>'+svg('M9 6l6 6-6 6');
-      formats.append(item);
-    }
+    item.innerHTML='<i>'+svg(path)+'</i><span>'+title+'<small>'+sub+'</small></span>'+svg('M9 6l6 6-6 6');
+    formats.append(item);
   }
   const panel=document.getElementById('profile-publish');
   const form=panel?.querySelector('.composer-form');
@@ -532,10 +511,14 @@
       };
       align();
       if (window.ResizeObserver) {
-        const observer = new ResizeObserver(align);
+        let frame = 0;
+        const observer = new ResizeObserver(() => {
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(align);
+        });
         observer.observe(tabs.parentElement);
         const stop = new AbortController();
-        const release = () => { observer.disconnect(); stop.abort(); };
+        const release = () => { cancelAnimationFrame(frame); observer.disconnect(); stop.abort(); };
         for (const type of ['pointerdown','wheel','touchstart','keydown','pagehide']) {
           window.addEventListener(type, release, {capture:true, passive:true, signal:stop.signal});
         }
@@ -684,4 +667,26 @@
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",prepareStudio,{once:true});
   else prepareStudio();
+})();
+
+// Preserve a usable submit button without JS or while editing a draft.
+(() => {
+  const region = document.querySelector('.rt-filter select[name=region]');
+  if (!region || !region.form.requestSubmit) return;
+  const form = region.form;
+  const draft = document.querySelector('.rt-compose textarea');
+  const initial = region.value;
+  const apply = form.querySelector('button');
+  const sync = () => { apply.hidden = !draft?.value.trim(); };
+  draft?.addEventListener('input', sync);
+  sync();
+  region.addEventListener('change', () => {
+    if (draft?.value.trim()) {
+      if (!confirm(document.documentElement.lang === 'uk' ? 'Змінити регіон і втратити текст теми?' : 'Change region and discard the draft?')) {
+        region.value = initial;
+        return;
+      }
+    }
+    form.requestSubmit();
+  });
 })();

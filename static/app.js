@@ -5066,6 +5066,8 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       link.textContent = label;
       style.append(link);
     }
+    const local = form.parentElement.querySelector(":scope > .local-links");
+    if (local) explore.append(local);
     explore.append(style);
     if (empty) {
       empty.classList.add("search-no-results");
@@ -8737,6 +8739,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       join.type = "button";
       join.className = "btn btn-secondary duel-friend";
       join.textContent = uk ? "Запросити друга в Orysa" : "Invite a friend to Orysa";
+      invite.trigger.hidden = true;
       join.onclick = () => { dialog.close(); invite.trigger.click(); };
       dialog.append(join);
       dialog.addEventListener("close", () => {
@@ -8745,6 +8748,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
         dialog.setAttribute("aria-label", original);
         direct.before(modes);
         join.remove();
+        invite.trigger.hidden = false;
       }, {once:true});
       trigger.click();
     }

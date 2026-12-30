@@ -62,7 +62,11 @@
 .cx-decisions .cx-approve {background:var(--fluid-orbit);color:var(--orysa-on-orbit)}
 .cx-decisions .cx-reject {background:var(--orysa-action-surface);color:var(--orysa-action-text)}
 .cx-decisions button:disabled {opacity:var(--orysa-action-disabled);cursor:wait}
-.cx-directory :is(.cx-decisions button,.cx-chat,form[role=search] button):focus-visible {
+/* A focus restored by Back or moved with a hardware keyboard may not
+   match :focus-visible in a touch WebView. A decision must remain visibly
+   focused until focus moves or the request is submitted. */
+.cx-directory .cx-decisions button:focus,
+.cx-directory :is(.cx-chat,form[role=search] button):focus-visible {
   outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:2px;
 }
 /* Four long/localized tab names must never be individually clipped. Scroll

@@ -44,6 +44,28 @@
   }
   function syncUser() {
     const card = topCard();
+    const empty = stage.querySelector(".meet-empty");
+    if (!card && empty && !empty.querySelector("button")) {
+      const uk = document.documentElement.lang === "uk";
+      const change = document.createElement("button");
+      change.type = "button";
+      change.className = "btn btn-primary";
+      change.textContent = uk ? "Змінити мету знайомств" : "Change dating preferences";
+      change.onclick = () => {
+        const panel = document.querySelector(".intent-panel");
+        panel.open = true;
+        panel.querySelector("input:checked")?.focus();
+        panel.scrollIntoView({block:"nearest"});
+      };
+      const invite = document.createElement("a");
+      invite.href = "/referrals";
+      invite.className = "btn btn-secondary";
+      invite.textContent = uk ? "Запросити друзів" : "Invite friends";
+      empty.querySelector("p").textContent = uk ? "Поки немає нових анкет" : "No new profiles right now";
+      empty.append(change, invite);
+    }
+    form.parentElement.classList.toggle("no-cards", !card);
+    form.parentElement.classList.toggle("no-undo", !last);
     if (userInput) userInput.value = card ? card.dataset.user : "";
     const pass = form.querySelector(".meet-pass");
     const like = form.querySelector(".meet-like");

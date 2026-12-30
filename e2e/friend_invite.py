@@ -149,6 +149,7 @@ def check(port):
         owner.context.add_cookies([{"name": k, "value": v, "url": base}
                                    for k, v in admin.cookies.items()])
         owner.goto(base + "/messages")
+        owner.locator(".chat-start").click()
         owner.locator(".invite-friend").click(timeout=7000)
         sheet = owner.locator(".friend-sheet")
         existing = sheet.locator("input").input_value()
@@ -185,6 +186,7 @@ def check(port):
         expect(friend.locator("#reply-box")).to_be_visible()
         friend.goto(base + "/messages")
         with friend.expect_response(base + "/beta"):
+            friend.locator(".chat-start").click()
             friend.locator(".invite-friend").click()
         expect(friend.locator(".friend-sheet .btn-secondary").first).to_be_hidden()
         friend.locator(".friend-sheet .btn-secondary").last.click()
@@ -203,6 +205,7 @@ def check(port):
         expect(returning.locator(".friend-open")).to_have_attribute("href", "/messages/demo_owner")
         with patch.dict(os.environ, {"REGISTRATION_MODE":"open"}):
             owner.goto(base + "/messages")
+            owner.locator(".chat-start").click()
             owner.locator(".invite-friend").click()
             public_link = base + "/register#chat=demo_owner"
             expect(sheet.locator("input")).to_have_value(public_link)

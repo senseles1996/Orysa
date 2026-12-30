@@ -24,13 +24,12 @@ def check(port):
         page.on("pageerror", lambda e: failures.append(str(e)))
         page.goto(base + "/messages")
         trigger = page.locator(".chat-start")
-        invite = page.locator(".screen-head .invite-friend")
+        invite = page.locator(".chat-picker .invite-friend")
         expect(trigger).to_have_count(1)
         expect(trigger).to_have_accessible_name("Почати розмову")
         expect(page.locator(".inbox-filters")).to_be_hidden()
         expect(page.locator("main .chat-search input[type=search]")).to_be_hidden()
         expect(page.locator("main .chat-search .inbox-folder")).to_be_visible()
-        expect(invite).to_have_accessible_name("Запросити друга")
         # The primary first-use action follows the same Figma component in
         # both color schemes, even on narrow devices.
         for width, theme in ((320, "light"), (390, "dark"), (430, "light")):
@@ -52,6 +51,7 @@ def check(port):
         expect(trigger).to_have_css("outline-style", "solid")
         expect(trigger).to_have_css("outline-width", "2px")
         trigger.click()
+        expect(invite).to_have_accessible_name("Запросити друга")
         expect(page.locator('.chat-picker input[type="search"]')).to_be_focused()
         page.keyboard.press("Escape")
         expect(trigger).to_be_focused()
@@ -71,7 +71,7 @@ def check(port):
                     return svg && getComputedStyle(svg).color === getComputedStyle(el).color;
                 }"""), "The selected icon must stay readable on the dark dock in both themes"
             actions = page.locator(".screen-head :is(a,button)")
-            expect(actions).to_have_count(5)
+            expect(actions).to_have_count(4)
             expect(page.locator(".screen-head .moment-stack")).to_have_attribute("aria-controls", "moments")
             expect(page.locator(".screen-head .inbox-play")).to_have_accessible_name("Грати самому")
             assert actions.evaluate_all("""els => els.every(el => {

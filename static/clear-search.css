@@ -138,3 +138,6 @@ main.find-view.find-editing > section.card.empty:has(.find-everywhere) {display:
     animation:fluid-arrive 200ms var(--fluid-ease)
   }
 }
+
+.find-view .search-explore .local-links {grid-column:1/-1;display:flex;margin:4px 0 0;gap:8px}
+.find-view .local-links a {flex:1;min-width:0;font-weight:600}

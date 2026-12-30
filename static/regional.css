@@ -82,3 +82,16 @@ body:is(.regional-page,.meet-page) main#main {
 }
 .meet-options .intent-panel[open] + .meet-hide {grid-column:1/-1}
 .meet-options .intent-panel[open] + .meet-hide button {width:100%}
+
+.rt-filter button[hidden], .meet-page .meet-actions.no-cards.no-undo,
+.meet-page .meet-actions.no-cards :is(.meet-pass,.meet-like) {display:none}
+.meet-page .meet-stage:has(.meet-empty) {min-height:0}
+.meet-page .meet-stage .meet-empty {position:static;display:grid;gap:12px;align-content:center;padding:32px 18px;min-height:0;margin:0}
+.meet-page .meet-empty p {font-weight:650;font-size:1.1rem;margin:0 0 8px}
+.meet-page .meet-empty .btn {min-height:46px;white-space:normal}
+.meet-page .meet-actions.no-cards form {display:flex;justify-content:center}
+
+.rt-draft > summary {display:flex;align-items:center;gap:10px;min-height:48px;padding:0 16px;border-radius:18px;background:var(--rt-paper);font-weight:620;cursor:pointer}
+.rt-draft > summary::before {content:"+";font-size:1.45rem;color:var(--link)}
+.rt-draft[open] > summary::before {content:"−"}
+.rt-draft > summary::-webkit-details-marker {display:none}

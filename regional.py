@@ -237,17 +237,24 @@ def read(h,db,user):
             out+='<form class="rt-filter" method="get" action="/threads"><select aria-label="Регіон" name="region">'
             for k,v in REGIONS.items():
                 out+=f'<option value="{k}"'+(' selected' if k==region else '')+f'>{v}</option>'
-            out+='</select><button>Показати</button></form>'
+            out+='</select>'
+            if popular:
+                out+='<input type="hidden" name="sort" value="active">'
+            out+='<button>Показати</button></form>'
             scope="/threads?region="+region
             out+=('<nav class="rt-modes"><a href="'+scope+'"'+(' aria-current="page"' if not popular else '')+'>Нові</a>'
                   '<a href="'+scope+'&amp;sort=active"'+(' aria-current="page"' if popular else '')+'>Обговорюють</a></nav>')
             if popular:
                 out+='<small>За кількістю відповідей серед 100 останніх тем за тиждень</small>'
         prompt="Ваша відповідь" if topic else "Що обговоримо?"
+        if not topic:
+            out+='<details class="rt-draft"><summary>Створити тему</summary>'
         out+=('<div class="rt-compose">'+form(topic)+
               f'<textarea required maxlength="600" rows="2" aria-label="{prompt}" name="body" placeholder="{prompt}"></textarea>'
               '<small>Інші бачать псевдонім у цій темі. Для модерації Orysa зберігає зв’язок з акаунтом. Не вказуйте особистих даних.</small>'
               f'<button name="thread_action" value="publish">{"Відповісти" if topic else "Створити тему"}</button></form></div>')
+    if not topic and not review:
+        out+="</details>"
     if not rows:
         out+='<p class="rt-empty">'+("Скарг немає" if review else "Поки немає відповідей" if topic else "Почніть першу розмову в цьому регіоні")+'</p>'
     for row in rows[:20]:

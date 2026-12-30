@@ -48,6 +48,12 @@ main.container:has(> .home-filters) > article.card.post {
 main.container .home-filters ~ article.card.post > :is(img.post-image,video.post-image,.video-wrap,.duet-pair,.post-look) {
   margin-block: 6px 0;
 }
+/* Preserve edge-to-edge still photos when a short phone limits media height.
+   The full original is still available on tap; video and focused reading keep
+   their existing framing rather than being cropped. */
+main.container:has(> .home-filters) > article.card.post > img.post-image {
+  object-fit: cover; object-position: center 22%;
+}
 main .home-filters ~ article.card.post video.post-video { background: var(--surface-2); }
 main .home-filters ~ article.card.post > .post-body { margin-block: 8px 2px; }
 main :is(.home-filters ~ article.card.post, .notice-post :where(main) > article.card.post) > .post-head {
@@ -578,4 +584,10 @@ body.notice-post main#main.container > article.post > .comment-form:focus-within
 }
 body.notice-post main#main.container > article.post > .comment-form input:valid + button.btn-send {
   background:var(--fluid-orbit) content-box;color:var(--orysa-on-orbit);
+}
+
+main.container article.post .post-actions > details > div[popover]:popover-open {
+  position:fixed!important; margin:0!important; right:auto!important; bottom:auto!important;
+  transition:none!important; animation:none!important; color:var(--text);
+  max-width:calc(100vw - 8px); overflow:auto; overscroll-behavior:contain;
 }
