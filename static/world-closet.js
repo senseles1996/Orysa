@@ -37,14 +37,27 @@
   open.querySelector('svg').innerHTML = `
     <path d="M8 4l-5 3-2 5 4 2 2-3v9h10v-9l2 3 4-2-2-5-5-3c0 5-8 5-8 0Z" fill="currentColor" fill-opacity=".14"/>
     <path d="M12 9v11M9 4l3 5 3-5M14 12h1.5" />`;
-  const choose = root.querySelector('.loft-choose[href="#wardrobe"]');
-  if (choose) {
-    choose.classList.add('loft-wardrobe');
-    choose.textContent = t('Модель і гардероб','Model & wardrobe');
-  } else root.querySelector('.loft-actions').append(open);
-  const room = open.cloneNode(true);
-  room.className = 'loft-room-closet';
-  root.querySelector('.loft-hero').append(room);
+  // Keep the same access to clothing and the catalog on both sides
+  // of the room transition, including profiles without a saved actor.
+  const styleBar=document.createElement('nav');
+  styleBar.className='loft-style';
+  styleBar.setAttribute('aria-label',t('Мій образ','My look'));
+  const choose=root.querySelector('.loft-choose[href="#wardrobe"]');
+  if(choose){
+    open.classList.add('loft-choose');
+    open.setAttribute('aria-label',t('Модель і гардероб','Model & wardrobe'));
+    choose.remove();
+  }
+  open.classList.add('loft-room-closet');
+  const storeLink=document.createElement('a');
+  storeLink.href='/shop';
+  storeLink.className='loft-store';
+  storeLink.setAttribute('aria-label',t('Магазин','Shop'));
+  storeLink.title=storeLink.getAttribute('aria-label');
+  storeLink.innerHTML=worldIcon('hanger');
+  storeLink.querySelector('path').setAttribute('d','M5 7.5h14l1.5 13h-17zM8.5 10V6a3.5 3.5 0 0 1 7 0v4');
+  styleBar.append(open,storeLink);
+  root.querySelector('.loft-hero').append(styleBar);
   root.querySelector('.world-customize')?.remove();
 
   const modal = document.createElement('dialog');
@@ -70,8 +83,6 @@
           <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
         </svg>
       </button>
-      <button class="wc-inventory wc-glass" aria-expanded="false" aria-controls="wc-tabs"
-        aria-label="${t('Мої речі','My items')}">${icon('hanger')}</button>
       <button class="wc-close wc-glass" autofocus aria-label="${t('Закрити','Close')}">${icon('close')}</button>
     </div>
     <div class="wc-bottom">
@@ -84,7 +95,7 @@
       <div class="wc-message" role="status"></div>
       <div class="wc-tray wc-glass">
         <div class="wc-actions">
-          <h2 id="closet-heading"><button class="wc-sections" aria-expanded="false" aria-controls="wc-tabs">${title}${icon('next')}</button></h2>
+          <h2 id="closet-heading"><button class="wc-sections wc-inventory" aria-expanded="false" aria-controls="wc-tabs">${title}${icon('next')}</button></h2>
           <button type="button" class="wc-compare" hidden aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
               <path d="M12 3v18M8 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3M16 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3"/>
@@ -112,11 +123,10 @@
   const person = $('.wc-person'), wear=$('.wc-fit');
   const buy=$('.wc-buy'), account=$('.wc-logo span'), sections=$('.wc-sections');
   const fullScene=$('.wc-focus-scene'), compare=$('.wc-compare');
-  const shopBag=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const shopBag=storeLink.firstElementChild.cloneNode(true);
   shopBag.setAttribute('viewBox','0 0 24 24');
   shopBag.setAttribute('aria-hidden','true');
   shopBag.classList.add('wc-bag');
-  shopBag.innerHTML='<path fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.6" d="M5 7.5h14l1.5 13h-17zM8.5 10V6a3.5 3.5 0 0 1 7 0v4"/>';
   shop.append(shopBag);
   const owner=root.dataset.scan;
   const walk=$('.wc-walk');
@@ -250,6 +260,7 @@
       rack.setAttribute('aria-label',t('Оберіть річ','Choose an item'));
       modal.setAttribute('aria-labelledby','closet-heading');
       modal.removeAttribute('aria-label');
+      placeInventory();
     }
     if(personal)rotation=personal.rotation;
     if(!keepFit)walk.hidden=true;
@@ -290,10 +301,35 @@
   }
   function expand(active) {
     tabs.hidden=!active;
-    for(const b of [sections,$('.wc-inventory')])b.setAttribute('aria-expanded',String(active));
+    sections.setAttribute('aria-expanded',String(active));
     if(active)tabs.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
-  sections.onclick=$('.wc-inventory').onclick=()=>expand(tabs.hidden);
+  // Scenes and compact landscape hide the title. Move the same button
+  // into the header, preserving its expanded state and keyboard focus.
+  const narrowTray=matchMedia('(max-width:680px) and (min-aspect-ratio:9/10)');
+  function placeInventory(){
+    const compact=narrowTray.matches||modal.classList.contains('wc-scenery');
+    const host=$(compact?'.wc-head':'#closet-heading');
+    if(!modal.classList.contains('wc-scenery')){
+      if(compact){modal.removeAttribute('aria-labelledby');modal.setAttribute('aria-label',title);}
+      else{modal.removeAttribute('aria-label');modal.setAttribute('aria-labelledby','closet-heading');}
+    }
+    if(sections.parentNode===host)return;
+    const focused=document.activeElement===sections;
+    sections.classList.toggle('wc-glass',compact);
+    sections.innerHTML=compact?icon('hanger'):title+icon('next');
+    if(compact) {
+      sections.setAttribute('aria-label',t('Мої речі','My items'));
+      $('.wc-close').before(sections);
+    } else {
+      sections.removeAttribute('aria-label');
+      host.append(sections);
+    }
+    if(focused)sections.focus({preventScroll:true});
+  }
+  narrowTray.addEventListener('change',placeInventory);
+  placeInventory();
+  sections.onclick=()=>expand(tabs.hidden);
   pin.onclick=()=>zoom(!stage.classList.contains('zoom-piece'));
   function price() {
     const need=locked();
@@ -416,6 +452,7 @@
       sceneActor=root.roomActor;
       if(slot==='scene') {
         modal.classList.add('wc-scenery');
+        placeInventory();
         modal.removeAttribute('aria-labelledby');
         modal.setAttribute('aria-label',t('Сцени','Scenes'));
         rack.setAttribute('aria-label',t('Оберіть сцену','Choose a scene'));
@@ -1010,12 +1047,12 @@
       const step=history.state?.loftStep;
       back=step?.hash===location.hash?step.from:event?.oldURL?new URL(event.oldURL).hash:'';
       if(pattern.test(back))back='';
-      if(back==='#world-room')returnControl=match[1]?root.querySelector('[data-guide="scene"]'):room;
+      if(back==='#world-room')returnControl=match[1]?root.querySelector('[data-guide="scene"]'):open;
       modal.showModal();
     }
     stop();notice('');
     // Other controls must not open an old slot while the owner is resolved.
-    sections.disabled=$('.wc-inventory').disabled=true;
+    sections.disabled=true;
     save.hidden=shop.hidden=true;
     save.disabled=true;choices=null;
     tabs.hidden=true;rack.replaceChildren();
@@ -1080,7 +1117,7 @@
       }
       if(context.hash&&location.hash==='#wardrobe')match=pattern.exec(context.hash);
     }
-    sections.disabled=$('.wc-inventory').disabled=false;
+    sections.disabled=false;
     refreshTabs();
     outfit={...saved};
     const [,key,fromLook,whole]=match;

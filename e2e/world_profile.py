@@ -135,7 +135,7 @@ def check(port, db):
         with page.expect_navigation():
             page.locator(".loft-remove").click()
         expect(photo).to_have_count(0)
-        expect(page.locator(".loft-identity .loft-choose")).to_be_visible()
+        expect(page.locator(".loft-style .loft-choose")).to_be_visible()
         expect(page.locator("[data-avatar-hero]")).to_have_count(0)
         # A short landscape viewport needs room for the identity, statistics and
         # filters above the fixed dock when no model or pinned cover is present.
@@ -159,6 +159,7 @@ def check(port, db):
         page.locator(".loft-choose").click()
         wardrobe = page.locator("dialog.profile-wardrobe")
         expect(wardrobe).to_be_visible()
+        expect(wardrobe.locator('[aria-controls="wc-tabs"]')).to_have_count(1)
         # Even the compact landscape and small portrait layouts keep the
         # wardrobe's most-used controls at the shared 44px touch target.
         for width,height in [(844,390),(320,568),(390,844)]:
@@ -186,7 +187,7 @@ def check(port, db):
         visitor.on("pageerror",lambda err:errors.append(str(err)))
         visitor.context.add_cookies([{"name":k, "value":v, "url":base} for k,v in bob.cookies.items()])
         visitor.goto(base + "/profile/alice")
-        expect(visitor.locator(".loft-choose, [data-avatar-hero]")).to_have_count(0)
+        expect(visitor.locator(".loft-choose, .loft-style, [data-avatar-hero]")).to_have_count(0)
         expect(visitor.locator(".loft-count strong")).to_have_text("51")
         expect(visitor.locator("#gallery .loft-tile")).to_have_count(50)
         expect(visitor.locator("[data-account]")).to_have_count(0)

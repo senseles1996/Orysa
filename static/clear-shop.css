@@ -290,3 +290,14 @@ main#main.clear-market .market-tabs.market-categories > button::after {flex:none
 main#main.clear-market .market-tabs.market-categories > #market-categories:not([hidden]) {
   grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px
 }
+
+.clear-shop .shop-personal {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0 0 10px}
+.clear-shop .shop-personal a {
+  display:flex;min-height:44px;align-items:center;justify-content:center;margin:0;
+  text-align:center;font:600 clamp(.75rem,3.4vw,.92rem)/1.25 system-ui;overflow-wrap:anywhere;
+  color:var(--link);background:var(--fluid-tint,var(--surface));border-radius:15px;text-decoration:none
+}
+.clear-shop .shop-personal a:is(:active,:focus-visible) {background:var(--surface-2)}
+.clear-shop:has(.shop-personal) .screen-head .shop-wallet {margin-inline-start:auto}
+/* Keep the price directly below the name even if only its neighbour has a runway link. */
+main.clear-shop .item-card .item-actions {margin-top:0}

@@ -1,12 +1,4 @@
 /* The wardrobe is part of the owner's profile and never replaces the page. */
-.loft-room-closet {display:none}
-body.in-loft #world-room .loft-room-closet {
-  display:flex;align-items:center;gap:7px;position:absolute;z-index:5;right:16px;
-  bottom:calc(18px + env(safe-area-inset-bottom));min-height:45px;padding:0 18px;
-  text-decoration:none;color:white;background:#2f213989;border:1px solid #fff6;
-  border-radius:40px;backdrop-filter:blur(16px)
-}
-.loft-room-closet svg {width:22px}
 html:has(.profile-wardrobe[open]) {overflow:hidden;overscroll-behavior:none}
 dialog.profile-wardrobe {
   --edge:clamp(8px,1.9vw,15px);
@@ -680,4 +672,32 @@ dialog.wc-scenery.wc-clear .wc-head {
       background-color var(--fluid-quick,160ms) var(--fluid-ease,var(--ease)),
       filter var(--fluid-quick,160ms) var(--fluid-ease,var(--ease))
   }
+}
+
+/* One owner-only control, in the same place on the cover and in the room. */
+#world-room .loft-style {
+  display:flex;align-items:center;position:absolute;z-index:6;right:max(12px,env(safe-area-inset-right));
+  top:calc(62px + env(safe-area-inset-top));border-radius:25px;
+  background:#171422a8;color:white;border:1px solid #ffffff42;backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);box-shadow:0 3px 14px #110d211c;pointer-events:auto
+}
+body.loft-ready #world-room .loft-style > a {
+  display:inline-flex;align-items:center;justify-content:center;position:static;
+  box-sizing:border-box;min-width:44px;min-height:44px;gap:6px;font:600 13px/1.2 system-ui;
+  padding:0 12px;background:none;color:inherit;border:0;border-radius:23px;text-decoration:none
+}
+body.loft-ready #world-room .loft-style > .loft-store {padding:0}
+#world-room .loft-style .loft-store::before {content:"";position:absolute;inset-inline-end:44px;height:20px;border-inline-start:1px solid #ffffff42}
+#world-room .loft-style svg {width:20px;height:20px;flex:none}
+body.loft-ready #world-room .loft-style > a:is(:active,:focus-visible) {background:#ffffff24}
+.profile-wardrobe .wc-head .wc-inventory svg {width:22px;rotate:none}
+@media(max-width:365px),(max-height:460px){
+  body.loft-ready #world-room .loft-style > a:not(.loft-store) {padding:0 9px;font-size:12px}
+  body.loft-ready #world-room .loft-style {right:max(7px,env(safe-area-inset-right));top:calc(56px + env(safe-area-inset-top))}
+}
+.profile-wardrobe .wc-actions:has(.wc-create:not([hidden])) h2 {font-size:clamp(15px,4.8vw,20px)}
+.profile-wardrobe .wc-actions .wc-create {padding-inline:12px}
+@media(max-width:360px){
+  .profile-wardrobe .wc-actions .wc-create {padding-inline:8px}
+  .profile-wardrobe .wc-actions .wc-create svg {display:none}
 }

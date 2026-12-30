@@ -58,6 +58,9 @@
     root.after(panel);
     const share=bar.querySelector('[data-share-profile]');
     const menu=bar.querySelector('.loft-menu .more-grid');
+    // Once the inline editor is mounted, keep just one 3D studio entry.
+    // The standalone route remains available to direct links and My 3D.
+    menu?.querySelector('a[href="/model"]')?.remove();
     const shareIcon=share?.parentElement;
     const shareLabel=document.createTextNode(t('Поділитися профілем','Share profile'));
     if(share && menu) {
@@ -1172,7 +1175,7 @@
       return null;
     }
   }
-  const garmentLink=()=>`<a class="pm-garments" href="${editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe'}">${t('Мої речі','My items')}</a>`;
+  const garmentLink=()=>`<a class="pm-garments" href="${editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe'}">${t('Гардероб','Wardrobe')}</a>`;
   const downloadLink=()=>`<button class="pm-glb" type="button" title="${t('Оригінал без ваших змін','Original without your edits')}">${t('Оригінал GLB','Original GLB')}</button>`;
   function wardrobe(){
     const female=draft.model===15||draft.model===16;

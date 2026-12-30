@@ -158,7 +158,17 @@
   const wardrobe = make("a","shop-closet",label("Гардероб","Wardrobe"));
   const defaultWardrobe=guest?"/login#wardrobe":"/me?tab=wardrobe";
   wardrobe.href=defaultWardrobe;
-  head.querySelector("h1").after(wardrobe);
+  if(guest)head.querySelector("h1").after(wardrobe);
+  else {
+    const routes=make("nav","shop-personal");
+    routes.setAttribute("aria-label",label("Мій образ","My look"));
+    const room=make("a","",label("Мій світ","My world"));
+    room.href="/me?tab=world";
+    const studio=make("a","",label("3D-студія","3D Studio"));
+    studio.href="/me?tab=studio";
+    routes.append(room,wardrobe,studio);
+    head.after(routes);
+  }
   // Replace the automatic index (including a dead link to collapsed history)
   // with filters that do not require horizontal swiping.
   main.querySelector(":scope > .toc-rail")?.remove();
@@ -241,8 +251,8 @@
     else if(["hair_style","accessory"].includes(slot) || entry?.fits===false) text=collectionOnly;
     else if(entry?.fits || slot==="fit3d") text=fittingHint;
     else if(!entry && hasFitting) text=label(
-      "Позначені речі можна приміряти на активній сумісній моделі з «Мої 3D» у цьому браузері.",
-      "Items marked My 3D can be tried on with a compatible personal model active in this browser.");
+      "Для примірки позначених речей вибери сумісну модель у «Мої 3D».",
+      "Choose a compatible model in My 3D to try on marked items.");
     if(!guest && !canBuy) text=label("Покупки й «Мої 3D» доступні для особистих акаунтів від 18 років.",
       "Purchases and My 3D require a personal account aged 18 or over.");
     if(guest && text.includes(mine.textContent)) text+=" "+label("Потрібен вхід в особистий акаунт 18+.","Sign in with an 18+ personal account.");
@@ -440,6 +450,11 @@
       if(!entry.fits) {entry.confirm?.(collectionOnly);continue;}
       hasFitting=true;
       go.querySelector(".item-stage").append(make("span","shop-3d",badge));
+      if(canBuy && !entry.owned){
+        const fit=label("Приміряти","Try on");
+        go.querySelector(".shop-fit").textContent=fit;
+        go.setAttribute("aria-label",fit+" · "+go.querySelector("strong").textContent+" · "+wardrobe.textContent);
+      }
       go.setAttribute("aria-label",go.getAttribute("aria-label")+" · "+badge);
       entry.terms+=" "+badge.toLocaleLowerCase();
       entry.confirm?.(label(

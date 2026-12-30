@@ -1761,3 +1761,10 @@ body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-action
 .miso-visit .miso-pet-wish {font:600 15px/1.5 system-ui;color:#584438}
 .miso-visit-actions {display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .miso-visit-msg {margin-top:10px}
+
+body.loft-ready.world-profile.pm-own:not(.pm-editing,.in-loft) #pm-studio-tab {
+  min-width:44px;width:auto;max-width:100%;padding:0 10px;
+  font:650 clamp(12px,3.4vw,14px)/1.2 system-ui;
+  background:#171422a8;border:1px solid #ffffff42;border-radius:24px
+}
+body.loft-ready.world-profile.pm-own:not(.pm-editing,.in-loft) #pm-studio-tab::after {content:none}
