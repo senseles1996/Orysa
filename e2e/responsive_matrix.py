@@ -30,8 +30,10 @@ def test():
             assert me.post_json("/posts",{"body":"Відкриваю новий світ Orysa."})[0]==201
             photo=Path("static/sofia-feed.webp")
             if photo.is_file():
-                status,_,b=peer.post_multipart("/posts",{"body":"Натхнення сьогодні"},file_field="photo",filename="sofia.webp",file_bytes=photo.read_bytes(),file_type="image/webp")
-                print("fixture photo",status,b[:100],flush=True)
+                status,_,b=peer.post_multipart("/posts",{"body":"Натхнення сьогодні"},file_field="image",filename="sofia.webp",file_bytes=photo.read_bytes(),file_type="image/webp")
+                assert status == 201, b
+            # All screenshots must start with the same read state.
+            assert me.request("GET","/messages/lilia_demo")[0] == 200
             browser=p.chromium.launch(executable_path=which("google-chrome") or which("chromium"),args=["--no-sandbox","--disable-webgl"])
             for dev,w,h in DEVICES:
                 page=browser.new_page(locale="uk-UA",color_scheme="dark",is_mobile=True,has_touch=True,viewport={"width":w,"height":h},device_scale_factor=3,reduced_motion="reduce",service_workers="block")
@@ -41,11 +43,20 @@ def test():
                 for screen,path in SCREENS:
                     response=page.goto(base+path,wait_until="domcontentloaded")
                     page.evaluate("document.fonts.ready")
-                    page.wait_for_timeout(200)
+                    page.wait_for_timeout(250)
+                    if screen=="Aura":
+                        page.locator(".aura-choice").wait_for(state="visible")
+                        page.wait_for_function("""() => [...document.querySelectorAll(".poster-note")].every(e =>
+                            !e.checkVisibility({visibilityProperty:true}) || !/завантаж|loading/i.test(e.textContent))""", timeout=25000)
                     if screen=="Chat":
                         page.locator(".message-form textarea[name=body]").fill("Зустрінемось увечері?")
                         page.locator(".message-form textarea[name=body]").blur()
                     result=page.evaluate(BOUNDS)
+                    if screen=="Editor":
+                        heights=page.locator(".studio-ready .composer-media :is(.file-btn,[data-record-video]), .studio-ready .studio-launch > .btn:not(.studio-resume,[hidden])").evaluate_all(
+                            "els => els.filter(e => e.getClientRects().length).map(e => Math.round(e.getBoundingClientRect().height))")
+                        if len(heights)!=4 or max(heights)-min(heights)>2:
+                            result["problems"].append(["uneven editor tool heights",heights])
                     result.update(device=dev,screen=screen,status=response.status,width=w,height=h,actual_path=page.url.removeprefix(base),layout=page.evaluate("({innerWidth,innerHeight,scrollWidth:document.documentElement.scrollWidth,visualWidth:visualViewport.width})"))
                     if response.status != 200 or "/login" in page.url:
                         result["problems"].append("route unavailable")
