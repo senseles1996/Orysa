@@ -174,6 +174,16 @@ def check(port, db):
                 });
             }""")
             assert all(w >= 43.5 and h >= 43.5 and inside for _,w,h,inside in controls), (width,height,controls)
+        page.set_viewport_size({"width":568,"height":320})
+        inventory=wardrobe.locator(".wc-inventory")
+        expect(wardrobe.locator(".wc-head .wc-inventory")).to_be_visible()
+        if inventory.get_attribute("aria-expanded") != "true":
+            inventory.click()
+        expect(wardrobe.locator("#wc-tabs")).to_be_visible()
+        inventory.click()
+        expect(wardrobe.locator("#wc-tabs")).to_be_hidden()
+        page.set_viewport_size({"width":390,"height":844})
+        expect(wardrobe.locator("#closet-heading .wc-inventory")).to_be_visible()
         wardrobe.locator(".wc-close").click()
         expect(wardrobe).to_be_hidden()
         # Keep the close-friends photo outside the visitor's total, even over the page limit.

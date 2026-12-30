@@ -701,3 +701,10 @@ body.loft-ready #world-room .loft-style > a:is(:active,:focus-visible) {backgrou
   .profile-wardrobe .wc-actions .wc-create {padding-inline:8px}
   .profile-wardrobe .wc-actions .wc-create svg {display:none}
 }
+/* In short landscape the expanded tray occupies the right-hand column.
+   Give the header its own column so its close and inventory buttons stay tappable. */
+@media(max-height:530px) and (min-aspect-ratio:9/10) {
+  .profile-wardrobe:not(.wc-scenery) .wc-head {right:50%;left:2%;gap:4px}
+  .profile-wardrobe:not(.wc-scenery) .wc-head .wc-logo img {display:none}
+  .profile-wardrobe:not(.wc-scenery) .wc-head .wc-logo span {font-size:14px}
+}
