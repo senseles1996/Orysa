@@ -10,8 +10,8 @@ final class Routes {
     Routes(String host) { this(host, false); }
     Routes(String host, boolean smoke) {
         this.smoke = smoke;
-        this.host = smoke ? "127.0.0.1" : host;
-        origin = smoke ? "http://127.0.0.1:18761" : "https://" + host;
+        this.host = smoke ? "10.0.2.2" : host;
+        origin = smoke ? "http://10.0.2.2:18761" : "https://" + host;
     }
 
     String launch(String action) {

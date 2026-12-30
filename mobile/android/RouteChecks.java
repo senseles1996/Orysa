@@ -8,8 +8,8 @@ public class RouteChecks {
         assert smoke.trusted(smoke.origin + "/login");
         assert !routes.trusted(smoke.origin);
         assert !smoke.trusted("https://example.test/messages");
-        assert !smoke.trusted("http://127.0.0.1:18762/login");
-        assert !smoke.trusted("http://x@127.0.0.1:18761/login");
+        assert !smoke.trusted("http://10.0.2.2:18762/login");
+        assert !smoke.trusted("http://x@10.0.2.2:18761/login");
         assert routes.trusted("https://example.test/messages");
         assert routes.trusted("https://example.test:443/");
         assert !routes.trusted(null);

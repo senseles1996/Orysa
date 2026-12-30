@@ -6,7 +6,6 @@ server_pid=$!
 cleanup_smoke() {
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
-    if [[ "${reverse_installed:-}" == yes ]]; then adb reverse --remove tcp:18761 || true; fi
     rm -rf "$state"
 }
 trap cleanup_smoke EXIT
