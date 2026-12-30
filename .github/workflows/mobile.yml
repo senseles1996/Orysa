@@ -65,7 +65,7 @@ jobs:
   ios:
     # Keep the device target arm64 even when the hosted Mac pool is Intel.
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
