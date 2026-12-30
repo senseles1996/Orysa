@@ -1768,3 +1768,89 @@ body.loft-ready.world-profile.pm-own:not(.pm-editing,.in-loft) #pm-studio-tab {
   background:#171422a8;border:1px solid #ffffff42;border-radius:24px
 }
 body.loft-ready.world-profile.pm-own:not(.pm-editing,.in-loft) #pm-studio-tab::after {content:none}
+
+/* Companion chalet. The painting fills the screen, controls respect safe areas. */
+dialog.miso.chalet[open] {
+  --ch-top:max(14px,env(safe-area-inset-top));--ch-bottom:max(14px,env(safe-area-inset-bottom));
+  --glass:linear-gradient(145deg,#855777b0,#312135c9);
+  width:100vw!important;height:100dvh;max-height:none;max-width:none;overflow:hidden;
+  padding:0;border-radius:0;background:#372432;color:white;isolation:isolate;
+}
+.miso.chalet > :not(header,.ch-room,.pet-friends),.miso.chalet header .pet-open {display:none!important}
+.miso.chalet > header {
+  display:flex;position:absolute;top:var(--ch-top);inset-inline:0;width:min(100%,560px);
+  margin:auto;z-index:5;height:48px;padding:0 4%;box-sizing:border-box;gap:0;
+}
+dialog.miso.chalet header .miso-x,.miso.chalet .ch-tools button,dialog.miso.chalet header strong {
+  color:white;border:1px solid #fff7;background:var(--glass);backdrop-filter:blur(14px);
+  border-radius:40px;height:44px;width:44px;min-width:44px;flex:none;display:grid;place-items:center;
+  padding:0;box-shadow:0 4px 12px #210c2426,inset 0 2px 3px #fff3;
+}
+dialog.miso.chalet header .miso-x {order:-1;font-size:0}
+dialog.miso.chalet header .miso-x:after {content:'';height:12px;width:12px;border-left:3px solid;border-bottom:3px solid;transform:translateX(2px) rotate(45deg)}
+dialog.miso.chalet header strong {order:2;display:flex;justify-content:center;gap:5px;width:auto;max-width:30%;padding:0 10px;font-size:clamp(12px,3.6vw,17px);line-height:1.1}
+dialog.miso.chalet header strong:before {content:'✦';color:#ffefab;border-radius:50%;background:#e99d35;box-shadow:0 0 0 2px #ffdf95;width:16px;line-height:16px}
+dialog.miso.chalet header .pet-picker {position:absolute;left:50%;transform:translateX(-50%);color:white;font-size:clamp(20px,6vw,29px);font-weight:760;gap:9px;text-shadow:0 2px 6px #240d23}
+.miso.chalet .pet-picker:before {display:none}
+.miso.chalet .pet-picker:after {width:9px;height:9px;border-width:0 3px 3px 0}
+.miso.chalet .pet-friends {position:absolute;z-index:6;top:calc(var(--ch-top) + 55px);left:50%;transform:translateX(-50%);width:min(94%,440px);max-height:calc(100% - var(--ch-top) - 90px);overflow:auto;padding:16px;background:#fffafa;color:#47263b;border-radius:26px;box-sizing:border-box;box-shadow:0 20px 90px #150826aa}
+.miso.chalet:has(.pet-friends:not([hidden])) .ch-room {pointer-events:none;filter:brightness(.56)}
+.miso .ch-room {position:absolute;inset:0;overflow:hidden;background:linear-gradient(#1e0e226e,transparent 26%,transparent 65%,#1b0a2b99),var(--room-art) center/cover no-repeat;transition:filter .5s}
+.miso .ch-room[data-mode="2"] {background-image:linear-gradient(#130c398c,#31286770,#190b34b0),var(--room-art)}
+.miso .ch-room button {color:white;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.miso .ch-room .ch-bond {position:absolute;top:calc(var(--ch-top) + 34px);left:50%;transform:translateX(-50%);white-space:nowrap;text-shadow:0 1px 6px #220e20;z-index:2}
+.miso .ch-bond:first-letter {color:#ff8cb2}
+.ch-tools {position:absolute;top:calc(var(--ch-top) + 84px);right:5%;display:flex;gap:10px;z-index:3}
+.miso .ch-room .ch-actor {position:absolute;width:min(98vw,51dvh);aspect-ratio:1;left:50%;bottom:29%;translate:-50% 0;z-index:1;background-size:200% 200%;background-repeat:no-repeat;border-radius:0;padding:0;filter:drop-shadow(2px 10px 7px #2e0b2844)}
+.ch-portrait {position:absolute;inset:0;pointer-events:none;background-size:200% 200%;background-repeat:no-repeat}
+.ch-shadow {position:absolute;left:50%;width:min(85vw,45dvh);height:10%;bottom:29%;translate:-50% 0;background:radial-gradient(ellipse,#231026b5,transparent 70%)}
+.ch-room[data-pose=eat] .ch-portrait {background-position:100% 0}
+.ch-room[data-pose=jump] .ch-portrait {background-position:0 100%}
+.ch-room[data-pose=sleep] .ch-portrait {background-position:100% 100%}
+.ch-say {position:absolute;bottom:64%;left:max(6%,calc(50% - 23dvh));padding:13px 18px;background:#fff2d9;color:#49253a;line-height:1.1;font-size:clamp(16px,4.9vw,23px);font-weight:760;max-width:9em;border-radius:26px 26px 26px 12px;transform:rotate(-5deg);box-shadow:0 4px 16px #43133440;z-index:2;pointer-events:none}
+.ch-say:after {content:'';position:absolute;top:95%;left:26%;border-top:14px solid #fff2d9;border-left:14px solid transparent}
+.ch-heart {position:absolute;top:37%;right:24%;color:#ff689b;font-size:44px;opacity:0;z-index:3;pointer-events:none}
+.miso .ch-room .ch-toy {position:absolute;left:50%;top:71%;translate:-50% -50%;width:clamp(54px,10dvh,92px);aspect-ratio:1;border-radius:50%;touch-action:none;z-index:3;
+  background:radial-gradient(circle at 33% 24%,#ffc951,#ff8410 42%,#ca4004 74%,#733117);
+  box-shadow:inset 0 0 6px #ffdb7c,0 12px 12px #21112588,0 0 18px #ffbb5d90}
+.ch-room[data-mode="1"] .ch-toy:before {content:'';position:absolute;inset:3%;border-radius:50%;background:radial-gradient(ellipse at -12% 5%,transparent 47%,#ffeca9 48% 51%,transparent 52%),radial-gradient(ellipse at 112% 95%,transparent 47%,#ffeca9 48% 51%,transparent 52%)}
+.ch-room:not(.ch-flight) .ch-toy:after {content:'';position:absolute;width:162%;height:53%;border-radius:50%;border:2px solid #ffdea6;left:-32%;top:62%;box-shadow:0 0 16px #ffca5b}
+.miso .ch-room[data-mode="0"] .ch-toy {background:var(--icon-art) 0 0/200% 200%;box-shadow:none;width:min(33vw,15dvh)}
+.ch-hint {position:absolute;bottom:17%;left:50%;translate:-50% 0;font-size:15px;font-weight:650;text-shadow:0 1px 5px #241123;white-space:nowrap}
+.ch-hint:before {content:'';display:block;width:15px;height:15px;border:solid white;border-width:3px 3px 0 0;rotate:-45deg;margin:0 auto}
+.ch-dock {position:absolute;inset-inline:0;bottom:var(--ch-bottom);display:flex;justify-content:space-around;margin:auto;width:min(93%,485px);border:1px solid #fff7;padding:6px;border-radius:32px;background:linear-gradient(145deg,#5f385695,#2f1839a8);box-shadow:inset 0 2px 6px #ffedde36,0 10px 30px #200d2b55;backdrop-filter:blur(22px);box-sizing:border-box}
+.miso .ch-dock button {display:grid;place-items:center;gap:2px;font-size:clamp(12px,3.55vw,16px);padding:3px 0 7px;border-radius:26px;transition:background-color .22s,transform .19s}
+.ch-key i {display:block;width:min(15vw,7dvh,68px);aspect-ratio:1;background:var(--icon-art) 0 0/200% 200% no-repeat;filter:drop-shadow(0 3px 4px #14041c70)}
+.ch-key:nth-child(2) i {background-position:100% 0}
+.ch-key:nth-child(3) i {background-position:0 100%}
+.ch-key:nth-child(4) i {background-position:100% 100%}
+.miso .ch-dock [aria-pressed=true] {background:linear-gradient(#cf94ffb0,#a966f34d);box-shadow:inset 0 1px 6px #f6ccff,0 2px 19px #b24dee6b}
+@media (max-height:620px) {
+  .ch-hint {bottom:19%;font-size:13px}
+  .ch-hint:before {display:none}
+  .ch-tools {top:calc(var(--ch-top) + 55px);flex-direction:column;gap:4px}
+}
+@media (orientation:landscape) and (max-height:600px) {
+  .miso .ch-room .ch-actor {width:62dvh;bottom:11%}
+  .ch-shadow {bottom:10%}
+  .miso .ch-room .ch-toy {top:83%}
+  .ch-dock {inset:auto 2% 4% auto;width:27%;display:grid;grid-template-columns:1fr 1fr}
+  .ch-key i {width:10dvh}
+  .miso .ch-dock button {font-size:12px}
+  .ch-hint {bottom:2%}
+  .ch-tools {left:4%;right:auto;flex-direction:row}
+  .ch-say {left:6%;bottom:36%;font-size:14px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .ch-room:not(.ch-flight) .ch-toy:after {animation:ch-wave 1.8s ease-out infinite}
+  .ch-room[data-pose=ready] .ch-portrait {animation:ch-breath 3s ease-in-out infinite}
+  .ch-room[data-pose=sleep] .ch-say {animation:ch-breath 4s ease-in-out infinite}
+  .ch-room .ch-key:active {transform:scale(.92)}
+  .ch-hint:before {animation:ch-lift 1.5s ease-in-out infinite alternate}
+  @keyframes ch-wave {from{opacity:.95;scale:.84}to{opacity:0;scale:1.35}}
+  @keyframes ch-breath {50%{translate:0 -3px}}
+  @keyframes ch-lift {to{translate:0 -5px}}
+}
+
+.ch-room.ch-flight .ch-hint {visibility:hidden}
+.ch-room .ch-key:disabled {opacity:.52}

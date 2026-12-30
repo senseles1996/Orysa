@@ -46,7 +46,7 @@ export function install(root,hero,t,paint) {
   node('p','',friends,t('Кожен росте у своєму темпі. Обери, з ким проведеш час сьогодні.',
     'Each grows at their own pace. Choose who to spend time with today.'));
   const favorites={miso:'bay',luna:'meadow',leo:'express',dachshund:'express'};
-  const cardsByPet=['miso','dachshund'].map(id=>{
+  const cardsByPet=Object.keys(names).map(id=>{
     const card=node('button','pet-friend',friends);
     card.dataset.companion=id;
     avatar(card,face[id]);
@@ -101,9 +101,11 @@ export function install(root,hero,t,paint) {
   }
   picker.onclick=()=>{
     if(busy||loading||opening||endGame)return;
+    if(chLocked)return;
     const show=friends.hidden;
     select(0);
     if(!show)return;
+    chalet.inert=true;
     picker.setAttribute('aria-expanded','true');
     tabs.hidden=home.hidden=true;
     friends.hidden=false;
@@ -1166,6 +1168,7 @@ export function install(root,hero,t,paint) {
   }
   function select(active) {
     tabs.hidden=false;
+    chalet.inert=false;
     friends.hidden=true;
     picker.setAttribute('aria-expanded','false');
     clearMoment();
@@ -1189,6 +1192,7 @@ export function install(root,hero,t,paint) {
     clearMoment();
     const {fed,played,care,spin,days,cases,until,decor,placed}=data;
     drawFriends();
+    chPaint();
     outfits.hidden=clothes.hidden=companion()==='dachshund';
     const fallbackPhoto=portrait.querySelector(':scope > img');
     if(fallbackPhoto)fallbackPhoto.alt=nameOf();
@@ -1416,6 +1420,232 @@ export function install(root,hero,t,paint) {
   // The rewards sheet opened from the wardrobe retains its nested-dialog
   // navigation, rather than consuming the wardrobe's history entry.
   const savedStep=history.state?.orysaCompanionCare;
+  // The chalet is the front door to care. Existing 3D, wardrobe, games and
+  // history stay mounted, sharing one server-owned state and action queue.
+  const chalet=node('section','ch-room',dlg);
+  chalet.hidden=true;
+  const backHome=node('button','ch-home',home,t('‹ Кімната','‹ Room'));
+  care.after(backHome);
+  backHome.setAttribute('aria-label',t('До кімнати','Back to room'));
+  backHome.onclick=()=>{if(!busy&&!endGame&&!loading&&!opening){select(0);showChalet(true);}};
+  const chBond=node('button','ch-bond',chalet);
+  const tools=node('div','ch-tools',chalet);
+  const soundKey=node('button','ch-sound',tools);
+  const chMore=node('button','ch-more',tools);
+  chMore.setAttribute('aria-label',t('Догляд, декор і 3D','Care, decor and 3D'));
+  chMore.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 11V7q0-4 4-4h6q4 0 4 4v4M3 18v3m18-3v3M5 19q-4 0-4-4v-3a2.5 2.5 0 0 1 5 0v2h12v-2a2.5 2.5 0 0 1 5 0v3q0 4-4 4Z"/></svg>';
+  const speaker=field.querySelector('.miso-audio');
+  function chSound(){
+    soundKey.hidden=speaker.hidden;
+    soundKey.innerHTML=speaker.innerHTML;
+    soundKey.setAttribute('aria-label',speaker.getAttribute('aria-label'));
+    soundKey.setAttribute('aria-pressed',speaker.getAttribute('aria-pressed'));
+  }
+  soundKey.onclick=()=>{speaker.click();chSound();};
+  const bubble=node('div','ch-say',chalet);
+  bubble.setAttribute('role','status');
+  node('div','ch-shadow',chalet);
+  const actor=node('button','ch-actor',chalet);
+  const portraitArt=node('span','ch-portrait',actor);
+  const reward=node('span','ch-heart',chalet,'♥');
+  const chToy=node('button','ch-toy',chalet);
+  const hint=node('span','ch-hint',chalet);
+  const dock=node('div','ch-dock',chalet);
+  const keys=[t('Їжа','Food'),t('Грати','Play'),t('Сон','Sleep'),t('Пригоди','Adventures')].map((title,i)=>{
+    const key=node('button','ch-key',dock);
+    key.dataset.index=i;
+    node('i','',key);
+    node('span','',key,title);
+    return key;
+  });
+  const asset=key=>'url("'+versioned('/static/chalet-'+key+'.webp')+'")';
+  const greetings={miso:t('Зіграємо?','Let’s play?'),leo:t('Кидай вище!','Throw it high!'),
+    luna:t('Зловлю лапкою!','Watch my paws!'),dachshund:t('Кинеш м’ячик?','Throw the ball?')};
+  let chMode=1,chDrag=null,chFrame=0,chTimer=0,chRound=0,chLocked=false,chSession=0;
+  function chStop(){
+    chSession++;
+    clearTimeout(chTimer);
+    cancelAnimationFrame(chFrame);
+    chLocked=false;
+    chDrag=null;
+    chToy.style.transform=actor.style.transform='';
+    chalet.classList.remove('ch-flight');
+    reward.getAnimations().forEach(a=>a.cancel());
+  }
+  function chPaint(){
+    if(chalet.hidden)return;
+    const asleep=!!data.pet.rest;
+    keys[0].disabled=keys[1].disabled=asleep;
+    if(asleep)chMode=2;
+    else if(chMode===2)chMode=1;
+    const id=companion();
+    if(chalet.dataset.pet!==id){chStop();chRound=0;chalet.dataset.pet=id;portraitArt.style.backgroundImage=asset(id);}
+    chBond.textContent='♥ '+t('Дружба · ','Friendship · ')+t('Рівень ','Level ')+(data.journey?.level||1);
+    actor.setAttribute('aria-label',nameOf());
+    keys[2].lastChild.textContent=asleep?t('Будити','Wake'):t('Сон','Sleep');
+    keys.forEach((key,i)=>key.setAttribute('aria-pressed',String(chMode===i)));
+    chalet.dataset.mode=chMode;
+    chToy.hidden=asleep;
+    hint.hidden=asleep;
+    hint.textContent=chMode?t('Проведи вгору','Swipe up'):t('Піднеси миску','Drag the bowl');
+    chToy.setAttribute('aria-label',chMode?t('Кинути м’ячик','Throw ball'):t('Нагодувати','Feed'));
+    if(!chLocked){
+      chalet.dataset.pose=asleep?'sleep':'ready';
+      bubble.textContent=asleep?t('Солодких снів…','Sweet dreams…'):chMode?greetings[id]:t('Що смачненького?','What’s cooking?');
+    }
+  }
+  function showChalet(on){
+    chStop();
+    chalet.hidden=!on;
+    dlg.classList.toggle('chalet',on);
+    if(on){
+      chMode=1;
+      chalet.style.setProperty('--room-art',asset('room'));
+      chalet.style.setProperty('--icon-art',asset('icons'));
+      chSound();
+      chPaint();
+      dlg.scrollTop=0;
+    }
+    model?.refresh();
+  }
+  function details(adventure=false){
+    if(busy||chLocked)return;
+    showChalet(false);
+    select(0);
+    if(adventure)journey.scrollIntoView({block:'start'});
+    else backHome.focus({preventScroll:true});
+  }
+  chMore.onclick=()=>details();
+  chBond.onclick=()=>details(true);
+  keys[3].onclick=()=>details(true);
+  function heart(){
+    if(!reduced.matches)reward.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,offset:.28},{opacity:0,transform:'translateY(-65px)'}],{duration:1000});
+    sound.note(490,700,.14);
+  }
+  actor.onclick=()=>{
+    if(busy||chLocked||data.pet.rest)return;
+    heart();
+    bubble.textContent=t('Радий тебе бачити!','So good to see you!');
+    if(companion()==='luna')bubble.textContent=t('Як добре разом!','So good together!');
+    clearTimeout(chTimer);
+    chTimer=setTimeout(chPaint,1400);
+  };
+  for(const i of [0,1])keys[i].onclick=()=>{
+    if(busy||chLocked||data.pet.rest)return;
+    if(chMode===i){launchToy(0,0);return;}
+    chStop();chMode=i;chPaint();
+  };
+  keys[2].onclick=async()=>{
+    if(busy||chLocked)return;
+    chStop();
+    const session=chSession;
+    await claim(data.pet.rest?'wake':'sleep');
+    if(session===chSession){chPaint();if(msg.textContent)bubble.textContent=msg.textContent;}
+  };
+  function launchToy(dx,dy){
+    if(chLocked||busy||data.pet.rest||chalet.hidden)return;
+    chStop();
+    chLocked=true;
+    const session=chSession;
+    const meal=chMode===0;
+    if(meal&&data.fed&&data.pet.food>=85){
+      chLocked=false;
+      bubble.textContent=t('Дякую, досить!','Full, thanks!');
+      chTimer=setTimeout(()=>{chMode=1;chPaint();},1600);
+      return;
+    }
+    const w=chalet.clientWidth,h=chalet.clientHeight;
+    const limit=w*.37;
+    const speed=Math.min(1,Math.max(.32,-dy/(h*.42)));
+    const impulse={miso:1,luna:.88,dachshund:.95,leo:1.08}[companion()]||1;
+    let x=Math.min(limit,Math.max(-limit,dx)),y=Math.max(-h*.44,dy);
+    let vx=Math.max(-w,Math.min(w,dx*2)),vy=-h*(.75+speed*.54)*impulse;
+    let rolling;
+    let last=performance.now(),elapsed=0,bounced=false;
+    const gravity=h*3.25;
+    chalet.classList.add('ch-flight');
+    bubble.textContent=meal?t('Ням!','Yum!'):t('Ловлю!','Got it!');
+    async function settle(){
+      if(session!==chSession)return;
+      chToy.style.transform=actor.style.transform='';
+      chalet.classList.remove('ch-flight');
+      chalet.dataset.pose='ready';
+      heart();
+      if(meal||++chRound>=3){
+        if(!meal)chRound=0;
+        await claim(meal?(data.fed?'snack':'feed'):(data.played?'fetch':'play'));
+      }
+      if(session!==chSession)return;
+      chLocked=false;
+      chPaint();
+      bubble.textContent=meal?(msg.textContent||t('Смакота!','Delicious!')):
+        chRound?t('Ще раз! · ','Again! · ')+chRound+'/3':(msg.textContent||t('Ура!','Yay!'));
+      chTimer=setTimeout(chPaint,1750);
+    }
+    function step(now){
+      if(session!==chSession)return;
+      const dt=Math.max(0,Math.min(.05,(now-last)/1000));
+      elapsed+=dt;last=now;
+      let rotation=0;
+      if(meal){
+        const u=Math.min(1,elapsed*3);
+        x=dx*(1-u)-w*.065*u;y=dy*(1-u)-h*.069*u;
+        if(u===1)chalet.dataset.pose='eat';
+        if(elapsed>.78){
+          const back=Math.min(1,(elapsed-.78)/.36);
+          x*=1-back;y*=1-back;
+        }
+      }else if(rolling){
+        // On the final bounce, the paw sends the ball back along the rug.
+        const progress=Math.min(1,(elapsed-rolling.start)/.54);
+        x=rolling.x*(1-progress)**2;
+        y=-h*.021*Math.sin(progress*Math.PI);
+        rotation=rolling.angle+(x-rolling.x)/Math.max(1,chToy.offsetWidth/2)*180/Math.PI;
+        if(progress>.33)chalet.dataset.pose='ready';
+        if(!reduced.matches)actor.style.transform='translateX('+rolling.reach*(1-progress)+'px)';
+      }else{
+        rotation=elapsed*410;
+        vy+=gravity*dt;x+=vx*dt;y+=vy*dt;
+        if(Math.abs(x)>limit){x=Math.sign(x)*limit;vx*=-.68;}
+        if(y< -h*.53){y=-h*.53;vy=Math.abs(vy)*.6;}
+        if(y>=0&&vy>0){
+          if(bounced)rolling={x,start:elapsed,angle:rotation,reach:x*.34};
+          vy*=-.46;y=0;vx*=.72;
+          sound.note(bounced?145:195,85,.1);
+          bounced=true;
+        }
+        const leap=Math.max(0,Math.sin(Math.min(1,elapsed/.82)*Math.PI));
+        chalet.dataset.pose=leap>.48?'jump':bounced?'eat':'ready';
+        if(!reduced.matches)actor.style.transform='translate('+x*(bounced?.34:.37*leap)+'px,'+(-h*.07*leap)+'px)';
+      }
+      if(!reduced.matches)chToy.style.transform='translate('+x+'px,'+y+'px) rotate('+rotation+'deg)';
+      const finished=meal ? elapsed>=1.14 : rolling && elapsed-rolling.start>=.54;
+      if(reduced.matches ? elapsed>=.42 : finished)settle();
+      else chFrame=requestAnimationFrame(step);
+    }
+    chFrame=requestAnimationFrame(step);
+  }
+  chToy.onpointerdown=e=>{
+    if(e.button!==0||busy||chLocked||chDrag)return;
+    chToy.setPointerCapture(e.pointerId);
+    chDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
+  };
+  chToy.onpointermove=e=>{
+    if(chDrag?.id!==e.pointerId)return;
+    const dx=e.clientX-chDrag.x,dy=e.clientY-chDrag.y;
+    chToy.style.transform='translate('+dx+'px,'+dy+'px)';
+  };
+  chToy.onpointerup=e=>{
+    if(chDrag?.id!==e.pointerId)return;
+    const {x,y}=chDrag;
+    chDrag=null;chToy.style.transform='';
+    const dx=e.clientX-x,dy=e.clientY-y;
+    if(Math.hypot(dx,dy)<10||dy< -18)launchToy(dx,dy);
+  };
+  chToy.onlostpointercapture=()=>{if(chDrag){chDrag=null;chToy.style.transform='';}};
+  chToy.onclick=e=>{if(!e.detail&&!chDrag&&!chLocked)launchToy(0,0);};
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&!chalet.hidden){chStop();chPaint();chSound();}});
+
   const careId=savedStep?.url===location.href&&typeof savedStep.id==='string'?
     savedStep.id:performance.timeOrigin+':'+performance.now();
   const ownsCare=()=>history.state?.orysaCompanionCare?.id===careId&&
@@ -1452,6 +1682,7 @@ export function install(root,hero,t,paint) {
     careOrigin=origin;
     invite.hidden=!model||room.hidden||!room.clientWidth;
     select(0);
+    showChalet(true);
     dlg.showModal();
     if(push&&!ownsCare()){
       try{history.pushState({...history.state,orysaCompanionCare:{
@@ -1488,6 +1719,7 @@ export function install(root,hero,t,paint) {
   });
   dlg.addEventListener('close',()=>{
     if(dlg.open)return;
+    showChalet(false);
     active?.rollback?.();active=null;resetTouch();sound.close();
     clearMoment();
     resetWardrobe();

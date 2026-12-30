@@ -36,6 +36,8 @@ def check(pw, server, gpu):
     def visit():
         page.goto(url + "/me?tab=world&pet=miso")
         expect(pet).to_be_visible(timeout=30000)
+        ready()
+        pet.locator(".ch-more").tap()
         expect(cat).to_be_enabled(timeout=35000)
         ready()
 
