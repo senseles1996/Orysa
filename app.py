@@ -122,7 +122,7 @@ def static_version() -> str:
                  "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
                  "radio.css", "radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js",
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "story-studio.js", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "models/dachshund.glb", "dachshund.webp", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-visit.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "models/dachshund.glb", "dachshund.webp", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "portrait-player.js", "portrait-motion.js", "portrait-gestures.js", "personal-studio.js", "personal-motion.js", "runway.js", "runway-moves.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
                  "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
@@ -2400,6 +2400,21 @@ CREATE TABLE IF NOT EXISTS world_miso_journal_meta (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     generated_until INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS world_miso_social (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    access TEXT NOT NULL DEFAULT 'friends'
+        CHECK (access IN ('none','friends','all')),
+    feed_ok INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS world_miso_visits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    guest_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action TEXT NOT NULL CHECK (action IN ('pet','feed')),
+    day TEXT NOT NULL, at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_miso_visits_owner_guest
+    ON world_miso_visits(owner_id, guest_id, day);
 -- Selection has its own monotonic revision. Two cats can have the same
 -- care revision and switching away and back must invalidate the old tab.
 CREATE TABLE IF NOT EXISTS world_companion_selection (
@@ -3227,6 +3242,11 @@ def init_db(db_path: str) -> None:
                              " TEXT NOT NULL DEFAULT 'miso'")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_miso_journal_companion"
                          " ON world_miso_journal(user_id, companion, at DESC, id DESC)")
+            # Етап 5: записи гостей несуть автора візиту (actor_id), щоб
+            # журнал власника показував ім'я гостя, а не безлике «хтось».
+            if not any(row["name"] == "actor_id" for row in
+                       conn.execute("PRAGMA table_info(world_miso_journal)")):
+                conn.execute("ALTER TABLE world_miso_journal ADD COLUMN actor_id INTEGER")
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -4846,6 +4866,17 @@ MISO_JOURNAL_TEXT = {
                     "Miso is all grown up! Confident, handsome and wise in his own way"),
     "stage_wise": ("Місо — мудрий. Його спокій і досвід — окраса дому",
                    "Miso is wise now. His calm and experience grace the whole home"),
+    # Етап 5: соціальний Місо. {name} — ім'я гостя/підписника (actor_id).
+    "guest_pet": ("{name} заходив у гості й погладив Місо",
+                  "{name} came to visit and petted Miso"),
+    "guest_feed": ("{name} пригостив Місо ласощами",
+                   "{name} treated Miso to a snack"),
+    "pet_friends": ("Місо подружився з улюбленцем {name} — тепер вони друзі!",
+                    "Miso became friends with {name}'s pet — friends now!"),
+    "social_followers": ("Нові люди підписалися на тебе — Місо радіє разом із тобою",
+                         "New people followed you — Miso celebrates with you"),
+    "social_gift": ("Тобі надіслали подарунок! Місо задоволено муркоче",
+                    "You received a gift! Miso purrs with delight"),
 }
 MISO_CARE_JOURNAL = {
     "feed": "care_feed", "snack": "care_snack", "play": "care_play",
@@ -5190,9 +5221,283 @@ def _advance_miso_journal(conn, uid, stamp, companion="miso"):
 
 def miso_journal_list(conn, uid, limit=20, companion="miso"):
     rows = conn.execute(
-        "SELECT kind, source, at FROM world_miso_journal WHERE user_id=? AND companion=?"
-        " ORDER BY at DESC, id DESC LIMIT ?", (uid, companion, limit)).fetchall()
-    return [_journal_entry(companion, row) for row in rows if row["kind"] in MISO_JOURNAL_TEXT]
+        "SELECT j.kind, j.source, j.at, j.actor_id,"
+        " u.display_name AS actor_name FROM world_miso_journal j"
+        " LEFT JOIN users u ON u.id = j.actor_id"
+        " WHERE j.user_id=? AND j.companion=?"
+        " ORDER BY j.at DESC, j.id DESC LIMIT ?", (uid, companion, limit)).fetchall()
+    entries = []
+    for row in rows:
+        if row["kind"] not in MISO_JOURNAL_TEXT:
+            continue
+        entry = _journal_entry(companion, row)
+        if row["actor_id"]:
+            # Етап 5: гостьові записи називають гостя на ім'я.
+            entry.update(actor=row["actor_id"],
+                         ua=entry["ua"].replace(
+                             "{name}", row["actor_name"] or "Гість"),
+                         en=entry["en"].replace(
+                             "{name}", row["actor_name"] or "A guest"))
+        entries.append(entry)
+    return entries
+
+
+# ---------------------------------------------------------------------------
+# Соціальний Місо (Етап 5, дії 10-12): гості, дружба улюбленців, реакції
+# на життя мережі. Дозволи власника — три рівні з брифа: «ніхто», «лише
+# друзі» (взаємні підписки), «всі»; окремий перемикач — чи можна гостям
+# годувати. Гість може лише погладити й пригостити: жодної шкоди чужому
+# улюбленцю зробити не можна (лікувати, одягати, перейменовувати й
+# забирати — не його права), ефект м'який, а ліміт — одна візитна дія
+# на гостя на день. Кожен візит — запис у журналі власника з іменем
+# гостя. Дружба улюбленців народжується з регулярних зустрічей: після
+# MISO_GUEST_FRIEND_THRESHOLD візитних дій у парі (в обидва боки) два
+# Місо — друзі, про що журнал повідомляє обох власників.
+# ---------------------------------------------------------------------------
+MISO_GUEST_FRIEND_THRESHOLD = 5
+MISO_GUEST_ACTIONS = ("pet", "feed")
+
+
+def miso_social_settings(conn, owner_id):
+    """Налаштування гостей власника; відсутній рядок = типові з брифа."""
+    row = conn.execute(
+        "SELECT access, feed_ok FROM world_miso_social WHERE user_id=?",
+        (owner_id,)).fetchone()
+    if row is None:
+        return dict(access="friends", feed_ok=True)
+    return dict(access=row["access"], feed_ok=bool(row["feed_ok"]))
+
+
+def _miso_mutual_follow(conn, a, b):
+    return conn.execute(
+        "SELECT COUNT(*) FROM follows WHERE"
+        " (follower_id = ? AND following_id = ?)"
+        " OR (follower_id = ? AND following_id = ?)",
+        (a, b, b, a)).fetchone()[0] == 2
+
+
+def _miso_blocked_between(conn, a, b):
+    return conn.execute(
+        "SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?)"
+        " OR (blocker_id = ? AND blocked_id = ?)",
+        (a, b, b, a)).fetchone() is not None
+
+
+def miso_guest_access(conn, owner_id, guest):
+    """Чи може guest зайти до Місо власника owner_id, і чому ні.
+
+    Повертає (allowed, reason): reason — 'ok', 'own', 'guest' (гість не
+    дорослий або ШІ — світ Місо живе за тими самими воротами, що й решта
+    «Мого світу»), 'blocked', 'none' (власник закрив гості) або
+    'friends' (треба взаємну підписку).
+    """
+    if guest is None or guest["id"] == owner_id:
+        return False, "own"
+    if guest["age_band"] != "18+" or guest["is_ai"]:
+        return False, "guest"
+    if _miso_blocked_between(conn, owner_id, guest["id"]):
+        return False, "blocked"
+    access = miso_social_settings(conn, owner_id)["access"]
+    if access == "none":
+        return False, "none"
+    if access == "friends" and not _miso_mutual_follow(
+            conn, owner_id, guest["id"]):
+        return False, "friends"
+    return True, "ok"
+
+
+def miso_pet_friendship(conn, a, b):
+    """Дружба двох улюбленців: спільні візитні дії в обидва боки."""
+    visits = conn.execute(
+        "SELECT COUNT(*) AS n FROM world_miso_visits WHERE"
+        " (owner_id = ? AND guest_id = ?) OR (owner_id = ? AND guest_id = ?)",
+        (a, b, b, a)).fetchone()["n"]
+    return dict(visits=visits, friends=visits >= MISO_GUEST_FRIEND_THRESHOLD,
+                threshold=MISO_GUEST_FRIEND_THRESHOLD)
+
+
+def miso_mood_word(mood):
+    """Настрій одним словом — для публічної картки й екрана візиту."""
+    if mood >= 75:
+        return "Чудовий", "Great"
+    if mood >= 50:
+        return "Добрий", "Good"
+    if mood >= 35:
+        return "Спокійний", "Calm"
+    return "Тихий", "Quiet"
+
+
+def _miso_guest_used_today(conn, owner_id, guest_id, day):
+    return conn.execute(
+        "SELECT COUNT(*) AS n FROM world_miso_visits"
+        " WHERE owner_id = ? AND guest_id = ? AND day = ?",
+        (owner_id, guest_id, day)).fetchone()["n"]
+
+
+def miso_guest_state(conn, owner, guest, stamp, day):
+    """Публічний зріз Місо для екрана візиту: лише те, що гість має
+    бачити, — ім'я, стадія, характер, настрій словом і бажання; жодних
+    точних чисел потреб чужого улюбленця."""
+    pet = miso_state(conn, owner["id"], stamp)
+    settings = miso_social_settings(conn, owner["id"])
+    allowed, reason = miso_guest_access(conn, owner["id"], guest)
+    friendship = miso_pet_friendship(conn, owner["id"], guest["id"])
+    used = _miso_guest_used_today(conn, owner["id"], guest["id"], day)
+    mood_ua, mood_en = miso_mood_word(pet["mood"])
+    return dict(
+        name="Місо", owner=owner["username"], owner_name=owner["display_name"],
+        stage=pet["stage"], character=pet["character"], wish=pet["wish"],
+        mood_word=dict(ua=mood_ua, en=mood_en), rest=bool(pet["rest"]),
+        access=settings["access"], feed_ok=settings["feed_ok"],
+        allowed=allowed, reason=reason,
+        can_feed=allowed and settings["feed_ok"],
+        can_act=allowed and used == 0 and not pet["rest"],
+        visits_today=used, friendship=friendship)
+
+
+def miso_guest_care(conn, owner, guest, action, stamp, day):
+    """Одна візитна дія гостя: погладити або пригостити чужого Місо.
+
+    Ефект навмисно м'який і лише позитивний; валюту, XP і день догляду
+    гість не рухає. Повертає свіжий miso_guest_state з прапорцями
+    ok / replay (ліміт вичерпано) / denied (немає доступу).
+    """
+    state = miso_guest_state(conn, owner, guest, stamp, day)
+    if action not in MISO_GUEST_ACTIONS:
+        return dict(state, ok=False, denied=True)
+    if not state["allowed"] or (action == "feed" and not state["can_feed"]):
+        return dict(state, ok=False, denied=True)
+    if state["visits_today"] or state["rest"]:
+        return dict(state, ok=False, replay=True)
+    pet = miso_state(conn, owner["id"], stamp)
+    food, energy, mood, clean = pet["food"], pet["energy"], pet["mood"], pet["clean"]
+    health, love = pet.get("health", 90), pet.get("love", 70)
+    character = pet.get("character") or {}
+    if action == "pet":
+        love = min(100, love + 3)
+        mood = min(100, mood + 4)
+        journal_kind = "guest_pet"
+    else:  # feed — ласощі з запасу гостя, не повний обід власника.
+        food = min(100, food + 10)
+        mood = min(100, mood + 5)
+        clean = max(20, clean - 2)
+        journal_kind = "guest_feed"
+    conn.execute(
+        "INSERT INTO world_miso(user_id,food,energy,mood,clean,health,love,"
+        "char_play,char_calm,char_bond,wins,revision,updated_at,sleep_until)"
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
+        " food=excluded.food,energy=excluded.energy,mood=excluded.mood,"
+        "clean=excluded.clean, health=excluded.health,love=excluded.love,"
+        " char_play=excluded.char_play,char_calm=excluded.char_calm,"
+        "char_bond=excluded.char_bond,"
+        " revision=excluded.revision,updated_at=excluded.updated_at,"
+        "sleep_until=excluded.sleep_until",
+        (owner["id"], food, energy, mood, clean, health, love,
+         character.get("play", 50), character.get("calm", 50),
+         character.get("bond", 50), 0, pet["revision"] + 1, stamp,
+         stamp + pet["rest"]))
+    conn.execute(
+        "INSERT INTO world_miso_visits(owner_id,guest_id,action,day,at)"
+        " VALUES(?,?,?,?,?)", (owner["id"], guest["id"], action, day, stamp))
+    conn.execute(
+        "INSERT INTO world_miso_journal(user_id,kind,source,actor_id,at)"
+        " VALUES(?,?,'guest',?,?)", (owner["id"], journal_kind, guest["id"], stamp))
+    # Дружба народжується рівно на порозі: обидва власники дізнаються
+    # про неї з власних журналів одним записом, а не на кожен візит.
+    before = state["friendship"]["visits"]
+    if before + 1 == MISO_GUEST_FRIEND_THRESHOLD:
+        for uid, actor in ((owner["id"], guest["id"]), (guest["id"], owner["id"])):
+            conn.execute(
+                "INSERT INTO world_miso_journal(user_id,kind,source,actor_id,at)"
+                " VALUES(?,'pet_friends','life',?,?)", (uid, actor, stamp))
+    fresh = miso_guest_state(conn, owner, guest, stamp, day)
+    return dict(fresh, ok=True)
+
+
+def miso_social_reactions(conn, uid, stamp):
+    """Радість Місо від життя мережі власника — підсумком, не спамом.
+
+    Нові підписники й подарунки за сьогодні дають щонайбільше по одному
+    теплому запису на день кожен: тваринка радіє, коли власник відкриє
+    кімнату, а не смикає його сповіщеннями (бриф, розд. 6).
+    """
+    day_start = stamp - stamp % 86400
+    today = datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%d")
+    checks = (
+        ("social_followers",
+         "SELECT COUNT(*) AS n FROM follows WHERE following_id = ?"
+         " AND substr(created_at, 1, 10) = ?"),
+        ("social_gift",
+         "SELECT COUNT(*) AS n FROM animated_gifts WHERE recipient_id = ?"
+         " AND substr(created_at, 1, 10) = ?"),
+    )
+    own_txn = not conn.in_transaction
+    for kind, query in checks:
+        if not conn.execute(query, (uid, today)).fetchone()["n"]:
+            continue
+        already = conn.execute(
+            "SELECT 1 FROM world_miso_journal WHERE user_id = ? AND kind = ?"
+            " AND at >= ?", (uid, kind, day_start)).fetchone()
+        if already:
+            continue
+        conn.execute(
+            "INSERT INTO world_miso_journal(user_id,kind,source,at)"
+            " VALUES(?,?,'life',?)", (uid, kind, stamp))
+    if own_txn:
+        conn.commit()
+
+
+def miso_owner_social(conn, uid):
+    """Соціальний блок для власної кімнати: налаштування доступу,
+    останні гості й друзі-улюбленці."""
+    settings = miso_social_settings(conn, uid)
+    visitors = conn.execute(
+        "SELECT v.guest_id, v.action, v.at, u.username, u.display_name"
+        " FROM world_miso_visits v JOIN users u ON u.id = v.guest_id"
+        " WHERE v.owner_id = ? ORDER BY v.at DESC, v.id DESC LIMIT 8",
+        (uid,)).fetchall()
+    friends = []
+    for row in conn.execute(
+            "SELECT guest_id AS other FROM world_miso_visits WHERE owner_id = ?"
+            " UNION SELECT owner_id AS other FROM world_miso_visits"
+            " WHERE guest_id = ?", (uid, uid)):
+        other = row["other"]
+        friendship = miso_pet_friendship(conn, uid, other)
+        if not friendship["friends"]:
+            continue
+        user = conn.execute(
+            "SELECT username, display_name FROM users WHERE id = ?",
+            (other,)).fetchone()
+        if user:
+            friends.append(dict(username=user["username"],
+                                display_name=user["display_name"],
+                                visits=friendship["visits"]))
+    return dict(access=settings["access"], feed_ok=settings["feed_ok"],
+                visitors=[dict(username=v["username"],
+                               display_name=v["display_name"],
+                               action=v["action"], at=v["at"])
+                          for v in visitors],
+                friends=friends)
+
+
+def miso_pet_card_visible(conn, owner, viewer):
+    """Чи показувати публічну картку Місо на профілі власника.
+
+    Картка підпорядковується дозволам власника: «ніхто» — картки нема;
+    «друзі» — її бачать власник і взаємні підписники; «всі» — кожен,
+    хто бачить повний профіль.
+    """
+    if owner["is_ai"]:
+        return False
+    access = miso_social_settings(conn, owner["id"])["access"]
+    if access == "none":
+        return False
+    if viewer is not None and viewer["id"] == owner["id"]:
+        return True
+    if access == "all":
+        return True
+    return viewer is not None and _miso_mutual_follow(
+        conn, owner["id"], viewer["id"])
 
 
 def care_for_miso(conn, uid, pet, action, stamp, gained=0):
@@ -5295,9 +5600,15 @@ def daily_state(conn, uid, day, stamp=None):
     journey = journey_state(conn, uid, day)
     owned.update(item["key"] for item in journey["awards"] if item["slot"] == "decor" and item["owned"])
     pet = miso_state(conn, uid, stamp, anchor=anchor, companion=companion)
+    # Етап 5: життя мережі власника (підписники, подарунки) стає теплою
+    # радістю Місо в журналі — підсумком за день, а не спамом.
+    miso_social_reactions(conn, uid, stamp)
     # Етап 4: базова стадія фіксується мовчки, справжній перехід стадії
     # стає записом журналу й святом у цій самій відповіді.
     _miso_stage_transition(conn, uid, pet, stamp)
+    # Етап 5: налаштування гостей, останні гості й друзі-улюбленці —
+    # блок власника у власній кімнаті (доступ стосується саме Місо).
+    pet["social"] = miso_owner_social(conn, uid)
     return {
         "day": day, "balance": coin_balance(conn, uid),
         "companion": companion, "companionRevision": selected["revision"] if selected else 0,
@@ -5327,6 +5638,26 @@ def apply_daily(conn, uid, data):
         return dict(state, ok=True)
     if data.get("day") != day:
         return dict(state, ok=True, expired=True)
+    if action in ("pet_access", "pet_feed"):
+        # Налаштування гостей (Етап 5): ідемпотентні перемикачі власника,
+        # а не дії догляду — без revision і без воріт вибору улюбленця;
+        # відповідь — свіжий стан, щоб кімната показала нові дозволи.
+        value = data.get("value")
+        if action == "pet_access":
+            if value not in ("none", "friends", "all"):
+                return None
+            conn.execute(
+                "INSERT INTO world_miso_social(user_id,access) VALUES(?,?)"
+                " ON CONFLICT(user_id) DO UPDATE SET access=excluded.access",
+                (uid, value))
+        else:
+            if type(value) is not int or value not in (0, 1):
+                return None
+            conn.execute(
+                "INSERT INTO world_miso_social(user_id,feed_ok) VALUES(?,?)"
+                " ON CONFLICT(user_id) DO UPDATE SET feed_ok=excluded.feed_ok",
+                (uid, value))
+        return dict(daily_state(conn, uid, day, stamp), ok=True)
     # A legacy Miso-only tab is safe until the first switch. Afterwards
     # require both fields, even after switching back to the same pet.
     # Gear remains shared, but respect a selection token if one was sent.
@@ -5406,6 +5737,9 @@ def apply_daily(conn, uid, data):
         companion = state["companion"]
         updated = miso_state(conn, uid, stamp, companion=companion)
         _miso_stage_transition(conn, uid, updated, stamp)
+        # Етап 5: блок гостей їде в кожній відповіді кімнати, не лише
+        # в daily_state, — інакше після дії догляду кімната губить його.
+        updated["social"] = miso_owner_social(conn, uid)
         return dict(state, ok=True, earned=0, gained=gained,
                     companions=_companion_list(conn, uid, day, updated, stamp),
                     journal=miso_journal_list(conn, uid, companion=companion),
@@ -6464,6 +6798,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         if method == "GET" and m:
             self.page_profile(unquote(m.group(1)))
             return
+        m = re.fullmatch(r"/world/visit/([^/]+)", path)
+        if method == "GET" and m:
+            self.page_miso_visit(unquote(m.group(1)))
+            return
         m = re.fullmatch(r"/tags/([^/]+)", path)
         if method == "GET" and m:
             self.page_tag(unquote(m.group(1)).lower())
@@ -6655,6 +6993,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_model_save()
             if path == "/world/daily":
                 return self.action_world_daily()
+            if path == "/world/visit":
+                return self.action_world_visit()
             if path == "/world/choice":
                 return self.action_world_choice()
             if path == "/shop/checkout":
@@ -13981,6 +14321,31 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f"<h2 id=\"world-looks\">{self._p('Образи автора')}</h2>"
                     + "".join(self._look_card(viewer, look, is_own, look_inventory)
                               for look in profile_looks))
+        # Публічна картка Місо (Етап 5): ім'я, стадія, характер і
+        # настрій словом — лише якщо власник дозволив гостей; точних
+        # чисел потреб картка не показує нікому.
+        pet_card_section = ""
+        if not profile["is_ai"] and miso_pet_card_visible(conn, profile, viewer):
+            _stamp = int(datetime.fromisoformat(now_iso()).timestamp())
+            _pet = miso_state(conn, profile["id"], _stamp)
+            _mood_ua, _mood_en = miso_mood_word(_pet["mood"])
+            _uk = self._language(viewer) == "uk"
+            _stage = _pet["stage"]["ua"] if _uk else _pet["stage"]["en"]
+            _character = (_pet["character"]["ua"] if _uk
+                          else _pet["character"]["en"])
+            _mood = _mood_ua if _uk else _mood_en
+            _visit = ("" if is_own else
+                      f'<a class="btn btn-secondary" href="/world/visit/'
+                      f'{quote(profile["username"])}">'
+                      f'{"В гості" if _uk else "Visit"}</a>')
+            pet_card_section = f"""
+        <section class="card miso-pet-card">
+          <h2>{"Улюбленець" if _uk else "Pet"}</h2>
+          <p class="miso-pet-line"><strong>Місо</strong> · {esc(_stage)} ·
+            {esc(_character)}</p>
+          <p class="muted">{"Настрій" if _uk else "Mood"}: {esc(_mood)}</p>
+          {_visit}
+        </section>"""
         ratings_section = self._profile_ratings(profile)
         more_section = ""
         if viewer is not None and is_own:
@@ -14018,7 +14383,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </form>"""
         self._send_html(self._page(
             profile["display_name"],
-            header + more_section + looks_section + ratings_section
+            header + more_section + pet_card_section + looks_section + ratings_section
             + badges_section
             + gifts_section + edit_form + '<h2 id="world-posts">Дописи</h2>' + cards + publish_panel,
             viewer, body_class="world-profile"))
@@ -25081,6 +25446,124 @@ class SocialHandler(BaseHTTPRequestHandler):
         if result is None:
             return self._error("Перевірте дію та доступні речі.", HTTPStatus.BAD_REQUEST)
         self._send_json(result)
+
+    def action_world_visit(self) -> None:
+        """Гостьовий візит до чужого Місо (Етап 5): стан і одна дія.
+
+        Доступ, ліміт і м'який ефект вирішує сервер (miso_guest_care);
+        гість ніколи не отримує точних чисел потреб чужого улюбленця.
+        """
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            username = data.get("owner")
+            if not isinstance(username, str):
+                return self._error("Перевірте власника.", HTTPStatus.BAD_REQUEST)
+            owner = conn.execute(
+                "SELECT * FROM users WHERE username = ?",
+                (username.lower(),)).fetchone()
+            if owner is None or owner["id"] == user["id"]:
+                return self._error("Візит до власного Місо — через свою кімнату.",
+                                   HTTPStatus.BAD_REQUEST)
+            now = now_iso()
+            stamp = int(datetime.fromisoformat(now).timestamp())
+            action = data.get("action")
+            if action == "state":
+                result = dict(miso_guest_state(conn, owner, user, stamp, now[:10]),
+                              ok=True)
+            elif action in MISO_GUEST_ACTIONS:
+                with immediate(conn):
+                    result = miso_guest_care(conn, owner, user, action, stamp, now[:10])
+            else:
+                return self._error("Перевірте дію.", HTTPStatus.BAD_REQUEST)
+        finally:
+            conn.close()
+        self._send_json({"ok": bool(result.get("ok", True)), "visit": result})
+
+    def page_miso_visit(self, username: str) -> None:
+        """Спрощена кімната гостя: лише дозволені дії, без чужих чисел."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                self._redirect("/login")
+                return
+            owner = conn.execute(
+                "SELECT * FROM users WHERE username = ?", (username.lower(),)).fetchone()
+            if owner is None:
+                self._send_html(self._page(
+                    "Користувача не знайдено",
+                    "<h1>Користувача не знайдено</h1>", viewer), HTTPStatus.NOT_FOUND)
+                return
+            if owner["id"] == viewer["id"]:
+                self._redirect(f"/profile/{quote(viewer['username'])}")
+                return
+            now = now_iso()
+            stamp = int(datetime.fromisoformat(now).timestamp())
+            visit = miso_guest_state(conn, owner, viewer, stamp, now[:10])
+        uk = self._language(viewer) == "uk"
+        stage = visit["stage"]["ua"] if uk else visit["stage"]["en"]
+        character = visit["character"]["ua"] if uk else visit["character"]["en"]
+        mood = visit["mood_word"]["ua"] if uk else visit["mood_word"]["en"]
+        wish = visit["wish"]["ua"] if uk else visit["wish"]["en"]
+        friendship = visit["friendship"]
+        if friendship["friends"]:
+            friend_line = ("Улюбленці — друзі! Спільних візитів: "
+                           f"{friendship['visits']}") if uk else (
+                           f"The pets are friends! Shared visits: {friendship['visits']}")
+        else:
+            friend_line = (f"До дружби улюбленців: ще "
+                           f"{friendship['threshold'] - friendship['visits']} візитів") if uk else (
+                           f"{friendship['threshold'] - friendship['visits']} more visits "
+                           "until the pets are friends")
+        reasons = {
+            "none": "Власник поки закрив гості до свого Місо." if uk
+                    else "The owner has closed visits to their Miso for now.",
+            "friends": "Гості відкриті лише друзям — потрібна взаємна підписка." if uk
+                       else "Visits are open to friends only — a mutual follow is needed.",
+            "blocked": "Візит недоступний." if uk else "This visit is unavailable.",
+            "guest": "Гості до Місо доступні дорослим користувачам." if uk
+                     else "Visiting Miso is available to adult users.",
+            "own": "",
+        }
+        if not visit["allowed"]:
+            actions = f'<p class="muted">{esc(reasons.get(visit["reason"], ""))}</p>'
+        elif visit["rest"]:
+            actions = ('<p class="muted">Місо зараз спить — зазирни пізніше.</p>' if uk
+                       else '<p class="muted">Miso is sleeping — drop by later.</p>')
+        elif not visit["can_act"]:
+            actions = ('<p class="muted">Ти вже заходив сьогодні. Місо радий — '
+                       'приходь завтра!</p>' if uk else
+                       '<p class="muted">You already visited today. Miso is happy — '
+                       'come back tomorrow!</p>')
+        else:
+            feed_button = (
+                f'<button type="button" class="btn btn-secondary" data-visit-action="feed">'
+                f'{"Пригостити ласощами" if uk else "Offer a treat"}</button>'
+                if visit["can_feed"] else "")
+            actions = f"""
+          <div class="miso-visit-actions">
+            <button type="button" class="btn btn-primary" data-visit-action="pet">{"Погладити" if uk else "Pet"}</button>
+            {feed_button}
+          </div>
+          <p class="miso-visit-msg muted" role="status"></p>"""
+        content = f"""
+        <section class="card miso-visit" data-owner="{esc(owner["username"])}">
+          <h1>{"В гостях у Місо" if uk else "Visiting Miso"}</h1>
+          <p class="muted">{"Улюбленець" if uk else "The pet of"}
+            <a href="/profile/{quote(owner["username"])}">@{esc(owner["username"])}</a>
+            · {esc(owner["display_name"])}</p>
+          <p class="miso-pet-line"><strong>Місо</strong> · {esc(stage)} · {esc(character)}</p>
+          <p>{"Настрій" if uk else "Mood"}: {esc(mood)}</p>
+          <p class="miso-pet-wish">{esc(wish)}</p>
+          <p class="muted">{esc(friend_line)}</p>
+          {actions}
+        </section>
+        <script src="/static/miso-visit.js?v={static_version()}" defer></script>"""
+        self._send_html(self._page(
+            "В гостях у Місо" if uk else "Visiting Miso", content, viewer,
+            body_class="world-profile"))
 
     def action_world_choice(self) -> None:
         ctx = self._authed_write()

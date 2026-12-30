@@ -580,6 +580,36 @@ export function install(root,hero,t,paint) {
     }));
     lifeEmpty.hidden=entries.length>0;
   }
+  // Гості (Етап 5): власник обирає, хто може заходити до Місо, і чи
+  // можна гостям годувати. Налаштування серверні (data.pet.social);
+  // старі відповіді без них показують типові значення брифа. Блок
+  // стосується саме Місо — для інших улюбленців він схований.
+  const guests=node('section','miso-guests',home);
+  node('h3','',guests,t('Гості','Guests'));
+  const guestRow=node('div','miso-guests-row',guests);
+  const accessLabel=node('label','',guestRow,t('Хто може заходити','Who may visit'));
+  const accessSel=node('select','',accessLabel);
+  [['none',t('Ніхто','Nobody')],['friends',t('Лише друзі','Friends only')],
+   ['all',t('Усі','Everyone')]].forEach(([value,label])=>{
+    const opt=node('option','',accessSel,label);
+    opt.value=value;
+  });
+  const feedLabel=node('label','miso-guests-feed',guestRow);
+  const feedBox=node('input','',feedLabel);
+  feedBox.type='checkbox';
+  node('span','',feedLabel,t('Гостям можна годувати','Guests may feed'));
+  const guestNote=node('p','miso-guests-note',guests,
+    t('Гість може лише погладити й пригостити — і тільки раз на день.',
+      'A guest can only pet and offer a treat — once a day.'));
+  function renderSocial(){
+    guests.hidden=companion()!=='miso';
+    if(guests.hidden)return;
+    const social=(data.pet&&data.pet.social)||{access:'friends',feed_ok:true};
+    accessSel.value=['none','friends','all'].includes(social.access)?social.access:'friends';
+    feedBox.checked=social.feed_ok!==false;
+  }
+  accessSel.onchange=()=>{if(!busy)claim('pet_access',accessSel.value);};
+  feedBox.onchange=()=>{if(!busy)claim('pet_feed',feedBox.checked?1:0);};
   const exitCare=node('button','miso-stop',field,'×');
   exitCare.setAttribute('aria-label',t('Завершити','Finish'));
   const spa=node('button','miso-spa',field);
@@ -1244,6 +1274,7 @@ export function install(root,hero,t,paint) {
     box.textContent=cases&&available?t('Відкрити кейс','Open case')+' · '+cases:t('Днів догляду · ','Care days · ')+days;
     box.disabled=!cases||!available;
     renderJournal();
+    renderSocial();
     turn.disabled=!!spin;
     turn.textContent=spin?t('Сьогодні +','Today +')+spin+' OC':t('Обертати безкоштовно','Spin for free');
     wheel.style.setProperty('--counter',(spin?90*data.sectors.indexOf(spin):0)+'deg');
