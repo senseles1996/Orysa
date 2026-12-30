@@ -1130,7 +1130,7 @@ body.group-chat .bubble-mine .bubble-quote {border-color:white;}
 }
 .conversation .forwarded-caption {min-width:0;overflow:hidden;text-overflow:ellipsis}
 .conversation .forwarded-avatar {
-  position:relative;display:grid;place-items:center;flex:none;width:32px;height:32px;
+  position:relative;display:grid;place-items:center;flex:none;width:22px;height:22px;
   overflow:hidden;border-radius:50%;background:linear-gradient(135deg,#a9edff,#d6b8ff);
   box-shadow:0 0 0 1px #ffffff4a,0 1px 3px #17093630;
   color:#291b50;font-size:.9rem;font-weight:730;line-height:1;
@@ -2281,4 +2281,29 @@ body.direct-chat main#main > form.message-form:not(.chat-long) .chat-write {
   body.direct-chat main#main > form.message-form.scroll-cover::before {
     background:var(--dm-base)!important;
   }
+}
+
+/* Keep the conversation frozen even if the native dialog interrupts an
+   existing gesture. Only scrollable content inside the dialog can move. */
+html:has(dialog.dm-popover[open]),
+body:is(.direct-chat,.group-chat):has(dialog.dm-popover[open]) {overscroll-behavior:none}
+dialog.dm-popover::backdrop {touch-action:none;overscroll-behavior:none}
+main.calls-log .personal-call .call-person {flex:1;min-width:0}
+main.calls-log .personal-call .call-person-link {
+  display:flex;align-items:center;gap:9px;min-width:0;min-height:50px;
+}
+main.calls-log .personal-call .call-person-copy {display:block;flex:1;min-width:0}
+main.calls-log .personal-call .call-person-name {display:block;overflow-wrap:anywhere;line-height:1.25}
+main.calls-log .personal-call .call-person-copy .muted {display:block;overflow-wrap:anywhere;font-size:.79rem}
+main.calls-log .personal-call .call-person-link .chat-face {
+  --chat-face-size:44px;width:44px;height:44px;flex:0 0 44px;border-radius:50%;
+}
+main.calls-log .personal-call.call-missed > span a.call-person-link::before {content:none}
+main .conversation .reaction-chip:has(.reaction-people) {gap:5px;padding-inline:7px}
+main .conversation .reaction-people {display:inline-flex;align-items:center;gap:2px;flex:none}
+main .conversation .reaction-people .chat-face {
+  --chat-face-size:19px;width:19px;height:19px;flex:0 0 19px;border-radius:50%;font-size:10px;
+}
+main .conversation .reaction-count {
+  position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;
 }

@@ -372,7 +372,7 @@
   const normalize = text => text.normalize("NFKC").toLowerCase().trim();
   const entries = Array.from(section.querySelectorAll(".personal-call"), row => {
     const profile = row.querySelector('a[href^="/profile/"]');
-    return {row, name:normalize(profile.textContent+" @"+profile.pathname.split("/").pop())};
+    return {row, name:normalize((profile.querySelector(".call-person-name")?.textContent || profile.textContent)+" @"+profile.pathname.split("/").pop())};
   });
   const search = document.createElement("input");
   search.type = "search";
@@ -1331,6 +1331,43 @@ function chatMusicCard(content, link, t) {
       " · " + meanings[emojis.indexOf(emoji)];
     button.setAttribute("aria-label", button.title + " " + button.textContent);
   }
+  // A direct conversation has exactly two possible reactors. Use only
+  // the server-authorized portraits already attached to this conversation.
+  function reactionPortraits(chip, entry, emoji, mine) {
+    if (group) return;
+    const count = Number(entry.slice(emoji.length).trim());
+    if (count !== 1 && count !== 2) return;
+    const own = mine === emoji;
+    const other = count - Number(own);
+    if (other < 0 || other > 1) return;
+    const people = [];
+    if (own) people.push(["self", document.getElementById("dm-self-reaction-face")?.content.querySelector(".chat-face"), box.dataset.selfName]);
+    if (other) people.push(["peer", document.querySelector(".conversation-head .chat-portrait .chat-face"), box.dataset.peerName]);
+    if (people.length !== count || people.some(([,face]) => !face)) return;
+    const faces = element("span","reaction-people");
+    faces.setAttribute("aria-hidden","true");
+    for (const [who,source] of people) {
+      const face = source.cloneNode(true);
+      face.dataset.reactionPerson = who;
+      const image = face.querySelector("img");
+      if (image) {
+        image.loading = "eager";
+        const sync = () => {
+          if (!image.complete) return;
+          if (image.naturalWidth) face.classList.add("face-ready");
+          else { face.classList.remove("face-ready"); image.remove(); }
+        };
+        image.addEventListener("load", sync, {once:true});
+        image.addEventListener("error", sync, {once:true});
+        queueMicrotask(sync);
+      }
+      faces.append(face);
+    }
+    chip.replaceChildren(element("span","reaction-symbol",emoji),
+      element("span","reaction-count"," "+count), faces);
+    chip.setAttribute("aria-label", chip.getAttribute("aria-label") +
+      " · " + people.map(([, , name]) => name).filter(Boolean).join(", "));
+  }
   function paintReactions(row, entries, mine) {
     row.dataset.dmReaction = mine || "";
     for (const button of row.querySelectorAll(".dm-reactions [data-emoji]")) {
@@ -1351,6 +1388,7 @@ function chatMusicCard(content, link, t) {
       const chip = element("button","reaction-chip",item);
       chip.type = "button";
       describe(chip, emoji, mine === emoji);
+      reactionPortraits(chip, item, emoji, mine);
       chip.onclick = () => {
         if (selectBar) return;
         react(row, emoji).catch(() => showToast(T.requestError,"error"));
@@ -1950,6 +1988,57 @@ function chatMusicCard(content, link, t) {
     const preview=chatExcerpt(text);
     return {label:preview||t("Повідомлення","Message"),preview};
   }
+  // A modal opened during a touch gesture must also stop any touch that
+  // started on the message list, including a second finger on iOS WebKit.
+  function lockReactionBackground(dialog) {
+    const root = document.scrollingElement;
+    const positions = [root, box].filter(Boolean).map(node => ({
+      node, x:node.scrollLeft, y:node.scrollTop
+    }));
+    function restore() {
+      if (!dialog.open) return;
+      for (const {node,x,y} of positions) {
+        const top = Math.min(y, Math.max(0,node.scrollHeight-node.clientHeight));
+        if (Math.abs(node.scrollTop-top)>1) node.scrollTop=top;
+        if (Math.abs(node.scrollLeft-x)>1) node.scrollLeft=x;
+      }
+    }
+    function insideScroller(target) {
+      for (let el=target instanceof Element ? target : target?.parentElement;
+           el && dialog.contains(el); el=el.parentElement) {
+        if (el.scrollHeight>el.clientHeight+1 &&
+            /auto|scroll/.test(getComputedStyle(el).overflowY)) return true;
+        if (el===dialog) break;
+      }
+      return false;
+    }
+    function touch(event) {
+      if (dialog.open && (event.touches.length!==1 || !insideScroller(event.target)) && event.cancelable)
+        event.preventDefault();
+    }
+    function wheel(event) {
+      if (dialog.open && !insideScroller(event.target) && event.cancelable) event.preventDefault();
+    }
+    function cleanup() {
+      document.removeEventListener("touchmove",touch,true);
+      document.removeEventListener("wheel",wheel,true);
+      window.removeEventListener("scroll",restore);
+      box.removeEventListener("scroll",restore);
+      window.removeEventListener("pagehide",cleanup);
+      observer.disconnect();
+    }
+    const observer = new MutationObserver(() => {
+      if (!dialog.isConnected || !dialog.open) cleanup();
+    });
+    observer.observe(box,{childList:true,subtree:true});
+    document.addEventListener("touchmove",touch,{capture:true,passive:false});
+    document.addEventListener("wheel",wheel,{capture:true,passive:false});
+    window.addEventListener("scroll",restore,{passive:true});
+    box.addEventListener("scroll",restore,{passive:true});
+    window.addEventListener("pagehide",cleanup,{once:true});
+    dialog.addEventListener("close",cleanup,{once:true});
+    return {restore,cleanup};
+  }
   function openCommands(row, touchX) {
     const options = row.querySelector(".chat-options");
     if (!options || options.open) return;
@@ -2155,7 +2244,10 @@ function chatMusicCard(content, link, t) {
       item.title=item.textContent.trim();
       item.setAttribute("aria-label",item.title);
     }
-    dialog.showModal();
+    const scrollLock = lockReactionBackground(dialog);
+    try { dialog.showModal(); }
+    catch (error) { scrollLock.cleanup(); throw error; }
+    scrollLock.restore();
     const release = anchorActions(dialog,row.querySelector(".bubble"),contentView.preview);
     reactionWheel(reactions);
   }

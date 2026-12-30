@@ -53,7 +53,7 @@ def check(port, database):
             avatar = label.locator(".forwarded-avatar")
             expect(avatar).to_have_text("A")
             expect(avatar).to_have_css("border-radius", "50%")
-            expect(avatar).to_have_css("width", "32px")
+            expect(avatar).to_have_css("width", "22px")
             expect(avatar.locator("img")).to_have_attribute("src", picture)
             expect(avatar.locator("img")).to_have_js_property("naturalWidth", 512)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -63,7 +63,31 @@ def check(port, database):
             row.locator(".dm-more").tap()
             row.locator(f'[data-command="{name}"]').tap()
 
+        # Reaction identities must remain correct across reload and both perspectives.
+        assert bob.post_json(f"/messages/alice/{original}/react", {"emoji": "❤️"})[0] == 200
+        a.reload()
+        b.reload()
+        expect(a.locator(f"#msg-{original} .reaction-people [data-reaction-person=peer]")).to_be_visible()
+        expect(b.locator(f"#msg-{original} .reaction-people [data-reaction-person=self]")).to_be_visible()
+        assert bob.post_json(f"/messages/alice/{original}/react", {"emoji": "❤️"})[0] == 200
+        a.reload()
+        b.reload()
         incoming = b.locator(f"#msg-{original}")
+        incoming.locator(".bubble > p").tap()
+        assert incoming.evaluate("""row => {
+          const e=new Event('touchmove',{bubbles:true,cancelable:true});
+          Object.defineProperty(e,'touches',{value:[{},{}]});
+          row.dispatchEvent(e);
+          return e.defaultPrevented;
+        }"""), "a second touch must not move the background"
+        b.keyboard.press("Escape")
+        expect(b.locator(".dm-popover[open]")).to_have_count(0)
+        assert incoming.evaluate("""row => {
+          const e=new Event('touchmove',{bubbles:true,cancelable:true});
+          Object.defineProperty(e,'touches',{value:[{},{}]});
+          row.dispatchEvent(e);
+          return !e.defaultPrevented;
+        }"""), "touch scrolling must be restored after closing"
         incoming.locator(".bubble > p").tap()
         b.locator('.dm-quick a[href^="?reply="]').tap()
         expect(b.locator(".chat-reply a")).to_contain_text("alice")

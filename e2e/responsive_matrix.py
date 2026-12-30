@@ -20,7 +20,7 @@ DEVICES=(
     [("iPhone13",390,844),("iPhone16",393,852),("Android360",360,800),("Android412",412,915),("Compact320",320,640),("Landscape",844,390)]
 )
 LABELS={"iPhone13":"iPhone 13","iPhone16":"iPhone 16","iPhoneCompact":"iPhone compact","iPhoneLarge":"iPhone large","Android360":"Android compact","Android412":"Android large"}
-SCREENS=[("Feed","/"),("Inbox","/messages"),("Chat","/messages/lilia_demo"),("Profile","/profile/orysa_demo"),("Editor","/video-editor"),("Aura","/me?tab=world&room=aura")]
+SCREENS=[("Feed","/"),("Inbox","/messages"),("Chat","/messages/lilia_demo"),("Calls","/calls"),("Profile","/profile/orysa_demo"),("Editor","/video-editor"),("Aura","/me?tab=world&room=aura")]
 def register(port, username, name):
     c=Client(port)
     assert c.request("POST","/register",data={"username":username,"display_name":name,"password":"temporary123","date_of_birth":"1990-01-01","rules_accepted":"1","starter_look":"ocean"})[0]==303
@@ -36,7 +36,16 @@ def test():
             me=register(server.server_port,"orysa_demo","Андрій")
             peer=register(server.server_port,"lilia_demo","Лілія")
             for c,path,msg in ((peer,"/messages/orysa_demo","Привіт! Як твій день?"),(me,"/messages/lilia_demo","Чудово! Давай сьогодні разом подивимося відео."),(peer,"/messages/orysa_demo","З радістю 💜")):
-                assert c.post_json(path,{"body":msg})[0]==201
+                status,_,raw=c.post_json(path,{"body":msg})
+                assert status==201, raw
+                if c is me:
+                    message_id=json.loads(raw)["id"]
+            assert peer.post_json(f"/messages/orysa_demo/{message_id}/react", {"emoji":"❤️"})[0]==200
+            for client, target in ((me,"lilia_demo"),(peer,"orysa_demo")):
+                assert client.post_json(f"/users/{target}/follow",{})[0]==200
+            status,_,raw=peer.post_json("/calls",{"to":"orysa_demo","mode":"audio"})
+            assert status==201,raw
+            assert me.post_json(f'/calls/{json.loads(raw)["id"]}/decline',{})[0]==200
             assert peer.post_json("/posts",{"body":"Маленькі моменти, які роблять день особливим 💜"})[0]==201
             assert me.post_json("/posts",{"body":"Відкриваю новий світ Orysa."})[0]==201
             photo=Path("static/sofia-feed.webp")
@@ -82,6 +91,28 @@ def test():
                     results.append(result)
                     if dev not in ("Compact320","Landscape"):
                         page.screenshot(path=OUT/f"{screen}-{dev}.png",animations="disabled",caret="hide")
+                    if screen=="Calls":
+                        face=page.locator(".call-person-link .chat-face").first
+                        if not face.count() or face.evaluate("e=>Math.abs(e.getBoundingClientRect().width-e.getBoundingClientRect().height)>1"):
+                            result["problems"].append("missing or non-circular call portrait")
+                    if screen=="Chat":
+                        row=page.locator(f"#msg-{message_id}")
+                        face=row.locator(".reaction-people [data-reaction-person=peer]")
+                        if not face.count():
+                            result["problems"].append("missing reaction portrait")
+                        row.locator(".bubble > p").tap()
+                        page.locator("dialog.dm-popover[open]").wait_for(state="visible")
+                        locked=row.evaluate("""r=>{
+                            const e=new Event('touchmove',{bubbles:true,cancelable:true});
+                            Object.defineProperty(e,'touches',{value:[{},{}]});
+                            r.dispatchEvent(e);return e.defaultPrevented;
+                        }""")
+                        if not locked:
+                            result["problems"].append("second touch moves behind reaction menu")
+                        if dev not in ("Compact320","Landscape"):
+                            page.screenshot(path=OUT/f"ChatMenu-{dev}.png",animations="disabled",caret="hide")
+                        page.keyboard.press("Escape")
+                        page.locator("dialog.dm-popover[open]").wait_for(state="hidden")
                     if screen=="Feed":
                         media=page.locator("main > article.post > img.post-image").first
                         if media.count():
@@ -142,10 +173,10 @@ def test():
     fontdir=Path("/usr/share/fonts/truetype/dejavu")
     bold=ImageFont.truetype(str(fontdir/"DejaVuSans-Bold.ttf"),52)
     regular=ImageFont.truetype(str(fontdir/"DejaVuSans.ttf"),32)
-    for screen in [screen for screen,_ in SCREENS]+["FeedMenu"]:
+    for screen in [screen for screen,_ in SCREENS]+["FeedMenu","ChatMenu"]:
         sheet=Image.new("RGB",(3840,2160),"#11131a")
         draw=ImageDraw.Draw(sheet)
-        title={"Feed":"Feed","Inbox":"Messages","Chat":"Conversation","Profile":"Profile","Editor":"Video editor","Aura":"Aura","FeedMenu":"Post sharing"}[screen]
+        title={"Feed":"Feed","Inbox":"Messages","Chat":"Conversation","Profile":"Profile","Editor":"Video editor","Aura":"Aura","FeedMenu":"Post sharing","Calls":"Call history","ChatMenu":"Message actions"}[screen]
         draw.text((100,45),f"Orysa  /  {title}",font=bold,fill="#f5f6fa")
         draw.text((100,111),f"Local fixture accounts • {ENGINE.capitalize()} viewport emulation • same application code",font=regular,fill="#a9b1c1")
         for i,(dev,w,h) in enumerate(DEVICES[:4]):

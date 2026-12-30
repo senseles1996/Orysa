@@ -19609,6 +19609,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-inbox-id="{pid}" data-hidden="{int(hidden)}" data-cleared-through="{floor}"
                  data-last-id="{rows[-1]["id"] if rows else 0}"
                  aria-label="Історія розмови">{history}</section>
+        <template id="dm-self-reaction-face">{self._chat_face(viewer, dm_portraits)}</template>
         {assistant_chips}
         <form method="post" action="/messages/{quote(partner["username"])}"
               class="comment-form message-form">
@@ -27380,12 +27381,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (self._ring_cutoff(), viewer["id"], viewer["id"])).fetchone():
                 self._expire_rings(conn, viewer["id"])
             rows = conn.execute(
-                "SELECT c.*, u.username, u.display_name FROM calls c"
+                "SELECT c.*, u.username, u.display_name,"
+                " NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                " (b.blocker_id=c.caller_id AND b.blocked_id=c.callee_id)"
+                " OR (b.blocker_id=c.callee_id AND b.blocked_id=c.caller_id)) AS portrait_allowed"
+                " FROM calls c"
                 " JOIN users u ON u.id = CASE WHEN c.caller_id = ?"
                 " THEN c.callee_id ELSE c.caller_id END"
                 " WHERE c.caller_id = ? OR c.callee_id = ?"
                 " ORDER BY c.id DESC LIMIT 50",
                 (viewer["id"], viewer["id"], viewer["id"])).fetchall()
+            contacts = {r['username']: r for r in rows if r['portrait_allowed']}
+            portraits = self._chat_portraits(conn, viewer, list(contacts.values()))
             rooms = conn.execute(
                 "SELECT g.slug, g.name AS group_name, ch.id AS channel_id,"
                 " ch.name AS channel_name,"
@@ -27410,11 +27417,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                  "avatar": "Аватар-режим"}
         items = "".join(
             f'<li class="call-history-row">'
-            f'<span>{icon("phone")} <a href="/profile/'
-            f'{quote(r["username"])}">{esc(r["display_name"])}</a>'
-            f' <span class="muted">{"вихідний" if r["caller_id"] == viewer["id"] else "вхідний"}'
+            f'<span class="call-person">{icon("phone")} <a class="call-person-link" href="/profile/'
+            f'{quote(r["username"])}">{self._chat_face(r, portraits)}'
+            f'<span class="call-person-copy"><span class="call-person-name">{esc(r["display_name"])}</span>'
+            f'<span class="muted">{"вихідний" if r["caller_id"] == viewer["id"] else "вхідний"}'
             f' · {modes.get(r["mode"], r["mode"])}'
-            f' · {labels.get(r["status"], r["status"])}</span></span>'
+            f' · {labels.get(r["status"], r["status"])}</span></span></a></span>'
             f'<a class="btn btn-secondary" href="/calls/'
             f'{quote(r["username"])}">{self._p("Зателефонувати")}</a></li>'
             for r in rows)

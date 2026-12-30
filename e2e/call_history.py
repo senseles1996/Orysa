@@ -54,6 +54,9 @@ def check(port):
         page.reload()
         rows = page.locator(".personal-call:visible")
         expect(rows).to_have_count(3)
+        expect(rows.locator(".call-person-link .chat-face")).to_have_count(3)
+        expect(rows.first.locator(".call-person-link .chat-face")).to_have_css("border-radius", "50%")
+        expect(rows.first.locator(".call-person-link .chat-face")).to_have_css("width", "44px")
         expect(rows.last).to_contain_text("Без відповіді")
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 740})

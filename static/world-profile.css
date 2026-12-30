@@ -1761,3 +1761,44 @@ body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-action
 .miso-visit .miso-pet-wish {font:600 15px/1.5 system-ui;color:#584438}
 .miso-visit-actions {display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .miso-visit-msg {margin-top:10px}
+
+/* A compact identity strip belongs to the profile, not the immersive room.
+   Keep the portrait, handle and independent 44px action targets in flow. */
+@media (orientation:portrait) {
+  body.loft-ready.world-profile:not(.in-loft,.pm-editing) {
+    --portrait-size:clamp(72px,18vw,84px);
+    --cover-size:clamp(155px,26svh,270px);
+  }
+  body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room.pm-active .loft-hero:has(.pm-set) {
+    min-height:0;grid-template-rows:clamp(196px,27svh,310px) auto;
+  }
+  body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar:has(.loft-wardrobe) {
+    display:grid;grid-template-columns:var(--portrait-size) minmax(0,1fr) auto;
+    gap:clamp(7px,2vw,12px);align-items:center;
+  }
+  body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-actions {
+    max-width:none;flex-wrap:nowrap;gap:4px;
+  }
+  body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-actions:has(.loft-wardrobe) {
+    max-width:none;gap:4px;
+  }
+  body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-actions:has(.loft-wardrobe) a[href="#world-room"] {
+    min-height:44px;padding:4px 7px;gap:4px;font-size:clamp(.76rem,3vw,.9rem);
+  }
+  body.loft-ready.world-profile:not(.in-loft) #world-room .loft-actions .loft-world-portrait:not([hidden]) {
+    width:24px;height:24px;scale:1;clip-path:none;object-fit:cover;object-position:center 20%;border-radius:50%;
+  }
+  body.loft-ready.world-profile:not(.in-loft) #world-room .loft-story-add {width:26px;height:26px}
+  body.loft-ready.world-profile:not(.in-loft) #world-room .loft-story-add::after {inset:-9px}
+  body.loft-ready.world-profile:not(.in-loft) #world-room.profile-head > .profile-stats {
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
+  }
+  body.loft-ready.world-profile:not(.in-loft) #world-room.profile-head .profile-stats > :is(a,span) {
+    min-width:0;min-height:44px;justify-self:stretch;justify-content:center;text-align:center;
+  }
+  body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room:is(.pm-active,.pm-preview) .pm-play {
+    left:auto;right:max(10px,env(safe-area-inset-right));width:44px;height:44px;min-width:44px;max-width:44px;
+  }
+}
+body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room:has(.loft-actions a[href="#world-room"])
+  .pm-guides [data-guide="frame"]:not(:focus-visible) span {display:none}
