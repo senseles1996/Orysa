@@ -328,7 +328,12 @@
     const id=match[1];
     const panel=document.createElement('dialog');
     panel.className='fluid-thread';
-    if(host.matches('article.post[id]')) panel.dataset.threadPost=host.id;
+    if(host.matches('article.post[id]')){
+      panel.dataset.threadPost=host.id;
+      // Native dialog focus or a keyboard can change the background geometry.
+      // The fallback permalink must return to where the sheet was opened.
+      panel.dataset.threadOffset=String(offsetInView(host));
+    }
     panel.setAttribute('aria-labelledby','thread-title');
     panel.innerHTML='<header><button type="button" class="thread-grip" aria-label="'+
       t('Змінити висоту','Change height')+'"><i></i></button><h2 id="thread-title">'+
@@ -527,20 +532,43 @@
       const bottom = dockTop > innerHeight / 2 ? dockTop : innerHeight;
       const offset = Math.min(bottom - 48, Math.max(64 - post.offsetHeight, entry.offset));
       // Use layout coordinates, independent of the card entrance animation.
+      // The first layout is provisional: fonts, deferred cards and the native
+      // history scroll can settle after it. Coalesce corrections into frames,
+      // and relinquish control immediately on any new reader gesture.
+      const stop = new AbortController();
+      const options = {capture:true, passive:true, signal:stop.signal};
+      let frame = 0;
+      let observer;
       const align = () => {
-        if (post.isConnected) scrollBy({top:offsetInView(post) - offset, behavior:'instant'});
+        frame = 0;
+        if (stop.signal.aborted || !post.isConnected) return;
+        const delta = offsetInView(post) - offset;
+        if (Math.abs(delta) > 1) scrollBy({top:delta, behavior:'instant'});
       };
-      align();
-      if (window.ResizeObserver) {
-        const observer = new ResizeObserver(align);
-        observer.observe(tabs.parentElement);
-        const stop = new AbortController();
-        const release = () => { observer.disconnect(); stop.abort(); };
-        for (const type of ['pointerdown','wheel','touchstart','keydown','pagehide']) {
-          window.addEventListener(type, release, {capture:true, passive:true, signal:stop.signal});
-        }
-        setTimeout(release, 650);
+      const schedule = () => {
+        if (!frame && !stop.signal.aborted) frame = requestAnimationFrame(align);
+      };
+      const release = () => {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        observer?.disconnect();
+        stop.abort();
+      };
+      for (const type of ['pointerdown','wheel','touchstart','keydown','pagehide']) {
+        window.addEventListener(type, release, options);
       }
+      for (const type of ['resize','scroll','pageshow','load']) {
+        window.addEventListener(type, schedule, options);
+      }
+      if (window.ResizeObserver) {
+        observer = new ResizeObserver(schedule);
+        observer.observe(tabs.parentElement);
+        observer.observe(post);
+      }
+      document.fonts?.ready.then(schedule, () => {});
+      align();
+      schedule();
+      setTimeout(release, 2000);
     }
   }
   home.addEventListener('click', e => {
@@ -566,7 +594,8 @@
           window.HTMLDialogElement?.prototype.showModal && window.AbortController && window.fetch) return;
       // The open sheet is tied to the post that opened it, independently
       // of thread-host (a visual class that a delayed close can still affect).
-      const sheetPost = link.closest('.fluid-thread[open]')?.dataset.threadPost;
+      const sheet = link.closest('.fluid-thread[open]');
+      const sheetPost = sheet?.dataset.threadPost;
       const post = link.closest('article.post') || (sheetPost ? document.getElementById(sheetPost) : null);
       if (!post?.matches('article.post[id]')) return;
       const url = new URL(location.href);
@@ -574,7 +603,9 @@
       const page = Number(post.dataset.feedPage) || 1;
       if (page > 1) url.searchParams.set('page',page);
       else url.searchParams.delete('page');
-      const feedReturn = {owner, mode, post:post.id, offset:offsetInView(post), time:Date.now()};
+      const sheetOffset = Number(sheet?.dataset.threadOffset);
+      const offset = sheetPost === post.id && Number.isFinite(sheetOffset) ? sheetOffset : offsetInView(post);
+      const feedReturn = {owner, mode, post:post.id, offset, time:Date.now()};
       // A return via the dock should resume the same intentionally opened
       // card as browser Back, rather than an earlier, partly visible post.
       clickedReturn = {...feedReturn, page};

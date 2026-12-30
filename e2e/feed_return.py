@@ -109,8 +109,46 @@ def check(port, database):
         page.wait_for_url(base+path)
         reading = page.evaluate("()=>JSON.parse(sessionStorage.getItem('orysa:reading'))")
         assert reading["post"] == later and reading["page"] == 2, reading
+        assert abs(reading["offset"] - 130) < 4, reading
+        # Simulate a preceding card getting its final height after the old
+        # 650 ms restore window. Disable native scroll anchoring so this
+        # actually exercises Orysa's correction rather than the browser's.
+        page.add_init_script("""() => {
+          const reading = JSON.parse(sessionStorage.getItem('orysa:reading') || 'null');
+          if (location.pathname !== '/' || !reading ||
+              reading.pending !== location.pathname + location.search) return;
+          window.addEventListener('load', () => {
+            setTimeout(() => {
+              const post = document.getElementById(reading.post);
+              if (!post) return;
+              document.documentElement.style.overflowAnchor = 'none';
+              post.style.marginTop = (parseFloat(getComputedStyle(post).marginTop) + 96) + 'px';
+              window.lateFeedShiftDone = true;
+            }, 900);
+          }, {once:true});
+        }""")
         page.locator('main .thread-card + p > a[href="/"]').tap()
         restored(later)
+        page.wait_for_function("()=>window.lateFeedShiftDone === true")
+        restored(later)
+        # Once the reader interacts again, layout must not pull them back.
+        page.mouse.wheel(0, 190)
+        page.wait_for_function("""id => Math.abs(
+            document.getElementById(id).getBoundingClientRect().top - 130) > 30""", arg=later)
+        before = page.evaluate("""async () => {
+          let last = scrollY, stable = 0;
+          for (let i=0;i<60 && stable<5;i++) {
+            await new Promise(requestAnimationFrame);
+            stable = Math.abs(scrollY-last) < 1 ? stable+1 : 0;
+            last = scrollY;
+          }
+          return last;
+        }""")
+        page.locator(f"#{later}").evaluate("""post => {
+          post.style.marginTop = (parseFloat(getComputedStyle(post).marginTop) + 72) + 'px';
+        }""")
+        page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+        assert abs(page.evaluate("()=>scrollY") - before) < 4
         page.goto(base+"/")
         page.wait_for_function("()=>scrollY===0")
         assert not errors, errors
