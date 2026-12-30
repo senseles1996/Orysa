@@ -1,0 +1,35 @@
+name: Orysa responsive device matrix
+on:
+  pull_request:
+    paths: ['app.py', 'static/**', 'e2e/mobile_bounds.py', 'e2e/responsive_matrix.py', '.github/workflows/responsive-device-matrix.yml']
+  push:
+    branches: [main]
+    paths: ['app.py', 'static/**', 'e2e/mobile_bounds.py', 'e2e/responsive_matrix.py', '.github/workflows/responsive-device-matrix.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: responsive-matrix-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  responsive-layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.55.0 websockets==16.0 Pillow==11.3.0
+      - run: python scripts/decode_assets.py
+      - name: Verify disposable mobile layouts and capture device comparisons
+        run: python e2e/responsive_matrix.py "$RUNNER_TEMP/responsive"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: orysa-responsive-matrix
+          path: ${{ runner.temp }}/responsive/
+          retention-days: 2
+          if-no-files-found: error
