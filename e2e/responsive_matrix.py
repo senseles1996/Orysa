@@ -1,14 +1,25 @@
 """Disposable Orysa mobile screenshots and layout measurements."""
 from pathlib import Path
 from shutil import which
-import os, sys, tempfile, threading, json
+import argparse
+import tempfile, threading, json
 from playwright.sync_api import sync_playwright
 from chat_flow import Client, social_app
 from mobile_bounds import BOUNDS
 
-OUT=Path(sys.argv[1]).resolve()
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("output",type=Path)
+parser.add_argument("--engine",choices=("chromium","webkit"),default="chromium")
+args=parser.parse_args()
+OUT=args.output.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
-DEVICES=[("iPhone13",390,844),("iPhone16",393,852),("Android360",360,800),("Android412",412,915),("Compact320",320,640),("Landscape",844,390)]
+ENGINE=args.engine
+DEVICES=(
+    [("iPhone13",390,844),("iPhone16",393,852),("iPhoneCompact",375,667),("iPhoneLarge",440,956),("Compact320",320,640),("Landscape",844,390)]
+    if ENGINE=="webkit" else
+    [("iPhone13",390,844),("iPhone16",393,852),("Android360",360,800),("Android412",412,915),("Compact320",320,640),("Landscape",844,390)]
+)
+LABELS={"iPhone13":"iPhone 13","iPhone16":"iPhone 16","iPhoneCompact":"iPhone compact","iPhoneLarge":"iPhone large","Android360":"Android compact","Android412":"Android large"}
 SCREENS=[("Feed","/"),("Inbox","/messages"),("Chat","/messages/lilia_demo"),("Profile","/profile/orysa_demo"),("Editor","/video-editor"),("Aura","/me?tab=world&room=aura")]
 def register(port, username, name):
     c=Client(port)
@@ -34,9 +45,15 @@ def test():
                 assert status == 201, b
             # All screenshots must start with the same read state.
             assert me.request("GET","/messages/lilia_demo")[0] == 200
-            browser=p.chromium.launch(executable_path=which("google-chrome") or which("chromium"),args=["--no-sandbox","--disable-webgl"])
+            browser=(p.webkit.launch() if ENGINE=="webkit" else
+                p.chromium.launch(executable_path=which("google-chrome") or which("chromium"),args=["--no-sandbox","--disable-webgl"]))
             for dev,w,h in DEVICES:
-                page=browser.new_page(locale="uk-UA",color_scheme="dark",is_mobile=True,has_touch=True,viewport={"width":w,"height":h},device_scale_factor=3,reduced_motion="reduce",service_workers="block")
+                options={"locale":"uk-UA","color_scheme":"dark","is_mobile":True,"has_touch":True,
+                         "viewport":{"width":w,"height":h},"device_scale_factor":3,
+                         "reduced_motion":"reduce","service_workers":"block"}
+                if ENGINE=="webkit":
+                    options["user_agent"]=p.devices["iPhone 13"]["user_agent"]
+                page=browser.new_page(**options)
                 page.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
                 page.context.add_cookies([{"name":k,"value":v,"url":base} for k,v in me.cookies.items()]+[{"name":"orysa_theme","value":"dark","url":base}])
                 page.set_default_timeout(6000)
@@ -57,7 +74,7 @@ def test():
                             "els => els.filter(e => e.getClientRects().length).map(e => Math.round(e.getBoundingClientRect().height))")
                         if len(heights)!=4 or max(heights)-min(heights)>2:
                             result["problems"].append(["uneven editor tool heights",heights])
-                    result.update(device=dev,screen=screen,status=response.status,width=w,height=h,actual_path=page.url.removeprefix(base),layout=page.evaluate("({innerWidth,innerHeight,scrollWidth:document.documentElement.scrollWidth,visualWidth:visualViewport.width})"))
+                    result.update(engine=ENGINE,device=dev,screen=screen,status=response.status,width=w,height=h,actual_path=page.url.removeprefix(base),layout=page.evaluate("({innerWidth,innerHeight,scrollWidth:document.documentElement.scrollWidth,visualWidth:visualViewport.width})"))
                     if response.status != 200 or "/login" in page.url:
                         result["problems"].append("route unavailable")
                     if result["layout"]["innerWidth"] != w:
@@ -76,7 +93,7 @@ def test():
                 if not bb or bb["y"] < -1 or bb["y"] + bb["height"] > max(300,h-300)+1:
                     short_problems.append("composer outside shortened viewport")
                 print(dev,"short chat field",bb,flush=True)
-                results.append({"device":dev,"screen":"Chat-short-viewport","width":w,"height":max(300,h-300),"field":bb,"problems":short_problems})
+                results.append({"engine":ENGINE,"device":dev,"screen":"Chat-short-viewport","width":w,"height":max(300,h-300),"field":bb,"problems":short_problems})
                 page.close()
             browser.close()
         finally:
@@ -91,12 +108,12 @@ def test():
         draw=ImageDraw.Draw(sheet)
         title={"Feed":"Feed","Inbox":"Messages","Chat":"Conversation","Profile":"Profile","Editor":"Video editor","Aura":"Aura"}[screen]
         draw.text((100,45),f"Orysa  /  {title}",font=bold,fill="#f5f6fa")
-        draw.text((100,111),"Local fixture accounts • Chromium viewport emulation • same application code",font=regular,fill="#a9b1c1")
+        draw.text((100,111),f"Local fixture accounts • {ENGINE.capitalize()} viewport emulation • same application code",font=regular,fill="#a9b1c1")
         for i,(dev,w,h) in enumerate(DEVICES[:4]):
             image=Image.open(OUT/f"{screen}-{dev}.png").convert("RGB")
             image.thumbnail((840,1810),Image.Resampling.LANCZOS)
             cx=480+960*i
-            name={"iPhone13":"iPhone 13","iPhone16":"iPhone 16","Android360":"Android compact","Android412":"Android large"}[dev]
+            name=LABELS[dev]
             draw.text((cx,185),f"{name}  ·  {w} × {h}",font=regular,anchor="mt",fill="#e1e4ec")
             sheet.paste(image,(cx-image.width//2,240))
         sheet.save(OUT/f"Orysa-{screen}-4K.png",optimize=True)
