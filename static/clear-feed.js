@@ -52,7 +52,7 @@
   // Anchor both native post menus to their action row. Measure the actual
   // panel after limiting its height, because long share lists and a short
   // viewport can otherwise push it behind the header or bottom navigation.
-  let openMenu, menuFrame;
+  let openMenu, menuFrame, settleUntil = 0;
   const menuObserver = typeof ResizeObserver === "function" ?
     new ResizeObserver(() => scheduleMenuPlacement()) : null;
   function placeMenu() {
@@ -101,6 +101,9 @@
       if (openMenu && openMenu !== menu) openMenu.open = false;
       menuObserver?.disconnect();
       openMenu = menu;
+      // The story shelf, fonts and author suggestions can shift a post
+      // without resizing the post itself or producing a scroll event.
+      settleUntil = performance.now() + 1000;
       placeMenu();
       const panel = menu.querySelector(":scope > div");
       if (panel) menuObserver?.observe(panel);
@@ -119,6 +122,8 @@
       menu.classList.remove("feed-below");
       if (openMenu === menu) {
         openMenu = null;
+        cancelAnimationFrame(menuFrame);
+        menuFrame = 0;
         menuObserver?.disconnect();
       }
     }
@@ -127,7 +132,18 @@
   // space. Coalesce all geometry updates to one measurement per frame.
   function scheduleMenuPlacement() {
     if (!openMenu?.open || !openMenu.isConnected || menuFrame) return;
-    menuFrame = requestAnimationFrame(() => { menuFrame = 0; placeMenu(); });
+    menuFrame = requestAnimationFrame(now => {
+      menuFrame = 0;
+      placeMenu();
+      if (now < settleUntil) scheduleMenuPlacement();
+    });
+  }
+  // On supported browsers continue to follow late shifts without a
+  // perpetual animation loop. Menu positioning does not affect layout flow.
+  if (window.PerformanceObserver?.supportedEntryTypes?.includes("layout-shift")) {
+    const shifts = new PerformanceObserver(scheduleMenuPlacement);
+    shifts.observe({type:"layout-shift"});
+    window.addEventListener("orysa:depart", () => shifts.disconnect(), {once:true});
   }
   window.addEventListener("resize", scheduleMenuPlacement);
   window.addEventListener("scroll", scheduleMenuPlacement, {passive:true});

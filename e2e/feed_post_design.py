@@ -84,6 +84,14 @@ def check(port):
                         "selector => document.querySelector(selector)?.style.getPropertyValue('--menu-height')",
                         arg=f"article#post-{post_id} .post-actions .{cls}[open]",
                     )
+                    if cls == "share-menu" and not focused:
+                        # Shift the entire card without resizing the action bar.
+                        post.evaluate("""el => {
+                            const spacer = document.createElement("div");
+                            spacer.id = "late-shelf";
+                            spacer.style.height = "54px";
+                            el.before(spacer);
+                        }""")
                     in_bounds = """e => {
                         const r=e.getBoundingClientRect();
                         const top = Math.max(0, document.querySelector('.topbar').getBoundingClientRect().bottom);
@@ -103,6 +111,8 @@ def check(port):
                     page.keyboard.press("Escape")
                     expect(panel).not_to_be_visible()
                     expect(summary).to_be_focused()
+                    if cls == "share-menu" and not focused:
+                        page.locator("#late-shelf").evaluate("el=>el.remove()")
                 if focused:
                     actions.locator("> .reaction-menu > summary").tap()
                     reaction = actions.locator(".reaction-btn").first
