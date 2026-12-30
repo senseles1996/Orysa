@@ -748,6 +748,8 @@
     editorial=false;variantLook=look;variant=null;
     loading=failed=false;
     slot=next;
+    const sequence=[...tabsByKey.keys()];
+    const direction=sequence.indexOf(next)<sequence.indexOf(rack.dataset.mode)?-1:1;
     stage.dataset.mode=rack.dataset.mode=slot;
     rack.replaceChildren();
     for(const [k,b] of tabsByKey)b.setAttribute('aria-pressed',String(k===slot));
@@ -854,6 +856,16 @@
     });
     const at=Math.max(0,choices.findIndex(([value])=>value===key));
     rack.children[at]?.scrollIntoView({block:'nearest',inline:'center'});
+    // Reveal only visible thumbnails, never translate the scroll rail or its buttons.
+    const bounds=rack.getBoundingClientRect();
+    let delay=0;
+    for(const button of rack.children){
+      const rect=button.getBoundingClientRect();
+      if(rect.right<=bounds.left||rect.left>=bounds.right)continue;
+      const image=button.querySelector('img,.garment-photo,.wc-scene,.wc-caption');
+      window.orysaCue?.(image,[{opacity:.35,translate:(direction*11)+'px 0'},{opacity:1,translate:'0 0'}],205,delay);
+      delay=Math.min(100,delay+23);
+    }
     select(at,true);
   }
 
@@ -1050,6 +1062,8 @@
       visit++;
       if(modal.open) {
         stop();modal.close();
+        const homeIcon=(location.hash==='#world-room'?open:root.querySelector('.loft-actions a[href="#world-room"]'))?.querySelector('svg');
+        window.orysaCue?.(homeIcon,[{scale:'.78'},{scale:'1.11',offset:.55},{scale:'1'}],285);
         const target=returnControl;
         returnControl=null;
         if(target) {
@@ -1070,6 +1084,8 @@
       if(pattern.test(back))back='';
       if(back==='#world-room')returnControl=match[1]?root.querySelector('[data-guide="scene"]'):open;
       modal.showModal();
+      window.orysaCue?.(tray,[{opacity:.32},{opacity:1}],245);
+      window.orysaCue?.(modal.querySelector('.wc-close svg'),[{rotate:'-38deg',opacity:.3},{rotate:'0deg',opacity:1}],240);
     }
     stop();notice('');
     // Other controls must not open an old slot while the owner is resolved.

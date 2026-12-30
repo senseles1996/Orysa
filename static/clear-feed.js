@@ -335,7 +335,12 @@
     more.setAttribute("aria-controls",caption.id);
     caption.classList.add("feed-caption");
     const change = open => {
-      caption.classList.toggle("caption-open",open);
+      if(open && !caption.classList.contains("caption-open")){
+        const start=caption.clientHeight;
+        caption.classList.add("caption-open");
+        const gap=caption.clientHeight-start;
+        if(gap>0)window.orysaCue?.(caption,[{clipPath:'inset(0 0 '+gap+'px 0)'},{clipPath:'inset(0)'}],245);
+      }else caption.classList.toggle("caption-open",open);
       more.setAttribute("aria-expanded",String(open));
       more.textContent = open ? label("Згорнути", "Show less") : label("Читати далі", "Read more");
     };

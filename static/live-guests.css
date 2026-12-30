@@ -98,7 +98,7 @@ body.broadcast .live-applause-pill .live-charm {filter:drop-shadow(0 0 12px curr
 
 .duel-board,.duel-fans{position:absolute;z-index:5;left:8px;right:8px;top:calc(var(--pane-top) - 34px);color:white;font:700 14px system-ui}
 .duel-bar:not([hidden]),.duel-fans:not([hidden]),.duel-pick:not([hidden]){display:flex;justify-content:space-between;align-items:center}
-.duel-bar{border-radius:14px;background:linear-gradient(100deg,#bd144b,#ff5279 var(--ratio),#69e5e9 var(--ratio),#08659d);height:24px;padding:0 12px;text-shadow:0 1px 4px #060315}
+.duel-bar{border-radius:14px;background:linear-gradient(100deg,#bd144b,#ff5279 var(--duel-progress,var(--ratio)),#69e5e9 var(--duel-progress,var(--ratio)),#08659d);height:24px;padding:0 12px;text-shadow:0 1px 4px #060315}
 .duel-clock{position:absolute;left:50%;top:-4px;transform:translateX(-50%);white-space:nowrap;background:#191329;color:white;border:1px solid #ddcfff66;padding:7px 16px;border-radius:30px;font:bold 13px system-ui;opacity:1!important}
 .duel-fans{top:calc(var(--pane-top) + var(--pane-h) + 4px);height:32px}
 .duel-team{display:flex;gap:3px;font:600 11px system-ui;color:#dfdaeb}
@@ -382,7 +382,7 @@ body.broadcast main .firebird-film + .live-applause-pill{overflow:hidden;padding
 body.broadcast main:has(.firebird-film) :is(.ruby-tap,.duel-fans){opacity:0;pointer-events:none!important}
 @media(prefers-reduced-motion:reduce){.story-sparks{display:none}}
 @media(orientation:portrait) and (min-height:700px){
- body.broadcast main .duel-board .duel-bar:not([hidden]){height:23px;border-radius:14px;padding:0 10px;box-shadow:0 2px 10px #13062555;overflow:visible;background:linear-gradient(105deg,#bd104a,#fa365f var(--ratio),#10c7d4 var(--ratio),#0071ad)}
+ body.broadcast main .duel-board .duel-bar:not([hidden]){height:23px;border-radius:14px;padding:0 10px;box-shadow:0 2px 10px #13062555;overflow:visible;background:linear-gradient(105deg,#bd104a,#fa365f var(--duel-progress,var(--ratio)),#10c7d4 var(--duel-progress,var(--ratio)),#0071ad)}
  body.broadcast main .duel-board .duel-bar b{background:none;padding:0;font:800 15px system-ui;letter-spacing:.2px;text-shadow:0 1px 3px #0006}
  body.broadcast main .duel-board .round-time{padding:7px 13px!important;font:700 13px system-ui;font-variant-numeric:tabular-nums;box-shadow:0 3px 12px #0003}
  body.broadcast main .duel-board.bonus .round-time{background:#ffdb85!important;color:#401f08!important}
@@ -508,4 +508,17 @@ body.broadcast main:has(.firebird-film) #broadcast-chat{transition:opacity .55s}
 /* Preserve the shared Orysa heart when the floating layer resets its background. */
 body.broadcast main > .live-charm.ruby-rise.pulse-live {
  background:transparent url("/static/orysa-pulse.webp") center / contain no-repeat;
+}
+
+/* Score updates interpolate only the colour boundary, never resize either stream. */
+@property --duel-progress {syntax:"<percentage>";inherits:false;initial-value:50%}
+.duel-bar {--duel-progress:var(--ratio,50%)}
+@media(prefers-reduced-motion:no-preference) {
+ html:not([data-fluid=off]) .duel-bar {transition:--duel-progress var(--fluid-sheet,350ms) ease-out}
+ html:not([data-fluid=off]) .cinema-byline {animation:orysa-credit var(--fluid-sheet,350ms) ease-out}
+ html:not([data-fluid=off]) .wallet-card {animation:orysa-credit var(--fluid-tab,240ms) ease-out}
+ html:not([data-fluid=off]) .honor-dialog[open] .honor-row:nth-child(-n+3) {animation:orysa-credit var(--fluid-tab,240ms) ease-out backwards}
+ html:not([data-fluid=off]) .honor-row:nth-child(2) {animation-delay:40ms}
+ html:not([data-fluid=off]) .honor-row:nth-child(3) {animation-delay:80ms}
+ @keyframes orysa-credit {from{opacity:.32;translate:0 6px}to{opacity:1;translate:0 0}}
 }
