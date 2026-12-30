@@ -122,18 +122,48 @@ class LiveGiftTest(unittest.TestCase):
         import io, os
         path = self.path.replace('/gifts','/firebird')
         with (patch.dict(os.environ, ORYSA_PRIVATE_GIFTS="", ORYSA_S3_BUCKET="test-media"),
-              patch.object(live_gifts, "_cached_film", (0,None)),
+              patch.object(live_gifts, "_film_cache", (None, 0, {})),
               patch.object(live_gifts.media_bucket, "client") as make_client):
             client = make_client.return_value
-            client.head_object.return_value = {"ContentLength": 6}
+            client.list_objects_v2.return_value = {"Contents": [
+                {"Key": live_gifts.FIREBIRD_KEY, "Size": 6}]}
             client.get_object.return_value = {"ContentLength": 3, "ContentRange": "bytes 1-3/6",
                                              "Body": io.BytesIO(b"bcd")}
             self.assertEqual(self.anon.request("GET",path)[0],404)
-            client.head_object.assert_not_called()
+            client.list_objects_v2.assert_not_called()
             code, headers, body = self.fan.request("GET",path,headers={"Range":"bytes=1-3"})
             self.assertEqual((code,body),(206,"bcd"))
             self.assertIn("private, no-store",headers["cache-control"])
             client.get_object.assert_called_once_with(Bucket="test-media",Key=live_gifts.FIREBIRD_KEY,Range="bytes=1-3")
+
+    def test_private_bucket_catalog(self):
+        import io, os
+        path = self.path.replace('/gifts', '/firebird?film=')
+        with (patch.dict(os.environ, ORYSA_PRIVATE_GIFTS="", ORYSA_S3_BUCKET="private"),
+              patch.object(live_gifts, "_film_cache", (None, 0, {})),
+              patch.object(live_gifts.media_bucket, "client") as make_client):
+            client = make_client.return_value
+            objects = [{"Key": key, "Size": 6} for key in live_gifts.FILMS.values()]
+            objects.append({"Key":"orysa-extra.mp4", "Size":6})
+            client.list_objects_v2.return_value = {"Contents":objects}
+            self.assertEqual(len(live_gifts.FILMS), 9)
+            for kind, key in live_gifts.FILMS.items():
+                self.assertEqual(self.anon.request("GET",path + kind)[0],404)
+                client.get_object.return_value = {"ContentLength":3, "ContentRange":"bytes 1-3/6",
+                                                  "Body":io.BytesIO(b"bcd")}
+                code, headers, body = self.fan.request("GET",path + kind,headers={"Range":"bytes=1-3"})
+                self.assertEqual((code, body), (206, "bcd"))
+                self.assertIn("private, no-store", headers["cache-control"])
+                client.get_object.assert_called_with(Bucket="private", Key=key, Range="bytes=1-3")
+            for bad in ("extra", "wolf&film=lion", "../secret"):
+                self.assertEqual(self.fan.request("GET", path + bad)[0],404)
+            self.assertEqual(client.get_object.call_count, 9)
+            client.list_objects_v2.assert_called_once()
+            objects[0]["Size"] = 0
+            objects[1]["Size"] = 25_000_001
+            self.assertEqual(len(live_gifts._bucket_films("another")), 7)
+            client.list_objects_v2.side_effect = OSError()
+            self.assertFalse(live_gifts._bucket_films("offline"))
 
     def test_spending_levels(self):
         self.assertEqual(len(live_gifts.LEVELS), 50)
