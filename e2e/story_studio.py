@@ -74,6 +74,16 @@ def run(port):
 
         p.locator('.moment-create').tap()
         expect(action('shoot')).to_be_enabled()
+        action('grid').tap()
+        expect(p.locator('.moment-grid')).to_be_visible()
+        action('delay').tap()
+        expect(action('delay')).to_have_text('3 с')
+        action('shoot').tap()
+        expect(action('cancel-delay')).to_be_visible()
+        action('cancel-delay').tap()
+        expect(action('cancel-delay')).to_be_hidden()
+        action('delay').tap()
+        expect(action('delay')).to_have_text('10 с')
         action('exit').tap()
         # Simulate two independent cameras with local Orysa artwork.
         p.evaluate("""async () => {
@@ -105,6 +115,8 @@ def run(port):
         }""")
         p.locator('.moment-create').tap()
         expect(action('shoot')).to_be_enabled()
+        expect(action('delay')).to_have_attribute('aria-pressed','false')
+        expect(p.locator('.moment-grid')).to_be_hidden()
         p.evaluate("window.denySecond=true")
         action('dual').tap()
         expect(p.locator('.moment-studio output')).to_contain_text('недоступні')
@@ -125,8 +137,9 @@ def run(port):
         expect(p.locator('[data-shape="3"]')).to_be_visible(timeout=10000)
         p.mouse.up()
         p.locator('[data-shape="3"]').tap()
+        action('delay').tap()
         action('shoot').tap()
-        expect(action('next')).to_be_visible()
+        expect(action('next')).to_be_visible(timeout=8500)
         assert p.evaluate("tracks.every(t=>t.readyState==='ended')")
         assert p.locator('.moment-studio canvas').evaluate(
             "c=>c.getContext('2d').getImageData(300,200,1,1).data[0]!==16")

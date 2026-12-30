@@ -55,6 +55,18 @@ def check(port):
         rows = page.locator(".personal-call:visible")
         expect(rows).to_have_count(3)
         expect(rows.last).to_contain_text("Без відповіді")
+        page.locator(".recent-launch").click()
+        sheet = page.locator(".recent-sheet")
+        expect(sheet.locator(".recent-person:visible")).to_have_count(1)
+        sheet.locator(".recent-find").fill("unknown")
+        expect(sheet.locator(".recent-person:visible")).to_have_count(0)
+        sheet.locator(".recent-find").fill("@lilia")
+        expect(sheet.locator('a[href="/calls/lilia_demo"]')).to_be_visible()
+        assert not page.evaluate("devicesRequested") and base + "/calls" not in requests
+        sheet.locator("h2 button").focus()
+        page.keyboard.press("Escape")
+        expect(sheet).to_be_hidden()
+        expect(sheet.locator(".recent-find")).to_have_value("")
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 740})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
