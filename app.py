@@ -19,12 +19,15 @@ import listening
 import discovery
 import live_guests
 import live_gifts
+import regional
+import diagnostics
+import grades
 import radio_directory
 import radio_stations
 import radio_library
 import round_video
 import media_bucket
-from contextlib import closing
+from contextlib import closing, contextmanager
 import gzip
 import hashlib
 import hmac
@@ -44,6 +47,8 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import urllib.error
+import urllib.request
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 
 import catalogs
@@ -53,7 +58,10 @@ import chat_lock
 import pearl_duels
 import chat_four
 import chat_boards
+import chat_solo
+import chat_sockets
 import watch_together
+import duo_feed
 import studio_films
 import sealed_chat
 import experiments
@@ -90,9 +98,11 @@ _TAB_MODULES = {
     "marketplace": "clear-shop", "shop": "clear-shop",
     "settings": "clear-settings",
 }
-_CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-boards", "chat-moments")
+_CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "sports-core", "chat-arena", "chat-tower",
+                "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
+                "chat-sky", "chat-catapult", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends",
+                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends", "duo-feed",
                     "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
                    for ext in ("css", "js"))
 
@@ -106,17 +116,41 @@ def static_version() -> str:
     if _static_version_cache[1] and now - _static_version_cache[0] < 1.0:
         return _static_version_cache[1]
     parts = []
-    for name in ("styles.css", "app.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
+    for name in ("styles.css", "orysa-ui.css", "app.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
+                 "live-room.js", "live-sfu.js", "camera-tools.js",
                  "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
-                 "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
+                 "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
                  "radio.css", "radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js",
-                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "story-studio.js", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-visit.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "models/dachshund.glb", "dachshund.webp", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
+                 "portrait-player.js", "portrait-motion.js", "portrait-gestures.js", "personal-studio.js", "personal-motion.js", "runway.js", "runway-moves.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
+                 "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
+                 "portrait-AvatarSDK-LICENSE.txt", "portrait-Eva-LICENSE.txt", "portrait-Quest-LICENSE.txt",
+                 # Studio motion assets
+                 "models/mp03.glb",
+                 "portrait-18.webp",
+                 "models/mp05.glb",
+                 "portrait-19.webp",
+                 "models/mp08.glb",
+                 "portrait-22.webp",
+                 "models/mp09.glb",
+                 "portrait-23.webp",
+                 "models/yaryna.glb",
+                 "portrait-24.webp",
+                 "models/maksym.glb",
+                 *(f"faces-{i}.webp" for i in model_studio.ACTIVE_MODELS),
+                 *(f"closet-{i}.webp" for i in (15, 16, 17, 25)),
+                 "portrait-25.webp",
+                 "portrait-26.webp", "portrait-27.webp", "models/zlata.glb", "models/taras.glb",
+                 "portrait-emotions.js", "portrait-still.js", "portrait-card0-ao.jpg", "portrait-card1-ao.jpg", "models/marta-closet.glb", "models/denys-closet.glb",
+                 "models/marta-hair.glb", "models/denys-hair.glb",
+                 "models/solomiia-closet.glb", "models/maksym-closet.glb",
+                 "models/solomiia-hair.glb", "models/maksym-hair.glb",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", "regional.css", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -488,6 +522,28 @@ def inspect_video(data: bytes) -> tuple[str, str] | None:
     return None
 
 
+# ITU-T H.273: 16 — PQ (ST 2084), 18 — HLG. Це HDR, не крива Rec.709.
+_HDR_TRANSFERS = {16, 18}
+HDR_VIDEO_ERROR = (
+    "Відео HDR (PQ або HLG) не публікується: стрічка в SDR Rec.709, "
+    "без тонального стискання.")
+
+
+def video_is_hdr(data: bytes) -> bool:
+    """Шукає nclx. Rec.709, sRGB і Display P3 без PQ/HLG лишаються звичайним відео."""
+    start = 0
+    while True:
+        found = data.find(b"colr", start)
+        if found < 4 or found + 12 > len(data):
+            return False
+        size = int.from_bytes(data[found - 4:found], "big")
+        if 19 <= size <= 64 and data[found + 4:found + 8] == b"nclx":
+            transfer = int.from_bytes(data[found + 10:found + 12], "big")
+            if transfer in _HDR_TRANSFERS:
+                return True
+        start = found + 4
+
+
 def _strip_jpeg(data: bytes) -> bytes:
     """Вирізає APPn (EXIF/XMP/ICC) і COM сегменти JPEG; дані зображення цілі."""
     if len(data) < 4 or data[:2] != b"\xff\xd8":
@@ -632,10 +688,12 @@ def _strip_mp4(data: bytes) -> bytes:
                 break
             box = blob[pos:pos + size]
             if kind in drop:
-                pass
+                # A fast-start file has absolute sample offsets after moov.
+                # Scrub metadata without moving mdat or exposing its old bytes.
+                out += box[:4] + b"free" + box[8:header] + bytes(size - header)
             elif kind in (b"moov", b"trak", b"mdia") and depth < 4:
                 inner = walk(box[header:], depth + 1)
-                out += (header + len(inner)).to_bytes(4, "big") + kind + inner
+                out += box[:header] + inner
             else:
                 out += box
             pos += size
@@ -1111,6 +1169,8 @@ STARTER_ITEMS = [
 STARTER_LOOKS = {
     "iris": {**DEFAULT_AVATAR, "body": "female", "hair_style": "bun",
              "hair_color": "#1a1a1a", "eye_color": "#4a6741", "top": "shirt"},
+    "sky": {**DEFAULT_AVATAR, "top_color": "#3b6fd4", "bottom_color": "#2e4a7a",
+            "eye_color": "#3f6d8e", "top": "shirt"},
     "ocean": {**DEFAULT_AVATAR, "top_color": "#3b6fd4",
               "eye_color": "#3f6d8e", "bottom_color": "#2e4a7a"},
     "coral": {**DEFAULT_AVATAR, "body": "female", "hair_style": "short",
@@ -1124,9 +1184,24 @@ STARTER_LOOKS = {
 # New sign-ups seed a private draft in the same catalogue as the studio.
 # Old invitation URLs and older clients can still send one of the outfit keys.
 STARTER_MODELS = {
-    "iris": (8, "Iris"), "ocean": (14, "Alex"),
-    "coral": (9, "May"), "onyx": (10, "Dan"),
+    "iris": (model_studio.MARTA, "Marta"),
+    "onyx": (model_studio.DENYS, "Denys"),
+    "coral": (model_studio.SOLOMIIA, "Solomiia"),
+    "sky": (model_studio.MAKSYM, "Maksym"),
 }
+_STARTER_UK = {"Marta": "Марта", "Solomiia": "Соломія", "Denys": "Денис", "Maksym": "Максим"}
+
+
+def starter_selection(value: str) -> tuple[int | None, str | None]:
+    """Accept old links and keep their original outfit without duplicate tiles."""
+    for outfit, (number, _) in STARTER_MODELS.items():
+        if value in (outfit, f"model-{number}"):
+            return number, outfit
+    for outfit, old in (("iris", 8), ("coral", 9), ("onyx", 10), ("ocean", 14)):
+        if value in (outfit, f"model-{old}"):
+            return model_studio.RETIRED_MODELS[old], outfit
+    return None, None
+
 
 # Реферальні набори (dir-growth P0-2): фіксований прозорий набір обом
 # сторонам — жодної випадковості, жодних монет, жодного спаму контактам.
@@ -1362,6 +1437,85 @@ def owner_portrait(settings: dict, revision: int, avatar: dict) -> dict:
     """Resolve a private draft consistently on the first visit and in the studio."""
     return (settings if revision or avatar == DEFAULT_AVATAR
             else model_studio.initial(avatar))
+
+
+_MEET_LOOK = ("top", "bottoms", "shoes", "accessory", "scene")
+
+
+def meet_compatibility(viewer_city: str, viewer_look: dict, person_city: str,
+                       person_look: dict, shared: dict | None = None) -> tuple[int, list[str]]:
+    """Прозора сумісність пари від 0 до 100.
+
+    Місто дає 40. Кожна спільна підписка дає 10, але не більше 30.
+    Тема дає 8, до 16. Спільнота дає 8, до 16. Відмінна деталь образу,
+    яку ви обоє змінили однаково, дає 6, до 18. Вже наявна підписка
+    між вами дає 8. Фото на бал не впливає: воно лише показує людину.
+    """
+    shared = shared or {}
+    score = 0
+    reasons: list[str] = []
+    mine = (viewer_city or "").strip().casefold()
+    theirs = (person_city or "").strip().casefold()
+    if mine and mine == theirs:
+        score += 40
+        reasons.append("те саме місто")
+    follows = max(0, int(shared.get("follows") or 0))
+    if follows:
+        score += min(30, follows * 10)
+        reasons.append("спільна підписка" if follows == 1
+                       else f"спільні підписки: {follows}")
+    tags = max(0, int(shared.get("tags") or 0))
+    if tags:
+        score += min(16, tags * 8)
+        reasons.append("спільна тема" if tags == 1 else f"спільні теми: {tags}")
+    groups = max(0, int(shared.get("groups") or 0))
+    if groups:
+        score += min(16, groups * 8)
+        reasons.append("спільна спільнота" if groups == 1
+                       else f"спільні спільноти: {groups}")
+    look = 0
+    for key in _MEET_LOOK:
+        chosen = viewer_look.get(key)
+        if chosen and chosen != DEFAULT_AVATAR.get(key) and chosen == person_look.get(key):
+            look += 1
+    if look:
+        score += min(18, look * 6)
+        reasons.append("схожий образ")
+    if shared.get("linked"):
+        score += 8
+        reasons.append("вже знайомі тут")
+    return min(100, score), reasons
+
+
+def meet_pair_key(left: int, right: int) -> tuple[int, int]:
+    """Стабільний ключ пари: менше id, потім більше."""
+    return (left, right) if left < right else (right, left)
+
+
+def save_meet_pair(conn: sqlite3.Connection, actor_id: int, other_id: int, when: str) -> None:
+    """Відкриває пару, якщо інтерес взаємний, і закриває, якщо вже ні."""
+    if actor_id == other_id:
+        return
+    low, high = meet_pair_key(actor_id, other_id)
+    mutual = conn.execute(
+        "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+        (low, high)).fetchone() and conn.execute(
+        "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+        (high, low)).fetchone()
+    if mutual:
+        conn.execute(
+            "INSERT INTO meet_pairs (user_low, user_high, created_at, ended_at, ended_by) "
+            "VALUES (?, ?, ?, NULL, NULL) "
+            "ON CONFLICT(user_low, user_high) DO UPDATE SET "
+            "created_at = CASE WHEN meet_pairs.ended_at IS NULL "
+            "THEN meet_pairs.created_at ELSE excluded.created_at END, "
+            "ended_at = NULL, ended_by = NULL",
+            (low, high, when))
+        return
+    conn.execute(
+        "UPDATE meet_pairs SET ended_at = ?, ended_by = ? "
+        "WHERE user_low = ? AND user_high = ? AND ended_at IS NULL",
+        (when, actor_id, low, high))
 
 
 # --------------------------------------------------------------------------
@@ -1737,6 +1891,13 @@ CREATE TABLE IF NOT EXISTS likes (
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, post_id)
 );
+CREATE TABLE IF NOT EXISTS interest_sources (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    source TEXT NOT NULL CHECK (source IN ('like', 'save', 'watch')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, post_id, source)
+);
 CREATE TABLE IF NOT EXISTS post_reactions (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -1754,6 +1915,14 @@ CREATE TABLE IF NOT EXISTS comments (
     body TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS comment_videos (
+    comment_id INTEGER PRIMARY KEY REFERENCES comments(id) ON DELETE CASCADE,
+    target_id INTEGER REFERENCES comments(id) ON DELETE SET NULL,
+    mime TEXT NOT NULL,
+    grade TEXT NOT NULL,
+    payload BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS comment_video_target ON comment_videos(target_id);
 CREATE TABLE IF NOT EXISTS follows (
     follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     following_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2134,6 +2303,36 @@ CREATE TABLE IF NOT EXISTS profile_photos (
     revision TEXT NOT NULL UNIQUE,
     photo BYTEA NOT NULL CHECK (length(photo) BETWEEN 1 AND 262144)
 );
+-- Знайомства за виглядом: лише явна згода, лише 18+.
+CREATE TABLE IF NOT EXISTS meet_opt_in (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    open INTEGER NOT NULL DEFAULT 1 CHECK (open IN (0, 1)),
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meet_swipes (
+    viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    liked INTEGER NOT NULL CHECK (liked IN (0, 1)),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (viewer_id, target_id),
+    CHECK (viewer_id <> target_id)
+) WITHOUT ROWID;
+-- Одна пара на двох людей. user_low завжди менший за user_high.
+CREATE TABLE IF NOT EXISTS meet_pairs (
+    user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_high INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    ended_at TEXT,
+    ended_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    PRIMARY KEY (user_low, user_high),
+    CHECK (user_low < user_high)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_low
+    ON meet_pairs(user_low, ended_at, created_at DESC) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_high
+    ON meet_pairs(user_high, ended_at, created_at DESC) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_meet_opt_in_open
+    ON meet_opt_in(user_id DESC) WHERE open = 1;
 CREATE TABLE IF NOT EXISTS profile_models (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     settings TEXT NOT NULL,
@@ -2181,8 +2380,71 @@ CREATE TABLE IF NOT EXISTS world_pet_wear (
 CREATE TABLE IF NOT EXISTS world_miso (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     food INTEGER NOT NULL, energy INTEGER NOT NULL, mood INTEGER NOT NULL,
+    clean INTEGER NOT NULL DEFAULT 80,
+    health INTEGER NOT NULL DEFAULT 90, love INTEGER NOT NULL DEFAULT 70,
+    char_play INTEGER NOT NULL DEFAULT 50, char_calm INTEGER NOT NULL DEFAULT 50,
+    char_bond INTEGER NOT NULL DEFAULT 50, stage_seen TEXT NOT NULL DEFAULT '',
     wins INTEGER NOT NULL, revision INTEGER NOT NULL,
     updated_at INTEGER NOT NULL, sleep_until INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS world_miso_journal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'life',
+    at INTEGER NOT NULL,
+    companion TEXT NOT NULL DEFAULT 'miso'
+);
+CREATE INDEX IF NOT EXISTS idx_miso_journal_user_at
+    ON world_miso_journal(user_id, at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS world_miso_journal_meta (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    generated_until INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS world_miso_social (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    access TEXT NOT NULL DEFAULT 'friends'
+        CHECK (access IN ('none','friends','all')),
+    feed_ok INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS world_miso_visits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    guest_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action TEXT NOT NULL CHECK (action IN ('pet','feed')),
+    day TEXT NOT NULL, at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_miso_visits_owner_guest
+    ON world_miso_visits(owner_id, guest_id, day);
+-- Selection has its own monotonic revision. Two cats can have the same
+-- care revision and switching away and back must invalidate the old tab.
+CREATE TABLE IF NOT EXISTS world_companion_selection (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    companion TEXT NOT NULL CHECK(companion IN ('miso','luna','leo','dachshund')),
+    revision INTEGER NOT NULL CHECK(revision > 0)
+);
+-- Keep world_miso and its single-user primary key intact, including wins
+-- and all historical journal cursors. Additional cats start on adoption.
+CREATE TABLE IF NOT EXISTS world_companion_pets (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    companion TEXT NOT NULL CHECK(companion IN ('luna','leo','dachshund')),
+    food INTEGER NOT NULL DEFAULT 65, energy INTEGER NOT NULL DEFAULT 75,
+    mood INTEGER NOT NULL DEFAULT 70, clean INTEGER NOT NULL DEFAULT 80,
+    health INTEGER NOT NULL DEFAULT 90, love INTEGER NOT NULL DEFAULT 70,
+    char_play INTEGER NOT NULL, char_calm INTEGER NOT NULL, char_bond INTEGER NOT NULL,
+    stage_seen TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL, sleep_until INTEGER NOT NULL DEFAULT 0,
+    generated_until INTEGER NOT NULL,
+    PRIMARY KEY(user_id,companion)
+);
+-- Individual friendship and growth never grant coins, cases or inventory.
+-- The existing account tables remain the sole source of those entitlements.
+CREATE TABLE IF NOT EXISTS world_companion_care (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    companion TEXT NOT NULL CHECK(companion IN ('miso','luna','leo','dachshund')),
+    day TEXT NOT NULL, fed INTEGER NOT NULL, played INTEGER NOT NULL,
+    washed INTEGER NOT NULL, loved INTEGER NOT NULL,
+    days INTEGER NOT NULL CHECK(days >= 0), xp INTEGER NOT NULL CHECK(xp >= 0),
+    PRIMARY KEY(user_id,companion)
 );
 CREATE TABLE IF NOT EXISTS world_choices (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2407,6 +2669,12 @@ CREATE TABLE IF NOT EXISTS live_sessions (
     ended_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_live_active ON live_sessions(ended_at, id DESC);
+CREATE TABLE IF NOT EXISTS live_bans (
+    host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (host_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS live_chat (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     live_id INTEGER NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
@@ -2686,9 +2954,9 @@ _wal_ready: set = set()
 _wal_lock = threading.Lock()
 
 
-def connect(db_path: str) -> sqlite3.Connection:
+def connect(db_path: str, *, reusable: bool = False) -> sqlite3.Connection:
     Path(db_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=10)
+    conn = sqlite3.connect(db_path, timeout=10, check_same_thread=not reusable)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     # journal_mode=WAL на кожному підключенні коштує мілісекунди й
@@ -2853,11 +3121,132 @@ def ensure_ai_assistant(db_path: str) -> None:
         pass
 
 
+def _upgrade_pet_catalog(conn):
+    # SQLite cannot widen a CHECK in place. These three leaf tables have
+    # no external references. Copy by column name in one atomic operation.
+    conn.execute("SAVEPOINT pet_catalog")
+    try:
+        for table in ("world_companion_selection", "world_companion_pets", "world_companion_care"):
+            ddl = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
+            if "'dachshund'" in ddl:
+                continue
+            start = SCHEMA.index("CREATE TABLE IF NOT EXISTS " + table + " (")
+            create = SCHEMA[start:SCHEMA.index(";", start)]
+            conn.execute(f"ALTER TABLE {table} RENAME TO {table}_previous")
+            conn.execute(create)
+            cols = ",".join(r[1] for r in conn.execute(f"PRAGMA table_info({table})"))
+            conn.execute(f"INSERT INTO {table} ({cols}) SELECT {cols} FROM {table}_previous")
+            conn.execute(f"DROP TABLE {table}_previous")
+    except Exception:
+        conn.execute("ROLLBACK TO pet_catalog")
+        raise
+    finally:
+        conn.execute("RELEASE pet_catalog")
+
+
+def _cluster_meet_tables(conn: sqlite3.Connection) -> None:
+    """Складає жести й пари в один B-tree ключа.
+
+    Звичайна таблиця SQLite — це дерево rowid, а первинний ключ —
+    друге дерево, яке лише вказує на той rowid. Ці дві таблиці завжди
+    шукають за власним ключем, тож друге дерево зайве. Нова база вже
+    створюється так; стара переноситься разом із рядками.
+    """
+    def clustered(name: str) -> bool:
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (name,)).fetchone()
+        return bool(row and row[0] and "WITHOUT ROWID" in row[0].upper())
+
+    if not clustered("meet_swipes"):
+        conn.executescript("""
+            CREATE TABLE meet_swipes_v2 (
+                viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                liked INTEGER NOT NULL CHECK (liked IN (0, 1)),
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (viewer_id, target_id),
+                CHECK (viewer_id <> target_id)
+            ) WITHOUT ROWID;
+            INSERT INTO meet_swipes_v2 (viewer_id, target_id, liked, created_at)
+                SELECT viewer_id, target_id, liked, created_at FROM meet_swipes;
+            DROP TABLE meet_swipes;
+            ALTER TABLE meet_swipes_v2 RENAME TO meet_swipes;
+        """)
+    if not clustered("meet_pairs"):
+        conn.executescript("""
+            CREATE TABLE meet_pairs_v2 (
+                user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                user_high INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL,
+                ended_at TEXT,
+                ended_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                PRIMARY KEY (user_low, user_high),
+                CHECK (user_low < user_high)
+            ) WITHOUT ROWID;
+            INSERT INTO meet_pairs_v2
+                (user_low, user_high, created_at, ended_at, ended_by)
+                SELECT user_low, user_high, created_at, ended_at, ended_by
+                FROM meet_pairs;
+            DROP TABLE meet_pairs;
+            ALTER TABLE meet_pairs_v2 RENAME TO meet_pairs;
+            CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_low
+                ON meet_pairs(user_low, ended_at, created_at DESC) WHERE ended_at IS NULL;
+            CREATE INDEX IF NOT EXISTS idx_meet_pairs_open_high
+                ON meet_pairs(user_high, ended_at, created_at DESC) WHERE ended_at IS NULL;
+        """)
+    conn.commit()
+
+
 def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA + chat_lock.SCHEMA
                            + chat_four.SCHEMA + chat_boards.SCHEMA + watch_together.SCHEMA + radio_library.SCHEMA
-                           + live_guests.SCHEMA + live_gifts.SCHEMA)
+                           + live_guests.SCHEMA + live_gifts.SCHEMA + regional.SCHEMA)
+        _cluster_meet_tables(conn)
+        _upgrade_pet_catalog(conn)
+        # Міграція для баз, створених до серверної чистоти Місо: наявні
+        # улюбленці стартують із нейтрального значення 80, як нові.
+        miso_columns = {row["name"] for row in conn.execute("PRAGMA table_info(world_miso)")}
+        if "clean" not in miso_columns:
+            conn.execute(
+                "ALTER TABLE world_miso ADD COLUMN clean INTEGER NOT NULL DEFAULT 80")
+            conn.commit()
+        # Міграція для баз до Етапу 3: здоров'я й любов/довіра стартують
+        # із нейтральних значень (90 / 70), як у нових улюбленців.
+        if "health" not in miso_columns:
+            conn.execute(
+                "ALTER TABLE world_miso ADD COLUMN health INTEGER NOT NULL DEFAULT 90")
+            conn.commit()
+        if "love" not in miso_columns:
+            conn.execute(
+                "ALTER TABLE world_miso ADD COLUMN love INTEGER NOT NULL DEFAULT 70")
+            conn.commit()
+        # Міграція для баз до Етапу 4: осі характеру стартують нейтрально
+        # (50/50/50), а базова стадія життя ще не зафіксована ('') — перший
+        # daily_state мовчки запише поточну стадію без свята заднім числом.
+        for column, ddl in (
+                ("char_play", "ALTER TABLE world_miso ADD COLUMN char_play INTEGER NOT NULL DEFAULT 50"),
+                ("char_calm", "ALTER TABLE world_miso ADD COLUMN char_calm INTEGER NOT NULL DEFAULT 50"),
+                ("char_bond", "ALTER TABLE world_miso ADD COLUMN char_bond INTEGER NOT NULL DEFAULT 50"),
+                ("stage_seen", "ALTER TABLE world_miso ADD COLUMN stage_seen TEXT NOT NULL DEFAULT ''")):
+            if column not in miso_columns:
+                conn.execute(ddl)
+                conn.commit()
+        # Earlier journal rows all belong to Miso. The constant default
+        # preserves their IDs, timestamps and ordering without copying them.
+        with immediate(conn):
+            if not any(row["name"] == "companion" for row in
+                       conn.execute("PRAGMA table_info(world_miso_journal)")):
+                conn.execute("ALTER TABLE world_miso_journal ADD COLUMN companion"
+                             " TEXT NOT NULL DEFAULT 'miso'")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_miso_journal_companion"
+                         " ON world_miso_journal(user_id, companion, at DESC, id DESC)")
+            # Етап 5: записи гостей несуть автора візиту (actor_id), щоб
+            # журнал власника показував ім'я гостя, а не безлике «хтось».
+            if not any(row["name"] == "actor_id" for row in
+                       conn.execute("PRAGMA table_info(world_miso_journal)")):
+                conn.execute("ALTER TABLE world_miso_journal ADD COLUMN actor_id INTEGER")
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -3839,6 +4228,17 @@ def record_event(conn: sqlite3.Connection, user_id: int | None,
         (user_id, event, json.dumps(safe_props), dedupe_key, now_iso()))
 
 
+def note_meaningful(conn: sqlite3.Connection, user_id: int,
+                    kind: str, ref: object) -> None:
+    """Осмислена дія для WMEU. Лайк і час у стрічці сюди не входять.
+
+    Неповнолітніх і операторів відсіює record_event. Повтор тієї самої
+    дії не додає другий рядок.
+    """
+    record_event(conn, user_id, "meaningful_action",
+                 {"type": kind}, f"meaningful:{kind}:{ref}")
+
+
 def clawback_coins(conn: sqlite3.Connection, user_id: int, reason: str,
                    ref_id: int) -> int:
     """Відкочує монети за видалений допис/коментар (анти-фарм QA P1.5).
@@ -4033,43 +4433,1164 @@ def advance_journey(conn, uid, day, journey, data):
     return stage["xp"]
 
 
-def miso_state(conn, uid, stamp):
-    row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
-    food, energy, mood, revision, rest = 65, 75, 70, 0, 0
+# Server-owned companions. UI labels and traits cannot be supplied by clients.
+COMPANIONS = {
+    "miso": ("Місо", "Miso", (50, 50, 50)),
+    "luna": ("Луна", "Luna", (42, 78, 59)),
+    "leo": ("Лео", "Leo", (80, 39, 55)),
+    "dachshund": ("Бруно", "Bruno", (85, 45, 70)),
+}
+COMPANION_ACTIONS = ("switch_companion", "journey", "feed", "play", "sleep",
+                     "wake", "snack", "fetch", "bath", "heal")
+COMPANION_CARE = {"care_feed": "fed", "care_snack": "fed", "care_play": "played",
+                  "care_fetch": "played", "care_bath": "washed"}
+
+
+def _companion_row(conn, uid, companion):
+    if companion == "miso":
+        return conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+    return conn.execute("SELECT * FROM world_companion_pets WHERE user_id=? AND companion=?",
+                        (uid, companion)).fetchone()
+
+
+def _journal_cursor(conn, uid, companion):
+    if companion == "miso":
+        row = conn.execute("SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+                           (uid,)).fetchone()
+    else:
+        row = conn.execute("SELECT generated_until FROM world_companion_pets"
+                           " WHERE user_id=? AND companion=?", (uid, companion)).fetchone()
+    return row["generated_until"] if row is not None else None
+
+
+def _companion_progress(conn, uid, companion, day):
+    """The first switch freezes Miso's previous account progress as his own."""
+    row = conn.execute("SELECT * FROM world_companion_care WHERE user_id=? AND companion=?",
+                       (uid, companion)).fetchone()
+    care = dict(fed=False, played=False, washed=False)
+    if row:
+        if row["day"] == day:
+            care = {k: bool(row[k]) for k in care}
+        return care, row["days"], row["xp"]
+    if companion != "miso":
+        return care, 0, 0
+    # Pre-companion accounts may have accrued years of progress. Never infer
+    # their completed days or XP from the limited journal history.
+    daily = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
+    journey = conn.execute("SELECT xp FROM world_journey WHERE user_id=?", (uid,)).fetchone()
+    if day:
+        if daily and daily["day"] == day:
+            care.update(fed=bool(daily["fed"]), played=bool(daily["played"]))
+        start = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
+        for event in conn.execute(
+                "SELECT kind FROM world_miso_journal WHERE user_id=? AND companion='miso'"
+                " AND source='care' AND at>=? AND at<?", (uid, start, start + 86400)):
+            key = COMPANION_CARE.get(event["kind"])
+            if key:
+                care[key] = True
+    return care, daily["care_days"] if daily else 0, journey["xp"] if journey else 0
+
+
+def _companion_list(conn, uid, day, current, stamp):
+    # Reading the picker must not adopt a cat, advance its journal or consume
+    # a welcome/celebration. A single indexed lookup per table is enough
+    # to avoid suggesting activities for a sleeping companion.
+    asleep = {row[0] for row in conn.execute(
+        "SELECT 'miso' FROM world_miso WHERE user_id=? AND sleep_until>?"
+        " UNION ALL SELECT companion FROM world_companion_pets WHERE user_id=? AND sleep_until>?",
+        (uid, stamp, uid, stamp))}
+    results = []
+    for key, (ua, en, _) in COMPANIONS.items():
+        if key == current["id"]:
+            care, days = current["care"], current["friendship"]["days"]
+        else:
+            care, days, _ = _companion_progress(conn, uid, key, day)
+        results.append(dict(id=key, ua=ua, en=en, care=care, days=days, done=sum(care.values()),
+                            sleeping=key in asleep))
+    return results
+
+
+def _save_companion_progress(conn, uid, pet, day, event=None, gained=0):
+    care = pet["care"].copy()
+    days = pet["friendship"]["days"]
+    xp = pet["friendship"]["score"] - days * MISO_CARE_DAY_SCORE
+    key = COMPANION_CARE.get(event)
+    if key and not care[key]:
+        care[key] = True
+        if key in ("fed", "played") and care["fed"] and care["played"]:
+            days += 1
+    # The retired loved column is NOT NULL in existing databases. Give
+    # new rows a neutral value without overwriting previous entries.
+    conn.execute(
+        "INSERT INTO world_companion_care(user_id,companion,day,fed,played,washed,loved,days,xp)"
+        " VALUES(?,?,?,?,?,?,0,?,?) ON CONFLICT(user_id,companion) DO UPDATE SET"
+        " day=excluded.day,fed=excluded.fed,played=excluded.played,washed=excluded.washed,"
+        " days=excluded.days,xp=excluded.xp",
+        (uid, pet["id"], day, care["fed"], care["played"], care["washed"],
+         days, xp + gained))
+
+
+def _switch_companion(conn, uid, state, target, stamp):
+    if not isinstance(target, str) or target not in COMPANIONS:
+        return None
+    if target == state["companion"]:
+        return dict(state, ok=True, earned=0, gained=0, replay=True)
+    if not state["companionRevision"]:
+        # Snapshot Miso before any other pet can earn account rewards.
+        _save_companion_progress(conn, uid, state["pet"], state["day"])
+    if target != "miso":
+        conn.execute(
+            "INSERT INTO world_companion_pets(user_id,companion,char_play,char_calm,char_bond,"
+            " updated_at,generated_until) VALUES(?,?,?,?,?,?,?)"
+            " ON CONFLICT(user_id,companion) DO NOTHING",
+            (uid, target, *COMPANIONS[target][2], stamp, stamp))
+    conn.execute(
+        "INSERT INTO world_companion_selection(user_id,companion,revision) VALUES(?,?,1)"
+        " ON CONFLICT(user_id) DO UPDATE SET companion=excluded.companion,revision=revision+1",
+        (uid, target))
+    return dict(daily_state(conn, uid, state["day"], stamp), ok=True, earned=0, gained=0)
+
+
+def _companion_seed(uid, companion):
+    # Retain Miso's deterministic timeline across upgrades.
+    return uid if companion == "miso" else f"{uid}:{companion}"
+
+
+def miso_wish(food, energy, mood, clean, rest, health=100):
+    # One active wish, derived only from the server-side needs in miso_state.
+    # Every surface (room, journal, notifications, guests) reads the wish from
+    # here, so the pet never asks for two things at once or contradicts itself.
+    # Trust is earned through ordinary daily care. A content pet has
+    # no urgent action, so the UI can offer the next daily activity.
+    if rest:
+        return dict(kind="sleeping", action=None,
+                    ua="Місо спить", en="Miso is sleeping")
+    if health < 60:
+        return dict(kind="heal", action="heal",
+                    ua="Місо прихворів — треба теплий чай і ковдру",
+                    en="Miso feels unwell — time for warm tea and a blanket")
+    if food < 45:
+        return dict(kind="eat", action="feed",
+                    ua="Місо хоче їсти", en="Miso wants a snack")
+    if energy < 30:
+        return dict(kind="sleep", action="sleep",
+                    ua="Місо хоче подрімати", en="Miso wants a nap")
+    if clean < 45:
+        return dict(kind="bath", action="bath",
+                    ua="Місо хоче купатись", en="Miso wants a bath")
+    if mood < 55:
+        return dict(kind="play", action="play",
+                    ua="Місо хоче гратися", en="Miso wants to play")
+    return dict(kind="content", action=None,
+                ua="Місо муркоче", en="Miso is purring")
+
+
+# ---------------------------------------------------------------------------
+# Ріст і характер Місо (Етап 4, дії 8-9).
+#
+# Стадії життя за брифом прив'язані до рівнів: малюк 1-4, юніор 5-9,
+# дорослий 10-19, мудрий 20+ (далі не старіє й не слабшає). Рівень тут —
+# не лише XP подорожі: score = xp + 25 * дні догляду, тож щоденна турбота
+# теж рухає ріст, а рівень стадії = 1 + score // 100 (як рівень подорожі
+# від XP). Наявні акаунти нічого не втрачають і нікуди не «стрибають»
+# заднім числом: стадія чесно виводиться з їхнього фактичного прогресу,
+# а перший daily_state мовчки фіксує її в stage_seen як базову — свято
+# й запис у журналі бувають лише за переходи ПІСЛЯ цього моменту.
+#
+# Характер — три осі (грайливість, спокій, прив'язаність), 5..95,
+# нейтраль 50. Кожна дія догляду зсуває свою вісь угору, а дві інші —
+# на крок униз, тож характер — це саме СТИЛЬ догляду, а не сума балів:
+# усі три осі одночасно максимальними не бувають. Без догляду осі дуже
+# повільно (1/добу) повертаються до нейтралі. Вплив на життя — легкий і
+# лише всередині спільного детермінованого ядра: грайливий (play >= 65)
+# частіше обирає гру м'ячиком замість вікна/мрій, спокійний (calm >= 65)
+# іноді міняє гру на дрімоту; той самий генератор годує і журнал, і
+# pet.activity, тож екран і журнал не розходяться.
+# ---------------------------------------------------------------------------
+MISO_STAGES = (
+    ("baby", "Малюк", "Baby", 1),
+    ("junior", "Юніор", "Junior", 5),
+    ("adult", "Дорослий", "Adult", 10),
+    ("wise", "Мудрий", "Wise", 20),
+)
+MISO_STAGE_INDEX = {kind: i for i, (kind, *_rest) in enumerate(MISO_STAGES)}
+MISO_CARE_DAY_SCORE = 25
+
+
+def miso_stage(conn, uid, companion="miso"):
+    _, days, xp = _companion_progress(conn, uid, companion, None)
+    return _growth_stage(days, xp)
+
+
+def _growth_stage(days, xp):
+    score = xp + MISO_CARE_DAY_SCORE * days
+    level = 1 + score // 100
+    idx = 0
+    for i, (_kind, _ua, _en, min_level) in enumerate(MISO_STAGES):
+        if level >= min_level:
+            idx = i
+    kind, ua, en, _min_level = MISO_STAGES[idx]
+    if idx + 1 < len(MISO_STAGES):
+        next_kind, next_ua, next_en, next_level = MISO_STAGES[idx + 1]
+        floor_score = (MISO_STAGES[idx][3] - 1) * 100
+        next_score = (next_level - 1) * 100
+        progress = round((score - floor_score) / (next_score - floor_score), 3)
+        nxt = dict(kind=next_kind, ua=next_ua, en=next_en)
+    else:
+        progress, nxt = 1.0, None  # Мудрий далі не старіє.
+    return dict(kind=kind, ua=ua, en=en, level=level, score=score,
+                progress=progress, next=nxt, celebration=False)
+
+
+def _miso_character_axes(row, stamp):
+    """Осі характеру на момент stamp: збережені значення, повільно
+    (1 за добу) підтягнуті до нейтралі 50 від останньої дії догляду."""
+    if not row:
+        return 50, 50, 50
+    days = max(0, (stamp - row["updated_at"]) // 86400)
+
+    def regress(value):
+        if value > 50:
+            return max(50, value - days)
+        return min(50, value + days)
+
+    return (regress(row["char_play"]), regress(row["char_calm"]),
+            regress(row["char_bond"]))
+
+
+def miso_character(play, calm, bond):
+    """Людський ярлик характеру з комбінації осей (поріг виразності 62)."""
+    axes = (("play", play, "Грайливий", "Playful"),
+            ("calm", calm, "Спокійний", "Calm"),
+            ("bond", bond, "Ніжний", "Gentle"))
+    strong = [axis for axis in axes if axis[1] >= 62]
+    strong.sort(key=lambda axis: -axis[1])
+    if not strong:
+        return dict(play=play, calm=calm, bond=bond, kind="balanced",
+                    ua="Збалансований", en="Balanced")
+    return dict(play=play, calm=calm, bond=bond, kind=strong[0][0],
+                ua=" і ".join(axis[2] for axis in strong[:2]),
+                en=" and ".join(axis[3] for axis in strong[:2]))
+
+
+def _miso_stage_transition(conn, uid, pet, stamp):
+    """Фіксує базову стадію або святкує перехід (журнал + celebration).
+
+    Викликається з daily_state ПІСЛЯ синхронізації журналу. Перший виклик
+    для наявного улюбленця лише записує поточну стадію в stage_seen —
+    жодного свята заднім числом. Справжній перехід додає рівно один
+    запис stage_<kind> у журнал і ставить celebration у відповіді.
+    """
+    companion = pet["id"]
+    row = _companion_row(conn, uid, companion)
+    if row is None:
+        return
+    stage = pet["stage"]
+    seen = row["stage_seen"]
+    if MISO_STAGE_INDEX.get(seen, -1) >= MISO_STAGE_INDEX[stage["kind"]]:
+        return
+    own_txn = not conn.in_transaction
+    if companion == "miso":
+        updated = conn.execute(
+            "UPDATE world_miso SET stage_seen=? WHERE user_id=? AND stage_seen=?",
+            (stage["kind"], uid, seen))
+    else:
+        updated = conn.execute(
+            "UPDATE world_companion_pets SET stage_seen=?"
+            " WHERE user_id=? AND companion=? AND stage_seen=?",
+            (stage["kind"], uid, companion, seen))
+    if updated.rowcount and seen:
+        conn.execute(
+            "INSERT INTO world_miso_journal(user_id,companion,kind,source,at)"
+            " VALUES(?,?,?,?,?)", (uid, companion, f"stage_{stage['kind']}", "life", stamp))
+        stage["celebration"] = True
+    if own_txn:
+        conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# Здоров'я Місо (Етап 3, дія 6): здоров'я саме не спадає. Воно падає лише
+# від довгого ігнорування інших потреб: шерсть, брудна понад добу
+# (чистота < 30), дає щоденний детермінований шанс легкої застуди
+# (-10 здоров'я, чхання в журналі). Дві страховки з брифа: застуда ніколи
+# не виникає через відсутність власника, коротшу за 7 днів (anchor —
+# остання присутність власника), і жодних незворотних наслідків: підлога
+# здоров'я 20, як в інших потреб, а чай, ковдра й сон усе лікують.
+# ---------------------------------------------------------------------------
+MISO_HEALTH_FLOOR = 20
+MISO_LOVE_FLOOR = 30
+
+
+def _miso_cold_times(uid, clean0, updated_at, stamp, anchor):
+    """Моменти застуд у вікні (updated_at, stamp] — детерміновано.
+
+    clean0 — чистота на момент updated_at; вона спадає -1/30 хв, тож
+    момент падіння нижче 30 відомий точно. Далі — одна перевірка на добу,
+    шанс із того самого _miso_rng, що й решта життя Місо.
+    """
+    if stamp - anchor < 7 * 86400:
+        return []  # Відсутність власника < 7 днів хвороби не спричиняє.
+    if clean0 < 30:
+        low_from = updated_at
+    else:
+        low_from = updated_at + (clean0 - 30) * 1800
+    times = []
+    t = low_from + 86400
+    while t <= stamp:
+        if _miso_rng(f"miso-cold:{uid}:{t // 86400}")() < 0.6:
+            times.append(t)
+        t += 86400
+    return times
+
+
+def miso_state(conn, uid, stamp, anchor=None, companion="miso"):
+    row = _companion_row(conn, uid, companion)
+    seed = _companion_seed(uid, companion)
+    food, energy, mood, clean, revision, rest = 65, 75, 70, 80, 0, 0
+    health, love = 90, 70
+    sleep_until = 0
     if row:
         # Count time boundaries so frequent play cannot reset passive needs.
         start = min(stamp, row["updated_at"])
         asleep = max(0, min(stamp, row["sleep_until"]) - start)
         rest = max(0, row["sleep_until"] - stamp)
+        sleep_until = row["sleep_until"]
         food = max(20, row["food"] - (stamp // 900 - start // 900))
         mood = max(20, row["mood"] - (stamp // 1200 - start // 1200))
+        # Cleanliness fades slowest of all: -1 per 30 minutes, same floor
+        # of 20 as the other needs, so a pet can get grubby but never dies.
+        clean = max(20, row["clean"] - (stamp // 1800 - start // 1800))
         energy = min(100, row["energy"] + stamp // 300 - start // 300 + asleep // 15)
         revision = row["revision"]
-    return dict(food=food, energy=energy, mood=mood, revision=revision, rest=rest)
+        # Любов/довіра (Етап 3, дія 7): -1 за 6 годин, підлога 30 —
+        # довіра ніколи не обнуляється, скільки б власника не було.
+        love = max(MISO_LOVE_FLOOR,
+                   row["love"] - (stamp // 21600 - start // 21600))
+    if anchor is None:
+        # Якір хронології життя — та сама мітка, від якої журнал «прокручує»
+        # відсутність власника; daily_state передає її явно ДО синхронізації
+        # журналу, щоб перший запит після повернення встиг показати welcome.
+        anchor = _journal_cursor(conn, uid, companion)
+        if anchor is None:
+            anchor = row["updated_at"] if row else stamp
+    if row:
+        # Здоров'я: мінус лише за застуди вікна (див. _miso_cold_times);
+        # наступна дія догляду запише це значення назад у рядок, тож
+        # кожна застуда рахується рівно один раз.
+        health = max(MISO_HEALTH_FLOOR,
+                     row["health"] - 10 * len(_miso_cold_times(
+                         seed, row["clean"], row["updated_at"], stamp, anchor)))
+    tz_row = conn.execute(
+        "SELECT tz_offset_minutes FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
+    char_play, char_calm, char_bond = _miso_character_axes(row, stamp)
+    day = datetime.fromtimestamp(stamp, timezone.utc).date().isoformat()
+    care, days, xp = _companion_progress(conn, uid, companion, day)
+    stage = _growth_stage(days, xp)
+    character = miso_character(char_play, char_calm, char_bond)
+    wish = miso_wish(food, energy, mood, clean, rest, health)
+    activity = miso_activity(seed, stamp, energy, food, clean, sleep_until,
+                             tz_row["tz_offset_minutes"] if tz_row else 0, anchor,
+                             play=char_play, calm=char_calm)
+    _companion_labels(companion, stage, character, wish, activity)
+    return dict(id=companion, food=food, energy=energy, mood=mood, clean=clean,
+                health=health, love=love, sick=health < 60,
+                revision=revision, rest=rest, stage=stage, care=care,
+                friendship=dict(days=days, score=stage["score"]),
+                character=character, wish=wish, activity=activity)
 
 
-def care_for_miso(conn, uid, pet, action, stamp):
-    food, energy, mood = pet["food"], pet["energy"], pet["mood"]
+# ---------------------------------------------------------------------------
+# Журнал життя Місо: тепла історія замість докорів (бриф улюбленців, розд. 3).
+# Два джерела записів: реальні дії догляду (source='care', пише care_for_miso)
+# і «життя без гравця» (source='life') — детермінована подієва симуляція, яку
+# сервер «прокручує» при поверненні власника від мітки generated_until.
+# Жоден запис не дорікає: голод і втома описані діями самої тваринки
+# (запасна миска, дрімота на сонці), а довга відсутність — очікуванням
+# і радістю повернення, ніколи провиною.
+# ---------------------------------------------------------------------------
+MISO_JOURNAL_TEXT = {
+    # Життя без гравця.
+    "sleep_night": ("Спав усю ніч і бачив сни про рибку",
+                    "Slept all night and dreamed of fish"),
+    "sleep": ("Дрімав і тихенько муркотів уві сні",
+              "Napped and purred softly in his sleep"),
+    "sun_nap": ("Задрімав на сонці біля вікна",
+                "Dozed off in a sunbeam by the window"),
+    "morning": ("Прокинувся, потягнувся й умився",
+                "Woke up, stretched and washed his face"),
+    "window": ("Довго дивився у вікно. Здається, мріяв",
+               "Watched the window for a long while, daydreaming"),
+    "play_ball": ("Грався м'ячиком сам — і переміг",
+                  "Played with his ball on his own — and won"),
+    "found_toy": ("Знайшов під диваном старий м'ячик",
+                  "Found an old ball under the sofa"),
+    "groom": ("Доглядав за собою: вичесав шерсть до блиску",
+              "Groomed himself until his coat shone"),
+    "bowl": ("Поїв із запасної миски й запив водою",
+             "Ate from his spare bowl and drank some water"),
+    "daydream": ("Спостерігав за світом і думав про щось своє",
+                 "Watched the world and thought his own thoughts"),
+    "waited": ("Чекав на тебе — дрімав біля дверей",
+               "Waited for you, napping by the door"),
+    "welcome": ("Зрадів твоєму поверненню!",
+                "Was overjoyed that you came back!"),
+    # Реальні дії догляду.
+    "care_feed": ("Смачний сніданок: Місо поїв досита й муркотів",
+                  "A tasty meal: Miso ate his fill and purred"),
+    "care_snack": ("Отримав перекус і задоволено облизався",
+                   "Got a snack and licked his whiskers happily"),
+    "care_play": ("Ви гралися разом — Місо ганявся за м'ячиком",
+                  "You played together — Miso chased the ball"),
+    "care_fetch": ("Ще одна спільна гра: м'ячик переможено",
+                   "Another game together: the ball was defeated"),
+    "care_bath": ("Купання: чистий, пухнастий і зовсім не ображений",
+                  "Bath time: clean, fluffy and not offended at all"),
+    "care_sleep": ("Ти вклав Місо спати",
+                   "You tucked Miso in for a sleep"),
+    "care_wake": ("Місо прокинувся й солодко потягнувся",
+                  "Miso woke up and stretched sweetly"),
+    # Етап 3: здоров'я та любов.
+    "sneeze": ("Тихенько чхав — мабуть, застудився. Теплий чай допоможе",
+               "Sneezed quietly — a little cold, most likely. Warm tea will help"),
+    # Read-only descriptions for entries from earlier versions.
+    "care_pet": ("Пестощі: Місо муркотів і терся об твою руку",
+                 "Affection: Miso purred and rubbed against your hand"),
+    "care_pet_stop": ("Місо м'яко відійшов — пестощів наразі досить",
+                      "Miso gently stepped away — enough petting for now"),
+    "care_heal": ("Одужав! Теплий чай, м'яка ковдра й сон зробили свою справу",
+                  "All better! Warm tea, a soft blanket and sleep did their work"),
+    # Етап 4: переходи стадій життя — свято, а не бухгалтерія.
+    "stage_junior": ("Місо підріс: тепер він юніор! Нові звички, той самий характер",
+                     "Miso grew up: a junior now! New habits, same character"),
+    "stage_adult": ("Місо став дорослим! Впевнений, красивий і по-своєму мудрий",
+                    "Miso is all grown up! Confident, handsome and wise in his own way"),
+    "stage_wise": ("Місо — мудрий. Його спокій і досвід — окраса дому",
+                   "Miso is wise now. His calm and experience grace the whole home"),
+    # Етап 5: соціальний Місо. {name} — ім'я гостя/підписника (actor_id).
+    "guest_pet": ("{name} заходив у гості й погладив Місо",
+                  "{name} came to visit and petted Miso"),
+    "guest_feed": ("{name} пригостив Місо ласощами",
+                   "{name} treated Miso to a snack"),
+    "pet_friends": ("Місо подружився з улюбленцем {name} — тепер вони друзі!",
+                    "Miso became friends with {name}'s pet — friends now!"),
+    "social_followers": ("Нові люди підписалися на тебе — Місо радіє разом із тобою",
+                         "New people followed you — Miso celebrates with you"),
+    "social_gift": ("Тобі надіслали подарунок! Місо задоволено муркоче",
+                    "You received a gift! Miso purrs with delight"),
+}
+MISO_CARE_JOURNAL = {
+    "feed": "care_feed", "snack": "care_snack", "play": "care_play",
+    "fetch": "care_fetch", "bath": "care_bath", "sleep": "care_sleep",
+    "wake": "care_wake", "heal": "care_heal",
+}
+# Бриф: не більше 8 записів «життя» на добу, щоб журнал не став спамом.
+MISO_JOURNAL_DAILY_CAP = 8
+MISO_JOURNAL_KEEP = 200
+MISO_JOURNAL_INTERVAL = 1800
+
+
+def _miso_rng(seed_text):
+    """Детермінований потік чисел [0,1) від SHA-256(seed:лічильник).
+
+    Той самий seed дає ту саму історію на будь-якому пристрої й у будь-якому
+    процесі — без random, чий ряд для рядкових seed залежить від реалізації.
+    """
+    counter = [0]
+
+    def next_float():
+        digest = hashlib.sha256(f"{seed_text}:{counter[0]}".encode()).digest()
+        counter[0] += 1
+        return int.from_bytes(digest[:8], "big") / 2**64
+
+    return next_float
+
+
+def miso_journal_events(uid, start, end, energy, food, sleep_until, tz_offset,
+                        play=50, calm=50):
+    """Чиста детермінована генерація «життя без гравця» для вікна [start, end).
+
+    Крок 30–90 хв ігрового часу (бриф: подієва симуляція, не покадрова).
+    Вид події узгоджений із часом доби за годинником власника (tz_offset —
+    хвилини), сном улюбленця та його потребами: вночі й уві сні — сон,
+    при низькій енергії — дрімота, при низькій ситості — запасна миска.
+    Довга відсутність (>= 6 год) додає очікування й радість повернення.
+    Характер (Етап 4) впливає легко й лише на денні вибори: грайливий
+    (play >= 65) частіше грається м'ячиком, спокійний (calm >= 65) іноді
+    міняє гру на дрімоту. Нейтральні осі (50) потік _miso_rng не чіпають —
+    історія лишається байт-в-байт тією самою, що й до Етапу 4.
+    """
+    rnd = _miso_rng(f"miso-life:{uid}:{start}")
+    events, per_day = [], {}
+    t = start
+    while t < end:
+        t += 1800 + int(rnd() * 3600)
+        if t >= end:
+            break
+        local = datetime.fromtimestamp(t, timezone.utc) + timedelta(minutes=tz_offset)
+        day_key = local.date().isoformat()
+        if per_day.get(day_key, 0) >= MISO_JOURNAL_DAILY_CAP:
+            continue
+        if rnd() < 0.2:
+            continue  # Не кожен відрізок часу — історія.
+        hour = local.hour
+        roll = rnd()
+        if hour >= 23 or hour < 5:
+            kind = "sleep_night"
+        elif t < sleep_until:
+            kind = "sleep"
+        elif energy < 35 and roll < 0.6:
+            kind = "sun_nap" if 9 <= hour <= 17 else "sleep"
+        elif food < 35 and roll < 0.5:
+            kind = "bowl"
+        elif hour < 9:
+            kind = ("morning", "window", "groom")[int(rnd() * 3)]
+        elif hour <= 17:
+            kind = ("sun_nap", "window", "play_ball", "found_toy",
+                    "groom", "daydream")[int(rnd() * 6)]
+        else:
+            kind = ("window", "play_ball", "groom",
+                    "daydream")[int(rnd() * 4)]
+        if play >= 65 and kind in ("window", "daydream") and rnd() < 0.5:
+            kind = "play_ball"  # Грайливий характер тягне до м'ячика.
+        elif calm >= 65 and kind == "play_ball" and rnd() < 0.3:
+            kind = "sun_nap" if 9 <= hour <= 17 else "sleep"
+        events.append((t, kind))
+        per_day[day_key] = per_day.get(day_key, 0) + 1
+    if end - start >= 6 * 3600 and events:
+        # Очікування — всередині вікна, радість — у момент повернення.
+        # Це особливі записи повернення, тож денний ліміт звичайних
+        # моментів їх не стосується (як і welcome нижче).
+        events.append((start + (end - start) // 2, "waited"))
+        events.append((end, "welcome"))
+        events.sort()
+    return events
+
+
+# ---------------------------------------------------------------------------
+# Автономна поведінка Місо (Етап 2, дія 5): сервер віддає «чим Місо
+# займається просто зараз» (pet.activity), а клієнт вмикає відповідну
+# анімацію. Активність НЕ вигадує другу логіку життя: вона будується з тієї
+# самої детермінованої хронології, що й журнал (miso_journal_events) —
+# інтервал хронології, у якому перебуває stamp, і є поточним заняттям,
+# тож «зараз» на екрані збігається з тим, що журнал запише про цей період.
+# Виняток-чесно: журнал при доганянні бере знімок станів на момент
+# повернення, тож ретроспективний запис може зрідка відрізнятись, якщо
+# стани перетнули поріг усередині періоду; пріоритетні правила нижче
+# (сон/ніч/голод/втома) рахуються від поточних станів і не сперечаються
+# ніколи.
+# ---------------------------------------------------------------------------
+MISO_ACTIVITY_TEXT = {
+    "sleeping": ("Місо спить", "Miso is sleeping"),
+    "welcome": ("Місо радий тебе бачити!", "Miso is happy to see you!"),
+    "night_sleep": ("Спить і бачить сни про рибку",
+                    "Asleep, dreaming of fish"),
+    "bowl": ("Сидить біля миски", "Sitting by his bowl"),
+    "dozing": ("Дрімає", "Dozing"),
+    "sun_nap": ("Дрімає на сонці біля вікна", "Napping in a sunbeam"),
+    "morning_groom": ("Прокинувся, потягнувся й вмивається",
+                      "Woke up, stretched and is washing"),
+    "window": ("Дивиться у вікно. Здається, мріє",
+               "Watching the window, daydreaming"),
+    "play_ball": ("Грається м'ячиком сам", "Playing with his ball on his own"),
+    "stroll": ("Гуляє кімнатою", "Strolling around the room"),
+    "groom": ("Вичесує шерсть до блиску", "Grooming his coat until it shines"),
+    "daydream": ("Спостерігає за світом і думає про своє",
+                 "Watching the world, thinking his thoughts"),
+}
+# Журнальний вид події -> вид активності того самого інтервалу життя.
+# found_toy — це гра знайденим м'ячиком; morning — потягування й вмивання.
+_MISO_ACTIVITY_FROM_JOURNAL = {
+    "sleep_night": "night_sleep", "sleep": "dozing", "sun_nap": "sun_nap",
+    "morning": "morning_groom", "window": "window", "play_ball": "play_ball",
+    "found_toy": "play_ball", "groom": "groom", "bowl": "bowl",
+    "daydream": "daydream",
+}
+
+
+def _miso_life_timeline(uid, start, end, energy, food, sleep_until, tz_offset,
+                        play=50, calm=50):
+    """Інтервали життя [seg_start, seg_end) з kind для вікна від start.
+
+    Спільне ядро хронології журналу й активності: події беруться з
+    miso_journal_events (той самий _miso_rng-seed і кроки 30–90 хв), а
+    інтервалом вважається відрізок від однієї події до наступної — саме
+    його журнал і запише про цей час. Записи повернення (waited/welcome)
+    інтервалами не є: welcome — пріоритетне правило miso_activity.
+    Горизонт генерації ширший за end, щоб останній інтервал мав кінець.
+    """
+    horizon = end + 72 * 3600
+    events = [(at, kind) for at, kind in miso_journal_events(
+        uid, start, horizon, energy, food, sleep_until, tz_offset,
+        play=play, calm=calm)
+        if kind in _MISO_ACTIVITY_FROM_JOURNAL]
+    if not events:
+        local = datetime.fromtimestamp(start, timezone.utc) + timedelta(minutes=tz_offset)
+        kind = ("night_sleep" if local.hour >= 23 or local.hour < 5
+                else "morning_groom" if local.hour < 9 else "daydream")
+        return [(start, None, kind)]
+    bounds = [start] + [at for at, _ in events]
+    kinds = [_MISO_ACTIVITY_FROM_JOURNAL[events[0][1]]] + [
+        _MISO_ACTIVITY_FROM_JOURNAL[kind] for _, kind in events]
+    return [(seg_start, bounds[i + 1] if i + 1 < len(bounds) else None, kinds[i])
+            for i, seg_start in enumerate(bounds)]
+
+
+def miso_activity(uid, stamp, energy, food, clean=100, sleep_until=0,
+                  tz_offset=0, anchor=None, play=50, calm=50):
+    """Чим Місо займається у момент stamp: {kind, since, until, ua, en}.
+
+    Пріоритет правил — як у miso_wish, зверху вниз: серверний сон, радість
+    повернення власника (відсутність >= 1 год, лише перший запит після
+    неї — якір anchor рухається далі при синхронізації журналу), ніч за
+    локальним годинником власника, голод, втома, і лише потім ротація
+    спільної хронології життя. clean прийнято на майбутнє (вага groom),
+    у v1 вибір kind цілком визначає спільне ядро — інакше активність
+    розійшлася б із журналом.
+    """
+    if anchor is None or anchor > stamp:
+        anchor = stamp
+    local = datetime.fromtimestamp(stamp, timezone.utc) + timedelta(minutes=tz_offset)
+    hour = local.hour
+    segments = _miso_life_timeline(uid, anchor, stamp, energy, food,
+                                   sleep_until, tz_offset, play=play, calm=calm)
+    seg = segments[-1]
+    for candidate in segments:
+        if candidate[0] <= stamp and (candidate[1] is None or stamp < candidate[1]):
+            seg = candidate
+            break
+    since, until = seg[0], seg[1]
+    if sleep_until > stamp:
+        kind, since, until = "sleeping", sleep_until - 600, sleep_until
+    elif anchor < stamp and stamp - anchor >= 3600:
+        kind = "welcome"
+    elif hour >= 23 or hour < 5:
+        kind = "night_sleep"
+    elif food < 35:
+        kind = "bowl"
+    elif energy < 35:
+        kind = "sun_nap" if 9 <= hour <= 17 else "dozing"
+    else:
+        kind = seg[2]
+    ua, en = MISO_ACTIVITY_TEXT[kind]
+    return dict(kind=kind, since=since, until=until, ua=ua, en=en)
+
+
+# Ukrainian verbs and adjectives agree with the selected cat. Preserve the
+# original journal event IDs so old saves and both UI languages stay readable.
+_LUNA_JOURNAL = {
+    "sleep_night": "Спала всю ніч і бачила сни про рибку",
+    "sleep": "Дрімала й тихенько муркотіла уві сні",
+    "sun_nap": "Задрімала на сонці біля вікна",
+    "morning": "Прокинулася, потягнулася й умилася",
+    "window": "Довго дивилася у вікно. Здається, мріяла",
+    "play_ball": "Гралася м’ячиком сама й перемогла",
+    "found_toy": "Знайшла під диваном старий м’ячик",
+    "groom": "Вичесала шерсть до блиску",
+    "bowl": "Поїла із запасної миски й попила води",
+    "daydream": "Спостерігала за світом і думала про своє",
+    "waited": "Чекала на тебе й дрімала біля дверей",
+    "welcome": "Зраділа твоєму поверненню!",
+    "care_feed": "Луна поїла досита й замуркотіла",
+    "care_snack": "Перекусила й задоволено облизалася",
+    "care_play": "Луна ганялася за м’ячиком разом із тобою",
+    "care_bath": "Після купання Луна чиста й пухнаста",
+    "care_sleep": "Луна вмостилася спати",
+    "care_wake": "Луна прокинулася й солодко потягнулася",
+    "sneeze": "Тихенько чхала. Мабуть, застудилась. Теплий чай допоможе",
+    "care_pet": "Луна муркотіла й терлася об твою руку",
+    "care_pet_stop": "Луна відійшла. Пестощів наразі досить",
+    "care_heal": "Одужала! Чай, тепла ковдра й сон допомогли",
+    "stage_junior": "Луна підросла! Тепер вона юніорка",
+    "stage_adult": "Луна стала дорослою!",
+    "stage_wise": "Луна стала мудрою. Її спокій передається всьому дому",
+}
+
+
+def _companion_labels(companion, stage, character, wish, activity):
+    if companion == "miso":
+        return
+    ua, en, _ = COMPANIONS[companion]
+    for label in (wish, activity):
+        label["ua"] = label["ua"].replace("Місо", ua)
+        label["en"] = label["en"].replace("Miso", en)
+    if companion == "dachshund":
+        for label in (wish, activity):
+            label["ua"] = label["ua"].replace("муркоче", "махає хвостом")
+            label["en"] = label["en"].replace("is purring", "is wagging his tail")
+    if companion != "luna":
+        return
+    stages = dict(baby="Малеча", junior="Юніорка", adult="Доросла", wise="Мудра")
+    for item in (stage, stage["next"]):
+        if item:
+            item["ua"] = stages[item["kind"]]
+    character["ua"] = character["ua"].replace("ий", "а")
+    wish["ua"] = wish["ua"].replace("прихворів", "прихворіла")
+    activity["ua"] = {
+        "welcome": "Луна рада тебе бачити!",
+        "morning_groom": "Прокинулася, потягнулася й умивається",
+        "play_ball": "Сама грається м’ячиком",
+    }.get(activity["kind"], activity["ua"])
+    activity["en"] = activity["en"].replace("his ", "her ")
+
+
+def _journal_entry(companion, row):
+    kind = row["kind"]
+    ua, en = MISO_JOURNAL_TEXT[kind]
+    if companion != "miso":
+        name, name_en, _ = COMPANIONS[companion]
+        ua = ua.replace("Місо", name)
+        en = en.replace("Miso", name_en)
+        if companion == "dachshund":
+            ua = ua.replace("муркотів", "махав хвостом")
+            en = en.replace("purred", "wagged his tail")
+        if companion == "luna":
+            ua = _LUNA_JOURNAL.get(kind, ua)
+            en = (en.replace("himself", "herself").replace("his ", "her ")
+                  .replace("His ", "Her ").replace("handsome", "beautiful"))
+    return dict(kind=kind, source=row["source"], at=row["at"], ua=ua, en=en)
+
+
+def miso_journal_sync(conn, uid, stamp, companion="miso"):
+    """Доганяє журнал до stamp: генерує «життя» від мітки generated_until.
+
+    Вікно однієї синхронізації обмежене 3 добами. Повторні виклики з тим
+    самим stamp нічого не додають: мітка рухається лише вперед.
+    """
+    if conn.in_transaction:
+        return _advance_miso_journal(conn, uid, stamp, companion)
+    # Most profile reads need no writer lock. If two requests see the same
+    # missing or stale row, recheck it inside BEGIN IMMEDIATE before writing.
+    cursor = _journal_cursor(conn, uid, companion)
+    if cursor is not None and stamp - cursor < MISO_JOURNAL_INTERVAL:
+        return
+    with immediate(conn):
+        _advance_miso_journal(conn, uid, stamp, companion)
+
+
+def _advance_miso_journal(conn, uid, stamp, companion="miso"):
+    start = _journal_cursor(conn, uid, companion)
+    if start is None and companion != "miso":
+        return  # No history is invented before the first adoption.
+    if start is None:
+        # Перший облік: якір — момент останньої дії догляду (історія до
+        # початку обліку не вигадується), а далі у цьому ж виклику журнал
+        # доганяє сьогодення від якоря. Новий улюбленець якоря не має —
+        # його вікно порожнє.
+        row = conn.execute(
+            "SELECT updated_at FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+        anchor = row["updated_at"] if row else stamp
+        conn.execute(
+            "INSERT INTO world_miso_journal_meta(user_id,generated_until)"
+            " VALUES(?,?)", (uid, anchor))
+        start = anchor
+    if stamp - start < MISO_JOURNAL_INTERVAL:
+        return
+    origin = start  # Якір відсутності — до обрізки вікна (див. нижче).
+    start = max(start, stamp - 3 * 86400)
+    row = _companion_row(conn, uid, companion)
+    seed = _companion_seed(uid, companion)
+    pet = miso_state(conn, uid, stamp, companion=companion)
+    tz_row = conn.execute(
+        "SELECT tz_offset_minutes FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
+    events = miso_journal_events(
+        seed, start, stamp, pet["energy"], pet["food"],
+        row["sleep_until"] if row else 0,
+        tz_row["tz_offset_minutes"] if tz_row else 0,
+        play=pet["character"]["play"], calm=pet["character"]["calm"])
+    if row:
+        # Застуди цього вікна — ті самі моменти, що й мінус здоров'я в
+        # miso_state: журнал чесно показує, коли Місо захворів.
+        events += [(at, "sneeze") for at in _miso_cold_times(
+            seed, row["clean"], row["updated_at"], stamp, origin) if at >= start]
+        events.sort()
+    conn.executemany(
+        "INSERT INTO world_miso_journal(user_id,companion,kind,source,at) VALUES(?,?,?,'life',?)",
+        [(uid, companion, kind, at) for at, kind in events])
+    if companion == "miso":
+        conn.execute("UPDATE world_miso_journal_meta SET generated_until=? WHERE user_id=?",
+                     (stamp, uid))
+    else:
+        conn.execute("UPDATE world_companion_pets SET generated_until=?"
+                     " WHERE user_id=? AND companion=?", (stamp, uid, companion))
+    conn.execute(
+        "DELETE FROM world_miso_journal WHERE user_id=? AND companion=? AND id NOT IN"
+        " (SELECT id FROM world_miso_journal WHERE user_id=? AND companion=?"
+        "  ORDER BY at DESC, id DESC LIMIT ?)",
+        (uid, companion, uid, companion, MISO_JOURNAL_KEEP))
+
+
+def miso_journal_list(conn, uid, limit=20, companion="miso"):
+    rows = conn.execute(
+        "SELECT j.kind, j.source, j.at, j.actor_id,"
+        " u.display_name AS actor_name FROM world_miso_journal j"
+        " LEFT JOIN users u ON u.id = j.actor_id"
+        " WHERE j.user_id=? AND j.companion=?"
+        " ORDER BY j.at DESC, j.id DESC LIMIT ?", (uid, companion, limit)).fetchall()
+    entries = []
+    for row in rows:
+        if row["kind"] not in MISO_JOURNAL_TEXT:
+            continue
+        entry = _journal_entry(companion, row)
+        if row["actor_id"]:
+            # Етап 5: гостьові записи називають гостя на ім'я.
+            entry.update(actor=row["actor_id"],
+                         ua=entry["ua"].replace(
+                             "{name}", row["actor_name"] or "Гість"),
+                         en=entry["en"].replace(
+                             "{name}", row["actor_name"] or "A guest"))
+        entries.append(entry)
+    return entries
+
+
+# ---------------------------------------------------------------------------
+# Соціальний Місо (Етап 5, дії 10-12): гості, дружба улюбленців, реакції
+# на життя мережі. Дозволи власника — три рівні з брифа: «ніхто», «лише
+# друзі» (взаємні підписки), «всі»; окремий перемикач — чи можна гостям
+# годувати. Гість може лише погладити й пригостити: жодної шкоди чужому
+# улюбленцю зробити не можна (лікувати, одягати, перейменовувати й
+# забирати — не його права), ефект м'який, а ліміт — одна візитна дія
+# на гостя на день. Кожен візит — запис у журналі власника з іменем
+# гостя. Дружба улюбленців народжується з регулярних зустрічей: після
+# MISO_GUEST_FRIEND_THRESHOLD візитних дій у парі (в обидва боки) два
+# Місо — друзі, про що журнал повідомляє обох власників.
+# ---------------------------------------------------------------------------
+MISO_GUEST_FRIEND_THRESHOLD = 5
+MISO_GUEST_ACTIONS = ("pet", "feed")
+
+
+def miso_social_settings(conn, owner_id):
+    """Налаштування гостей власника; відсутній рядок = типові з брифа."""
+    row = conn.execute(
+        "SELECT access, feed_ok FROM world_miso_social WHERE user_id=?",
+        (owner_id,)).fetchone()
+    if row is None:
+        return dict(access="friends", feed_ok=True)
+    return dict(access=row["access"], feed_ok=bool(row["feed_ok"]))
+
+
+def _miso_mutual_follow(conn, a, b):
+    return conn.execute(
+        "SELECT COUNT(*) FROM follows WHERE"
+        " (follower_id = ? AND following_id = ?)"
+        " OR (follower_id = ? AND following_id = ?)",
+        (a, b, b, a)).fetchone()[0] == 2
+
+
+def _miso_blocked_between(conn, a, b):
+    return conn.execute(
+        "SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?)"
+        " OR (blocker_id = ? AND blocked_id = ?)",
+        (a, b, b, a)).fetchone() is not None
+
+
+def miso_guest_access(conn, owner_id, guest):
+    """Чи може guest зайти до Місо власника owner_id, і чому ні.
+
+    Повертає (allowed, reason): reason — 'ok', 'own', 'guest' (гість не
+    дорослий або ШІ — світ Місо живе за тими самими воротами, що й решта
+    «Мого світу»), 'blocked', 'none' (власник закрив гості) або
+    'friends' (треба взаємну підписку).
+    """
+    if guest is None or guest["id"] == owner_id:
+        return False, "own"
+    if guest["age_band"] != "18+" or guest["is_ai"]:
+        return False, "guest"
+    if _miso_blocked_between(conn, owner_id, guest["id"]):
+        return False, "blocked"
+    access = miso_social_settings(conn, owner_id)["access"]
+    if access == "none":
+        return False, "none"
+    if access == "friends" and not _miso_mutual_follow(
+            conn, owner_id, guest["id"]):
+        return False, "friends"
+    return True, "ok"
+
+
+def miso_pet_friendship(conn, a, b):
+    """Дружба двох улюбленців: спільні візитні дії в обидва боки."""
+    visits = conn.execute(
+        "SELECT COUNT(*) AS n FROM world_miso_visits WHERE"
+        " (owner_id = ? AND guest_id = ?) OR (owner_id = ? AND guest_id = ?)",
+        (a, b, b, a)).fetchone()["n"]
+    return dict(visits=visits, friends=visits >= MISO_GUEST_FRIEND_THRESHOLD,
+                threshold=MISO_GUEST_FRIEND_THRESHOLD)
+
+
+def miso_mood_word(mood):
+    """Настрій одним словом — для публічної картки й екрана візиту."""
+    if mood >= 75:
+        return "Чудовий", "Great"
+    if mood >= 50:
+        return "Добрий", "Good"
+    if mood >= 35:
+        return "Спокійний", "Calm"
+    return "Тихий", "Quiet"
+
+
+def _miso_guest_used_today(conn, owner_id, guest_id, day):
+    return conn.execute(
+        "SELECT COUNT(*) AS n FROM world_miso_visits"
+        " WHERE owner_id = ? AND guest_id = ? AND day = ?",
+        (owner_id, guest_id, day)).fetchone()["n"]
+
+
+def miso_guest_state(conn, owner, guest, stamp, day):
+    """Публічний зріз Місо для екрана візиту: лише те, що гість має
+    бачити, — ім'я, стадія, характер, настрій словом і бажання; жодних
+    точних чисел потреб чужого улюбленця."""
+    pet = miso_state(conn, owner["id"], stamp)
+    settings = miso_social_settings(conn, owner["id"])
+    allowed, reason = miso_guest_access(conn, owner["id"], guest)
+    friendship = miso_pet_friendship(conn, owner["id"], guest["id"])
+    used = _miso_guest_used_today(conn, owner["id"], guest["id"], day)
+    mood_ua, mood_en = miso_mood_word(pet["mood"])
+    return dict(
+        name="Місо", owner=owner["username"], owner_name=owner["display_name"],
+        stage=pet["stage"], character=pet["character"], wish=pet["wish"],
+        mood_word=dict(ua=mood_ua, en=mood_en), rest=bool(pet["rest"]),
+        access=settings["access"], feed_ok=settings["feed_ok"],
+        allowed=allowed, reason=reason,
+        can_feed=allowed and settings["feed_ok"],
+        can_act=allowed and used == 0 and not pet["rest"],
+        visits_today=used, friendship=friendship)
+
+
+def miso_guest_care(conn, owner, guest, action, stamp, day):
+    """Одна візитна дія гостя: погладити або пригостити чужого Місо.
+
+    Ефект навмисно м'який і лише позитивний; валюту, XP і день догляду
+    гість не рухає. Повертає свіжий miso_guest_state з прапорцями
+    ok / replay (ліміт вичерпано) / denied (немає доступу).
+    """
+    state = miso_guest_state(conn, owner, guest, stamp, day)
+    if action not in MISO_GUEST_ACTIONS:
+        return dict(state, ok=False, denied=True)
+    if not state["allowed"] or (action == "feed" and not state["can_feed"]):
+        return dict(state, ok=False, denied=True)
+    if state["visits_today"] or state["rest"]:
+        return dict(state, ok=False, replay=True)
+    pet = miso_state(conn, owner["id"], stamp)
+    food, energy, mood, clean = pet["food"], pet["energy"], pet["mood"], pet["clean"]
+    health, love = pet.get("health", 90), pet.get("love", 70)
+    character = pet.get("character") or {}
+    if action == "pet":
+        love = min(100, love + 3)
+        mood = min(100, mood + 4)
+        journal_kind = "guest_pet"
+    else:  # feed — ласощі з запасу гостя, не повний обід власника.
+        food = min(100, food + 10)
+        mood = min(100, mood + 5)
+        clean = max(20, clean - 2)
+        journal_kind = "guest_feed"
+    conn.execute(
+        "INSERT INTO world_miso(user_id,food,energy,mood,clean,health,love,"
+        "char_play,char_calm,char_bond,wins,revision,updated_at,sleep_until)"
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
+        " food=excluded.food,energy=excluded.energy,mood=excluded.mood,"
+        "clean=excluded.clean, health=excluded.health,love=excluded.love,"
+        " char_play=excluded.char_play,char_calm=excluded.char_calm,"
+        "char_bond=excluded.char_bond,"
+        " revision=excluded.revision,updated_at=excluded.updated_at,"
+        "sleep_until=excluded.sleep_until",
+        (owner["id"], food, energy, mood, clean, health, love,
+         character.get("play", 50), character.get("calm", 50),
+         character.get("bond", 50), 0, pet["revision"] + 1, stamp,
+         stamp + pet["rest"]))
+    conn.execute(
+        "INSERT INTO world_miso_visits(owner_id,guest_id,action,day,at)"
+        " VALUES(?,?,?,?,?)", (owner["id"], guest["id"], action, day, stamp))
+    conn.execute(
+        "INSERT INTO world_miso_journal(user_id,kind,source,actor_id,at)"
+        " VALUES(?,?,'guest',?,?)", (owner["id"], journal_kind, guest["id"], stamp))
+    # Дружба народжується рівно на порозі: обидва власники дізнаються
+    # про неї з власних журналів одним записом, а не на кожен візит.
+    before = state["friendship"]["visits"]
+    if before + 1 == MISO_GUEST_FRIEND_THRESHOLD:
+        for uid, actor in ((owner["id"], guest["id"]), (guest["id"], owner["id"])):
+            conn.execute(
+                "INSERT INTO world_miso_journal(user_id,kind,source,actor_id,at)"
+                " VALUES(?,'pet_friends','life',?,?)", (uid, actor, stamp))
+    fresh = miso_guest_state(conn, owner, guest, stamp, day)
+    return dict(fresh, ok=True)
+
+
+def miso_social_reactions(conn, uid, stamp):
+    """Радість Місо від життя мережі власника — підсумком, не спамом.
+
+    Нові підписники й подарунки за сьогодні дають щонайбільше по одному
+    теплому запису на день кожен: тваринка радіє, коли власник відкриє
+    кімнату, а не смикає його сповіщеннями (бриф, розд. 6).
+    """
+    day_start = stamp - stamp % 86400
+    today = datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%d")
+    checks = (
+        ("social_followers",
+         "SELECT COUNT(*) AS n FROM follows WHERE following_id = ?"
+         " AND substr(created_at, 1, 10) = ?"),
+        ("social_gift",
+         "SELECT COUNT(*) AS n FROM animated_gifts WHERE recipient_id = ?"
+         " AND substr(created_at, 1, 10) = ?"),
+    )
+    own_txn = not conn.in_transaction
+    for kind, query in checks:
+        if not conn.execute(query, (uid, today)).fetchone()["n"]:
+            continue
+        already = conn.execute(
+            "SELECT 1 FROM world_miso_journal WHERE user_id = ? AND kind = ?"
+            " AND at >= ?", (uid, kind, day_start)).fetchone()
+        if already:
+            continue
+        conn.execute(
+            "INSERT INTO world_miso_journal(user_id,kind,source,at)"
+            " VALUES(?,?,'life',?)", (uid, kind, stamp))
+    if own_txn:
+        conn.commit()
+
+
+def miso_owner_social(conn, uid):
+    """Соціальний блок для власної кімнати: налаштування доступу,
+    останні гості й друзі-улюбленці."""
+    settings = miso_social_settings(conn, uid)
+    visitors = conn.execute(
+        "SELECT v.guest_id, v.action, v.at, u.username, u.display_name"
+        " FROM world_miso_visits v JOIN users u ON u.id = v.guest_id"
+        " WHERE v.owner_id = ? ORDER BY v.at DESC, v.id DESC LIMIT 8",
+        (uid,)).fetchall()
+    friends = []
+    for row in conn.execute(
+            "SELECT guest_id AS other FROM world_miso_visits WHERE owner_id = ?"
+            " UNION SELECT owner_id AS other FROM world_miso_visits"
+            " WHERE guest_id = ?", (uid, uid)):
+        other = row["other"]
+        friendship = miso_pet_friendship(conn, uid, other)
+        if not friendship["friends"]:
+            continue
+        user = conn.execute(
+            "SELECT username, display_name FROM users WHERE id = ?",
+            (other,)).fetchone()
+        if user:
+            friends.append(dict(username=user["username"],
+                                display_name=user["display_name"],
+                                visits=friendship["visits"]))
+    return dict(access=settings["access"], feed_ok=settings["feed_ok"],
+                visitors=[dict(username=v["username"],
+                               display_name=v["display_name"],
+                               action=v["action"], at=v["at"])
+                          for v in visitors],
+                friends=friends)
+
+
+def miso_pet_card_visible(conn, owner, viewer):
+    """Чи показувати публічну картку Місо на профілі власника.
+
+    Картка підпорядковується дозволам власника: «ніхто» — картки нема;
+    «друзі» — її бачать власник і взаємні підписники; «всі» — кожен,
+    хто бачить повний профіль.
+    """
+    if owner["is_ai"]:
+        return False
+    access = miso_social_settings(conn, owner["id"])["access"]
+    if access == "none":
+        return False
+    if viewer is not None and viewer["id"] == owner["id"]:
+        return True
+    if access == "all":
+        return True
+    return viewer is not None and _miso_mutual_follow(
+        conn, owner["id"], viewer["id"])
+
+
+def care_for_miso(conn, uid, pet, action, stamp, gained=0):
+    companion = pet["id"]
+    food, energy, mood, clean = pet["food"], pet["energy"], pet["mood"], pet["clean"]
+    health, love = pet.get("health", 90), pet.get("love", 70)
+    character = pet.get("character") or {}
+    char_play = character.get("play", 50)
+    char_calm = character.get("calm", 50)
+    char_bond = character.get("bond", 50)
+    journal_kind = MISO_CARE_JOURNAL.get(action)
+    if not journal_kind:
+        return
+    # These flags are local to the companion and reset on the server day.
+    # Repeated snacks and rounds still change needs but cannot farm love.
+    care_key = COMPANION_CARE.get(journal_kind)
+    if care_key in ("fed", "played") and not pet["care"][care_key]:
+        love = min(100, love + 4)
     if action in ("feed", "snack"):
         food = min(100, food + 40)
         mood = min(100, mood + 5)
+        clean = max(20, clean - 3)  # Eating is a messy business.
     elif action in ("play", "fetch"):
         food = max(20, food - 3)
         energy = max(0, energy - 8)
         mood = min(100, mood + 12)
-    # Keep historical wins intact for existing pets. New rows start at zero.
-    conn.execute(
-        "INSERT INTO world_miso(user_id,food,energy,mood,wins,revision,updated_at,sleep_until)"
-        " VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
-        " food=excluded.food,energy=excluded.energy,mood=excluded.mood,"
-        " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
-        (uid, food, energy, mood, 0, pet["revision"] + 1, stamp,
-         stamp + 600 if action == "sleep" else 0))
+        clean = max(20, clean - 5)  # Play and walks grub the coat up faster.
+    elif action == "bath":
+        clean = 100
+        mood = min(100, mood + 3)
+    elif action == "heal":
+        # Лікування (Етап 3, дія 6): чай, ковдра й спокій — безкоштовно,
+        # без валюти й XP, як купання. Запис care_heal і є «одужав».
+        health = min(100, health + 25)
+        mood = min(100, mood + 3)
+    # Сильніша звичка трохи послаблює дві інші осі характеру.
+    nudge = {"feed": ("bond", 2), "snack": ("bond", 1),
+             "play": ("play", 3), "fetch": ("play", 3),
+             "bath": ("calm", 2), "sleep": ("calm", 3), "wake": ("calm", 1),
+             "heal": ("bond", 2)}.get(action)
+    if nudge:
+        axis, delta = nudge
+        axes = {"play": char_play, "calm": char_calm, "bond": char_bond}
+        axes[axis] = min(95, axes[axis] + delta)
+        if delta >= 2:
+            for other in axes:
+                if other != axis:
+                    axes[other] = max(5, axes[other] - 1)
+        char_play, char_calm, char_bond = axes["play"], axes["calm"], axes["bond"]
+    values = (food, energy, mood, clean, health, love, char_play, char_calm, char_bond,
+              pet["revision"] + 1, stamp, stamp + 600 if action == "sleep" else 0)
+    if companion == "miso":
+        # Keep historical wins intact for existing pets. New rows start at zero.
+        conn.execute(
+            "INSERT INTO world_miso(user_id,wins,food,energy,mood,clean,health,love,char_play,"
+            " char_calm,char_bond,revision,updated_at,sleep_until)"
+            " VALUES(?,0,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
+            " food=excluded.food,energy=excluded.energy,mood=excluded.mood,clean=excluded.clean,"
+            " health=excluded.health,love=excluded.love,"
+            " char_play=excluded.char_play,char_calm=excluded.char_calm,char_bond=excluded.char_bond,"
+            " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
+            (uid, *values))
+    else:
+        conn.execute(
+            "UPDATE world_companion_pets SET food=?,energy=?,mood=?,clean=?,health=?,love=?,"
+            " char_play=?,char_calm=?,char_bond=?,revision=?,updated_at=?,sleep_until=?"
+            " WHERE user_id=? AND companion=?", (*values, uid, companion))
+    day = datetime.fromtimestamp(stamp, timezone.utc).date().isoformat()
+    _save_companion_progress(conn, uid, pet, day, journal_kind, gained)
+    # Реальні дії догляду теж стають записами журналу життя — історія
+    # складається і з того, що власник робив разом із Місо.
+    if journal_kind:
+        conn.execute(
+            "INSERT INTO world_miso_journal(user_id,companion,kind,source,at)"
+            " VALUES(?,?,?,?,?)", (uid, companion, journal_kind, "care", stamp))
 
 
 def daily_state(conn, uid, day, stamp=None):
     if stamp is None:
         stamp = int(datetime.fromisoformat(now_iso()).timestamp())
+    # Якір відсутності фіксуємо ДО синхронізації журналу: синхронізація
+    # посуває generated_until до stamp, і welcome-активність повернення
+    # інакше ніколи не встигла б показатись.
+    selected = conn.execute("SELECT companion,revision FROM world_companion_selection"
+                            " WHERE user_id=?", (uid,)).fetchone()
+    companion = selected["companion"] if selected else "miso"
+    anchor = _journal_cursor(conn, uid, companion)
+    if anchor is None:
+        miso_row = _companion_row(conn, uid, companion)
+        anchor = miso_row["updated_at"] if miso_row else stamp
+    # Повернення власника — момент, коли сервер «прокручує» життя Місо
+    # без гравця в журнал. Дешевий no-op, доки не минуло 30 хв.
+    miso_journal_sync(conn, uid, stamp, companion)
     row = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
     today = row and row["day"] == day
     days = row["care_days"] if row else 0
@@ -4078,8 +5599,22 @@ def daily_state(conn, uid, day, stamp=None):
         "SELECT value FROM inventory WHERE user_id=? AND field='decor'", (uid,))}
     journey = journey_state(conn, uid, day)
     owned.update(item["key"] for item in journey["awards"] if item["slot"] == "decor" and item["owned"])
+    pet = miso_state(conn, uid, stamp, anchor=anchor, companion=companion)
+    # Етап 5: життя мережі власника (підписники, подарунки) стає теплою
+    # радістю Місо в журналі — підсумком за день, а не спамом.
+    miso_social_reactions(conn, uid, stamp)
+    # Етап 4: базова стадія фіксується мовчки, справжній перехід стадії
+    # стає записом журналу й святом у цій самій відповіді.
+    _miso_stage_transition(conn, uid, pet, stamp)
+    # Етап 5: налаштування гостей, останні гості й друзі-улюбленці —
+    # блок власника у власній кімнаті (доступ стосується саме Місо).
+    pet["social"] = miso_owner_social(conn, uid)
     return {
-        "day": day, "balance": coin_balance(conn, uid), "pet": miso_state(conn, uid, stamp),
+        "day": day, "balance": coin_balance(conn, uid),
+        "companion": companion, "companionRevision": selected["revision"] if selected else 0,
+        "companions": _companion_list(conn, uid, day, pet, stamp),
+        "pet": pet,
+        "journal": miso_journal_list(conn, uid, companion=companion),
         "journey": journey, "wardrobes": pet_wardrobes(conn, uid),
         "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),
         "spin": row["spin"] if today else 0, "sectors": WORLD_SPIN, "care": WORLD_CARE,
@@ -4091,17 +5626,50 @@ def daily_state(conn, uid, day, stamp=None):
 
 
 def apply_daily(conn, uid, data):
-    # Called under BEGIN IMMEDIATE. Never trust the device clock, amount,
-    # choice of prize or ownership. Retries return state without a second grant.
+    # Reject obsolete clients before even advancing a companion's journal.
+    action = data.get("action")
+    if action in ("pet", "cuddle"):
+        return None
     now = now_iso()
     day = now[:10]
     stamp = int(datetime.fromisoformat(now).timestamp())
     state = daily_state(conn, uid, day, stamp)
-    action = data.get("action")
     if action == "state":
         return dict(state, ok=True)
     if data.get("day") != day:
         return dict(state, ok=True, expired=True)
+    if action in ("pet_access", "pet_feed"):
+        # Налаштування гостей (Етап 5): ідемпотентні перемикачі власника,
+        # а не дії догляду — без revision і без воріт вибору улюбленця;
+        # відповідь — свіжий стан, щоб кімната показала нові дозволи.
+        value = data.get("value")
+        if action == "pet_access":
+            if value not in ("none", "friends", "all"):
+                return None
+            conn.execute(
+                "INSERT INTO world_miso_social(user_id,access) VALUES(?,?)"
+                " ON CONFLICT(user_id) DO UPDATE SET access=excluded.access",
+                (uid, value))
+        else:
+            if type(value) is not int or value not in (0, 1):
+                return None
+            conn.execute(
+                "INSERT INTO world_miso_social(user_id,feed_ok) VALUES(?,?)"
+                " ON CONFLICT(user_id) DO UPDATE SET feed_ok=excluded.feed_ok",
+                (uid, value))
+        return dict(daily_state(conn, uid, day, stamp), ok=True)
+    # A legacy Miso-only tab is safe until the first switch. Afterwards
+    # require both fields, even after switching back to the same pet.
+    # Gear remains shared, but respect a selection token if one was sent.
+    identified = "companion" in data or "companionRevision" in data
+    if (identified or action == "switch_companion"
+            or (action in COMPANION_ACTIONS and state["companionRevision"])):
+        if (data.get("companion") != state["companion"]
+                or type(data.get("companionRevision")) is not int
+                or data["companionRevision"] != state["companionRevision"]):
+            return dict(state, ok=True, stale=True)
+    if action == "switch_companion":
+        return _switch_companion(conn, uid, state, data.get("value"), stamp)
     if action == "pet_goal":
         pet, key = data.get("pet"), data.get("value")
         wardrobe = state["wardrobes"].get(pet) if isinstance(pet, str) else None
@@ -4121,6 +5689,8 @@ def apply_daily(conn, uid, data):
     if action == "wear_pet":
         return wear_pet_outfit(conn, uid, state, data)
     pet = state["pet"]
+    if pet["rest"] and action in ("feed", "play", "snack", "fetch"):
+        return dict(state, ok=True, replay=True)
     if action == "award":
         current = state["journey"]["equipped"]
         if type(data.get("revision")) is not int or current["revision"] != data["revision"]:
@@ -4148,18 +5718,32 @@ def apply_daily(conn, uid, data):
             return dict(state, ok=True, stale=True)
         # Reuse the existing, once-per-day play credit. XP and care commit together.
         action = "fetch" if state["played"] else "play"
-    if action in ("sleep", "wake", "snack", "fetch"):
+    if action in ("sleep", "wake", "snack", "fetch", "bath", "heal"):
         revision = data.get("revision")
         if type(revision) is not int or revision != pet["revision"]:
             return dict(state, ok=True, stale=True)
         if ((action == "sleep" and pet["rest"]) or (action == "wake" and not pet["rest"])
                 or (action == "snack" and (not state["fed"] or pet["food"] >= 85))
-                or (action == "fetch" and not state["played"])):
+                or (action == "fetch" and not state["played"])
+                # A bath is pure care: no currency, XP or care day (same rule
+                # the local bath always had), and pointless while asleep or
+                # already spotless.
+                or (action == "bath" and (pet["rest"] or pet["clean"] >= 100))
+                or (action == "heal" and (pet["rest"] or pet["health"] >= 80))):
             return dict(state, ok=True, replay=True)
-        care_for_miso(conn, uid, pet, action, stamp)
+        care_for_miso(conn, uid, pet, action, stamp, gained)
         if gained:
             state["journey"] = journey_state(conn, uid, day)
-        return dict(state, ok=True, earned=0, gained=gained, pet=miso_state(conn, uid, stamp))
+        companion = state["companion"]
+        updated = miso_state(conn, uid, stamp, companion=companion)
+        _miso_stage_transition(conn, uid, updated, stamp)
+        # Етап 5: блок гостей їде в кожній відповіді кімнати, не лише
+        # в daily_state, — інакше після дії догляду кімната губить його.
+        updated["social"] = miso_owner_social(conn, uid)
+        return dict(state, ok=True, earned=0, gained=gained,
+                    companions=_companion_list(conn, uid, day, updated, stamp),
+                    journal=miso_journal_list(conn, uid, companion=companion),
+                    pet=updated)
     amount, prize = 0, ""
     if action in ("feed", "play", "spin"):
         flag = {"feed": "fed", "play": "played", "spin": "spin"}[action]
@@ -4168,7 +5752,10 @@ def apply_daily(conn, uid, data):
         if action == "spin":
             amount = state["spin"] = secrets.choice(WORLD_SPIN)
         else:
-            care_for_miso(conn, uid, pet, action, stamp)
+            if "revision" in data and (type(data["revision"]) is not int
+                                       or data["revision"] != pet["revision"]):
+                return dict(state, ok=True, stale=True)
+            care_for_miso(conn, uid, pet, action, stamp, gained)
             amount = WORLD_CARE
             state[flag] = True
             if state["fed"] and state["played"]:
@@ -4754,7 +6341,7 @@ def _env_int(name: str, default: int) -> int:
 # (ліміт, вікно в секундах); перевизначаються змінними середовища.
 def default_rate_limits() -> dict[str, tuple[int, float]]:
     return {
-        "chat_password": (5, 300), "chat_key": (15, 60),
+        "diagnostics": (3, 300), "chat_password": (5, 300), "chat_key": (15, 60),
         "login": (_env_int("RATE_LIMIT_LOGIN", 10), 300),        # на IP+username
         "login_ip": (_env_int("RATE_LIMIT_LOGIN_IP", 60), 300),  # на IP
         "register": (_env_int("RATE_LIMIT_REGISTER", 20), 3600),  # на IP
@@ -4880,13 +6467,24 @@ class SocialHandler(BaseHTTPRequestHandler):
         # HTTP/1.1 may carry a different session, cookie or language next time.
         self._viewer_id = None
         self._lang_memo = None
+        # Keep translated and escaped labels local to one HTTP request.
+        self._translations = {}
+        self._phrases = {}
         self._news_embeds = self._channel_thumbs = False
         self._radio_view = self._radio_page = False
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         self.query = parse_qs(parsed.query)
         try:
-            self._route(method, path)
+            # Short page reads compete for Python and SQLite time under bursts.
+            # Never queue calls, chat delivery or writes behind page rendering.
+            limited = (method == "GET" and path in ("/", "/messages", "/notifications", "/api/v1/me")
+                       and self.server.page_slots.acquire(timeout=0.12))
+            try:
+                self._route(method, path)
+            finally:
+                if limited:
+                    self.server.page_slots.release()
             if os.environ.get("ORYSA_JSON_LOG"):
                 print(json.dumps({"method": method, "path": path}),
                       flush=True)
@@ -4903,9 +6501,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 pass
         except (BrokenPipeError, TimeoutError, ConnectionResetError):
             pass
-        except Exception:  # не показуємо користувачу внутрішні деталі
+        except Exception as exc:  # не показуємо користувачу внутрішні деталі
             import traceback
 
+            diagnostics.server_error(exc)
             traceback.print_exc()
             try:
                 self._send_html(self._page("Помилка", "<h1>Щось пішло не так</h1>"
@@ -4933,8 +6532,20 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._chat_closed = False
         if method == "POST" and (lock := re.fullmatch(r"/messages/lock/(password|options|passkey|close)", path)):
             return self.action_chat_lock(lock[1])
+        if method == "POST" and path == "/diagnostics/client" and diagnostics.enabled():
+            ctx = self._authed_write()
+            if ctx is None:
+                return
+            db, user, data = ctx
+            db.close()
+            if not self._rate_limited("diagnostics", str(user["id"])):
+                diagnostics.client_error(data)
+                self._send_json({"ok": True})
+            return
         if self._chat_guard(method, path):
             return
+        if method in ("GET","HEAD") and (m := re.fullmatch(r"/live/([0-9]{1,18})/firebird", path)):
+            return live_gifts.stream_firebird(self, int(m[1]), connect)
         if method in ("GET", "POST") and (m := re.fullmatch(r"/live/([0-9]{1,18})/guests", path)):
             return live_guests.handle(self, int(m[1]), method, connect, immediate)
         if method in ("GET", "POST") and (m := re.fullmatch(r"/live/([0-9]{1,18})/gifts", path)):
@@ -4954,16 +6565,20 @@ class SocialHandler(BaseHTTPRequestHandler):
         }.get((method, path))
         if portrait:
             return self.api_personal_avatar(portrait)
+        if path == "/threads" and method in ("GET","POST"):
+            return regional.dispatch(self, method, connect)
         routes_get = {
             "/api/watch/friends": self.api_watch_friends,
             "/": self.page_feed,
             "/login": self.page_login,
             "/register": self.page_register,
             "/people": self.page_people,
+            "/meet": self.page_meet,
             "/connections": self.page_connections,
             "/groups": self.page_groups,
             "/city": self.page_city,
             "/messages": self.page_messages,
+            "/play": self.page_practice,
             "/notifications": self.page_notifications,
             "/watch": self.page_watch,
             "/collections": self.page_collections,
@@ -5004,6 +6619,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/api/radio": self.api_radio,
             "/api/radio/library": self.api_radio_library,
             "/api/events": self.api_events,
+            "/api/arena": self.api_arena,
             "/calls/signal": self.api_call_signal_poll,
             "/offline": self.page_offline,
             "/forgot-password": self.page_forgot_password,
@@ -5017,6 +6633,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/photo3d": self.page_photo3d,
             "/games": self.page_games,
             "/studio": self.page_studio,
+            "/sounds": self.page_sounds,
+            "/series": self.page_series,
+            "/highlights": self.page_highlights,
+            "/video-editor": self.page_video_editor,
             "/looks": self.page_looks,
             "/ai": self.page_ai_characters,
             "/migrate": self.page_migrate,
@@ -5047,11 +6667,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         if method == "GET" and path in routes_get:
             routes_get[path]()
             return
+        if method == "POST" and path == "/meet":
+            return self.action_meet()
         if (method, path) in (("GET", "/api/v1/bot/updates"), ("POST", "/api/v1/bot/reply")):
             return self.group_bot_api(method == "POST")
         if method == "GET" and path == "/sw.js":
             self.serve_static("sw.js")
             return
+        if method == "GET" and (path == "/opencut" or path.startswith("/opencut/")):
+            return self.serve_opencut(path)
         if method == "GET" and path.startswith("/static/"):
             self.serve_static(path[len("/static/"):])
             return
@@ -5174,10 +6798,22 @@ class SocialHandler(BaseHTTPRequestHandler):
         if method == "GET" and m:
             self.page_profile(unquote(m.group(1)))
             return
+        m = re.fullmatch(r"/world/visit/([^/]+)", path)
+        if method == "GET" and m:
+            self.page_miso_visit(unquote(m.group(1)))
+            return
         m = re.fullmatch(r"/tags/([^/]+)", path)
         if method == "GET" and m:
             self.page_tag(unquote(m.group(1)).lower())
             return
+        
+        m = re.fullmatch(r"/post/(\d+)/stitch", path)
+        if method == "GET" and m:
+            self.action_stitch(int(m.group(1)))
+            return
+        m = re.fullmatch(r"/comments/(\d{1,18})/video", path)
+        if method == "GET" and m:
+            return self.comment_video(int(m.group(1)))
         m = re.fullmatch(r"/posts/(\d+)/comments", path)
         if method == "GET" and m:
             self.page_post_comments(int(m.group(1)))
@@ -5345,6 +6981,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/live/(\d+)/chat", path)
             if m:
                 return self.action_live_chat(int(m.group(1)))
+            m = re.fullmatch(r"/live/(\d+)/moderate", path)
+            if m:
+                return self.action_live_moderate(int(m.group(1)))
             m = re.fullmatch(r"/live/(\d+)/token", path)
             if m:
                 return self.action_live_token(int(m.group(1)))
@@ -5354,6 +6993,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_model_save()
             if path == "/world/daily":
                 return self.action_world_daily()
+            if path == "/world/visit":
+                return self.action_world_visit()
             if path == "/world/choice":
                 return self.action_world_choice()
             if path == "/shop/checkout":
@@ -5565,6 +7206,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/(four|board|together)", path)
             if m:
                 return self.action_together(m[1].lower(), m[2])
+            if path == "/play":
+                return self.action_practice()
             if path == "/messages/inbox/organize":
                 return self.action_organize_chat()
             m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/media", path)
@@ -5787,7 +7430,8 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _security_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
+        cut_page = urlparse(self.path).path.rstrip("/") == "/opencut"
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if cut_page else "DENY")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Permissions-Policy",
             "camera=(self), microphone=(self), geolocation=()")
@@ -5800,6 +7444,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             self.send_header(
                 "Strict-Transport-Security",
                 "max-age=31536000; includeSubDomains")
+        if cut_page:
+            self.send_header("Content-Security-Policy",
+                "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                "font-src 'self' data: https://fonts.gstatic.com; "
+                "img-src 'self' data: blob:; media-src 'self' blob: data:; "
+                "worker-src 'self' blob:; connect-src 'self' blob: data: https://fonts.googleapis.com https://fonts.gstatic.com; "
+                "frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+            return
         if picker:
             # The optional SDK runs only on the dedicated catalog page, never in a conversation.
             self.send_header("Content-Security-Policy",
@@ -5813,8 +7466,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         # this same document. Only the two opt-in chat embeds are permitted.
         view = getattr(self, "_radio_view", False)
         frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct or view else "'none'"
-        if not view and getattr(self, "_news_embeds", False):
+        if (not view and getattr(self, "_news_embeds", False)) or page == "/play":
             frames = "https://www.youtube-nocookie.com"
+        if page == "/video-editor":
+            frames = "'self'"
         thumbs = " https://i.ytimg.com" if getattr(self, "_channel_thumbs", False) else ""
         if view:
             self.send_header("X-Orysa-View", static_version())
@@ -6166,7 +7821,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return cached[1]
         if viewer_id is not None:
             try:
-                with connect(self.db_path) as conn:
+                with self.server.page_connection() as conn:
                     row = conn.execute(
                         "SELECT language FROM user_prefs WHERE user_id = ?",
                         (viewer_id,)).fetchone()
@@ -6188,11 +7843,17 @@ class SocialHandler(BaseHTTPRequestHandler):
         return lang
 
     def _t(self, key: str, lang: str) -> str:
-        return esc(i18n.translate(key, lang))
+        pair = (lang, key)
+        if pair not in self._translations:
+            self._translations[pair] = esc(i18n.translate(key, lang))
+        return self._translations[pair]
 
     def _p(self, text: str) -> str:
         """Підпис екрана мовою глядача."""
-        return esc(i18n.phrase(text, self._language()))
+        pair = (self._language(), text)
+        if pair not in self._phrases:
+            self._phrases[pair] = esc(i18n.phrase(text, pair[0]))
+        return self._phrases[pair]
 
     def _day1_hint(self, lang: str) -> str:
         """Ідея дня з контенту першого дня (№63), ротація за датою."""
@@ -6221,6 +7882,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             nav = (f'<a href="/notifications" aria-label="{notif_label}">'
                    f'{icon("bell")}{notif_badge}</a>')
             csrf_meta = f'<meta name="csrf-token" content="{esc(user["csrf_token"])}">'
+            if diagnostics.enabled():
+                csrf_meta += '<meta name="orysa-diagnostics" content="1">'
             if self.server.wakeups.enabled:
                 csrf_meta += '<meta name="orysa-events" content="/api/events">'
             if reminder:
@@ -6237,7 +7900,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         search_title = "Пошук" if lang == "uk" else t("search")
         # Make the same four destinations available on first paint and without JS.
         # Do not mark a parent tab as the exact page while visiting a child.
-        if section in {"people", "profile", "trending", "groups", "shop", "marketplace",
+        if section in {"people", "meet", "profile", "trending", "groups", "shop", "marketplace",
                        "city", "games", "designer", "registry", "ai"}:
             parent = "/search"
         elif section in {"messages", "chats", "calls"}:
@@ -6245,7 +7908,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         elif section in {"model", "avatar", "photo3d", "tryon", "looks", "settings", "wallet", "saved", "connections",
                          "collections", "missions", "referrals", "analytics", "season", "brand"}:
             parent = profile_url if user is not None else ""
-        elif section in {"watch", "posts", "tags", "live", "studio", "drafts", "notifications"}:
+        elif section in {"watch", "posts", "tags", "live", "studio", "drafts", "notifications",
+                         "series", "sounds", "highlights", "video-editor"}:
             parent = "/"
         else:
             parent = ""
@@ -6253,7 +7917,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             current_path = parent = profile_url
 
         def tab(href: str, symbol: str, label: str, aria: str = "", count: str = "") -> str:
-            active = (' aria-current="page"' if current_path == href else
+            active = (' aria-current="location"' if body_class == "notice-post" and href == "/" else
+                      ' aria-current="page"' if current_path == href else
                       ' aria-current="location"' if parent == href else "")
             spoken = f' aria-label="{aria}"' if aria else ""
             if user is None and href == "/":
@@ -6275,11 +7940,23 @@ class SocialHandler(BaseHTTPRequestHandler):
         parent_link = ""
         if current_path in {"/settings", "/groups", "/notifications", "/saved", "/wallet", "/connections",
                             "/live", "/trending", "/collections", "/missions", "/referrals",
-                            "/drafts", "/studio", "/looks", "/shop", "/marketplace"}:
-            destination = {"/drafts": "/studio", "/looks": "/me?tab=wardrobe"}.get(current_path, parent)
+                            "/drafts", "/studio", "/looks", "/shop", "/marketplace", "/meet",
+                            "/sounds", "/series", "/highlights", "/video-editor"}:
+            destination = {"/drafts": "/studio", "/looks": "/me?tab=wardrobe",
+                           "/meet": "/people", "/series": "/studio", "/sounds": "/studio",
+                           "/highlights": "/studio", "/video-editor": "/studio"}.get(current_path, parent)
             if destination:
                 parent_link = (f'<a class="section-back" href="{destination}" aria-label="{t("back")}">'
                                '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
+        if body_class == "notice-post":
+            # The post was opened from an alert, not from a chronological page.
+            # The return arrow is the one notification destination in the header.
+            parent_link = (f'<a class="section-back" href="/notifications" aria-label="{t("notifications")}">'
+                           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
+            nav = ""
+        if current_path == "/video-editor" and getattr(self, "query", {}).get("reply"):
+            # The verified comment link in the reply card is the sole return path.
+            parent_link = ""
         if current_path == "/notifications" and user is not None:
             nav = (f'<a href="/settings#notifications" aria-label="{t("settings")}">'
                    f'{icon("gear")}</a>')
@@ -6320,6 +7997,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             assets += ("live-guests", "live-gifts")
         if current_path == "/watch" or body_class == "news-page" or (current_path == "/" and user is not None):
             assets += ("watch-friends",)
+            if current_path == "/watch" and self.query.get("duo"):
+                assets += ("duo-feed",)
         if current_path == "/" and user is not None and body_class != "news-page" and self.query.get("world") != ["sofia"]:
             assets += ("feed-video", "feed-feedback")
         if current_path == "/live" or getattr(self, "_channel_thumbs", False):
@@ -6343,6 +8022,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     clips += f' data-{scene}="/static/{file}?rev={clip.stat().st_mtime_ns}"'
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
+        if current_path == "/play" and user is not None:
+            assets += ("chat-together", *(module for module in _CHAT_EXTRAS if module != "chat-moments"))
         if section == "messages" and re.fullmatch(r"/messages/[A-Za-z0-9_]+", current_path):
             assets += ("video-notes", "duel-chat", "chat-gallery", "chat-four", "chat-together", *_CHAT_EXTRAS)
         if section == "messages" and re.fullmatch(r"/messages(?:/[A-Za-z0-9_]+)?", current_path):
@@ -6359,7 +8040,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             and not getattr(self, "_chat_closed", False) and not query.get("hidden")
             and re.fullmatch(r"/(?:messages(?:/[a-zA-Z0-9_]{3,30})?|profile/[a-zA-Z0-9_]{3,30}|"
                              r"me|people|search|notifications|shop|marketplace|saved|connections|trending|"
-                             r"groups(?:/[0-9]+)?|posts/[0-9]+|settings)?", current_path))
+                             r"groups(?:/[a-z0-9][a-z0-9-]{2,39})?|posts/[0-9]+|settings)?", current_path))
         if self._radio_page:
             assets += ("radio",)
             catalog = radio_stations.CATALOG
@@ -6375,18 +8056,24 @@ class SocialHandler(BaseHTTPRequestHandler):
             assets += ("chat-lock",)
             if self._chat_until:
                 csrf_meta += f'<meta name="orysa-chat-until" content="{self._chat_until}">'
+        if current_path == "/meet":
+            assets += ("meet",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
+        if current_path in ("/threads", "/meet"):
+            css += f'<link rel="stylesheet" href="/static/regional.css?v={static_version()}">'
         if section == "messages":
             css += f'<link rel="stylesheet" href="/static/chat-inbox.css?v={static_version()}">'
         if body_class == "call-page":
             css += f'<link rel="stylesheet" href="/static/call-controls.css?v={static_version()}">'
-        scripts = (("together-music", "together-video") if "chat-together" in assets else
+        scripts = (("together-music", "together-video", "chat-table") if "chat-together" in assets else
                    ("together-music",) if self._radio_page else ()) + assets
         if self._radio_page:
             scripts = ("radio-player", "radio-library") + scripts
         if current_path == "/live":
             scripts += ("live-directory",)
         before_app = ""
+        if 'id="moments"' in content:
+            scripts += ("story-studio",)
         if self._radio_view:
             before_app = f'<script src="/static/radio-navigation.js?v={static_version()}" defer></script>'
             scripts += ("radio-room",)
@@ -6410,6 +8097,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <title>{esc(title)} · {esc(APP_NAME)}</title>
 {csrf_meta}
 <meta name="orysa-version" content="{APP_VERSION}">
+<script src="/static/fluid-boot.js?v={static_version()}"></script>
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" type="image/png" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
@@ -6474,6 +8162,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <link rel="preload" as="script" href="/static/app.js?v={static_version()}">
 </head>
 <body{(' class=\"' + body_class + '\"') if body_class else ''}>
+{grades.grade_svg()}
 <a class="skip-link" href="#main">{t("skip_to_content")}</a>
 <header class="topbar">
   {parent_link}<a class="logo" href="/" aria-label="{esc(APP_NAME)}"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="dawn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B6FF0"/><stop offset=".55" stop-color="#E86AA8"/><stop offset="1" stop-color="#FF9E7A"/></linearGradient></defs><circle cx="16" cy="16" r="12.5" fill="none" stroke="url(#dawn)" stroke-width="3.4"/><circle cx="25.5" cy="7.5" r="3.2" fill="#FF9E7A"/></svg>orysa</a>
@@ -6485,9 +8174,11 @@ class SocialHandler(BaseHTTPRequestHandler):
 </main>
 <footer class="footer">{esc(APP_NAME)} · {t("tagline")} ·
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
-<a href="/pricing">{self._p('Ціни')}</a> · <a href="/beta">{self._p('Бета')}</a> · <a href="/referrals">{self._p('Запрошення')}</a></footer>
+<a href="/pricing">{self._p('Як Orysa заробляє')}</a></footer>
 {bottom_nav}
-{before_app}<script src="/static/app.js?v={static_version()}" defer></script>
+<script src="/static/fluid-motion.js?v={static_version()}" defer></script>
+{before_app}<script src="/static/filters.js?v={static_version()}" defer></script>
+<script src="/static/app.js?v={static_version()}" defer></script>
 <script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
 </body>
 </html>"""
@@ -6556,9 +8247,16 @@ class SocialHandler(BaseHTTPRequestHandler):
         url = self._profile_pictures.get(username)
         return f'data-picture="{esc(url)}" data-person="{esc(username)}" ' if url else ""
 
+    _default_avatar_attr = esc(json.dumps(DEFAULT_AVATAR))
+
     def _mini_avatar(self, row: object, size: str = "") -> str:
         """Use an authorized photo with initials as the offline fallback."""
-        config = avatar_config_of(row)
+        try:
+            raw = row["avatar_config"]
+        except (KeyError, IndexError, TypeError):
+            raw = None
+        config_attr = (self._default_avatar_attr if not raw or raw == "{}"
+                       else esc(json.dumps(avatar_config_of(row))))
         cls = f"avatar-mini {size}".strip()
         try:
             name = row["display_name"] or row["username"]
@@ -6567,7 +8265,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         ini = initials(name, "") if name else ""
         username = row["username"] if row is not None and "username" in row.keys() else ""
         return (f'<canvas class="{cls}" width="96" height="96" {self._picture_attrs(username)}'
-                f'data-avatar-mini="{esc(json.dumps(config))}" '
+                f'data-avatar-mini="{config_attr}" '
                 f'data-initials="{esc(ini)}" aria-hidden="true"></canvas>')
 
     def _follow_button(self, viewer: sqlite3.Row | None, target: sqlite3.Row,
@@ -6607,6 +8305,28 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<details class="transcript"><summary>{self._p('Транскрипт')}</summary>'
                 f'<p dir="auto">{esc(captions)}</p></details>')
 
+    def comment_video(self, comment_id: int) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if not conn.in_transaction:
+                conn.execute("BEGIN")
+            row = conn.execute(
+                "SELECT c.post_id,c.author_id,v.mime FROM comments c "
+                "JOIN comment_videos v ON v.comment_id=c.id WHERE c.id=?",
+                (comment_id,)).fetchone()
+            if (not viewer or not row
+                    or not self._post_visible(conn, viewer["id"], row["post_id"])
+                    or self._block_between(conn, viewer["id"], row["author_id"])):
+                return self._error("Відео недоступне.", HTTPStatus.NOT_FOUND)
+            with conn.blobopen("comment_videos", "payload", comment_id, readonly=True) as stream:
+                self._serve_range(stream, row["mime"], "private, no-store")
+
+    def _video_reply_link(self, comment_id, viewer):
+        if viewer is None:
+            return ""
+        label = "Відеовідповідь" if self._language(viewer) == "uk" else "Video reply"
+        return f' <a class="video-answer" href="/video-editor?reply={comment_id}">▷ {label}</a>'
+
     def page_post_comments(self, post_id: int) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -6624,8 +8344,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 """
                 SELECT * FROM (
                     SELECT c.*, u.username, u.display_name,
-                           u.avatar_config, u.is_ai
+                           u.avatar_config, u.is_ai, cv.grade, cv.target_id
                     FROM comments c JOIN users u ON u.id = c.author_id
+                    LEFT JOIN comment_videos cv ON cv.comment_id=c.id
                     WHERE c.post_id = ?
                       AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
                           (b.blocker_id = ? AND b.blocked_id = c.author_id)
@@ -6635,7 +8356,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ) ORDER BY id ASC
                 """, (post_id, viewer_id, viewer_id)).fetchall()
             self._picture_urls(conn, viewer_id, [r["username"] for r in rows])
+        authors = {r["id"]: r["username"] for r in rows}
+
         def comment_html(r, depth=0):
+            media = ""
+            if viewer and r["grade"] is not None:
+                label = "Відеовідповідь" if self._language(viewer) == "uk" else "Video reply"
+                media = (f'<video id="video-{r["id"]}" aria-label="{label} @{esc(r["username"])}" controls playsinline preload="none" tabindex="0" '
+                         f'style="display:block;width:100%;max-width:360px;max-height:55vh;border-radius:16px;background:#111" '
+                         f'class="filter-{esc(r["grade"])}" src="/comments/{r["id"]}/video"></video>')
+                target = r["target_id"]
+                if target in authors:
+                    media += f'<a href="#comment-{target}">↩ @{esc(authors[target])}</a> '
             reply_form = ""
             if viewer is not None:
                 reply_form = f"""
@@ -6658,15 +8390,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                 report_form = self._report_form(
                     viewer, "comment", r["id"], "Поскаржитися на коментар")
             return (
-                f'<div class="comment" data-depth="{depth}">{self._mini_avatar(r, "avatar-mini-sm")}'
+                f'<div class="comment" id="comment-{r["id"]}" data-depth="{depth}">{self._mini_avatar(r, "avatar-mini-sm")}'
                 f'<div class="comment-body">'
                 f'<a class="author-name" href="/profile/{quote(r["username"])}">'
                 f'{esc(r["display_name"])}</a> '
                 f'<span class="muted">@{esc(r["username"])} · '
                 f'{esc(format_datetime(r["created_at"]))}</span>'
                 f'<p dir="auto">{linkify_hashtags(r["body"])}</p>'
-                f'{reply_form}{report_form}</div></div>')
-        roots = [r for r in rows if not r["parent_id"]]
+                f'{media}{self._video_reply_link(r["id"], viewer)}{reply_form}{report_form}</div></div>')
+        visible_ids = {r["id"] for r in rows}
+        roots = [r for r in rows if r["parent_id"] not in visible_ids]
         replies: dict[int, list] = {}
         for r in rows:
             if r["parent_id"]:
@@ -6719,7 +8452,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not reasons:
             return ""
         items = "".join(f"<li>{esc(reason)}</li>" for reason in reasons)
-        return (f'<details class="why"><summary>{self._p('Чому я це бачу?')}</summary>'
+        lead = reasons[0]
+        return (f'<p class="why-lead">{esc(lead)}</p>'
+                f'<details class="why"><summary>{self._p("Чому я це бачу?")}</summary>'
                 f'<ul>{items}</ul></details>')
 
     def _ai_badge(self, row) -> str:
@@ -6804,7 +8539,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <a class="author-name" href="/profile/{quote(comment["username"])}">{esc(comment["display_name"])}</a>{self._ai_badge(comment)}
                 <span class="muted">@{esc(comment["username"])} · {esc(relative_time(comment["created_at"], lang))}</span>
                 <p>{linkify_hashtags(comment["body"])}</p>
-                {f'<a class="muted" href="/posts/{post["id"]}/comments">{self._p("↩ Відповісти")}</a>' if viewer is not None else ""}
+                {f'<a class="btn btn-secondary comment-watch" href="/posts/{post["id"]}/comments#video-{comment["id"]}">▶ {"Переглянути відео" if lang == "uk" else "Watch video"}</a>' if viewer is not None and "has_clip" in comment.keys() and comment["has_clip"] else ""}
+                {self._video_reply_link(comment["id"], viewer)}
+                {f'<a class="muted" href="/posts/{post["id"]}/comments#comment-{comment["id"]}">{self._p("↩ Відповісти")}</a>' if viewer is not None else ""}
               </div>{delete_comment}
             </div>""")
 
@@ -6830,18 +8567,20 @@ class SocialHandler(BaseHTTPRequestHandler):
           <div class="post-actions">{like_button}
             <a class="like-btn" href="/posts/{post["id"]}/comments"
                aria-label="{self._tr("comments", viewer)}"><span>{icon("comment")}</span><span data-comment-count>{post["comment_count"]}</span></a>
+            {bookmark_button}
             <a class="like-btn" href="/profile/{quote(post["username"])}#gifts"
-               aria-label="{self._p('Подарувати')}"><span>{icon("gift")}</span></a>
+               aria-label="{self._p('Подарувати авторові')}"><span>{icon("gift")}</span></a>
             {self._reaction_bar(viewer, post)}
             <details class="share-menu"><summary aria-label="{self._p('Поділитися')}">{icon("share")}</summary>
               <div class="share-menu-body">
-              {bookmark_button}
               {self._repost_form(viewer, post)}
               {self._duet_form(viewer, post)}
-              <a href="https://t.me/share/url?url={quote('/profile/' + post["username"], safe='')}&text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">Telegram</a>
-              <a href="https://twitter.com/intent/tweet?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">X</a>
-              <a href="https://wa.me/?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">WhatsApp</a>
-              <a href="/card/{quote(post["username"])}">Картка образу</a>
+              <button type="button" class="like-btn" data-copy-link="/posts/{post["id"]}">Копіювати посилання</button>
+              <a href="/post/{post["id"]}/stitch">Stitch</a>
+              <a href="https://t.me/share/url?url={quote('/profile/' + post["username"], safe='')}&text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">{self._p('Поділитися в Telegram')}</a>
+              <a href="https://twitter.com/intent/tweet?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">{self._p('Поділитися в X')}</a>
+              <a href="https://wa.me/?text={quote(post["body"][:200], safe='')}" target="_blank" rel="noopener">{self._p('Поділитися у WhatsApp')}</a>
+              <a href="/card/{quote(post["username"])}">{self._p('Картка образу')}</a>
               {self._report_controls(viewer, post)}
               </div>
             </details>
@@ -7018,7 +8757,18 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<a class="chip group-chip" href="/groups/{quote(slug)}">'
                 f'{icon("users")} {esc(name)}</a>')
 
-    EDIT_FILTERS = {"none", "dawn", "plum", "warm", "mono"}
+    VIDEO_FILTERS = (
+        ("none", "Без фільтра"),
+        ("dawn", "Світанок"),
+        ("plum", "Сливова ніч"),
+        ("warm", "Теплий"),
+        ("mono", "Чорно-білий"),
+        ("soft", "М'який"),
+        ("vivid", "Яскравий"),
+        ("fade", "Вицвілий"),
+        ("night", "Ніч"),
+    )
+    EDIT_FILTERS = frozenset(key for key, _label in VIDEO_FILTERS)
     EDIT_SPEEDS = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0}
 
     @classmethod
@@ -7350,7 +9100,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  if author_id is not None else
                  "ORDER BY p.created_at DESC, p.id DESC")
         fetch_limit = limit
-        if mode == "foryou" and viewer_id and author_id is None \
+        if mode in ("foryou", "following") and viewer_id and author_id is None \
                 and group_id is None:
             fetch_limit = min(200, (limit + offset) * 4)
         # Count the same visible posts as the profile gallery, before LIMIT.
@@ -7399,6 +9149,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             return conn.execute(sql, params + [count, skip]).fetchall()
 
         posts = window(order, fetch_limit, 0 if fetch_limit != limit else offset)
+        if mood and video_only and mode == "foryou" and author_id is None \
+                and group_id is None:
+            posts = self._lead_with_mood(window, posts, mood, limit, offset, bool(viewer_id))
         if mode == "foryou" and viewer_id and author_id is None \
                 and group_id is None:
             # Квоти кандидатів (№83): свіжі + якісні за 7 днів, щоб
@@ -7409,6 +9162,19 @@ class SocialHandler(BaseHTTPRequestHandler):
             posts = list(posts) + [p for p in quality
                                    if p["id"] not in seen_ids]
         self._why = {}
+        if mode == "following" and viewer_id and author_id is None \
+                and group_id is None:
+            viewer_row = conn.execute(
+                "SELECT * FROM users WHERE id = ?", (viewer_id,)).fetchone()
+            arm = experiment_assign(conn, viewer_row, "following_closeness")
+            self._following_arm = arm
+            if arm == "b":
+                posts = self._rank_following(
+                    conn, posts, viewer_id, limit, offset)
+            else:
+                posts = posts[offset:offset + limit]
+        else:
+            self._following_arm = None
         if mode == "foryou" and viewer_id and author_id is None \
                 and group_id is None:
             posts = self._rank_foryou(conn, posts, viewer_id, limit, offset,
@@ -7425,17 +9191,21 @@ class SocialHandler(BaseHTTPRequestHandler):
             placeholders = ",".join("?" for _ in posts)
             rows = conn.execute(
                 f"""
-                SELECT * FROM (
-                    SELECT c.*, u.username, u.display_name, u.avatar_config, u.is_ai,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY c.post_id ORDER BY c.id DESC
-                           ) AS rn
-                    FROM comments c JOIN users u ON u.id = c.author_id
-                    WHERE c.post_id IN ({placeholders})
+                -- At most three visible IDs per post, before fetching bodies
+                -- and avatars. Keep the audience filter inside the limit.
+                SELECT c.*, u.username, u.display_name, u.avatar_config, u.is_ai,
+                       EXISTS(SELECT 1 FROM comment_videos cv WHERE cv.comment_id=c.id) AS has_clip
+                FROM posts page CROSS JOIN comments c
+                JOIN users u ON u.id = c.author_id
+                WHERE page.id IN ({placeholders}) AND c.id IN (
+                    SELECT recent.id FROM comments recent
+                    WHERE recent.post_id = page.id
                       AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
-                          (b.blocker_id = ? AND b.blocked_id = c.author_id)
-                          OR (b.blocker_id = c.author_id AND b.blocked_id = ?))
-                ) WHERE rn <= 3 ORDER BY post_id, id ASC
+                          (b.blocker_id = ? AND b.blocked_id = recent.author_id)
+                          OR (b.blocker_id = recent.author_id AND b.blocked_id = ?))
+                    ORDER BY recent.id DESC LIMIT 3
+                )
+                ORDER BY c.post_id, c.id ASC
                 """,
                 [p["id"] for p in posts] + [viewer_id or 0, viewer_id or 0],
             ).fetchall()
@@ -7449,6 +9219,18 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn, posts, viewer_id)
         self._post_pictures(conn, viewer_id, posts, comments_by_post)
         return posts, comments_by_post
+
+    @staticmethod
+    def _author_style(raw: object) -> str:
+        """Одяг автора як стиль стрічки. Базова футболка не є смаком."""
+        try:
+            parsed = json.loads(raw or "")
+        except (TypeError, ValueError):
+            return ""
+        top = parsed.get("top") if isinstance(parsed, dict) else ""
+        if not isinstance(top, str) or top == DEFAULT_AVATAR["top"]:
+            return ""
+        return top[:40]
 
     def _attach_collaborators(self, conn, posts, viewer_id):
         result = {p["id"]: [] for p in posts}
@@ -7472,12 +9254,97 @@ class SocialHandler(BaseHTTPRequestHandler):
             result[row["post_id"]].append(row)
         return result
 
+    def _lead_with_mood(self, window, posts, mood: str, limit: int, offset: int,
+                        signed_in: bool):
+        """Put caption matches first, including ones outside this page.
+
+        Guests have no ranker, and a signed-in window is only the newest
+        candidates. A matching video a little further back should still lead
+        the mix. The ordinary queue stays after the matches.
+        """
+        def matches(row) -> bool:
+            return reco.mood_match(mood, row["body"] or row["orig_body"] or "")
+
+        if signed_in:
+            seen = {row["id"] for row in posts}
+            if sum(1 for row in posts if matches(row)) >= limit:
+                return posts
+            for row in window("ORDER BY p.created_at DESC, p.id DESC", 160, 0):
+                if row["id"] in seen or not matches(row):
+                    continue
+                posts.append(row)
+                seen.add(row["id"])
+            return posts
+        pool = window("ORDER BY p.created_at DESC, p.id DESC", 160, 0)
+        matched = {row["id"] for row in pool if matches(row)}
+        first = [row for row in pool if row["id"] in matched]
+        rest = [row for row in pool if row["id"] not in matched]
+        return (first + rest)[offset:offset + limit]
+
     @staticmethod
     def _personalizes(conn, user_id):
         return conn.execute(
             "SELECT 1 FROM users u LEFT JOIN user_prefs p ON p.user_id = u.id"
             " WHERE u.id = ? AND u.age_band = '18+' AND COALESCE(p.personalization, 1) = 1",
             (user_id,)).fetchone() is not None
+
+    def _rank_following(self, conn: sqlite3.Connection, posts: list,
+                       viewer_id: int, limit: int, offset: int) -> list:
+        """Підписки: лише вже відібрані свої люди, без інтересів «Для вас»."""
+        if not posts:
+            return posts
+        now = datetime.now(timezone.utc)
+        personalize = self._personalizes(conn, viewer_id)
+        author_ids = list({post["author_id"] for post in posts})
+        close_ids = {row[0] for row in conn.execute(
+            "SELECT friend_id FROM close_friends WHERE owner_id = ?"
+            f" AND friend_id IN ({','.join('?' for _ in author_ids)})",
+            [viewer_id, *author_ids])}
+        weights: dict[int, float] = {}
+        seen: dict[int, int] = {}
+        if personalize:
+            for row in conn.execute(
+                    "SELECT key, weight FROM user_interests"
+                    " WHERE user_id = ? AND kind = 'author'", (viewer_id,)):
+                if str(row["key"]).isdecimal():
+                    weights[int(row["key"])] = row["weight"]
+            ids = [post["id"] for post in posts]
+            for row in conn.execute(
+                    f"SELECT post_id, COUNT(*) AS c FROM post_impressions"
+                    f" WHERE user_id = ? AND post_id IN ({','.join('?' for _ in ids)})"
+                    f" GROUP BY post_id", [viewer_id, *ids]):
+                seen[row["post_id"]] = row["c"]
+        placeholders = ",".join("?" for _ in posts)
+        id_list = [post["id"] for post in posts]
+        saves = {row["post_id"]: row["c"] for row in conn.execute(
+            f"SELECT post_id, COUNT(*) AS c FROM bookmarks WHERE post_id IN ({placeholders})"
+            " GROUP BY post_id", id_list)}
+        impressions = {row["post_id"]: row["c"] for row in conn.execute(
+            f"SELECT post_id, COUNT(*) AS c FROM post_impressions WHERE post_id IN ({placeholders})"
+            " GROUP BY post_id", id_list)}
+        completions = {row["post_id"]: row["a"] for row in conn.execute(
+            f"SELECT post_id, AVG(fraction) AS a FROM post_completions"
+            f" WHERE post_id IN ({placeholders}) GROUP BY post_id", id_list)}
+        by_id = {post["id"]: post for post in posts}
+        reco_posts = []
+        for post in posts:
+            try:
+                created = datetime.fromisoformat(post["created_at"])
+                age_hours = max(0.0, (now - created).total_seconds() / 3600)
+            except (TypeError, ValueError):
+                age_hours = 72.0
+            reco_posts.append(reco.Post(
+                id=post["id"], author_id=post["author_id"], age_hours=age_hours,
+                likes=post["like_count"], comments=post["comment_count"],
+                saves=saves.get(post["id"], 0),
+                impressions=impressions.get(post["id"], 0),
+                completion=completions.get(post["id"], 0.0) or 0.0))
+        ranked = reco.rank_following(
+            reco_posts, close_ids=close_ids, author_weights=weights,
+            seen_ids=seen, limit=min(len(reco_posts), offset + limit))
+        page = ranked[offset:offset + limit]
+        self._why = {post.id: [reason] for post, reason in page}
+        return [by_id[post.id] for post, reason in page]
 
     def _rank_foryou(self, conn: sqlite3.Connection, posts: list,
                      viewer_id: int, limit: int, offset: int, *,
@@ -7561,6 +9428,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             "SELECT following_id, COUNT(*) AS c FROM follows"
             f" WHERE following_id IN ({','.join('?' for _ in author_ids)})"
             " GROUP BY following_id", author_ids)}
+        gift_counts = {row["recipient_id"]: row["c"] for row in conn.execute(
+            "SELECT recipient_id, COUNT(*) AS c FROM gifts"
+            f" WHERE recipient_id IN ({','.join('?' for _ in author_ids)})"
+            " AND created_at >= ? GROUP BY recipient_id",
+            [*author_ids, (now - timedelta(days=30)).isoformat()])}
         by_id = {}
         reco_posts = []
         for post in posts:
@@ -7576,6 +9448,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 age_hours=age_hours, tags=tags_by_post[post["id"]],
                 likes=post["like_count"], comments=post["comment_count"],
                 saves=saves.get(post["id"], 0),
+                gifts=min(40, gift_counts.get(post["author_id"], 0)),
                 impressions=impressions.get(post["id"], 0),
                 completion=completions.get(post["id"], 0.0) or 0.0,
                 author_followers=followers.get(post["author_id"], 0)))
@@ -7609,26 +9482,63 @@ class SocialHandler(BaseHTTPRequestHandler):
         return [by_id[post.id] for post, _s, _r in page]
 
     def _learn_interests(self, conn: sqlite3.Connection, user_id: int,
-                         post_id: int, weight: float) -> None:
-        """Враховуємо й дописи без хештегів. Скидання видаляє обидва типи сигналів."""
+                         post_id: int, weight: float,
+                         source: str | None = None) -> None:
+        """Враховуємо й дописи без хештегів. Скидання видаляє обидва типи сигналів.
+
+        Один допис навчає смак один раз на дію: повторний лайк або
+        збереження після зняття не накручує ту саму вагу знову.
+        """
         if not self._personalizes(conn, user_id):
             return
         rows = conn.execute(
-            "SELECT p.author_id, t.tag FROM posts p LEFT JOIN post_tags t ON t.post_id = p.id"
+            "SELECT p.author_id, u.avatar_config, t.tag FROM posts p"
+            " JOIN users u ON u.id = p.author_id"
+            " LEFT JOIN post_tags t ON t.post_id = p.id"
             " WHERE p.id = ? AND p.author_id != ? AND p.status = 'published' AND p.held = 0",
             (post_id, user_id)).fetchall()
         if not rows:
             return
+        if source:
+            recorded = conn.execute(
+                "INSERT OR IGNORE INTO interest_sources"
+                " (user_id, post_id, source, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, post_id, source, now_iso()))
+            if recorded.rowcount == 0:
+                return
         stamp = now_iso()
         signals = [("author", str(rows[0]["author_id"]))]
+        style = self._author_style(rows[0]["avatar_config"])
+        if style:
+            signals.append(("style", style))
         signals.extend(("tag", row["tag"]) for row in rows if row["tag"])
+        stored = {
+            (row["kind"], row["key"]): row
+            for row in conn.execute(
+                "SELECT kind, key, weight, updated_at FROM user_interests"
+                " WHERE user_id = ?", (user_id,))}
+        now = datetime.now(timezone.utc)
+        learned = []
+        for kind, key in signals:
+            previous = stored.get((kind, key))
+            base = 0.0
+            if previous is not None:
+                try:
+                    updated = datetime.fromisoformat(previous["updated_at"])
+                    if updated.tzinfo is None:
+                        updated = updated.replace(tzinfo=timezone.utc)
+                    days = max(0.0, (now - updated).total_seconds() / 86400)
+                except (TypeError, ValueError):
+                    days = 0.0
+                base = reco.decay(float(previous["weight"]), days)
+            learned.append((user_id, kind, key, min(5.0, base + weight), stamp))
         conn.executemany(
             "INSERT INTO user_interests (user_id, kind, key, weight,"
             " updated_at) VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT(user_id, kind, key) DO UPDATE SET"
-            " weight = MIN(5.0, weight + excluded.weight),"
+            " weight = excluded.weight,"
             " updated_at = excluded.updated_at",
-            [(user_id, kind, key, weight, stamp) for kind, key in signals])
+            learned)
 
     def _record_views(self, conn: sqlite3.Connection, posts: list,
                       viewer_id: int | None) -> None:
@@ -7645,10 +9555,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.execute("PRAGMA busy_timeout = 50")
             try:
                 with conn:
-                    conn.executemany(
-                    "INSERT OR IGNORE INTO post_views"
-                    " (post_id, viewer_id, viewed_on) VALUES (?, ?, ?)",
-                    rows)
+                    # Limit bound parameters even on SQLite builds with a 999-variable cap.
+                    for start in range(0, len(rows), 300):
+                        batch = rows[start:start + 300]
+                        marks = ",".join(["(?,?,?)"] * len(batch))
+                        conn.execute("INSERT OR IGNORE INTO post_views"
+                                     " (post_id, viewer_id, viewed_on) VALUES " + marks,
+                                     [value for row in batch for value in row])
             finally:
                 conn.execute("PRAGMA busy_timeout = 5000")
         except sqlite3.Error:
@@ -7930,7 +9843,32 @@ class SocialHandler(BaseHTTPRequestHandler):
             "provider_name": APP_NAME, "provider_url": "/",
             "cache_age": 3600})
 
+    def serve_opencut(self, path: str) -> None:
+        root = BASE_DIR / "opencut-dist"
+        name = "index.html" if path == "/opencut" else path[len("/opencut/"):]
+        types = {".html": "text/html; charset=utf-8", ".js": "text/javascript",
+                 ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json",
+                 ".avif": "image/avif", ".svg": "image/svg+xml", ".png": "image/png",
+                 ".jpg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain"}
+        target = root / name
+        if (not re.fullmatch(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*[.][a-zA-Z0-9_.-]+", name)
+                or target.suffix not in types or not target.is_file()):
+            return self._error("Редактор недоступний.", HTTPStatus.NOT_FOUND)
+        if name == "index.html":
+            with connect(self.db_path) as conn:
+                if not self.current_user(conn):
+                    return self._error("Увійдіть в Orysa.", HTTPStatus.UNAUTHORIZED)
+        cache = "public, max-age=31536000, immutable" if name.startswith("assets/") else "no-cache"
+        if name == "index.html":
+            cache = "private, no-store"
+        if target.suffix == ".wasm":
+            return self._serve_range(target, types[target.suffix], cache)
+        self._send_bytes(target.read_bytes(), types[target.suffix],
+                         extra_headers=[("Cache-Control", cache)])
+
     def serve_static(self, name: str) -> None:
+        if Path(name).name.lower() in live_gifts.PRIVATE_FILES:
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         if ((name.endswith(".mp4") and name[:-4] in studio_films.FILMS)
                 or name in ("ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4")):
             clip = STATIC_DIR / name
@@ -7952,6 +9890,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             ".css": "text/css; charset=utf-8",
             ".js": "text/javascript; charset=utf-8",
             ".json": "application/manifest+json; charset=utf-8",
+            ".jpg": "image/jpeg",
             ".png": "image/png",
             ".webp": "image/webp",
             ".svg": "image/svg+xml",
@@ -7987,6 +9926,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         # повторні візити не качали мегабайти, а оновлення підхоплювалось.
         if self.query.get("v", [""])[0] == static_version():
             cache_control = "public, max-age=31536000, immutable"
+        elif target.name == "sw.js":
+            # Сервіс-воркер не можна тримати в кеші годину: браузер має
+            # перепровіряти sw.js при кожному завантаженні (ETag вище
+            # лишає це дешевим — 304 без тіла), інакше оновлення
+            # застосунку не доходять до встановлених PWA.
+            cache_control = "no-cache"
         elif target.suffix == ".glb":
             cache_control = ("public, max-age=86400, "
                              "stale-while-revalidate=604800")
@@ -8126,9 +10071,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._serve_range(stored, content_type, "private, no-store")
         return self._serve_range(target, content_type, media_cache)
 
-    def _serve_range(self, target: Path | media_bucket.StoredVideo, content_type: str,
+    def _serve_range(self, target: Path | media_bucket.StoredVideo | sqlite3.Blob, content_type: str,
                      media_cache: str) -> None:
-        if isinstance(target, media_bucket.StoredVideo):
+        if isinstance(target, sqlite3.Blob):
+            size = len(target)
+        elif isinstance(target, media_bucket.StoredVideo):
             size = target.size
         else:
             try:
@@ -8165,14 +10112,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_file_slice(target, 0, size, content_type,
                               HTTPStatus.OK, headers)
 
-    def _send_file_slice(self, target: Path | media_bucket.StoredVideo, start: int,
+    def _send_file_slice(self, target: Path | media_bucket.StoredVideo | sqlite3.Blob, start: int,
                          length: int, content_type: str, status: int,
                          headers: list[tuple[str, str]]) -> None:
         remote = isinstance(target, media_bucket.StoredVideo)
         stream = None
         if self.command != "HEAD":
             try:
-                stream = target.open_slice(start, length) if remote else target.open("rb")
+                stream = (target if isinstance(target, sqlite3.Blob) else
+                          target.open_slice(start, length) if remote else target.open("rb"))
             except Exception:
                 if remote:
                     return self._error("Відео тимчасово недоступне.", HTTPStatus.SERVICE_UNAVAILABLE)
@@ -8208,7 +10156,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not remote:
                 raise
         finally:
-            if stream is not None:
+            if stream is not None and not isinstance(target, sqlite3.Blob):
                 stream.close()
 
     def page_offline(self) -> None:
@@ -8292,7 +10240,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if live:
                 self._picture_urls(conn, viewer["id"], [r["username"] for r in live])
                 cards = "".join(
-                    f'<a class="rail-card rail-live" href="/live/{r["id"]}">'
+                    f'<a class="rail-card rail-live" href="/live/{quote(r["username"])}">'
                     f'{self._mini_avatar(r)}'
                     f'<span class="live-badge">LIVE</span>'
                     f'<strong>{esc(r["title"] or r["display_name"])}</strong>'
@@ -8439,10 +10387,16 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _starter_looks(self, lang: str, selected: str) -> str:
         """Вибір аватара під час реєстрації без WebGL і JS."""
         options = []
-        for legacy, (number, name) in STARTER_MODELS.items():
+        chosen, outfit = starter_selection(selected)
+        # Two invitation outfits share Denys. Keep the alternative through
+        # the form round trip without offering the retired model as a choice.
+        if outfit and outfit not in STARTER_MODELS:
+            options.append(f'<input type="hidden" name="starter_outfit" value="{outfit}">')
+        for number, name in STARTER_MODELS.values():
+            name = _STARTER_UK[name] if lang == "uk" else name
             key = f"model-{number}"
-            src = f"/static/runway-{number}.webp?v={static_version()}"
-            checked = " checked" if selected in (key, legacy) else ""
+            src = f"/static/portrait-{number}.webp?v={static_version()}"
+            checked = " checked" if chosen == number else ""
             options.append(
                 f'<label title="{name}"><input type="radio" name="starter_look" '
                 f'value="{key}" aria-label="{name}"{checked}>'
@@ -8450,10 +10404,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<fieldset class="starter-looks"><legend>{esc(i18n.phrase("Обери 3D-аватар", lang))}</legend>'
                 f'{"".join(options)}</fieldset>')
 
-    def _post_composer(self, viewer, lang):
+    def _post_composer(self, viewer, lang, *, editing=False, profile_post=False):
         t = lambda key: self._t(key, lang)
         return f"""
-            <details class="card composer composer-collapsed">
+            <details class="card composer composer-collapsed{' studio-compose' if editing else ''}"{" open" if editing else ""}>
               <summary class="composer-open">{self._mini_avatar(viewer, "avatar-mini-sm")}
                 <span class="composer-prompt">{t("whats_new")}?</span>
                 {icon("camera", "icon composer-cam")}</summary>
@@ -8468,17 +10422,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                             placeholder="{t("whats_new")}, {esc(viewer["display_name"])}?"
                             aria-label="{t("post_text")}" data-counter="post-counter"></textarea>
                   <div class="composer-media">
-                    <label class="btn btn-secondary file-btn">{t("photo_video")}
-                      <input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
+                    <label class="btn btn-secondary file-btn">{(icon("camera") + ("Галерея" if lang=="uk" else "Gallery")) if profile_post else ("З галереї" if lang=="uk" else "Gallery") if editing else t("photo_video")}
+                      <input type="file" name="image" accept="{'video/mp4,video/webm' if editing else 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm'}"
                              data-image-preview="composer-preview">
                     </label>
+                    {"" if profile_post else '<button type="button" class="btn btn-secondary" data-record-video>Записати відео</button>'}
                     <input type="text" name="image_alt" maxlength="{LIMITS["image_alt"]}"
-                           placeholder="{t("image_alt_placeholder")}"
+                           placeholder="{("Опис фото" if lang=="uk" else "Photo description") if profile_post else t("image_alt_placeholder")}"
                            aria-label="{t("image_alt_label")}">
                   </div>
                   <img id="composer-preview" class="composer-preview" alt="" hidden>
                   <details class="poll-composer">
-                    <summary>{t("add_poll")}</summary>
+                    <summary>{("Опитування" if lang=="uk" else "Poll") if profile_post else t("add_poll")}</summary>
                     <input type="text" name="poll_question" maxlength="200"
                            placeholder="{t("poll_question")}" aria-label="{t("poll_question")}">
                     <input type="text" name="poll_option_1" maxlength="80"
@@ -8491,7 +10446,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                            placeholder="{t("poll_option")} 4 ({t("optional")})" aria-label="{t("poll_option")} 4">
                   </details>
                   <details class="composer-more">
-                    <summary>{self._p('Ще можливості')}</summary>
+                    <summary>{("Аудиторія й час" if lang=="uk" else "Audience and timing") if profile_post else self._p('Ще можливості')}</summary>
                   <label class="checkbox-row">
                     <input type="checkbox" name="duets_allowed" value="1" checked>
                     Дозволити дуети з моїм відео
@@ -8525,7 +10480,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               </div>
             </details>"""
 
-    def _feed_tabs(self, feed_mode: str, lang: str, *, guest: bool = False) -> str:
+    def _feed_tabs(self, feed_mode: str, lang: str, *, guest: bool = False, adult: bool = False) -> str:
         uk = lang == "uk"
         def tab(value: str, label: str) -> str:
             cls = "chip selected" if feed_mode == value else "chip"
@@ -8537,55 +10492,30 @@ class SocialHandler(BaseHTTPRequestHandler):
             + tab("following", "Підписки" if uk else self._t("following_tab", lang)))
         links += tab("news", "Новини" if uk else "News")
         watch = "Відео" if uk else "Watch"
-        return (f'<nav class="feed-tabs" aria-label="{"Режим стрічки" if uk else "Feed mode"}">'
-                + links + f'<a class="chip chip-watch" href="/watch" aria-label="{watch}">'
-                + f'{icon("play")}<span>{watch}</span></a></nav>')
+        vertical = self._t("vertical_feed", lang).lstrip("▶ ").strip()
+        hints = {
+            "foryou": ("Спершу інтереси, якість і свіжість. Один автор — не частіше двох дописів із десяти. Бачене опускається вниз.",
+                       "Interests, quality and freshness first. One author, at most two posts in ten. Seen posts sink."),
+            "all": ("Від найновішого. Без підбору за інтересами.",
+                    "Newest first. No interest ranking."),
+            "following": ("Спершу свіжі дописи близьких і тих, кому ви відгукуєтесь. Чужі автори сюди не входять.",
+                          "Fresh posts from close friends and people you respond to, first. No one you don’t follow."),
+            "news": ("Окрема добірка новин, не рейтинг дописів.",
+                     "A separate news edition, not a post ranking."),
+        }
+        if feed_mode == "following" and getattr(self, "_following_arm", None) != "b":
+            hints["following"] = (
+                "Від найновішого серед людей, на яких ви підписані.",
+                "Newest first, only from people you follow.")
+        hint = hints.get(feed_mode, hints["all"])[0 if uk else 1]
+        return (f'<nav class="feed-tabs" aria-label="{"Стрічка і відео" if uk else "Feed and video"}">'
+                + links + f'<a class="chip chip-watch" href="/watch" aria-label="{vertical}">'
+                + f'{icon("play")}<span>{watch}</span></a></nav>'
+                + f'<p class="tab-meaning muted">{hint}</p>'
+                + (regional.links(uk, adult) if not guest else ""))
 
-    def page_feed(self) -> None:
-        feed_mode = self.query.get("feed", ["all"])[0]
-        if feed_mode not in ("all", "following", "foryou", "news"):
-            feed_mode = "all"
-        page = self._page_number()
-        per_page = 20
-        with connect(self.db_path) as conn:
-            viewer = self.current_user(conn)
-            # No feed queries, media or navigation until a guest chooses to explore.
-            if (viewer is None and self.query.get("world") != ["sofia"]
-                    and not {"before", "page", "feed"} & self.query.keys()):
-                return self._send_html(self._page(APP_NAME, "", body_class="arrival-page"))
-            if feed_mode == "news":
-                # This view has its own cache. Do not query posts, stories or recommendations.
-                lang = self._language(viewer)
-                title = "Новини" if lang == "uk" else "News"
-                loading = "Завантажуємо новини…" if lang == "uk" else "Loading news…"
-                self._news_embeds = True
-                initial = json.dumps(discovery.edition(), ensure_ascii=False, separators=(",", ":"))
-                content = (self._feed_tabs(feed_mode, lang, guest=viewer is None)
-                           + f'<section id="news-feed" aria-labelledby="news-heading" data-edition="{esc(initial)}">'
-                           + f'<h1 id="news-heading" class="visually-hidden">{title}</h1>'
-                           + f'<nav class="news-modes" aria-label="{title}">'
-                           + f'<button type="button" data-topic="all" aria-pressed="true">{"Усі новини" if lang == "uk" else "All news"}</button>'
-                           + f'<button type="button" data-topic="full" aria-pressed="false">{"Повністю" if lang == "uk" else "Full stories"}</button>'
-                           + f'<button type="button" data-topic="video" aria-pressed="false">{"Відео" if lang == "uk" else "Videos"}</button>'
-                           + f'<a href="/live">{"Ефіри" if lang == "uk" else "Live"}</a></nav>'
-                           + '<div class="news-notice"><button class="news-update" type="button" hidden></button></div>'
-                           + '<div class="news-list"></div>'
-                           + f'<p class="news-state" role="status">{loading}</p></section>')
-                return self._send_html(self._page(title, content, viewer, body_class="news-page"))
-            if feed_mode == "following" and viewer is None:
-                return self._redirect("/login")
-            mode = {"all": "latest", "following": "following",
-                    "foryou": "foryou"}[feed_mode]
-            before_raw = self.query.get("before", [""])[0]
-            before_id = int(before_raw) if before_raw.isdigit() else None
-            opened_at = now_iso()
-            posts, comments = self._fetch_posts(
-                conn, viewer["id"] if viewer else None,
-                limit=per_page + 1,
-                offset=0 if before_id else (page - 1) * per_page,
-                mode=mode, before_id=before_id, lookahead=True)
-            _vid = viewer["id"] if viewer else 0
-            story_authors = conn.execute(
+    def _story_authors(self, conn, _vid):
+        return conn.execute(
                 """
                 SELECT u.username, u.display_name, u.avatar_config,
                        COUNT(s.id) AS story_count
@@ -8612,6 +10542,77 @@ class SocialHandler(BaseHTTPRequestHandler):
                 GROUP BY u.id ORDER BY MAX(s.created_at) DESC LIMIT 30
                 """, (now_iso(), _vid, _vid, _vid, _vid, _vid, _vid,
                       _vid, _vid)).fetchall()
+
+    def page_feed(self) -> None:
+        feed_mode = self.query.get("feed", ["all"])[0]
+        if feed_mode not in ("all", "following", "foryou", "news"):
+            feed_mode = "all"
+        page = self._page_number()
+        per_page = 20
+        with self.server.page_connection() as conn:
+            viewer = self.current_user(conn)
+            # An alert names one post, which may be older than any loaded
+            # feed page. Resolve it directly using the existing post ACL.
+            if "notice_post" in self.query:
+                if viewer is None:
+                    return self._redirect("/login")
+                raw = (self.query["notice_post"] or [""])[0]
+                post_id = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 18 else 0
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
+                allowed = self._post_visible(conn, viewer["id"], post_id) if post_id else None
+                posts, comments = (self._posts_by_ids(conn, viewer["id"], [post_id])
+                                   if allowed and allowed["status"] == "published" and not allowed["held"]
+                                   else ([], {}))
+                title = self._p("Допис")
+                if not posts:
+                    content = (f'<h1>{title}</h1><section class="card empty">'
+                               f'<p>{self._p("Допис не знайдено.")}</p></section>')
+                    return self._send_html(self._page(title, content, viewer, body_class="notice-post"),
+                                           HTTPStatus.NOT_FOUND)
+                # Populate the reaction strip for this exact visible post,
+                # just as the timeline does. Do not reuse handler state.
+                self._reactions = self._attach_reactions(conn, posts, viewer["id"])
+                content = (f'<h1 class="visually-hidden">{title}</h1>'
+                           + self._post_card(posts[0], comments.get(post_id, []), viewer))
+                return self._send_html(self._page(title, content, viewer, body_class="notice-post"))
+            # No feed queries, media or navigation until a guest chooses to explore.
+            if (viewer is None and self.query.get("world") != ["sofia"]
+                    and not {"before", "page", "feed"} & self.query.keys()):
+                return self._send_html(self._page(APP_NAME, "", body_class="arrival-page"))
+            if feed_mode == "news":
+                # This view has its own cache. Do not query posts, stories or recommendations.
+                lang = self._language(viewer)
+                title = "Новини" if lang == "uk" else "News"
+                loading = "Завантажуємо новини…" if lang == "uk" else "Loading news…"
+                self._news_embeds = True
+                initial = json.dumps(discovery.edition(), ensure_ascii=False, separators=(",", ":"))
+                content = (self._feed_tabs(feed_mode, lang, guest=viewer is None, adult=viewer is not None and viewer["age_band"]=="18+")
+                           + f'<section id="news-feed" aria-labelledby="news-heading" data-edition="{esc(initial)}">'
+                           + f'<h1 id="news-heading" class="visually-hidden">{title}</h1>'
+                           + f'<nav class="news-modes" aria-label="{title}">'
+                           + f'<button type="button" data-topic="all" aria-pressed="true">{"Усі новини" if lang == "uk" else "All news"}</button>'
+                           + f'<button type="button" data-topic="full" aria-pressed="false">{"Повністю" if lang == "uk" else "Full stories"}</button>'
+                           + f'<button type="button" data-topic="video" aria-pressed="false">{"Відео" if lang == "uk" else "Videos"}</button>'
+                           + f'<a href="/live">{"Ефіри" if lang == "uk" else "Live"}</a></nav>'
+                           + '<div class="news-notice"><button class="news-update" type="button" hidden></button></div>'
+                           + '<div class="news-list"></div>'
+                           + f'<p class="news-state" role="status">{loading}</p></section>')
+                return self._send_html(self._page(title, content, viewer, body_class="news-page"))
+            if feed_mode == "following" and viewer is None:
+                return self._redirect("/login")
+            mode = {"all": "latest", "following": "following",
+                    "foryou": "foryou"}[feed_mode]
+            before_raw = self.query.get("before", [""])[0]
+            before_id = int(before_raw) if before_raw.isdigit() else None
+            opened_at = now_iso()
+            posts, comments = self._fetch_posts(
+                conn, viewer["id"] if viewer else None,
+                limit=per_page + 1,
+                offset=0 if before_id else (page - 1) * per_page,
+                mode=mode, before_id=before_id, lookahead=True)
+            _vid = viewer["id"] if viewer else 0
+            story_authors = self._story_authors(conn, _vid)
             hero_people = []
             if page == 1:
                 vis_sql, vis_params = self._people_visibility(viewer)
@@ -8652,7 +10653,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                      f'{self._day1_hint(lang)}</p>'
                      '<p><a class="btn btn-primary" href="/people">'
                      'Знайти людей</a></p></section>']
-        tabs = self._feed_tabs(feed_mode, lang) if viewer is not None else ""
+        tabs = self._feed_tabs(feed_mode, lang, adult=viewer["age_band"]=="18+") if viewer is not None else ""
         if viewer and page == 1 and not before_id and mode in ("latest", "following"):
             first = posts[0] if posts else {"created_at": opened_at, "id": 0}
             tabs += (f'<div class="feed-arrivals" data-stream="{mode}" '
@@ -8949,7 +10950,21 @@ class SocialHandler(BaseHTTPRequestHandler):
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             posts, learn = [], False
-            if clip_ids is not None:
+            pair = self.query.get("duo", [""])[0]
+            if pair:
+                if not viewer or not re.fullmatch("[A-Za-z0-9_]{3,30}", pair):
+                    return self._error("Сеанс недоступний.", HTTPStatus.FORBIDDEN)
+                conn.execute("BEGIN")
+                peer = self._together_partner(conn, viewer, pair, "together")
+                state = self._duo_state(conn, viewer, peer)
+                if not state or self.query.get("pair") != [str(state["id"])]:
+                    return self._error("Сеанс недоступний.", HTTPStatus.FORBIDDEN)
+                mode, mood, page, clip_ids = "foryou", "", 1, None
+                ids = duo_feed.playlist(self, conn, viewer, peer, state)
+                per_page = len(ids) + 1
+                posts, _ = self._posts_by_ids(conn, viewer["id"], ids)
+                posts = sorted(posts, key=lambda row:ids.index(row["id"]))
+            elif clip_ids is not None:
                 # Re-evaluate public visibility on playback as well as on the
                 # cover. Never substitute a recommended post when access changes.
                 if not conn.in_transaction:
@@ -8970,11 +10985,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             # Gate the avatar and gift action separately for shared group posts.
             authors = sorted({row["author_id"] for row in posts[:per_page]})
             visible_profiles = set()
+            public_authors = set()
             if authors:
                 marks = ",".join("?" for _ in authors)
                 profiles = conn.execute(
                     f"SELECT id, is_private, age_band FROM users WHERE id IN ({marks})",
                     authors).fetchall()
+                public_authors = {row["id"] for row in profiles if not row["is_private"]}
                 visible_profiles = {row["id"] for row in profiles
                          if self._profile_full_visible(conn, viewer, row)}
         has_next = len(posts) > per_page
@@ -9052,9 +11069,26 @@ class SocialHandler(BaseHTTPRequestHandler):
                     original["id"] = post["repost_of_id"]
                     media = self._post_image(original, autoplay=True)
                 caption = caption or post["orig_body"]
-            if "<video " not in media:
+            if re.search(r"<\s*video\b", media, re.I) is None:
                 continue
+            mood_line = ""
+            if mood and reco.mood_match(mood, caption or ""):
+                mood_label = {
+                    "calm": "Спокій" if uk else "Calm",
+                    "energy": "Драйв" if uk else "Energy",
+                    "curious": "Цікавість" if uk else "Curiosity",
+                    "inspired": "Натхнення" if uk else "Inspiration",
+                }[mood]
+                mood_line = f'<p class="watch-mood">{esc(mood_label)}</p>'
+            follow_action = ""
             if post["author_id"] in visible_profiles:
+                if (viewer and post["author_id"] != viewer["id"]
+                        and post["author_id"] in public_authors and not post["author_followed"]):
+                    follow_action = (
+                        f'<button type="button" class="chip watch-follow" '
+                        f'data-follow="{esc(post["username"])}" data-following="0" '
+                        f'aria-label="{"Підписатися на" if uk else "Follow"} @{esc(post["username"])}">'
+                        f'{"Підписатися" if uk else "Follow"}</button>')
                 gift = (f'<a class="watch-gift" href="{profile}#gifts" '
                         f'aria-label="{"Подарувати" if uk else "Send a gift"}">{icon("gift")}</a>')
                 portrait = self._mini_avatar(post)
@@ -9077,9 +11111,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                   <a class="author-name" href="{profile}">{portrait}
                     <span class="watch-identity"><bdi>{name}</bdi>
                     <span class="slide-meta"><bdi>@{esc(post["username"])}</bdi> · {esc(relative_time(post["created_at"], lang))}</span></span></a>
-                  {gift}
+                  {follow_action}{gift}
                 </div>
                 {source}
+                {mood_line}
                 <p class="slide-body">{linkify_hashtags(caption or "")}</p>
               </div>
               <div class="slide-rail">
@@ -9092,7 +11127,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </section>""")
         # Small communities start with the studio reel. Keep subscriptions and
         # chronological results personal, never interleave a synthetic post.
-        if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query):
+        if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query or pair):
             first = {"calm": "northern-lights", "energy": "solar-pulse",
                      "curious": "lunar-passage", "inspired": "sofia-feed"}.get(mood)
             for clip, film in studio_films.FILMS.items():
@@ -9110,7 +11145,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                   {self._watch_controls(uk)}
                   <div class="slide-info">
                     {credit}
-                    <a class="film-more" href="/watch?mode=channels{suffix}">{"Більше відео" if uk else "More videos"} {icon("play")}</a>
                     <p class="slide-body">{title}</p>
                   </div>
                   <div class="slide-rail">
@@ -9130,6 +11164,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if has_next:
             pager += f'<a class="btn btn-primary" data-infinite-next href="/watch?mode={mode}&page={page + 1}{suffix}">{t("next")}</a>'
         pager += "</nav>"
+        if pair:
+            # The two-person controller is the only autoplay owner here.
+            slides = [slide.replace("data-autoplay-video", "data-duo-video") for slide in slides]
         content = (f'<h1 class="visually-hidden">{t("vertical_feed")}</h1>'
                    + tabs + '<div class="watch-feed">' + "".join(slides)
                    + "</div>" + pager)
@@ -9159,7 +11196,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                       AND p2.status = 'published' AND p2.held = 0
                       AND p2.audience = 'public' AND p2.group_id IS NULL
                       AND u2.age_band = '18+' AND u2.is_private = 0
-                      AND c.created_at >= datetime('now', '-7 days'))
+                      AND c.created_at >= datetime('now', '-7 days')
+                      AND c.author_id <> p2.author_id)
                        AS commenters,
                    (SELECT COUNT(DISTINCT bm.user_id) FROM bookmarks bm
                     JOIN post_tags pt3 ON pt3.post_id = bm.post_id
@@ -9168,7 +11206,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     WHERE pt3.tag = pt.tag
                       AND p3.status = 'published' AND p3.held = 0
                       AND p3.audience = 'public' AND p3.group_id IS NULL
-                      AND u3.age_band = '18+' AND u3.is_private = 0)
+                      AND u3.age_band = '18+' AND u3.is_private = 0
+                      AND bm.created_at >= datetime('now', '-7 days')
+                      AND bm.user_id <> p3.author_id)
                        AS savers
             FROM post_tags pt
             JOIN posts p ON p.id = pt.post_id
@@ -9261,10 +11301,26 @@ class SocialHandler(BaseHTTPRequestHandler):
         marks = ",".join("?" * len(aliases))
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
-            post_ids = [row["post_id"] for row in conn.execute(
-                f"SELECT DISTINCT post_id FROM post_tags"
-                f" WHERE tag IN ({marks})"
-                " ORDER BY post_id DESC LIMIT 50", aliases).fetchall()]
+            hidden = ()
+            if viewer is not None:
+                hidden = (
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    " (b.blocker_id = ? AND b.blocked_id = p.author_id)"
+                    " OR (b.blocker_id = p.author_id AND b.blocked_id = ?))",
+                    (viewer["id"], viewer["id"]))
+            block_sql, block_params = hidden or ("", ())
+            post_ids = [row["id"] for row in conn.execute(
+                f"""SELECT p.id FROM posts p
+                    JOIN users u ON u.id = p.author_id
+                    WHERE p.id IN (SELECT post_id FROM post_tags
+                                   WHERE tag IN ({marks}))
+                      AND p.status = 'published' AND p.held = 0
+                      AND p.audience = 'public' AND p.group_id IS NULL
+                      AND u.is_private = 0
+                      AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                      {block_sql}
+                    ORDER BY p.id DESC LIMIT 50""",
+                (*aliases, now_iso(), *block_params)).fetchall()]
             posts, comments = self._posts_by_ids(
                 conn, viewer["id"] if viewer else None, post_ids)
             # Споріднені теми: теги, що зустрічаються в тих самих
@@ -9281,8 +11337,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " AND p.status = 'published' AND p.held = 0"
                 " AND p.audience = 'public' AND p.group_id IS NULL"
                 " AND u.age_band = '18+' AND u.is_private = 0"
+                f"{block_sql}"
                 " GROUP BY pt.tag",
-                (*aliases, *aliases)).fetchall()
+                (*aliases, *aliases, *block_params)).fetchall()
         related: dict[str, int] = {}
         for row in related_rows:
             canon = canonical_tag(row["tag"])
@@ -9845,6 +11902,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     SELECT * FROM (
                         SELECT c.*, u.username, u.display_name,
                                u.avatar_config,
+                               EXISTS(SELECT 1 FROM comment_videos cv WHERE cv.comment_id=c.id) AS has_clip,
                                ROW_NUMBER() OVER (
                                    PARTITION BY c.post_id ORDER BY c.id DESC
                                ) AS rn
@@ -10100,6 +12158,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <div class="screen-head"><h1>{self._p('Люди')}</h1></div>
         <p class="muted screen-sub">{self._p('Люди та їхні образи — знайомтеся.')}</p>
+        {('<p class="meet-entry"><a href="/meet">' + self._p('Знайомства') + '</a></p>')
+         if viewer is not None and viewer["age_band"] == "18+" else ""}
         <form method="get" action="/people" class="search-form" role="search">
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}" maxlength="{LIMITS["search"]}"
                  placeholder="Імʼя або @username" aria-label="Пошук людей">
@@ -10108,6 +12168,335 @@ class SocialHandler(BaseHTTPRequestHandler):
         {packs}
         <section class="discover-grid">{listing}</section>"""
         self._send_html(self._page("Люди", content, viewer))
+
+    def page_meet(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login?next=/meet")
+            adult = viewer["age_band"] == "18+"
+            opted = None
+            cards, first_user = "", ""
+            pairs = ""
+            if adult:
+                preferences = regional.preferences(conn, viewer)
+                opted = conn.execute(
+                    "SELECT open FROM meet_opt_in WHERE user_id = ?",
+                    (viewer["id"],)).fetchone()
+                pairs = self._meet_pairs(conn, viewer)
+                if opted and opted["open"]:
+                    cards, first_user = self._meet_cards(conn, viewer)
+        if not adult:
+            body = ('<section class="card empty"><p>'
+                    + self._p("Знайомства за виглядом доступні з 18 років.")
+                    + '</p><p><a class="btn" href="/people">'
+                    + self._p("До людей") + '</a></p></section>')
+        elif not opted or not opted["open"]:
+            body = pairs + f"""
+            <section class="card meet-gate">
+              <p>{self._p("Вас побачать лише люди від 18 років, які теж увімкнули знайомства. Місто береться з профілю, геолокацію не читаємо.")}</p>
+              <form method="post" action="/meet">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <input type="hidden" name="choice" value="open">{regional.intent_options("any")}
+                <button type="submit" class="btn btn-primary">{self._p("Показувати мене")}</button>
+              </form>
+            </section>"""
+        else:
+            body = f"""<div class="meet-options">{preferences}
+            <form method="post" action="/meet" class="meet-hide">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <input type="hidden" name="choice" value="close">
+              <button type="submit" aria-label="{self._p("Більше не показувати мене")}">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>{self._p("Пауза")}
+              </button>
+            </form></div>{pairs}
+            <p class="muted meet-note" role="status">{self._p("Спочатку люди зі спільними інтересами. Симпатія видима лише за взаємності.")}</p>
+            <div class="meet-stage" aria-live="polite">{cards or
+                '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
+            <div class="meet-actions">
+              <form method="post" action="/meet">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <input type="hidden" name="username" value="{esc(first_user)}">
+                <button type="submit" name="choice" value="pass" class="meet-pass"{'' if cards else ' disabled'}>{self._p("Ні")}</button>
+                <button type="submit" name="choice" value="undo" class="meet-undo">{self._p("Повернути")}</button>
+                <button type="submit" name="choice" value="like" class="meet-like"{'' if cards else ' disabled'}>{self._p("Так")}</button>
+              </form>
+            </div>
+            <dialog class="meet-match">
+              <p>{self._p("Це взаємно")}</p>
+              <p class="meet-match-name"></p>
+              <a class="btn btn-primary" href="/messages">{self._p("Написати")}</a>
+              <button type="button" class="btn meet-next">{self._p("Далі")}</button>
+            </dialog>"""
+        content = (f'<div class="screen-head"><h1>{self._p("Знайомства")}</h1></div>'
+                   + body)
+        self._send_html(self._page("Знайомства", content, viewer, body_class="meet-page"))
+
+    def _meet_cards(self, conn: sqlite3.Connection, viewer) -> tuple[str, str]:
+        rows = conn.execute(
+            """
+            SELECT u.id, u.username, u.display_name, u.bio, u.city, u.avatar_config,
+                   CASE WHEN pic.user_id IS NULL THEN 0 ELSE 1 END AS has_photo
+            , COALESCE(pref.intent,'any') AS intent
+            FROM meet_opt_in m
+            LEFT JOIN meet_intent pref ON pref.user_id=m.user_id
+            JOIN users u ON u.id = m.user_id
+            LEFT JOIN profile_photos pic ON pic.user_id = u.id
+            WHERE m.open = 1
+              AND (COALESCE(pref.intent,'any')='any' OR COALESCE((SELECT intent FROM meet_intent WHERE user_id=?),'any') IN ('any',pref.intent))
+              AND u.age_band = '18+' AND u.is_ai = 0 AND u.is_private = 0
+              AND u.id <> ?
+              AND (u.banned_until IS NULL OR u.banned_until <= ?)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = ? AND b.blocked_id = u.id)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = u.id AND b.blocked_id = ?)
+              AND NOT EXISTS(SELECT 1 FROM meet_swipes s
+                  WHERE s.viewer_id = ? AND s.target_id = u.id)
+            ORDER BY m.user_id DESC
+            LIMIT 40
+            """,
+            (viewer["id"], viewer["id"], now_iso(), viewer["id"], viewer["id"], viewer["id"]),
+        ).fetchall()
+        signals = self._meet_signals(conn, int(viewer["id"]), [int(row["id"]) for row in rows])
+        viewer_look = avatar_config_of(viewer)
+        ranked = []
+        for row in rows:
+            score, reasons = meet_compatibility(
+                viewer["city"], viewer_look, row["city"], avatar_config_of(row),
+                signals.get(int(row["id"])))
+            ranked.append((score, int(row["has_photo"]), int(row["id"]), row, reasons))
+        ranked.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        self._picture_urls(conn, viewer["id"], [item[3]["username"] for item in ranked[:12]])
+        cards = []
+        for index, (score, _photo, _id, person, reasons) in enumerate(ranked[:12]):
+            photo = self._profile_pictures.get(person["username"])
+            monogram = esc(initials(person["display_name"], person["username"]))
+            visual = f'<span class="meet-initials" aria-hidden="true">{monogram}</span>'
+            if photo:
+                loading = "eager" if index < 2 else "lazy"
+                visual += f'<img src="{esc(photo)}" alt="" loading="{loading}" decoding="async">'
+            city = f' · {esc(person["city"])}' if person["city"] else ""
+            fit = (f'<p class="meet-fit"><b>Сумісність {score}</b> · {esc(" · ".join(reasons))}</p>'
+                   if reasons else "")
+            bio = (f'<p class="meet-bio">{esc(person["bio"])}</p>' if person["bio"] else "")
+            cards.append(
+                f'<article class="meet-card" data-user="{esc(person["username"])}" '
+                f'data-name="{esc(person["display_name"])}" data-score="{score}" data-index="{index}">'
+                f'<div class="meet-frame">{visual}{regional.badge(person["intent"])}'
+                f'<p class="meet-caption"><strong>{esc(person["display_name"])}</strong>'
+                f'<span>@{esc(person["username"])}{city}</span></p></div>{bio}{fit}</article>')
+        return "".join(cards), (ranked[0][3]["username"] if ranked else "")
+
+    def _meet_signals(self, conn: sqlite3.Connection, viewer_id: int, ids: list[int]) -> dict[int, dict]:
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        found: dict[int, dict] = {person_id: {"follows": 0, "tags": 0, "groups": 0, "linked": False}
+                                  for person_id in ids}
+
+        def fill(sql: str, key: str) -> None:
+            for row in conn.execute(sql, (viewer_id, *ids)):
+                bucket = found.get(int(row["id"]))
+                if bucket is not None:
+                    bucket[key] = int(row["n"])
+
+        fill(f"""
+            SELECT other.follower_id AS id, COUNT(*) AS n
+            FROM follows mine
+            JOIN follows other ON other.following_id = mine.following_id
+            WHERE mine.follower_id = ? AND other.follower_id IN ({marks})
+              AND other.following_id <> mine.follower_id
+            GROUP BY other.follower_id
+            """, "follows")
+        fill(f"""
+            SELECT theirs.user_id AS id, COUNT(*) AS n
+            FROM tag_follows mine
+            JOIN tag_follows theirs ON theirs.tag = mine.tag
+            WHERE mine.user_id = ? AND theirs.user_id IN ({marks})
+            GROUP BY theirs.user_id
+            """, "tags")
+        fill(f"""
+            SELECT theirs.user_id AS id, COUNT(*) AS n
+            FROM group_members mine
+            JOIN group_members theirs ON theirs.group_id = mine.group_id
+            WHERE mine.user_id = ? AND theirs.user_id IN ({marks})
+            GROUP BY theirs.user_id
+            """, "groups")
+        for row in conn.execute(
+                f"SELECT following_id AS id FROM follows WHERE follower_id = ? AND following_id IN ({marks})",
+                (viewer_id, *ids)):
+            found[int(row["id"])]["linked"] = True
+        for row in conn.execute(
+                f"SELECT follower_id AS id FROM follows WHERE following_id = ? AND follower_id IN ({marks})",
+                (viewer_id, *ids)):
+            found[int(row["id"])]["linked"] = True
+        return found
+
+    def _meet_pairs(self, conn: sqlite3.Connection, viewer) -> str:
+        """Лише взаємний інтерес. Односторонній жест нікому не показуємо."""
+        rows = conn.execute(
+            """
+            SELECT u.username, u.display_name
+            FROM (
+                SELECT user_high AS other_id, created_at FROM meet_pairs
+                WHERE user_low = ? AND ended_at IS NULL
+                UNION ALL
+                SELECT user_low, created_at FROM meet_pairs
+                WHERE user_high = ? AND ended_at IS NULL
+            ) p
+            JOIN users u ON u.id = p.other_id
+            WHERE u.age_band = '18+' AND u.is_ai = 0
+              AND (u.banned_until IS NULL OR u.banned_until <= ?)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = ? AND b.blocked_id = u.id)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = u.id AND b.blocked_id = ?)
+            ORDER BY p.created_at DESC, u.id DESC
+            LIMIT 30
+            """,
+            (viewer["id"], viewer["id"], now_iso(), viewer["id"], viewer["id"]),
+        ).fetchall()
+        if not rows:
+            return ""
+        items = []
+        for person in rows:
+            items.append(
+                f'<li class="meet-pair" data-user="{esc(person["username"])}">'
+                f'<a class="meet-pair-name" href="/profile/{quote(person["username"])}">'
+                f'{esc(person["display_name"])}</a>'
+                f'<a href="/messages/{quote(person["username"])}">{self._p("Написати")}</a>'
+                f'<form method="post" action="/meet">'
+                f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+                f'<input type="hidden" name="choice" value="unmatch">'
+                f'<input type="hidden" name="username" value="{esc(person["username"])}">'
+                f'<button type="submit">{self._p("Прибрати пару")}</button></form></li>')
+        return ('<section class="meet-pairs" aria-label="' + self._p("Пари") + '">'
+                f'<h2>{self._p("Пари")}</h2><ul>{"".join(items)}</ul></section>')
+
+    def _meet_target(self, conn, viewer, username: str):
+        if not regional.compatible(conn,viewer["id"],username):
+            return None
+        return conn.execute(
+            """
+            SELECT u.id, u.username, u.display_name FROM users u
+            JOIN meet_opt_in m ON m.user_id = u.id AND m.open = 1
+            WHERE lower(u.username) = lower(?) AND u.age_band = '18+'
+              AND u.is_ai = 0 AND u.is_private = 0 AND u.id <> ?
+              AND (u.banned_until IS NULL OR u.banned_until <= ?)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = ? AND b.blocked_id = u.id)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = u.id AND b.blocked_id = ?)
+            """,
+            (username, viewer["id"], now_iso(), viewer["id"], viewer["id"]),
+        ).fetchone()
+
+    def action_meet(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if user["age_band"] != "18+":
+            conn.close()
+            self._error("Знайомства за виглядом доступні з 18 років.", HTTPStatus.FORBIDDEN)
+            return
+        choice = str(data.get("choice") or "")
+        if choice in ("open", "close"):
+            if choice=="open" and str(data.get("intent","any")) not in regional.INTENTS:
+                conn.close()
+                return self._error("Оберіть мету", 400)
+            with conn:
+                if choice=="open":
+                    regional.set_intent(conn,user["id"],str(data.get("intent","any")))
+                conn.execute(
+                    "INSERT INTO meet_opt_in (user_id, open, created_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(user_id) DO UPDATE SET open = excluded.open",
+                    (user["id"], 1 if choice == "open" else 0, now_iso()))
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "open": choice == "open"})
+            else:
+                self._redirect("/meet")
+            return
+        if choice == "undo":
+            row = conn.execute(
+                "SELECT target_id FROM meet_swipes WHERE viewer_id = ? "
+                "ORDER BY created_at DESC, target_id DESC LIMIT 1",
+                (user["id"],)).fetchone()
+            if row and data.get("expected") and not conn.execute(
+                    "SELECT 1 FROM users WHERE id=? AND username=? COLLATE NOCASE",
+                    (row["target_id"], str(data["expected"]))).fetchone():
+                row = None  # Another tab may have changed the last choice.
+            if row:
+                with conn:
+                    conn.execute(
+                        "DELETE FROM meet_swipes WHERE viewer_id = ? AND target_id = ?",
+                        (user["id"], row["target_id"]))
+                    save_meet_pair(conn, user["id"], int(row["target_id"]), now_iso())
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "undone": bool(row)})
+            else:
+                self._redirect("/meet")
+            return
+        if choice == "unmatch":
+            target = conn.execute(
+                """
+                SELECT u.id, u.username FROM users u
+                WHERE lower(u.username) = lower(?) AND u.id <> ?
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                      (b.blocker_id = ? AND b.blocked_id = u.id)
+                      OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                """,
+                (str(data.get("username") or "")[:32], user["id"],
+                 user["id"], user["id"])).fetchone()
+            removed = False
+            if target is not None:
+                with conn:
+                    cur = conn.execute(
+                        "UPDATE meet_swipes SET liked = 0 "
+                        "WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+                        (user["id"], target["id"]))
+                    removed = cur.rowcount > 0
+                    if removed:
+                        save_meet_pair(conn, user["id"], int(target["id"]), now_iso())
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "removed": removed})
+            else:
+                self._redirect("/meet")
+            return
+        if choice not in ("like", "pass"):
+            conn.close()
+            self._error("Невідомий вибір.", HTTPStatus.BAD_REQUEST)
+            return
+        target = self._meet_target(conn, user, str(data.get("username") or "")[:32])
+        if target is None:
+            conn.close()
+            self._error("Цю людину вже не можна обрати.", HTTPStatus.NOT_FOUND)
+            return
+        liked = 1 if choice == "like" else 0
+        with conn:
+            conn.execute(
+                "INSERT INTO meet_swipes (viewer_id, target_id, liked, created_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(viewer_id, target_id) DO UPDATE "
+                "SET liked = excluded.liked, created_at = excluded.created_at",
+                (user["id"], target["id"], liked, datetime.now(timezone.utc).isoformat(timespec="microseconds")))
+            mutual = liked and conn.execute(
+                "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+                (target["id"], user["id"])).fetchone()
+            save_meet_pair(conn, user["id"], int(target["id"]), now_iso())
+        conn.close()
+        if self._wants_json():
+            self._send_json({
+                "ok": True, "match": bool(mutual),
+                "username": target["username"], "name": target["display_name"],
+            })
+        else:
+            self._redirect("/meet")
 
     def _group_row(self, conn: sqlite3.Connection, slug: str,
                    viewer_id: int | None) -> sqlite3.Row | None:
@@ -10144,9 +12533,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "SELECT p.id FROM posts p JOIN users u"
                     " ON u.id = p.author_id"
                     " WHERE ulower(u.city) = ulower(?)"
-                    " AND p.status = 'published' AND p.audience = 'public'"
+                    " AND p.status = 'published' AND p.held = 0"
+                    " AND p.audience = 'public' AND p.group_id IS NULL"
                     " AND u.is_private = 0 AND u.age_band = '18+'"
-                    " ORDER BY p.id DESC LIMIT 30", (city,)).fetchall()]
+                    " AND (u.banned_until IS NULL OR u.banned_until <= ?)"
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    "  (b.blocker_id = ? AND b.blocked_id = p.author_id)"
+                    "  OR (b.blocker_id = p.author_id AND b.blocked_id = ?))"
+                    " ORDER BY p.id DESC LIMIT 30",
+                    (city, now_iso(), viewer["id"], viewer["id"])).fetchall()]
                 posts, comments = self._posts_by_ids(
                     conn, viewer["id"], ids)
                 groups = conn.execute(
@@ -10155,8 +12550,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " WHERE ulower(g.city) = ulower(?)"
                     " AND g.privacy = 'public'"
                     " AND (o.age_band = '18+') = (? = 1)"
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    "  (b.blocker_id = ? AND b.blocked_id = g.owner_id)"
+                    "  OR (b.blocker_id = g.owner_id AND b.blocked_id = ?))"
                     " ORDER BY g.id DESC LIMIT 20",
-                    (city, 1 if viewer["age_band"] == "18+" else 0)
+                    (city, 1 if viewer["age_band"] == "18+" else 0,
+                     viewer["id"], viewer["id"])
                 ).fetchall()
                 events = conn.execute(
                     "SELECT e.*, u.username AS organizer_username,"
@@ -11371,10 +13770,24 @@ class SocialHandler(BaseHTTPRequestHandler):
         room = self.query.get("room", [""])[0]
         if tab == "world" and room in ("aura", "riviera", "penthouse"):
             fragment = "?room=" + room + fragment
-        if tab == "studio" and re.fullmatch(r"[1-9][0-9]?", look):
-            number = model_studio.RETIRED_MODELS.get(int(look), int(look))
-            if number in model_studio.ACTIVE_MODELS:
-                fragment = f"?look={number}" + fragment
+        if tab == "world" and self.query.get("pet", [""])[0] == "miso":
+            fragment = "?pet=miso#world-room"
+        if tab == "studio":
+            options = {}
+            if re.fullmatch(r"[1-9][0-9]?", look):
+                number = model_studio.RETIRED_MODELS.get(int(look), int(look))
+                if number in model_studio.ACTIVE_MODELS:
+                    options["look"] = number
+                    style = self.query.get("hairStyle", [""])[0]
+                    if number in (model_studio.MARTA, model_studio.DENYS, model_studio.SOLOMIIA,
+                                  model_studio.MAKSYM) and re.fullmatch("[0-3]", style):
+                        options["hairStyle"] = style
+            move = self.query.get("move", [""])[0]
+            if move in ("Living", "Step", "Still", "Nod", "Glance", "Smile", "HipHop", "Salsa",
+                        "Waving", "Waving-Gesture", "Idle", "Walking-InPlace", "Peace", "ThumbsUp", "Salute", "Clapping", "Talking", "Samba", "ArmWave", "RunningMan", "Charleston", "Bboy"):
+                options["move"] = move
+            if options:
+                fragment = "?" + urlencode(options) + fragment
         destination = "/profile/" + quote(user["username"]) + fragment
         if self.headers.get("X-Orysa-Resolve") == "profile":
             # A fetch following a redirect cannot recover a #wardrobe fragment.
@@ -11820,7 +14233,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             {self._follow_button(viewer, profile, bool(profile["is_following"]))}
             {f'<a class="btn btn-secondary" href="/messages/{quote(profile["username"])}">{"Написати" if uk else "Message"}</a>'
              if viewer is not None and not is_own and not profile["is_ai"] else ""}
-            {f'<a class="btn btn-secondary" href="/calls/{quote(profile["username"])}">Дзвінок</a>'
+            {f'<a class="profile-call" href="/calls/{quote(profile["username"])}">{icon("phone")} {self._p("Дзвінок")}</a>'
              if viewer is not None and not is_own and not profile["is_ai"] else ""}
             {self._profile_safety_controls(viewer, profile, is_own)}
           </div>
@@ -11878,7 +14291,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-primary">{icon('gift')} {self._p('Надіслати подарунок')}</button>
           </form>"""
         gifts_section = f"""
-        <section class="card">
+        <section class="card" id="gifts">
           <h2>{self._p('Подарунки')} {icon('gift')}</h2>
           {f'<div class="gift-wall">{"".join(gift_items)}</div>' if gift_items else '<p class="muted">Подарунків ще немає.</p>'}
           {send_gift}
@@ -11908,6 +14321,31 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f"<h2 id=\"world-looks\">{self._p('Образи автора')}</h2>"
                     + "".join(self._look_card(viewer, look, is_own, look_inventory)
                               for look in profile_looks))
+        # Публічна картка Місо (Етап 5): ім'я, стадія, характер і
+        # настрій словом — лише якщо власник дозволив гостей; точних
+        # чисел потреб картка не показує нікому.
+        pet_card_section = ""
+        if not profile["is_ai"] and miso_pet_card_visible(conn, profile, viewer):
+            _stamp = int(datetime.fromisoformat(now_iso()).timestamp())
+            _pet = miso_state(conn, profile["id"], _stamp)
+            _mood_ua, _mood_en = miso_mood_word(_pet["mood"])
+            _uk = self._language(viewer) == "uk"
+            _stage = _pet["stage"]["ua"] if _uk else _pet["stage"]["en"]
+            _character = (_pet["character"]["ua"] if _uk
+                          else _pet["character"]["en"])
+            _mood = _mood_ua if _uk else _mood_en
+            _visit = ("" if is_own else
+                      f'<a class="btn btn-secondary" href="/world/visit/'
+                      f'{quote(profile["username"])}">'
+                      f'{"В гості" if _uk else "Visit"}</a>')
+            pet_card_section = f"""
+        <section class="card miso-pet-card">
+          <h2>{"Улюбленець" if _uk else "Pet"}</h2>
+          <p class="miso-pet-line"><strong>Місо</strong> · {esc(_stage)} ·
+            {esc(_character)}</p>
+          <p class="muted">{"Настрій" if _uk else "Mood"}: {esc(_mood)}</p>
+          {_visit}
+        </section>"""
         ratings_section = self._profile_ratings(profile)
         more_section = ""
         if viewer is not None and is_own:
@@ -11933,11 +14371,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         if is_own and not profile["is_ai"]:
             publish_panel = f"""
             <dialog id="profile-publish" aria-labelledby="publish-title">
-              <header><strong id="publish-title">{self._p('Новий допис')}</strong>
-              <button type="button" aria-label="{self._p('Закрити')}" autofocus>×</button></header>
-              {self._post_composer(viewer, self._language(viewer))}
-              <a class="btn btn-secondary" href="/drafts">{self._p('Чернетки')}</a>
-              <a class="btn btn-secondary" href="/studio">{self._p('Відеостудія')}</a>
+              <header><strong id="publish-title" tabindex="-1" autofocus>{self._p('Новий допис')}</strong>
+              <a href="/drafts">{self._p('Чернетки')}</a>
+              <button type="button" aria-label="{self._p('Закрити')}">×</button></header>
+              {self._post_composer(viewer, self._language(viewer), profile_post=True)}
             </dialog>
             <form id="profile-story" method="post" action="/stories" enctype="multipart/form-data">
               <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
@@ -11946,7 +14383,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </form>"""
         self._send_html(self._page(
             profile["display_name"],
-            header + more_section + looks_section + ratings_section
+            header + more_section + pet_card_section + looks_section + ratings_section
             + badges_section
             + gifts_section + edit_form + '<h2 id="world-posts">Дописи</h2>' + cards + publish_panel,
             viewer, body_class="world-profile"))
@@ -12140,6 +14577,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn.execute(
                     "INSERT INTO blocks (blocker_id, blocked_id, created_at)"
                     " VALUES (?, ?, ?)", (user["id"], target["id"], now_iso()))
+                low, high = meet_pair_key(user["id"], target["id"])
+                conn.execute(
+                    "UPDATE meet_pairs SET ended_at = ?, ended_by = ?"
+                    " WHERE user_low = ? AND user_high = ? AND ended_at IS NULL",
+                    (now_iso(), user["id"], low, high))
                 chat_spaces.cancel_pending(conn, user["id"], target["id"])
                 pearl_duels.close_pair(conn, user["id"], target["id"])
                 chat_four.close_pair(conn, user["id"], target["id"])
@@ -12211,7 +14653,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " created_at = excluded.created_at",
                 (user["id"], post_id, fraction, now_iso()))
             if fraction >= 0.8 and (not previous or previous["fraction"] < 0.8):
-                self._learn_interests(conn, user["id"], post_id, 0.5)
+                self._learn_interests(conn, user["id"], post_id, 0.5, "watch")
+                note_meaningful(conn, user["id"], "watch", f"{user['id']}:{post_id}")
         conn.close()
         self._send_json({"ok": True})
 
@@ -12241,6 +14684,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn, user, _ = ctx
         with conn:
             conn.execute("DELETE FROM user_interests WHERE user_id = ?", (user["id"],))
+            conn.execute("DELETE FROM interest_sources WHERE user_id = ?", (user["id"],))
             conn.execute("DELETE FROM post_completions WHERE user_id = ?", (user["id"],))
             conn.execute("DELETE FROM post_impressions WHERE user_id = ?", (user["id"],))
         conn.close()
@@ -12975,7 +15419,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <h2 dir="auto">{t("Привіт", "Hi")}, <bdi>{display}</bdi>!</h2>
             <div class="tour-plane">
               <div class="tour-actor">
-                <img src="/static/runway-{draft["model"]}.webp?v={static_version()}" alt="{t("Твій аватар", "Your avatar")}" draggable="false">
+                <img src="/static/portrait-{draft["model"]}.webp?v={static_version()}" alt="{t("Твій аватар", "Your avatar")}" draggable="false">
               </div>
             </div>
             <div class="tour-rotate" role="slider" aria-label="{t("Обертання аватара", "Rotate avatar")}"
@@ -13109,6 +15553,33 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " FROM sessions WHERE user_id = ? AND expires_at > ?"
                 " ORDER BY last_seen_at DESC LIMIT 50",
                 (viewer["id"], now_iso())).fetchall()
+        uk_ui = self._language(viewer) == "uk"
+        motion_title = "Анімації Fluid" if uk_ui else "Fluid motion"
+        motion_hint = (
+            "Темп шторок, вкладок і натискань на цьому пристрої. "
+            "«Система» слухає телефон. «Без руху» вимикає анімації інтерфейсу, "
+            "навіть якщо телефон їх дозволяє."
+            if uk_ui else
+            "Speed of sheets, tabs and presses on this device. "
+            "System follows the phone. Off stops interface motion "
+            "even when the phone allows it.")
+        motion_choices = (
+            (("system", "Система", "Як у телефоні"),
+             ("calm", "Спокійно", "Повільніше, без пружини"),
+             ("fluid", "Плинно", "Стандарт Orysa"),
+             ("lively", "Жваво", "Коротше й пружніше"),
+             ("off", "Без руху", "Лише миттєві зміни"))
+            if uk_ui else
+            (("system", "System", "Follow this phone"),
+             ("calm", "Calm", "Slower, no spring"),
+             ("fluid", "Fluid", "Orysa default"),
+             ("lively", "Lively", "Shorter and springier"),
+             ("off", "Off", "Instant changes only")))
+        motion_options = "".join(
+            f'<label><input type="radio" name="orysa-fluid" value="{value}"'
+            f'{" checked" if value == "system" else ""}> '
+            f"<span>{esc(name)}</span><small>{esc(detail)}</small></label>"
+            for value, name, detail in motion_choices)
         current_hash = _token_hash(self._session_cookie_value() or "")
         session_items = "".join(
             f'<li>{esc(format_datetime(sess["last_seen_at"] or sess["created_at"]))}'
@@ -13151,6 +15622,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             for code in i18n.LOCALES)
         content = f"""
         <h1>{self._p('Налаштування')}</h1>
+        <section class="card" id="about-orysa">
+          <h2>{self._p('Про Orysa')}</h2>
+          <nav class="about-links" aria-label="{self._p('Про Orysa')}">
+            <a href="/trust">{self._p('Довіра')}</a>
+            <a href="/rules">{self._p('Правила')}</a>
+            <a href="/pricing">{self._p('Як Orysa заробляє')}</a>
+            <a href="/beta">{self._p('Бета')}</a>
+            <a href="/referrals">{self._p('Запрошення')}</a>
+          </nav>
+        </section>
         <section class="card" id="language" data-setting-note="{esc(i18n.native_name(current_lang))}">
           <h2>{icon('globe')} {self._t("language", current_lang)}</h2>
           <form method="post" action="/settings/language" class="form">
@@ -13352,8 +15833,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </label>
             <button type="submit" class="btn btn-secondary">{self._p('Зберегти')}</button>
           </form>
-          <p class="muted"><a href="/pricing">{self._p('Як Orysa заробляє')}</a> —
-             Orysa+, сезонний пропуск, 70% авторам.</p>
+          <p class="muted">Orysa+, сезонний пропуск, 70% авторам.</p>
         </section>
         <section class="card" id="install-app">
           <h2>{icon('install')} {"Встановити Orysa" if self._language(viewer) == "uk" else "Install Orysa"}</h2>
@@ -13365,6 +15845,15 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a class="btn btn-secondary" href="/theme/dark">{icon('moon')} {self._p('Темна')}</a>
           <a class="btn btn-secondary" href="/theme/light">{icon('sun')} {self._p('Світла')}</a>
           <a class="btn btn-secondary" href="/theme/system">{icon('monitor')} {self._p('Системна')}</a>
+        </section>
+        <section class="card" id="motion">
+          <h2>{icon('sparkles')} {esc(motion_title)}</h2>
+          <p class="muted">{esc(motion_hint)}</p>
+          <fieldset class="fluid-motion">
+            <legend class="visually-hidden">{esc(motion_title)}</legend>
+            {motion_options}
+          </fieldset>
+          <div class="fluid-preview" aria-hidden="true"><i></i></div>
         </section>
         <section class="card" id="privacy" data-private="{int(viewer['is_private'])}">
           <h2>{icon('lock')} {self._p('Приватність')}</h2>
@@ -13701,7 +16190,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if self._wants_json():
             self._send_json({"ok": True})
         else:
-            self._redirect("/settings")
+            self._redirect("/settings#notifications")
 
     def action_restore_feed(self) -> None:
         """Undo manual exclusions separately from learned preferences."""
@@ -14117,17 +16606,22 @@ class SocialHandler(BaseHTTPRequestHandler):
         <p class="muted">12 колекцій по 8 речей. Повний образ збирається без
            платної випадковості; міфічні речі — лише сезонні нагороди
            за активність, пропущене повертається наступного року.</p>
-        {''.join(
-            f'<section class="card"><h3>{esc(c["label"])}'
-            f' <span class="muted">{esc(c["label_en"])}</span></h3>'
-            f'<div class="item-rail">' + ''.join(
-                f'<div class="item-card rarity-border-{i["rarity"]}">'
-                f'<strong>{esc(i["label"])}</strong>'
-                f'<span class="rarity-tag rarity-{i["rarity"]}">'
-                f'{esc(RARITY_LABELS[i["rarity"]])}</span></div>'
-                for i in c["items"]) + '</div></section>'
-            for c in catalogs.FASHION_COLLECTIONS)}"""
+        {''.join(self._fashion_collection(c) for c in catalogs.FASHION_COLLECTIONS)}"""
         self._send_html(self._page("Колекції", content, viewer))
+
+    def _fashion_collection(self, collection: dict) -> str:
+        look = collection.get("look")
+        image = (f'<img class="collection-look" alt="{esc(collection["label"])}" '
+                 f'src="/static/{esc(look)}?v={static_version()}">' if look else "")
+        cards = "".join(
+            f'<div class="item-card rarity-border-{item["rarity"]}">'
+            f'<strong>{esc(item["label"])}</strong>'
+            f'<span class="rarity-tag rarity-{item["rarity"]}">'
+            f'{esc(RARITY_LABELS[item["rarity"]])}</span></div>'
+            for item in collection["items"])
+        return (f'<section class="card">{image}<h3>{esc(collection["label"])}'
+                f' <span class="muted">{esc(collection["label_en"])}</span></h3>'
+                f'<div class="item-rail">{cards}</div></section>')
 
     def page_avatar(self) -> None:
         # The public models share the studio route. Personal editing still requires login.
@@ -14503,7 +16997,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                   {"".join(f'<option value="{v}" {"selected" if float(graph.get("speed") or 1) == v else ""}>{v}×</option>' for v in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0))}
                 </select></label>
                 <label>Фільтр <select name="filter">
-                  {"".join(f'<option value="{v}" {"selected" if graph.get("filter", "none") == v else ""}>{label}</option>' for v, label in (("none", "Без фільтра"), ("dawn", "Світанок"), ("plum", "Сливова ніч"), ("warm", "Теплий"), ("mono", "Чорно-білий")))}
+                  {"".join(f'<option value="{v}" {"selected" if graph.get("filter", "none") == v else ""}>{label}</option>' for v, label in self.VIDEO_FILTERS)}
                 </select></label>
                 <label><input type="checkbox" name="avatar_overlay" value="1" {"checked" if graph.get("avatar_overlay") else ""}> Аватар поверх відео (VTuber)</label>
                 <label>Позиція аватара <select name="overlay_pos">
@@ -14552,11 +17046,17 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p class="muted">Публічні шаблони зʼявляться у списку
             «Застосувати шаблон» біля кожного вашого допису.</p>
             </section>""" if templates or public_templates else "")
+        uk = self._language(viewer) == "uk"
+        tools = (("/video-editor", "Монтаж", "Edit video"), ("/series", "Мої відео", "My videos"),
+                 ("/sounds", "Шаблони", "Templates"), ("/highlights", "Історії", "Stories"),
+                 ("/drafts", "Чернетки", "Drafts"))
+        links = '<nav class="feed-tabs" aria-label="' + ("Інструменти автора" if uk else "Creator tools") + '">' + "".join(
+            f'<a class="chip" href="{url}">{ua if uk else en}</a>' for url, ua, en in tools) + '</nav>'
         content = ("<h1>Студія автора</h1><p class='muted'>Базовий монтаж, "
                    "підписи й обкладинка безкоштовні назавжди. ШІ-контент "
-                   "позначається чесно.</p>" + public_block
+                   "позначається чесно.</p>" + links + public_block
                    + ("".join(cards) or "<p>Створіть перший допис.</p>")
-                   + '<script src="/static/studio-export.js" defer></script>')
+                   + '<script src="/static/studio-export.js?v=' + static_version() + '" defer></script>')
         self._send_html(self._page("Студія автора", content, viewer))
 
     def action_studio_edit(self, post_id: int) -> None:
@@ -15451,7 +17951,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _header_state(self, user: sqlite3.Row) -> tuple[int, int, int, dict]:
         """Бейджі, нагадування й перевірені станції в одному підключенні."""
         try:
-            with connect(self.db_path) as conn:
+            with self.server.page_connection() as conn:
                 row = chat_counts(conn, user)
                 community_radio = radio_library.approved(conn)
             return row["m"], row["n"], row["reminder"], community_radio
@@ -15464,6 +17964,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 message_id: int | None = None) -> None:
         """Сповіщення про дію; про власні дії не сповіщаємо."""
         if recipient_id == actor_id:
+            return
+        if SocialHandler._block_between(conn, actor_id, recipient_id):
             return
         if kind == "message" and chat_organization.state(conn, recipient_id, actor_id)[0]:
             return
@@ -15560,7 +18062,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                          post_id=post_id)
 
     def page_notifications(self) -> None:
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
@@ -15651,12 +18153,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                 else:
                     description = "ви підписані на цей профіль" if uk else "you follow this account"
             elif row["post_id"]:
-                href = f"/#post-{row['post_id']}"
+                href = f"/?notice_post={row['post_id']}#post-{row['post_id']}"
             else:
                 href = "/"
+            # A notification group keeps its identity even when a new event
+            # arrives while the reader is away. Identical post URLs alone do
+            # not distinguish a comment from a like.
+            key = (f'message:{row["actor_id"]}' if row["kind"] == "message" else
+                   f'{row["kind"]}:{row["post_id"]}:{row["created_at"][:10]}'
+                   if row["kind"] in ("like", "repost", "duet") and row["post_id"]
+                   else str(row["id"]))
             unread_cls = " notif-unread" if not row["read_at"] else ""
             items.append(f"""
-            <a class="person dialog{unread_cls}" href="{href}">
+            <a class="person dialog{unread_cls}" href="{href}" data-notice-key="{esc(key)}">
               {self._mini_avatar(row)}
               <span class="person-meta">
                 <span><strong>{esc(row["actor_name"])}</strong>
@@ -15893,6 +18402,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             return dict(state, src="/media/" + name, trimStart=edit["trim_start"],
                         trimEnd=edit["trim_end"], speed=edit["speed"])
 
+    def _duo_state(self, conn, user, peer):
+        if (not peer or self._is_restricted(user) or self._is_restricted(peer)
+                or not self._mutual_follow(conn, user["id"], peer["id"])
+                or not self._chat_allowed(conn, user, "direct", peer["id"])):
+            return None
+        uid, pid = user["id"], peer["id"]
+        state = watch_together.snapshot(conn, uid, pid, chat_organization.state(conn, uid, pid)[1])
+        if state and state["kind"] == "clip" and state["joined"] and state["peerJoined"]:
+            return self._watch_clip(conn, uid, pid, state)
+
     def api_together(self, username):
         """Refresh an already joined live radio without polling or reading chat history."""
         with connect(self.db_path) as conn:
@@ -15907,6 +18426,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not self._chat_allowed(conn, user, "direct", pid):
                 return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
             floor = chat_organization.state(conn, uid, pid)[1]
+            if "pair" in self.query:
+                state = self._duo_state(conn, user, peer)
+                if not state or self.query["pair"] != [str(state["id"])]:
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                return self._send_json({"together": state,
+                    "camera": duo_feed.signal(self.server, state, uid, pid)})
             state = watch_together.snapshot(conn, uid, pid, floor)
             if state and (not state["joined"] or "tuneVersion" not in state):
                 state = None
@@ -15920,7 +18445,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn, user, data = ctx
         uid, action = user["id"], data.get("action")
         try:
-            conn.execute("BEGIN IMMEDIATE")
+            solo = kind == "board" and action in ("solo", "solo-open", "solo-move", "solo-bot")
+            conn.execute("BEGIN" if solo else "BEGIN IMMEDIATE")
             peer = self._together_partner(conn, user, username, kind)
             if not peer:
                 return self._error("Спільна дія недоступна.", HTTPStatus.FORBIDDEN)
@@ -15928,6 +18454,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not self._chat_allowed(conn, user, "direct", pid):
                 return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
             floor = chat_organization.state(conn, uid, pid)[1]
+            if solo:
+                state = self.server.practice.action(conn, uid, pid, floor, data)
+                conn.commit()
+                return self._send_json({"ok": True, "board": state, "id": state["id"]})
             if kind in ("four", "board"):
                 games = chat_boards if kind == "board" else chat_four
                 scope = f"{kind}:{pid}"
@@ -15961,7 +18491,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                     previous = watch_together.snapshot(conn, uid, pid, floor)
                     if previous and not self._watch_clip(conn, uid, pid, previous):
                         watch_together.close_pair(conn, uid, pid)
-                state = watch_together.change(conn, uid, pid, floor, data)
+                if action in ("swipe", "camera"):
+                    active = self._duo_state(conn, user, peer)
+                    if not active or any(active[key] != data.get(key) for key in ("session","id")):
+                        raise LookupError
+                    if action == "camera":
+                        result = duo_feed.signal(self.server, active, uid, pid, data)
+                        return self._send_json({"ok": True, "camera": result})
+                    state = duo_feed.swipe(self, conn, user, peer, active, floor, data)
+                else:
+                    state = watch_together.change(conn, uid, pid, floor, data)
                 if state and not (state := self._watch_clip(conn, uid, pid, state)):
                     raise LookupError
             created = bool(state and state.pop("created", False))
@@ -16077,7 +18616,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         group = re.fullmatch(r"/chats/(\d+)(/.*)?", path)
         if not folder and not direct and not group:
             return False
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if not viewer:
                 return False
@@ -16291,7 +18830,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             # Use the same public catalogue allowlist as discovery. No custom face data.
             rest = [p for p in batch if p["username"] not in portraits]
             for name, model in self._public_portraits(conn, rest).items():
-                portraits[name] = ("model", f"/static/runway-{model}.webp")
+                portraits[name] = ("model", f"/static/portrait-{model}.webp")
         return portraits
 
     @staticmethod
@@ -16307,12 +18846,47 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'data-tone="{avatar_hue(username) % 8}" data-initials="{esc(letters)}" '
                 f'aria-hidden="true">{image}</span>')
 
-    def page_messages(self) -> None:
+    def page_practice(self):
         with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            title = "Грати самому" if self._language(viewer) == "uk" else "Play solo"
+            content = f"""<section class="together-hub practice-hall" data-practice-hall data-cat-user="{int(viewer['id'])}">
+                <div class="pair-top"><a href="/messages" aria-label="{self._p('Повідомлення')}">‹</a>
+                <h1>{title}</h1></div>
+                <div class="pair-warning" role="alert"></div><div class="practice-body"></div>
+                </section>"""
+        self._send_html(self._page(title, content, viewer, body_class="direct-chat solo-page"))
+
+    def action_practice(self):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            if (data.get("action") not in ("solo", "solo-open", "solo-move", "solo-bot")
+                    or user["is_ai"] or not isinstance(data.get("options", {}), dict)
+                    or data.get("options", {}).get("image") == "photo"):
+                raise ValueError
+            state = self.server.practice.action(conn, user["id"], 0, 0, data)
+            self._send_json({"ok": True, "board": state, "id": state["id"]})
+        except ValueError:
+            self._error("Перевірте хід.", HTTPStatus.BAD_REQUEST)
+        except LookupError:
+            self._error("Почніть нову партію.", HTTPStatus.CONFLICT)
+        finally:
+            conn.close()
+
+    def page_messages(self) -> None:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
             hidden = int(self.query.get("hidden") == ["1"])
+            stories = [] if hidden else self._story_authors(conn, viewer["id"])
+            if not hidden:
+                self._picture_urls(conn, viewer["id"], [a["username"] for a in stories] + [viewer["username"]])
             snapshot = chat_spaces.inbox_stamp(conn, viewer["id"])
             has_saved = conn.execute("""
                 SELECT EXISTS(SELECT 1 FROM message_saves s JOIN messages m ON m.id=s.message_id
@@ -16325,18 +18899,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 """, {"uid":viewer["id"]}).fetchone()[0]
             dialogs = conn.execute(
                 f"""
-                WITH ranked AS (
-                    SELECT m.*,
-                           CASE WHEN m.sender_id = :uid THEN m.recipient_id
-                                ELSE m.sender_id END AS partner_id,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY CASE WHEN m.sender_id = :uid
-                                                 THEN m.recipient_id
-                                                 ELSE m.sender_id END
-                               ORDER BY m.id DESC) AS rn
-                    FROM messages m
-                    WHERE (m.sender_id = :uid OR m.recipient_id = :uid)
-                      AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                -- Discover peers via narrow indexes, then seek only their last
+                -- visible message in each direction. A hidden row must not
+                -- mask an older preview. MAX ignores a missing direction.
+                WITH peers(peer) AS (
+                    SELECT DISTINCT recipient_id FROM messages WHERE sender_id=:uid
+                    UNION
+                    SELECT DISTINCT sender_id FROM messages WHERE recipient_id=:uid
                 )
                 SELECT r.id AS last_id, r.body AS last_body, r.created_at AS last_at,
                        r.voice_name IS NOT NULL AND r.voice_name != '' AS is_voice,
@@ -16348,9 +18917,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                           AND {chat_organization.NOT_GAME.format(mid='x.id')}
                           AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=x.id)
                           AND x.id>coalesce(i.cleared_through,0) AND x.read_at IS NULL) AS unread
-                FROM ranked r JOIN users u ON u.id = r.partner_id
+                FROM peers l JOIN users u ON u.id = l.peer
+                JOIN messages r ON r.id = (SELECT MAX(candidate) FROM (
+                    SELECT (SELECT m.id FROM messages m
+                        WHERE m.sender_id=:uid AND m.recipient_id=l.peer
+                          AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                        ORDER BY m.id DESC LIMIT 1) AS candidate UNION ALL
+                    SELECT (SELECT m.id FROM messages m
+                        WHERE m.recipient_id=:uid AND m.sender_id=l.peer
+                          AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                        ORDER BY m.id DESC LIMIT 1) AS candidate)
+                )
                 LEFT JOIN dm_inbox i ON i.user_id=:uid AND i.peer_id=u.id
-                WHERE r.rn = 1 AND coalesce(i.hidden,0)=:hidden
+                WHERE coalesce(i.hidden,0)=:hidden
                   AND r.id>coalesce(i.cleared_through,0) AND {chat_spaces.CONTACT}
                 ORDER BY r.id DESC
                 """,
@@ -16398,7 +18977,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             '<p class="muted">Знайдіть своїх людей і напишіть першим.</p>'
             '<p><a class="btn btn-primary" href="/people">Знайти людей</a></p>'
             '</section>')
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             # Inbox links open the general stream. Keep the topic-aware unread
             # total but never borrow another topic's text, author or timestamp.
             chats = conn.execute(f"""
@@ -16470,9 +19049,31 @@ class SocialHandler(BaseHTTPRequestHandler):
             </span>
           </a>
         </section>"""
+        direct_head = (f'<h2 class="inbox-kind">{self._p("Особисті")}</h2>'
+                       if items and (chat_items or secret_links) else "")
+        stack = shelf = ""
+        if not hidden:
+            faces = "".join(self._mini_avatar(a) for a in stories[:3])
+            stack = (f'<button type="button" class="moment-stack" aria-expanded="false" '
+                     f'aria-controls="moments" aria-label="{self._tr("stories")}">{faces or icon("camera")}</button>')
+            links = "".join(
+                f'<a href="/stories/{quote(a["username"])}">{self._mini_avatar(a)}'
+                f'<span>{esc(a["display_name"])}</span></a>' for a in stories)
+            shelf = f"""
+            <section id="moments" aria-label="{self._tr("stories")}" inert>
+              <div class="moments-strip">
+                <button type="button" class="moment-create">{self._mini_avatar(viewer)}
+                <span>{self._tr("your_story")}</span></button>{links}
+              </div>
+              <form method="post" action="/stories" enctype="multipart/form-data" class="moment-form">
+                <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+                <input type="file" hidden name="image" required accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" data-autosubmit-form>
+              </form>
+            </section>"""
         content = f"""
         <div class="screen-head">
-          <h1>{self._p('Повідомлення')}</h1>
+          <h1>{self._p('Повідомлення')}</h1>{stack}
+          <a class="inbox-play" href="/play" aria-label="{'Грати самому' if lang=='uk' else 'Play solo'}"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 5h8q4 0 5 6l1 6q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-6q1-6 5-6Z"/><path d="M6 10.5h4m-2-2v4m7-1h.1m2.3-2.4h.1"/></svg></a>
           <a class="btn btn-secondary" href="/calls">{icon("phone")} {self._p('Дзвінки')}</a>
           <details class="new-chat">
             <summary class="btn btn-primary btn-icon" aria-label="{self._p('Груповий чат')}">{icon("plus")}</summary>
@@ -16499,8 +19100,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                  aria-label="Пошук діалогів">
           <button type="submit" class="btn btn-secondary">Знайти</button>
         </form>
+        {shelf}
         {assistant}
-        <section class="card people-list" data-direct-list>{listing}</section>
+        <section class="card people-list" data-direct-list>{direct_head}{listing}</section>
         {f'<section class="secret-list"><h2>{self._p("Секретні чати")}</h2>{secret_links}</section>' if secret_links else ''}
         {f'<section class="card"><h2>{self._p("Групові чати")}</h2>'
           f'<div class="people-list">{chat_items}</div></section>'
@@ -16819,7 +19421,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             bubbles.append(f"""
             <div class="bubble-row{' mine' if mine else ''}{' grouped' if grouped else ''}" id="msg-{message["id"]}" data-pinned="{message["pinned"]}" data-dm-reaction="{esc(my_reactions.get(message["id"], ''))}" data-saved="{int(message["id"] in saved_ids)}">
               <div class="bubble{' bubble-mine' if mine else ''}">
-                {f'<span class="forwarded-from" dir="auto">{esc(forwards[message["id"]])}</span>' if message["id"] in forwards else ''}
+                {self._forward_html(forwards.get(message["id"]))}
                 {quote_html}
                 {voice_html}
                 {attach_html}
@@ -16975,7 +19577,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             <a class="author-name" href="/profile/{quote(partner["username"])}">{esc(partner["display_name"])}</a>
             <span class="muted chat-presence">@{esc(partner["username"])}</span>
             {f'<span class="typing" aria-live="polite">друкує…</span>' if is_typing else ''}
-            <span class="muted"><a href="/profile/{quote(partner["username"])}#block">Заблокувати</a></span>
           </div>
         </section>
         {assistant_banner}
@@ -16989,7 +19590,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           {f'<a class="btn btn-secondary" href="/messages/{quote(partner["username"])}">Скинути</a>' if search_q else ''}
         </form>
         {pinned_html}
-        {f'<a class="saved-return" href="/messages/{quote(partner["username"])}">← {self._p("Усі повідомлення")} · {self._p("Збережені")} ({len(rows)})</a>' if saved_only else ''}
+        {f'<a class="saved-return" href="/messages/{quote(partner["username"])}">← {self._p("Уся розмова")}</a>' if saved_only else ''}
         {f'<p class="muted" role="status">Знайдено повідомлень: {len(rows)}</p>' if search_q else ''}
         {f'<p class="older-link"><a class="btn btn-secondary" href="?{older_prefix}before={rows[0]["id"]}">Раніші повідомлення</a></p>' if has_older else ''}
         {f'<p class="newest-link"><a class="btn btn-secondary" href="?saved=1">Найновіші повідомлення ↓</a></p>' if before_id is not None and saved_only else ''}
@@ -17000,7 +19601,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-deferred-read="{first_unread if deferred and first_unread else ''}"
                  data-reading="{int(reading)}" data-pending-id="{pending or ''}" data-pending-count="{pending_count}"
                  data-self-photo="{esc(listener_photo)}" data-self-name="{esc(viewer["display_name"])}" data-peer-name="{esc(partner["display_name"])}"
-                 data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
+                 data-poll-user="{quote(partner["username"])}" data-cat-user="{int(uid)}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
                  data-four-cards="{esc(json.dumps(four_cards, separators=(',', ':')))}"
                  data-board-cards="{esc(json.dumps(board_cards, separators=(',', ':')))}"
@@ -17019,7 +19620,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     autocapitalize="sentences" autocomplete="off" enterkeyhint="enter"
                     dir="auto" spellcheck="true"></textarea>
           <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
-        </form>{attach_fallback}{voice_form}{circle_block}"""
+        </form>{attach_fallback}{voice_form}{circle_block}
+        <a class="chat-block-link" href="/profile/{quote(partner["username"])}#block">{self._p("Заблокувати")}</a>"""
         self._send_html(self._page(f"Розмова з {partner['display_name']}",
                                    content, viewer))
 
@@ -17885,7 +20487,7 @@ class SocialHandler(BaseHTTPRequestHandler):
              "reply_to_id": r["reply_to_id"], "quote_text": r["quote_text"], "world": bool(r["world_share"]),
              **({"original_author": (viewer if r["original_sender"] == viewer["id"] else partner)["display_name"]}
                 if r["reply_to_id"] else {}),
-             **({"forwarded": forwards[r["id"]]} if r["id"] in forwards else {}),
+             **forwards.get(r["id"], {}),
              "original": (r["original_file"] or ("Голосове повідомлення" if r["original_voice"]
                           else chat_preview(r["original_body"] or "")[:120])) if r["reply_to_id"] else None,
              "music": r["attach_label"] if r["attach_kind"] == "music" else None,
@@ -18121,29 +20723,53 @@ class SocialHandler(BaseHTTPRequestHandler):
         return row["sender_id"], ""
 
     def _forward_captions(self, conn, viewer, rows):
-        # Resolve only names this viewer may see. No link, account identifier
-        # or original thread appears in the browser or in a notification.
+        # Resolve the original author for this viewer, never the last sender.
+        # Do not expose a handle, account id or source conversation.
         forwarded = [row for row in rows if row["forwarded_label"] is not None]
         if not forwarded:
             return {}
         ids = {r["forwarded_author_id"] for r in forwarded if r["forwarded_author_id"]}
-        names = {}
+        authors = {}
+        portraits = {}
         if ids:
             uid = viewer["id"]
-            names = dict(conn.execute(f"""SELECT u.id, u.display_name FROM users u
+            visible = conn.execute(f"""SELECT u.id, u.display_name, u.username FROM users u
                 WHERE u.id IN ({','.join('?' * len(ids))})
-                  AND (u.id=? OR (u.age_band='18+' AND u.is_private=0)
-                       OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id))
+                  AND (u.id=? OR (u.age_band='18+' AND (u.is_private=0
+                       OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id))))
                   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
                       (b.blocker_id=u.id AND b.blocked_id=?) OR (b.blocker_id=? AND b.blocked_id=u.id))""",
-                (*ids, uid, uid, uid, uid)))
+                (*ids, uid, uid, uid, uid))
+            authors = {r["id"]: r for r in visible}
+            if authors:
+                # Resolve for the recipient every time, just like their inbox.
+                # A forward never stores another person's picture or private model.
+                portraits = self._chat_portraits(conn, viewer, list(authors.values()))
         uk = self._language(viewer) == "uk"
-        text = {}
+        result = {}
         for row in forwarded:
-            name = names.get(row["forwarded_author_id"]) or row["forwarded_label"]
-            text[row["id"]] = (("Переслано · " if uk else "Forwarded · ") + name if name else
-                               ("Переслане повідомлення" if uk else "Forwarded message"))
-        return text
+            author = authors.get(row["forwarded_author_id"])
+            name = author["display_name"] if author else row["forwarded_label"]
+            fields = {"forwarded": "Переслане повідомлення" if uk else "Forwarded message"}
+            if name:
+                fields["forwarded"] = ("Переслано · " if uk else "Forwarded · ") + name
+                fields["forwarded_initial"] = initials(name, "")[0]
+                if author and author["username"] in portraits:
+                    fields["forwarded_picture"] = portraits[author["username"]][1]
+            result[row["id"]] = fields
+        return result
+
+    @staticmethod
+    def _forward_html(fields):
+        if not fields:
+            return ""
+        avatar = ""
+        if initial := fields.get("forwarded_initial"):
+            photo = fields.get("forwarded_picture")
+            image = f'<img src="{esc(photo)}" alt="" loading="lazy">' if photo else ""
+            avatar = f'<span class="forwarded-avatar" aria-hidden="true">{esc(initial)}{image}</span>'
+        return (f'<span class="forwarded-from" dir="auto">{avatar}'
+                f'<span class="forwarded-caption">{esc(fields["forwarded"])}</span></span>')
 
     def action_send_message(self, username: str) -> None:
         ctx = self._authed_write()
@@ -18331,7 +20957,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     result["message"]["original_author"] = original_author
                 if forwarded[1] is not None:
                     forward = {"id":message_id, "forwarded_author_id":forwarded[0], "forwarded_label":forwarded[1]}
-                    result["message"]["forwarded"] = self._forward_captions(conn, user, [forward])[message_id]
+                    result["message"].update(self._forward_captions(conn, user, [forward])[message_id])
         conn.close()
         self.server.wakeups.notify(partner["id"], b"m")
         if self._wants_json():
@@ -18600,17 +21226,17 @@ class SocialHandler(BaseHTTPRequestHandler):
             <div id="msg-{mid}" class="bubble-row{' mine' if mine else ''}" data-saved="{m['saved']}" data-pinned="{m['pinned']}">
               <div class="bubble{' bubble-mine' if mine else ''}">
                 <span class="muted">{author}</span>
-                {f'<span class="forwarded-from" dir="auto">{esc(forwards[mid])}</span>' if mid in forwards else ''}
+                {self._forward_html(forwards.get(mid))}
                 {original}<p>{esc(m['body'])}</p>
                 <span class="msg-edited">{edited}</span>
-                <span class="bubble-time">{esc(format_datetime(m['created_at']))}</span>
+                <span class="bubble-time" data-sent-at="{esc(m['created_at'])}">{esc(format_datetime(m['created_at']))}</span>
                 <span class="bubble-reactions">{esc(reacts)}</span>
               </div>
             </div>""")
         bubbles = "".join(rendered)
         history_nav = ""
         if saved or search or before:
-            history_nav = f'<a class="saved-return" href="{home}">{self._p("← Усі повідомлення")}</a>'
+            history_nav = f'<a class="saved-return" href="{home}">{self._p("← Уся розмова")}</a>'
         # Як і в DM: проба замість len(rows) == 100 — кнопка лише коли
         # старіші повідомлення у цьому режимі справді існують.
         has_older = bool(rows) and conn.execute(
@@ -19600,7 +22226,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         })
 
     def api_v1_me(self) -> None:
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
         if viewer is None:
             return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
@@ -19934,6 +22560,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (post_id, user["id"], body, now_iso()))
             self._notify(conn, post["author_id"], user["id"], "comment",
                          post_id=post_id)
+            if post["author_id"] != user["id"]:
+                note_meaningful(conn, user["id"], "comment", cursor.lastrowid)
             self._notify_mentions(conn, user["id"], body, post_id)
             response = {"data": {"id": cursor.lastrowid, "post_id": post_id}}
             self._api_store_idempotent(conn, user["id"], key, response)
@@ -19982,12 +22610,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["id"], target["id"], now_iso()))
                 state = "requested"
             else:
-                conn.execute(
+                cur = conn.execute(
                     "INSERT OR IGNORE INTO follows"
                     " (follower_id, following_id, created_at)"
                     " VALUES (?, ?, ?)",
                     (user["id"], target["id"], now_iso()))
                 self._notify(conn, target["id"], user["id"], "follow")
+                if cur.rowcount:
+                    note_meaningful(conn, user["id"], "follow",
+                                    f"{user['id']}:{target['id']}")
                 state = "following"
         conn.close()
         self._send_json({"data": {"username": username, "state": state}})
@@ -20447,6 +23078,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "Відео лише MP4/WebM за сигнатурою")
             extension, _mime = video
             width = height = 0
+            if video_is_hdr(payload):
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "media-hdr", HDR_VIDEO_ERROR)
         cleaned = strip_media_metadata(payload, extension)
         digest = hashlib.sha256(cleaned).hexdigest()
         if row["status"] == "uploaded":
@@ -20560,7 +23195,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " created_at) VALUES (?, ?, ?)",
                     (user["id"], post_id, now_iso()))
                 if cur.rowcount:
-                    self._learn_interests(conn, user["id"], post_id, 0.3)
+                    self._learn_interests(conn, user["id"], post_id, 0.3, "like")
                     self._notify(conn, post["author_id"], user["id"], "like",
                                  post_id=post_id)
             else:
@@ -20593,7 +23228,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " created_at) VALUES (?, ?, ?)",
                     (user["id"], post_id, now_iso()))
                 if cur.rowcount:
-                    self._learn_interests(conn, user["id"], post_id, 1.0)
+                    self._learn_interests(conn, user["id"], post_id, 1.0, "save")
+                    note_meaningful(conn, user["id"], "save",
+                                    f"{user['id']}:{post_id}")
             else:
                 conn.execute(
                     "DELETE FROM bookmarks WHERE user_id = ? AND post_id = ?",
@@ -20654,11 +23291,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["id"], target["id"], now_iso()))
                 state = "requested"
             else:
-                conn.execute(
+                cur = conn.execute(
                     "INSERT OR IGNORE INTO follows"
                     " (follower_id, following_id, created_at) VALUES (?, ?, ?)",
                     (user["id"], target["id"], now_iso()))
                 self._notify(conn, target["id"], user["id"], "follow")
+                if cur.rowcount:
+                    note_meaningful(conn, user["id"], "follow",
+                                    f"{user['id']}:{target['id']}")
                 state = "following"
         conn.close()
         self._send_json({"data": {"username": username, "state": state}})
@@ -20864,6 +23504,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         email = normalize_email(data.get("email"))
         password = str(data.get("password") or "")
         starter = str(data.get("starter_look") or "")
+        outfit = str(data.get("starter_outfit") or "")
+        if outfit in STARTER_LOOKS and starter == f"model-{starter_selection(outfit)[0]}":
+            starter = outfit
         values = {"username": username, "display_name": display_name, "email": email,
                   "starter_look": starter, "ref": str(data.get("ref") or ""),
                   "acquisition_source": str(data.get("acquisition_source") or "")}
@@ -20996,12 +23639,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn.execute("INSERT INTO user_prefs (user_id, language) VALUES (?, ?)",
                              (new_user_id, self._language()))
                 grant_items(conn, new_user_id, STARTER_ITEMS, "starter")
-                for legacy, (number, _) in STARTER_MODELS.items():
-                    if starter in (legacy, f"model-{number}"):
-                        model_studio.save(conn, new_user_id, 0,
-                                          dict(model_studio.DEFAULT, model=number, active=0))
-                        starter = legacy
-                        break
+                number, starter = starter_selection(starter)
+                if number is not None:
+                    model_studio.save(conn, new_user_id, 0,
+                                      dict(model_studio.DEFAULT, model=number, active=0))
                 if starter in STARTER_LOOKS:
                     look = STARTER_LOOKS[starter]
                     if all((key, look[key]) in STARTER_ITEMS for key in ITEM_FIELDS):
@@ -21356,7 +23997,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if self._wants_json():
             self._send_json({"ok": True, "is_private": bool(is_private)})
         else:
-            self._back("/settings")
+            self._redirect("/settings#privacy")
 
     def api_vapid_public_key(self) -> None:
         key = os.environ.get("VAPID_PUBLIC_KEY", "")
@@ -22654,7 +25295,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                   <button type="submit" class="btn btn-secondary">{self._p('Видалити')}</button>
                 </form>"""
             items.append(f"""
-            <article class="card story-card">
+            <article class="card story-card" id="story-{story["id"]}">
               {media}
               {f'<p class="post-body">{linkify_hashtags(story["body"])}</p>' if story["body"] else ""}
               <p class="muted">{esc(format_datetime(story["created_at"]))}</p>
@@ -22706,6 +25347,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._error("Відео завелике.",
                                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             media_kind, extension = "video", video[0]
+            if video_is_hdr(payload):
+                conn.close()
+                return self._error(HDR_VIDEO_ERROR, HTTPStatus.BAD_REQUEST)
         else:
             if len(payload) > MAX_IMAGE_BYTES:
                 conn.close()
@@ -22802,6 +25446,124 @@ class SocialHandler(BaseHTTPRequestHandler):
         if result is None:
             return self._error("Перевірте дію та доступні речі.", HTTPStatus.BAD_REQUEST)
         self._send_json(result)
+
+    def action_world_visit(self) -> None:
+        """Гостьовий візит до чужого Місо (Етап 5): стан і одна дія.
+
+        Доступ, ліміт і м'який ефект вирішує сервер (miso_guest_care);
+        гість ніколи не отримує точних чисел потреб чужого улюбленця.
+        """
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            username = data.get("owner")
+            if not isinstance(username, str):
+                return self._error("Перевірте власника.", HTTPStatus.BAD_REQUEST)
+            owner = conn.execute(
+                "SELECT * FROM users WHERE username = ?",
+                (username.lower(),)).fetchone()
+            if owner is None or owner["id"] == user["id"]:
+                return self._error("Візит до власного Місо — через свою кімнату.",
+                                   HTTPStatus.BAD_REQUEST)
+            now = now_iso()
+            stamp = int(datetime.fromisoformat(now).timestamp())
+            action = data.get("action")
+            if action == "state":
+                result = dict(miso_guest_state(conn, owner, user, stamp, now[:10]),
+                              ok=True)
+            elif action in MISO_GUEST_ACTIONS:
+                with immediate(conn):
+                    result = miso_guest_care(conn, owner, user, action, stamp, now[:10])
+            else:
+                return self._error("Перевірте дію.", HTTPStatus.BAD_REQUEST)
+        finally:
+            conn.close()
+        self._send_json({"ok": bool(result.get("ok", True)), "visit": result})
+
+    def page_miso_visit(self, username: str) -> None:
+        """Спрощена кімната гостя: лише дозволені дії, без чужих чисел."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                self._redirect("/login")
+                return
+            owner = conn.execute(
+                "SELECT * FROM users WHERE username = ?", (username.lower(),)).fetchone()
+            if owner is None:
+                self._send_html(self._page(
+                    "Користувача не знайдено",
+                    "<h1>Користувача не знайдено</h1>", viewer), HTTPStatus.NOT_FOUND)
+                return
+            if owner["id"] == viewer["id"]:
+                self._redirect(f"/profile/{quote(viewer['username'])}")
+                return
+            now = now_iso()
+            stamp = int(datetime.fromisoformat(now).timestamp())
+            visit = miso_guest_state(conn, owner, viewer, stamp, now[:10])
+        uk = self._language(viewer) == "uk"
+        stage = visit["stage"]["ua"] if uk else visit["stage"]["en"]
+        character = visit["character"]["ua"] if uk else visit["character"]["en"]
+        mood = visit["mood_word"]["ua"] if uk else visit["mood_word"]["en"]
+        wish = visit["wish"]["ua"] if uk else visit["wish"]["en"]
+        friendship = visit["friendship"]
+        if friendship["friends"]:
+            friend_line = ("Улюбленці — друзі! Спільних візитів: "
+                           f"{friendship['visits']}") if uk else (
+                           f"The pets are friends! Shared visits: {friendship['visits']}")
+        else:
+            friend_line = (f"До дружби улюбленців: ще "
+                           f"{friendship['threshold'] - friendship['visits']} візитів") if uk else (
+                           f"{friendship['threshold'] - friendship['visits']} more visits "
+                           "until the pets are friends")
+        reasons = {
+            "none": "Власник поки закрив гості до свого Місо." if uk
+                    else "The owner has closed visits to their Miso for now.",
+            "friends": "Гості відкриті лише друзям — потрібна взаємна підписка." if uk
+                       else "Visits are open to friends only — a mutual follow is needed.",
+            "blocked": "Візит недоступний." if uk else "This visit is unavailable.",
+            "guest": "Гості до Місо доступні дорослим користувачам." if uk
+                     else "Visiting Miso is available to adult users.",
+            "own": "",
+        }
+        if not visit["allowed"]:
+            actions = f'<p class="muted">{esc(reasons.get(visit["reason"], ""))}</p>'
+        elif visit["rest"]:
+            actions = ('<p class="muted">Місо зараз спить — зазирни пізніше.</p>' if uk
+                       else '<p class="muted">Miso is sleeping — drop by later.</p>')
+        elif not visit["can_act"]:
+            actions = ('<p class="muted">Ти вже заходив сьогодні. Місо радий — '
+                       'приходь завтра!</p>' if uk else
+                       '<p class="muted">You already visited today. Miso is happy — '
+                       'come back tomorrow!</p>')
+        else:
+            feed_button = (
+                f'<button type="button" class="btn btn-secondary" data-visit-action="feed">'
+                f'{"Пригостити ласощами" if uk else "Offer a treat"}</button>'
+                if visit["can_feed"] else "")
+            actions = f"""
+          <div class="miso-visit-actions">
+            <button type="button" class="btn btn-primary" data-visit-action="pet">{"Погладити" if uk else "Pet"}</button>
+            {feed_button}
+          </div>
+          <p class="miso-visit-msg muted" role="status"></p>"""
+        content = f"""
+        <section class="card miso-visit" data-owner="{esc(owner["username"])}">
+          <h1>{"В гостях у Місо" if uk else "Visiting Miso"}</h1>
+          <p class="muted">{"Улюбленець" if uk else "The pet of"}
+            <a href="/profile/{quote(owner["username"])}">@{esc(owner["username"])}</a>
+            · {esc(owner["display_name"])}</p>
+          <p class="miso-pet-line"><strong>Місо</strong> · {esc(stage)} · {esc(character)}</p>
+          <p>{"Настрій" if uk else "Mood"}: {esc(mood)}</p>
+          <p class="miso-pet-wish">{esc(wish)}</p>
+          <p class="muted">{esc(friend_line)}</p>
+          {actions}
+        </section>
+        <script src="/static/miso-visit.js?v={static_version()}" defer></script>"""
+        self._send_html(self._page(
+            "В гостях у Місо" if uk else "Visiting Miso", content, viewer,
+            body_class="world-profile"))
 
     def action_world_choice(self) -> None:
         ctx = self._authed_write()
@@ -23325,6 +26087,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     if cur.rowcount:
                         followed += 1
                         self._notify(conn, target["id"], user["id"], "follow")
+                        note_meaningful(conn, user["id"], "follow",
+                                        f"{user['id']}:{target['id']}")
             if str(data.get("import_posts") or "") in ("1", "true", "on"):
                 for body in posts:
                     exists = conn.execute(
@@ -23700,7 +26464,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             for live in lives) or (
             '<section class="card empty empty-state">'
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
-            f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p></section>')
+            f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p>'
+            '</section>')
         # Hash only the already filtered public-facing cards. No member controls,
         # private room details or session tokens are part of a directory refresh.
         revision = hashlib.blake2b(items.encode("utf-8"), digest_size=12).hexdigest()
@@ -23709,24 +26474,53 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._send_json({"revision": revision, "viewer": audience})
             return self._send_json({"revision": revision, "viewer": audience,
                                     "items": items, "label": count_label})
-        controls = ""
-        if viewer is not None and my_live is None:
+        # Fragment links reveal the existing POST form even before scripts load.
+        # Merely opening the panel must never start a session or request media.
+        launch = ""
+        if viewer and (viewer["age_band"] == "18+" or my_live):
+            action = (("Мій ефір" if uk else "My live") if my_live
+                      else ("+ Ефір" if uk else "+ Go live"))
+            launch = (f'<a class="btn btn-primary live-open" href="#new-live" '
+                      f'aria-controls="new-live">{action}</a>')
+            heading = action if my_live else self._p('Почати свій ефір')
+            panel_header = (f'<div class="live-setup-head"><h2 id="live-setup-title">{heading}</h2>'
+                            f'<a href="#live-directory" class="live-collapse" '
+                            f'aria-label="{"Закрити" if uk else "Close"}">×</a></div>')
+        if viewer is None:
             controls = f"""
-        <section class="card">
-          <h2>{self._p('Почати свій ефір')}</h2>
-          <form method="post" action="/live/start" class="form">
+        <section class="card" id="new-live" tabindex="-1">
+          <a class="btn btn-primary" href="/login">{"Увійти, щоб почати ефір" if uk else "Sign in to go live"}</a>
+        </section>"""
+        elif viewer["age_band"] != "18+" and my_live is None:
+            controls = f"""
+        <section class="card" id="new-live" tabindex="-1">
+          <p>{"Вести прямі ефіри можна з 18 років." if uk else "You must be 18 or older to go live."}</p>
+        </section>"""
+        elif my_live is None:
+            if viewer["is_private"] and not self._livekit_config():
+                hint = ("У приватному профілі доступні аватар і чат. Для відео потрібен публічний профіль."
+                        if uk else "Private profiles can use an avatar and chat. Video requires a public profile.")
+            else:
+                hint = ("Ефір почнеться з аватаром. Камеру й мікрофон можна ввімкнути окремо в кімнаті."
+                        if uk else "You’ll go live with your avatar. Turn on the camera and mic separately in the room.")
+            controls = f"""
+        <section class="card live-setup" id="new-live" tabindex="-1" aria-labelledby="live-setup-title">
+          {panel_header}
+          <form method="post" action="/live/start" class="form" aria-describedby="live-hint">
             <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
-            <label>Назва ефіру
+            <label>{"Назва ефіру" if uk else "Stream title"}
               <input type="text" name="title" maxlength="80"
-                     placeholder="Наприклад: показую новий образ">
+                     placeholder="{"Показую новий образ" if uk else "Showing my new look"}">
             </label>
+            <p class="muted" id="live-hint">{hint}</p>
             <button type="submit" class="btn btn-primary">{icon('bolt')} {self._p('У ефір')}</button>
           </form>
         </section>"""
-        elif viewer is not None and my_live is not None:
+        else:
             controls = f"""
-        <section class="card">
-          <p>Ви зараз у ефірі: <strong>{esc(my_live["title"])}</strong></p>
+        <section class="card live-setup" id="new-live" tabindex="-1" aria-labelledby="live-setup-title">
+          {panel_header}
+          <p><strong>{esc(my_live["title"] or viewer["display_name"])}</strong></p>
           <p><a class="btn btn-primary" href="/live/{quote(viewer["username"])}">До моєї кімнати</a></p>
           <form method="post" action="/live/stop">
             <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
@@ -23734,16 +26528,18 @@ class SocialHandler(BaseHTTPRequestHandler):
           </form>
         </section>"""
         content = f"""
-        <div class="screen-head"><h1>{"Ефіри" if uk else "Live"}</h1>
-          <span class="balance-pill">{icon("sparkles", "icon")}<span data-live-total role="status">{count_label}</span></span></div>
+        <div class="screen-head live-directory-head" id="live-directory"><h1>{"Ефіри" if uk else "Live"}</h1>
+          <span class="balance-pill">{icon("sparkles", "icon")}<span data-live-total role="status">{count_label}</span></span>
+          {launch}
+        </div>
         <nav class="live-switch" aria-label="{"Огляд" if uk else "Explore"}">
           <a href="/?feed=news">{"Новини" if uk else "News"}</a>
           <a href="/watch">{"Відео" if uk else "Videos"}</a>
           <a href="/live" aria-current="page">{"Ефіри" if uk else "Live"}</a>
         </nav>
+        {controls}
         {f'<nav class="live-rings" aria-label="Live">{ring_row}</nav>' if ring_row else ''}
         <section class="discover-grid live-grid" data-revision="{revision}" data-viewer="{esc(audience)}">{items}</section>
-        {controls}
         <section class="channel-live" aria-labelledby="broadcasts">
           <h2 id="broadcasts">{"Трансляції" if uk else "Broadcasts"} <small>YouTube</small></h2>
           <div class="broadcast-list"></div>
@@ -23797,8 +26593,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             if live is not None:
                 chat = conn.execute(
                     """
-                    SELECT c.*, u.username, u.display_name
+                    SELECT c.*, u.username, u.display_name, pic.revision,
+                        CASE WHEN u.is_private=0 AND u.is_ai=0 THEN COALESCE((SELECT spent FROM live_gift_spend WHERE uid=c.user_id),0) ELSE 0 END spent
                     FROM live_chat c JOIN users u ON u.id = c.user_id
+                    LEFT JOIN profile_photos pic ON pic.user_id=u.id AND u.is_private=0 AND u.is_ai=0
                     WHERE c.live_id = ? ORDER BY c.id DESC LIMIT 50
                     """, (live["id"],)).fetchall()[::-1]
         config_json = esc(json.dumps(avatar_config_of(host)))
@@ -23810,9 +26608,29 @@ class SocialHandler(BaseHTTPRequestHandler):
                  <a class="btn btn-secondary" href="/profile/{quote(host["username"])}">Профіль</a></p>
             </section>"""
             return self._send_html(self._page("Ефір", content, viewer))
+        is_host_view = viewer is not None and viewer["id"] == host["id"]
+
+        def ban_button(m) -> str:
+            if not is_host_view or m["user_id"] == host["id"]:
+                return ""
+            return (f' <button type="button" class="live-ban" '
+                    f'data-user="{esc(m["username"])}" '
+                    f'aria-label="Видалити {esc(m["display_name"])} з ефіру" '
+                    f'title="Видалити з ефіру">×</button>')
+        def live_identity(m):
+            label = esc(m["display_name"])
+            level = live_gifts.gifter_level(m["spent"])
+            face = esc(initials(m["display_name"], m["username"]))
+            if m["revision"] and viewer:
+                face = f'<img alt="" src="/profile-photo/{esc(m["revision"])}.jpg">'
+            badge = (f'<span class="live-rank" title="Рівень дарувальника">✦ {level}</span> ' if level else "")
+            return (f'<span class="live-face" aria-hidden="true">{face}</span>'
+                    f'{badge}<strong>{label}</strong> ')
+
         chat_items = "".join(
-            f'<div class="live-chat-item"><strong>{esc(m["display_name"])}</strong> '
-            f'{linkify_hashtags(m["body"])}</div>' for m in chat) or (
+            f'<div class="live-chat-item">{live_identity(m)}'
+            f'{linkify_hashtags(m["body"])}{ban_button(m)}</div>'
+            for m in chat) or (
             '<p class="muted">Чат поки тихий — привітайтеся!</p>')
         report_live = ""
         if viewer is not None and viewer["id"] != host["id"]:
@@ -23827,12 +26645,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                      placeholder="Повідомлення в чат ефіру" aria-label="Чат ефіру">
               <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
             </form>
-            <p><a class="btn btn-secondary" href="/profile/{quote(host["username"])}">
-               Подарувати подарунок ведучому</a></p>"""
+            <p class="live-gift"><a href="/profile/{quote(host["username"])}#gifts">Подарувати подарунок ведучому</a></p>"""
         content = f"""
         <h1><span class="live-dot" aria-hidden="true"></span> {esc(live["title"] or host["display_name"])}{self._ai_badge(host)}</h1>
         {'<p class="ai-label">' + icon("sparkles") + ' Ефір ШІ-персонажа, не реальної людини. ' + esc(host["ai_disclosure"]) + '</p>' if host["is_ai"] else ""}
-        <section class="card live-room" data-live-viewer="{esc(viewer['username']) if viewer else ''}" data-live-public="{int(not host['is_private'])}" data-live-session="{live['id']}"{' data-sfu="1"' if os.environ.get("LIVEKIT_URL") and not host["is_ai"] else ""}>
+        <section class="card live-room" data-firebird="{int(live_gifts.has_firebird())}" data-live-viewer="{esc(viewer['username']) if viewer else ''}" data-live-public="{int(not host['is_private'])}" data-live-session="{live['id']}"{' data-sfu="1"' if self._livekit_config() and not host["is_ai"] else ""}>
           <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
                   data-avatar-3d="{config_json}" data-avatar-hero="1"
                   role="img" aria-label="3D-аватар ведучого {esc(host["display_name"])}"></canvas>
@@ -23920,7 +26737,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Чат ефіру недоступний за віком.",
                                HTTPStatus.FORBIDDEN)
-        if self._block_between(conn, user["id"], live["host_id"]):
+        if self._block_between(conn, user["id"], live["host_id"]) \
+                or self._live_banned(conn, live["host_id"], user["id"]):
             conn.close()
             return self._error("Чат недоступний.", HTTPStatus.FORBIDDEN)
         with conn:
@@ -23935,6 +26753,91 @@ class SocialHandler(BaseHTTPRequestHandler):
                             HTTPStatus.CREATED)
         else:
             self._back("/live")
+
+    @staticmethod
+    def _live_banned(conn, host_id: int, user_id: int) -> bool:
+        return conn.execute(
+            "SELECT 1 FROM live_bans WHERE host_id = ? AND user_id = ?",
+            (host_id, user_id)).fetchone() is not None
+
+    @staticmethod
+    def _livekit_admin(service: str, method: str, payload: dict) -> bool:
+        """Серверний виклик LiveKit (Twirp) з коротким admin-JWT."""
+        url = os.environ.get("LIVEKIT_URL", "").strip()
+        api_key = os.environ.get("LIVEKIT_API_KEY", "").strip()
+        api_secret = os.environ.get("LIVEKIT_API_SECRET", "")
+        if not (url and api_key and api_secret):
+            return False
+        base = re.sub(r"^ws", "http", url).rstrip("/")
+        now = int(time.time())
+
+        def encoded(value: dict) -> str:
+            raw = json.dumps(value, separators=(",", ":")).encode()
+            return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+        head = encoded({"alg": "HS256", "typ": "JWT"})
+        body = encoded({"iss": api_key, "nbf": now, "exp": now + 60,
+                        "video": {"roomAdmin": True,
+                                  "room": payload.get("room", "")}})
+        sig = base64.urlsafe_b64encode(hmac.new(
+            api_secret.encode(), f"{head}.{body}".encode(),
+            hashlib.sha256).digest()).rstrip(b"=").decode()
+        request = urllib.request.Request(
+            f"{base}/twirp/livekit.{service}/{method}",
+            data=json.dumps(payload).encode(), method="POST",
+            headers={"Authorization": f"Bearer {head}.{body}.{sig}",
+                     "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return 200 <= response.status < 300
+        except urllib.error.HTTPError as exc:
+            return exc.code == 404  # учасника вже немає: мета досягнута
+        except (urllib.error.URLError, OSError):
+            return False
+
+    def action_live_moderate(self, live_id: int) -> None:
+        """Ведучий видаляє глядача з ефіру (kick) або банить (ban/unban).
+
+        kick і ban від'єднують глядача від LiveKit; ban ще блокує токен і
+        чат цього ведучого. Лише власник ефіру."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        action = str(data.get("action") or "")
+        target_name = str(data.get("username") or "").strip().lower()
+        live = conn.execute(
+            "SELECT * FROM live_sessions WHERE id = ? AND ended_at IS NULL",
+            (live_id,)).fetchone()
+        if live is None or live["host_id"] != user["id"]:
+            conn.close()
+            return self._error("Ефір недоступний.", HTTPStatus.NOT_FOUND)
+        target = conn.execute("SELECT id, username FROM users WHERE username = ?",
+                              (target_name,)).fetchone()
+        if action not in ("kick", "ban", "unban") or target is None \
+                or target["id"] == user["id"]:
+            conn.close()
+            return self._error("Некоректна дія.", HTTPStatus.BAD_REQUEST)
+        with conn:
+            if action == "ban":
+                conn.execute(
+                    "INSERT OR IGNORE INTO live_bans (host_id, user_id,"
+                    " created_at) VALUES (?, ?, ?)",
+                    (user["id"], target["id"], now_iso()))
+            elif action == "unban":
+                conn.execute(
+                    "DELETE FROM live_bans WHERE host_id = ? AND user_id = ?",
+                    (user["id"], target["id"]))
+        conn.close()
+        removed = None
+        if action in ("kick", "ban"):
+            removed = self._livekit_admin(
+                "RoomService", "RemoveParticipant",
+                {"room": f"orysa-live-{live_id}",
+                 "identity": target["username"]})
+        self._send_json({"ok": True, "action": action,
+                         "username": target["username"],
+                         "disconnected": removed})
 
     def action_live_token(self, live_id: int) -> None:
         """Токен LiveKit для ефіру: ведучий публікує, глядач лише дивиться.
@@ -23965,7 +26868,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 denied = ("Ефір недоступний.", HTTPStatus.NOT_FOUND)
             elif (live["host_age"] == "18+") != (user["age_band"] == "18+"):
                 denied = ("Ефір недоступний за віком.", HTTPStatus.FORBIDDEN)
-            elif self._block_between(conn, user["id"], live["host_id"]):
+            elif self._block_between(conn, user["id"], live["host_id"]) \
+                    or self._live_banned(conn, live["host_id"], user["id"]):
                 denied = ("Ефір недоступний.", HTTPStatus.FORBIDDEN)
         elif user["age_band"] != "18+":
             denied = ("Вести ефіри можуть лише дорослі.", HTTPStatus.FORBIDDEN)
@@ -24099,6 +27003,90 @@ class SocialHandler(BaseHTTPRequestHandler):
     @staticmethod
     def _ring_cutoff() -> str:
         return (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat(timespec="seconds")
+
+    def api_arena(self):
+        """Same-site cookie + CSRF in the opening frame, never in the URL."""
+        origin = self.headers.get("Origin")
+        if not self.server.wakeups.enabled:
+            return self.send_error(503)
+        if (self.command != "GET" or self.headers.get("Upgrade", "").lower() != "websocket"
+                or origin not in self._allowed_origins() or len(self.headers.get_all("Origin", [])) != 1
+                or (os.getenv("COOKIE_SECURE") == "1" and not origin.startswith("https://"))):
+            return self.send_error(403)
+
+        def viewer(conn):
+            user = self.current_user(conn)
+            if (not self._chat_session(user) or self._is_restricted(user)
+                    or (user["banned_until"] and user["banned_until"] > now_iso())):
+                return None
+            return user
+
+        with connect(self.db_path) as conn:
+            user = viewer(conn)
+            if not user:
+                return self.send_error(401)
+            uid = user["id"]
+
+        def verify(conn, hello):
+            user = viewer(conn)
+            if (not user or user["id"] != uid or not isinstance(hello, dict)
+                    or not isinstance(hello.get("csrf"), str) or not hello["csrf"].isascii()
+                    or not hmac.compare_digest(hello["csrf"], user["csrf_token"])
+                    or not isinstance(hello.get("peer"), str)):
+                raise LookupError
+            if hello["peer"] == "" and type(hello.get("id")) is int and hello["id"] < 0:
+                mid = hello["id"]
+                game = self.server.practice.sport(uid, 0, mid)
+                return (uid, 0, mid), game, [0, 0], 0, True
+            peer = self._together_partner(conn, user, hello["peer"], "board")
+            if not peer or not self._chat_allowed(conn, user, "direct", peer["id"]):
+                raise LookupError
+            pid, mid = peer["id"], hello.get("id")
+            if type(mid) is not int or not 0 < abs(mid) < 2**53:
+                raise ValueError
+            if mid < 0:
+                game = self.server.practice.sport(uid, pid, mid)
+                return (uid, pid, mid), game, [0, 0], 0, True
+            floor = chat_organization.state(conn, uid, pid)[1]
+            found = chat_boards.cards(conn, uid, pid, [mid], floor)
+            if (not found or found[0]["status"] != "active"
+                    or found[0]["game"] not in chat_solo.SPORTS or not found[0]["board"].get("live")):
+                raise LookupError
+            card = found[0]
+            return (*sorted((uid, pid)), mid), card["game"], card["board"]["scores"], card["me"], False
+
+        def authenticate(hello):
+            nonlocal opening
+            with connect(self.db_path) as conn:
+                checked = verify(conn, hello)
+            opening = hello
+            return checked
+
+        def save(scores, done, winner):
+            # Persist only points, never pointer packets. Always recheck membership
+            # in the write transaction so a closed/hidden match cannot be revived.
+            with connect(self.db_path) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                (low, high, mid), _, before, _, _ = verify(conn, opening)
+                if sum(scores) != sum(before)+1 or min(a-b for a,b in zip(scores, before)) < 0:
+                    raise LookupError
+                state = dict(chat_boards.live_card(), scores=list(scores), winner=winner, done=done)
+                conn.execute("""UPDATE chat_boards SET data=?, status=?, revision=revision+1, expires=?
+                                WHERE message_id=? AND status='active'""",
+                             (json.dumps(state), "complete" if done else "active",
+                              int(time.time())+chat_boards.TTL, mid))
+                self._note_change(conn, low, high, mid)
+            for target in (low, high):
+                self.server.wakeups.notify(target, b"m")
+
+        opening = None
+        with self.server.tables.reserve(uid) as granted:
+            if not granted:
+                return self.send_error(503)
+            try:
+                chat_sockets.serve(self, origin, uid, authenticate, save)
+            except (OSError, sqlite3.Error):
+                self.close_connection = True
 
     def api_events(self):
         hub = self.server.wakeups
@@ -24605,14 +27593,22 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "взаємними підписниками.")
         return None
 
-    def _livekit_token(self, room, user, can_publish: bool,
-                       room_name: str | None = None,
-                       publish_data: bool = True) -> dict | None:
+    @staticmethod
+    def _livekit_config() -> tuple[str, str, str] | None:
         url = os.environ.get("LIVEKIT_URL", "").strip()
         api_key = os.environ.get("LIVEKIT_API_KEY", "").strip()
         api_secret = os.environ.get("LIVEKIT_API_SECRET", "")
-        if not (url and api_key and api_secret):
+        if not (url and api_key and api_secret.strip()):
             return None
+        return url, api_key, api_secret
+
+    def _livekit_token(self, room, user, can_publish: bool,
+                       room_name: str | None = None,
+                       publish_data: bool = True) -> dict | None:
+        config = self._livekit_config()
+        if not config:
+            return None
+        url, api_key, api_secret = config
         now = int(time.time())
 
         def encoded(value: dict) -> str:
@@ -25333,6 +28329,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                         HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
                 media_kind = "video"
                 extension = video[0]
+                if video_is_hdr(payload):
+                    conn.close()
+                    return self._error(HDR_VIDEO_ERROR, HTTPStatus.BAD_REQUEST)
             else:
                 if len(payload) > MAX_IMAGE_BYTES:
                     conn.close()
@@ -25403,6 +28402,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     self._notify_mentions(conn, user["id"], body,
                                           cursor.lastrowid)
                 if media_kind == "video" and image_name:
+                    chosen = str(data.get("video_filter") or "")
+                    if chosen in self.EDIT_FILTERS and chosen != "none":
+                        conn.execute(
+                            "UPDATE posts SET edit_graph = ? WHERE id = ?",
+                            (json.dumps({"version": 2, "filter": chosen,
+                                         "speed": 1.0}), cursor.lastrowid))
                     conn.execute(
                         "INSERT INTO media_jobs(post_id, source_name,"
                         " kind, created_at) VALUES (?, ?, ?, ?)",
@@ -25768,7 +28773,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                              (user["id"], post_id, now_iso()))
                 liked = True
                 if inserted.rowcount:
-                    self._learn_interests(conn, user["id"], post_id, 0.3)
+                    self._learn_interests(conn, user["id"], post_id, 0.3, "like")
                     self._notify(conn, post["author_id"], user["id"], "like",
                                  post_id=post_id)
         count = conn.execute("SELECT COUNT(*) AS c FROM likes WHERE post_id = ?",
@@ -25939,6 +28944,9 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p>Тижневі осмислено активні користувачі. WAU (за подіями): {wau},
              якість активності WMEU/WAU: {quality}%.
              NSM росте здорово, лише якщо частка не падає.</p>
+          <p>Осмислена дія — створити допис, зберегти, прокоментувати чужий,
+             підписатися або додивитися від 80%. Лайк і час у стрічці не входять.
+             Неповнолітніх у подію не пишемо.</p>
           <p>Публічні дописи з коментарями інших людей за 7 днів —
              <strong>{conversations_7d if conversations_7d is not None else '— (k&lt;5)'}</strong>.
              Кожен допис враховано один раз, окремо від WMEU.</p>
@@ -26068,6 +29076,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                           "SELECT experiment, variant, COUNT(*) AS c"
                           " FROM experiment_assignments"
                           " GROUP BY experiment, variant")}
+            readout = self._recommendation_readout(conn)
         rows = "".join(
             f"<tr><td>{esc(key)}</td><td>{esc(hyp)}</td><td>{esc(metric)}</td>"
             f"<td>{mde:g} п.п.</td><td>{wave}</td>"
@@ -26088,8 +29097,78 @@ class SocialHandler(BaseHTTPRequestHandler):
           <table><thead><tr><th>Ключ</th><th>Гіпотеза</th><th>Метрика</th>
           <th>MDE</th><th>Хвиля</th><th>Хто</th><th>Призначень A/B</th>
           </tr></thead><tbody>{rows}</tbody></table>
+        </section>
+        <section class="card">
+          <h2>Рекомендації</h2>
+          <p>Осмислена дія після призначення — та сама, що в WMEU: створити,
+          зберегти, прокоментувати чужий допис, підписатися або додивитися
+          від 80%. Лайк не входить. Неповнолітніх у метрику не пишемо.
+          Скарга чи блок — анти-метрика.
+          Живий розкол лише <code>following_closeness</code>: B піднімає
+          близьких у підписках, A лишає найновіші зверху. Обидва показують
+          лише своїх. Інші ключі стрічки ще не змінюють порядок, тож їхній
+          B не впроваджується.</p>
+          <table><thead><tr><th>Ключ</th><th>Дні</th><th>A</th><th>B</th>
+          <th>Ефект, п.п.</th><th>95%</th><th>Рішення</th></tr></thead>
+          <tbody>{readout}</tbody></table>
         </section>"""
         self._send_html(self._page("Експерименти", content, viewer))
+
+    def _recommendation_readout(self, conn: sqlite3.Connection) -> str:
+        """Рішення №66 для рекомендаційних ключів. Порожня вибірка — «ще рано»."""
+        labels = {"wait": "ще рано", "keep_a": "лишити A",
+                  "ship_b": "можна B", "stop": "зупинити"}
+        action = (
+            "EXISTS(SELECT 1 FROM analytics_events e"
+            " WHERE e.user_id = a.user_id AND e.event = 'meaningful_action'"
+            " AND e.created_at >= a.assigned_at)")
+        anti = (
+            "EXISTS(SELECT 1 FROM reports r WHERE r.reporter_id=a.user_id"
+            " AND r.created_at>=a.assigned_at)"
+            " OR EXISTS(SELECT 1 FROM blocks k WHERE k.blocker_id=a.user_id"
+            " AND k.created_at>=a.assigned_at)")
+        now = datetime.now(timezone.utc)
+        lines = []
+        for key in experiments.FEED_KEYS:
+            buckets = {row["variant"]: row for row in conn.execute(
+                f"SELECT variant, COUNT(*) AS n, SUM({action}) AS conv,"
+                f" SUM({anti}) AS anti, MIN(assigned_at) AS started"
+                " FROM experiment_assignments a WHERE experiment=?"
+                " GROUP BY variant", (key,))}
+            started = min((row["started"] for row in buckets.values() if row["started"]),
+                          default="")
+            try:
+                days = max(0.0, (now - datetime.fromisoformat(started)).total_seconds() / 86400)
+            except ValueError:
+                days = 0.0
+            arm_a, arm_b = buckets.get("a"), buckets.get("b")
+            n_a = int(arm_a["n"]) if arm_a else 0
+            n_b = int(arm_b["n"]) if arm_b else 0
+            conv_a = int(arm_a["conv"] or 0) if arm_a else 0
+            conv_b = int(arm_b["conv"] or 0) if arm_b else 0
+            anti_a = (int(arm_a["anti"] or 0) / n_a) if n_a else 0.0
+            anti_b = (int(arm_b["anti"] or 0) / n_b) if n_b else 0.0
+            if anti_a == 0:
+                relative = 1.0 if anti_b else 0.0
+            else:
+                relative = (anti_b - anti_a) / anti_a
+            result = experiments.decide(
+                key, days, n_a, conv_a, n_b, conv_b, {"reports": relative})
+            effect = result.get("effect_pp")
+            span = result.get("ci95_pp")
+            effect_text = "—" if effect is None else f"{effect:g}"
+            span_text = "—" if not span else f"{span[0]:g}…{span[1]:g}"
+            decision = result["decision"]
+            if decision == "ship_b" and key not in experiments.LIVE_FEED_KEYS:
+                label = "B вищий, не впроваджувати"
+            else:
+                label = labels.get(decision, decision)
+            lines.append(
+                f"<tr><td>{esc(key)}</td><td>{days:.0f}</td>"
+                f"<td>{conv_a}/{n_a}</td><td>{conv_b}/{n_b}</td>"
+                f"<td>{effect_text}</td><td>{span_text}</td>"
+                f"<td>{esc(label)}</td></tr>")
+        return "".join(lines)
 
     def page_wallet(self) -> None:
         """Ledger гаманця: кожна монета має запис, баланс звіряється."""
@@ -26445,7 +29524,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn.execute(
                     "INSERT OR IGNORE INTO bookmarks (user_id, post_id, created_at)"
                     " VALUES (?, ?, ?)", (user["id"], post_id, now_iso()))
-                self._learn_interests(conn, user["id"], post_id, 1.0)
+                self._learn_interests(conn, user["id"], post_id, 1.0, "save")
                 record_event(conn, user["id"], "meaningful_action",
                              {"type": "save"},
                              f"meaningful:save:{user['id']}:{post_id}")
@@ -26503,7 +29582,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._back("/")
 
     def action_create_comment(self, post_id: int) -> None:
-        ctx = self._authed_write()
+        clip = None
+        if (self.headers.get("Content-Type") or "").startswith("multipart/form-data"):
+            try:
+                data, files = self._read_multipart()
+            except ValueError:
+                return self._error("Перевірте розмір відео.", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            clip = files.get("image")
+            ctx = self._authed_write_data(data)
+        else:
+            ctx = self._authed_write()
         if ctx is None:
             return
         conn, user, data = ctx
@@ -26513,6 +29601,22 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "Ваш акаунт тимчасово обмежено за порушення правил.",
                 HTTPStatus.FORBIDDEN)
         body = str(data.get("body") or "").strip()
+        if clip or data.get("video_reply"):
+            payload = clip[2] if clip else b""
+            video = inspect_video(payload)
+            if not video or len(payload) > MAX_VIDEO_BYTES or not re.fullmatch(
+                    r"[1-9][0-9]{0,17}", str(data.get("parent_id") or "")):
+                conn.close()
+                return self._error("Виберіть MP4 або WebM до 25 МБ і коментар.", HTTPStatus.BAD_REQUEST)
+            if video_is_hdr(payload):
+                conn.close()
+                return self._error(HDR_VIDEO_ERROR, HTTPStatus.BAD_REQUEST)
+            grade = data.get("video_filter", "none")
+            if grade not in self.EDIT_FILTERS:
+                grade = "none"
+            body = body or ("Відеовідповідь" if self._language(user) == "uk" else "Video reply")
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
         if not body or len(body) > LIMITS["comment"]:
             conn.close()
             return self._error(f"Коментар має містити від 1 до {LIMITS['comment']} символів.",
@@ -26555,6 +29659,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "INSERT INTO comments (post_id, author_id, parent_id, body,"
                 " created_at) VALUES (?, ?, ?, ?, ?)",
                 (post_id, user["id"], parent_id, body, now_iso()))
+            if clip:
+                conn.execute("INSERT INTO comment_videos(comment_id,target_id,mime,grade,payload) "
+                             "VALUES(?,?,?,?,?)", (cursor.lastrowid, requested_parent, video[1], grade, payload))
             if (parent_author_id is not None
                     and parent_author_id not in (user["id"],
                                                  post["author_id"])):
@@ -26575,6 +29682,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                   exclude_ids={post["author_id"]})
             if post["author_id"] != user["id"]:
                 earn_coins(conn, user["id"], "comment", cursor.lastrowid)
+                note_meaningful(conn, user["id"], "comment", cursor.lastrowid)
         comment_id = cursor.lastrowid
         count = conn.execute("SELECT comment_count FROM posts WHERE id = ?", (post_id,)).fetchone()
         conn.close()
@@ -26585,6 +29693,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                              "username": user["username"],
                              "display_name": user["display_name"]},
                             HTTPStatus.CREATED)
+        elif clip:
+            self._redirect(f"/posts/{post_id}/comments#video-{comment_id}")
         else:
             self._back("/")
 
@@ -28814,7 +31924,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
             '<p>Перші лімітовані речі ще в дорозі.</p>'
             '<p class="muted">Загляньте до магазину — там уже є образи.</p>'
-            '<p><a class="btn btn-primary" href="/shop">До магазину</a></p>'
+            '<p class="catalog-fallback"><a class="btn btn-primary" href="/shop">До магазину</a></p>'
             '</section>')
         offers_section = ""
         if my_offers:
@@ -29523,12 +32633,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           Ціль для P0 (безпека дітей, загрози) — рішення ≤1 години.</p>
         </section>
         <section class="card"><h2>Як працює стрічка</h2>
-          <p>На кожному дописі є «Чому я це бачу?». Враховуємо підписки,
-          теми, мову, якість за діями людей і різноманітність. Ніколи не
-          враховуємо приватні повідомлення, вразливості чи емоційний стан;
-          неповнолітніх не профайлимо. Ціль — задоволення й осмислені дії,
-          не час у застосунку. Керування: «показувати менше такого»,
-          скидання інтересів і вимкнення персоналізації в налаштуваннях.</p>
+          <p>«Усі» йдуть від найновішого. «Підписки» теж лише свої люди. Зараз порівнюємо два порядки: у частини людей спершу близькі, у частини — просто найновіші. «Для вас» бере вікно свіжих дописів і добірку за збереженнями, коментарями й додивляннями: інтереси, автор, стиль образу, якість, свіжість і шанс новому автору. Подарунки мають стелю і не купують місце. Один автор — не більше двох дописів на кожні десять. Уже бачене опускається, але не зникає. На дописі видно головну причину й «Чому я це бачу?». Приватні повідомлення, вразливості й емоційний стан не враховуються; неповнолітніх не профайлимо. Ціль — задоволення, не час у застосунку.</p>
           <p>Тренди рахуються за унікальними людьми й осмисленими діями.
           Ящики нагород — лише за активність, вміст і ймовірності
           60/30/10 видно до відкриття.</p></section>
@@ -29634,7 +32739,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
         title, text = article
         sources = (
-            '<p><a href="/static/scans-LICENSE.txt">Джерела 3D-сканів і ліцензія CC BY 4.0</a></p>'
+            '<p><a href="/static/portrait-AvatarSDK-LICENSE.txt">Avatar SDK · BSD 3-Clause</a></p>'
+            '<p><a href="/static/portrait-Eva-LICENSE.txt">MetaPerson Three.js · BSD 3-Clause</a></p>'
+            '<p><a href="/static/portrait-Quest-LICENSE.txt">MetaPerson Quest / ARPI · BSD 3-Clause</a></p>'
+            '<p><a href="/static/scans-LICENSE.txt">HSRD-100 · Digital Reality Lab · CC BY 4.0</a></p>'
             if slug == "3d-studio" else ""
         )
         content = f"""
@@ -29693,6 +32801,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                             "INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)",
                             (row["requester_id"], user["id"], now_iso()))
                         self._notify(conn, row["requester_id"], user["id"], "follow")
+                        note_meaningful(conn, row["requester_id"], "follow",
+                                        f"{row['requester_id']}:{user['id']}")
         finally:
             conn.close()
         if not self._wants_json() and inbox:
@@ -29760,6 +32870,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)",
                         (*pair, now_iso()))
                     following = True
+                    note_meaningful(conn, user["id"], "follow",
+                                    f"{user['id']}:{target['id']}")
                 self._notify(conn, target["id"], user["id"], "follow")
             result = {"ok": True, "following": following, "requested": requested}
             if not target["is_private"] or following:
@@ -29799,19 +32911,184 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._redirect(f"/profile/{quote(user['username'])}")
 
 
+    def page_sounds(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            templates = conn.execute(
+                "SELECT t.name, t.uses, u.username FROM edit_templates t"
+                " JOIN users u ON u.id = t.user_id WHERE t.is_public = 1"
+                " AND u.is_private = 0 AND u.age_band = '18+'"
+                " ORDER BY t.uses DESC, t.id DESC LIMIT 20").fetchall()
+        uk = self._language(viewer) == "uk"
+        title = "Шаблони монтажу" if uk else "Editing templates"
+        items = "".join(
+            f'<li class="card"><strong>{esc(row["name"])}</strong> · @{esc(row["username"])}'
+            f' · {"Використань" if uk else "Uses"} {row["uses"]}</li>' for row in templates)
+        body = f'<ul>{items}</ul>' if items else f'<p>{"Поки немає публічних шаблонів." if uk else "No public templates yet."}</p>'
+        hint = "Виберіть шаблон біля допису в студії." if uk else "Choose a template beside a post in the studio."
+        self._send_html(self._page(title, f'<h1>{title}</h1>{body}<p>{hint}</p>'
+            f'<a class="btn btn-primary studio-library" href="/studio">{"До студії" if uk else "Open studio"}</a>', viewer))
+
+    def page_series(self) -> None:
+        page = self._page_number()
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            rows = conn.execute(
+                "SELECT id, body, created_at FROM posts WHERE author_id = ?"
+                " AND media_kind = 'video' AND image_name IS NOT NULL"
+                " AND status = 'published' AND held = 0 AND group_id IS NULL"
+                " ORDER BY created_at DESC, id DESC LIMIT 21 OFFSET ?",
+                (viewer["id"], (page - 1) * 20)).fetchall()
+        uk = self._language(viewer) == "uk"
+        title = "Мої відео" if uk else "My videos"
+        parts = [f'<h1>{title}</h1>']
+        month = None
+        for row in rows[:20]:
+            if row["created_at"][:7] != month:
+                month = row["created_at"][:7]
+                parts.append(f'<h2>{esc(month)}</h2>')
+            label = row["body"].strip()[:90] or ("Відео" if uk else "Video") + f' #{row["id"]}'
+            parts.append(f'<p class="card"><a href="/posts/{row["id"]}/comments">{icon("play")} {esc(label)}</a></p>')
+        if not rows:
+            parts.append('<p>' + ("Тут немає відео." if uk else "No videos here.") + '</p>')
+        if page > 1:
+            parts.append(f'<a class="btn btn-secondary" href="/series?page={page-1}">{"Новіші" if uk else "Newer"}</a>')
+        if len(rows) > 20 and page < 1000:
+            parts.append(f'<a class="btn btn-secondary" href="/series?page={page+1}">{"Старіші" if uk else "Older"}</a>')
+        parts.append(f'<a class="btn btn-primary" href="/video-editor">{"Створити відео" if uk else "Create video"}</a>')
+        self._send_html(self._page(title, "".join(parts), viewer))
+
+    def page_highlights(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            stories = conn.execute(
+                "SELECT id, body FROM stories WHERE user_id = ? AND expires_at > ?"
+                " ORDER BY id DESC LIMIT 30", (viewer["id"], now_iso())).fetchall()
+        uk = self._language(viewer) == "uk"
+        title = "Активні історії" if uk else "Active stories"
+        items = "".join(
+            f'<li class="card"><a href="/stories/{quote(viewer["username"])}#story-{row["id"]}">'
+            f'#{row["id"]} {esc(row["body"][:60])}</a></li>' for row in stories)
+        body = f'<ul>{items}</ul>' if items else f'<p>{"Немає активних історій." if uk else "No active stories."}</p>'
+        self._send_html(self._page(title, f'<h1>{title}</h1>{body}'
+            f'<a class="btn btn-primary" href="/me">{"Профіль" if uk else "Profile"}</a>', viewer))
+
+    def page_video_editor(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+        lang = self._language(viewer)
+        uk = lang == "uk"
+        replies = parse_qs(urlparse(self.path).query, keep_blank_values=True).get("reply")
+        if replies:
+            key = replies[0] if len(replies) == 1 else ""
+            with connect(self.db_path) as conn:
+                target = conn.execute(
+                    "SELECT c.*,u.username FROM comments c JOIN users u ON u.id=c.author_id WHERE c.id=?",
+                    (int(key) if re.fullmatch(r"[1-9][0-9]{0,17}", key) else 0,)).fetchone()
+                if (not target or not self._post_visible(conn, viewer["id"], target["post_id"])
+                        or self._block_between(conn, viewer["id"], target["author_id"])):
+                    return self._error("Коментар недоступний.", HTTPStatus.NOT_FOUND)
+            title = "Відеовідповідь" if uk else "Video reply"
+            thread = f'/posts/{target["post_id"]}/comments'
+            content = f"""
+            <section class="card" style="max-width:560px;margin:auto;overflow-wrap:anywhere">
+              <a href="{thread}#comment-{key}">← {"До коментаря" if uk else "Back to comment"}</a>
+              <h1>{title}</h1>
+              <blockquote style="margin:0 0 1rem;padding:.75rem;border-inline-start:3px solid currentColor">
+                <strong>@{esc(target["username"])}</strong>
+                <div dir="auto">{esc(target["body"][:180])}{"…" if len(target["body"]) > 180 else ""}</div>
+              </blockquote>
+              <form class="composer-form video-reply-form" action="{thread}" method="post" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+                <input type="hidden" name="parent_id" value="{key}">
+                <input type="hidden" name="video_reply" value="1">
+                <button type="button" class="btn btn-secondary" data-record-video>{"Записати відео" if uk else "Record video"}</button>
+                <label class="btn btn-secondary file-btn">{"Вибрати з галереї" if uk else "Choose from gallery"}
+                  <input type="file" name="image" accept="video/mp4,video/webm" required>
+                </label>
+                <img class="composer-preview" alt="" hidden>
+                <small class="muted">{"Фільтри й монтаж перед публікацією · MP4 або WebM до 25 МБ" if uk else "Filters and editing before posting · MP4 or WebM up to 25 MB"}</small>
+                <textarea name="body" rows="2" maxlength="{LIMITS['comment']}" placeholder="{"Підпис (необов’язково)" if uk else "Optional caption"}"></textarea>
+                <div class="composer-actions"><button class="btn btn-primary" type="submit">{"Опублікувати відповідь" if uk else "Post reply"}</button></div>
+              </form>
+            </section>"""
+            return self._send_html(self._page(title, content, viewer))
+        title = "Відеостудія" if uk else "Video studio"
+        hint = ("Виберіть відео або запишіть нове. Після монтажу поверніться сюди, додайте підпис і опублікуйте."
+                if uk else "Choose or record a video. After editing, return here to add a caption and publish.")
+        content = (f'<div class="studio-heading"><h1>{title}</h1><a href="/drafts">{"Чернетки" if uk else "Drafts"}</a></div><p class="studio-help">{hint}</p>'
+                   + self._post_composer(viewer, lang, editing=True)
+                   + f'<p class="studio-library"><a href="/studio">{"Мої відео й шаблони" if uk else "My videos and templates"} →</a></p>')
+        self._send_html(self._page(title, content, viewer))
+
+    def action_stitch(self, post_id: int) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            post = conn.execute(
+                "SELECT id, media_kind FROM posts WHERE id = ?", (post_id,)).fetchone()
+            if not post or post["media_kind"] != "video":
+                return self._redirect("/")
+        self._redirect(f"/?stitch={post_id}")
+
+
+
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     """Ліміт одночасних з'єднань: надлишок отримує 503, а не новий потік."""
 
     daemon_threads = True
-    request_queue_size = 128
+    request_queue_size = 512
 
     def __init__(self, *args, max_connections: int = 64, **kwargs):
         self.request_slots = threading.BoundedSemaphore(max_connections)
+        self.page_slots = threading.BoundedSemaphore(4)
+        self._db_lock = threading.Lock()
+        self._idle_db = []
+        self._idle_limit = min(16, max_connections) if sqlite3.threadsafety == 3 else 0
+        self._saturated = False
         self.wakeups = realtime.Wakeups()
+        self.practice = chat_solo.Practice()
+        self.tables = chat_sockets.Tables()
         self._worker = threading.local()
         self._chat_visits = {}
         self._chat_lock = threading.Lock()
         super().__init__(*args, **kwargs)
+
+    @contextmanager
+    def page_connection(self):
+        """Exclusive lease for short page queries, with no shared viewer state."""
+        with self._db_lock:
+            conn = self._idle_db.pop() if self._idle_db else None
+        if conn is None:
+            conn = connect(self.RequestHandlerClass.db_path, reusable=bool(self._idle_limit))
+        try:
+            with conn:
+                yield conn
+            with self._db_lock:
+                if len(self._idle_db) < self._idle_limit:
+                    self._idle_db.append(conn)
+                    conn = None
+        finally:
+            # Discard on query/commit failure, overflow or shutdown.
+            if conn is not None:
+                conn.close()
+
+    def server_close(self):
+        with self._db_lock:
+            self._idle_limit = 0
+            idle, self._idle_db = self._idle_db, []
+        for conn in idle:
+            conn.close()
+        super().server_close()
 
     _next_delivery = 0.0
 
@@ -29852,15 +33129,20 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
             return (peer_id, viewer_id) in self._chat_visits
 
     def process_request(self, request, client_address):
-        if not self.request_slots.acquire(blocking=False):
+        # The accept loop owns this flag. Absorb a short burst without adding
+        # worker threads. After a timeout, fail fast until a slot is free.
+        wait = 0.0 if self._saturated else 0.35
+        if not self.request_slots.acquire(timeout=wait):
+            self._saturated = True
             try:
                 request.sendall(
-                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\n"
                     b"Content-Length: 0\r\nConnection: close\r\n\r\n")
             except OSError:
                 pass
             self.shutdown_request(request)
             return
+        self._saturated = False
         super().process_request(request, client_address)
 
     def transfer_slot(self):
@@ -29963,6 +33245,7 @@ def main() -> None:
                     except OSError:
                         pass
             return
+    diagnostics.configure(APP_VERSION)
     server = make_server(host, port, db_path)
     # Docker/Kubernetes зупиняють процес SIGTERM: завершуємо прийом
     # нових з'єднань і даємо активним запитам допрацювати, замість
