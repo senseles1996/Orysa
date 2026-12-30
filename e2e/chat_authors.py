@@ -74,6 +74,7 @@ def check(port, database):
         b.reload()
         incoming = b.locator(f"#msg-{original}")
         incoming.locator(".bubble > p").tap()
+        expect(b.locator(".dm-popover[open]")).to_be_visible()
         assert incoming.evaluate("""row => {
           const e=new Event('touchmove',{bubbles:true,cancelable:true});
           Object.defineProperty(e,'touches',{value:[{},{}]});
