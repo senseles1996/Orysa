@@ -44,7 +44,7 @@ def run(port):
             p.mouse.down()
             p.mouse.move(x+dx,y+dy,steps=9)
             p.mouse.up()
-            p.wait_for_function("!document.querySelector('.ch-room').classList.contains('ch-flight')")
+            expect(dlg.locator(".ch-room.ch-flight")).to_have_count(0,timeout=9000)
             ready()
             p.wait_for_timeout(350)
         try:
