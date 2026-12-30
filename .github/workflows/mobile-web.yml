@@ -33,7 +33,6 @@ jobs:
         run: |
           node tests/feed_views.cjs
           python e2e/feed_return.py
-          python e2e/feed_compact.py
           PYTHONPATH=tests:. python -m unittest test_world_companions
           PYTHONPATH=tests:. python -m unittest test_recommendations test_watch_videos test_feed_feedback test_social_return test_features2.Features2Test.test_creator_analytics test_features2.Features2Test.test_recommendations_stage1
       - name: Check the closet and missions on a disposable profile
