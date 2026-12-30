@@ -585,3 +585,9 @@ body.notice-post main#main.container > article.post > .comment-form:focus-within
 body.notice-post main#main.container > article.post > .comment-form input:valid + button.btn-send {
   background:var(--fluid-orbit) content-box;color:var(--orysa-on-orbit);
 }
+
+main.container article.post .post-actions > details > div[popover]:popover-open {
+  position:fixed!important; margin:0!important; right:auto!important; bottom:auto!important;
+  transition:none!important; animation:none!important; color:var(--text);
+  max-width:calc(100vw - 8px); overflow:auto; overscroll-behavior:contain;
+}

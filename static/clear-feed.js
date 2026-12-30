@@ -59,7 +59,9 @@
     if (!openMenu?.open || !openMenu.isConnected) return;
     const panel = openMenu.querySelector(":scope > div");
     const row = openMenu.closest(".post-actions")?.getBoundingClientRect();
-    if (!panel || !row || !panel.offsetParent) return;
+    if (!panel || !row) return;
+    const floating = !!panel.showPopover && panel.matches(":popover-open");
+    if (!floating && !panel.offsetParent) return;
     const {top,bottom} = feedBounds();
     const room = Math.max(0, bottom - top);
     const gap = Math.min(12, room / 4);
@@ -75,7 +77,15 @@
     openMenu.style.setProperty("--menu-height", usable + "px");
     panel.style.boxSizing = "border-box";
     panel.style.minHeight = "0";
-    panel.style.maxHeight = usable + "px";
+    panel.style.setProperty("max-height", usable + "px", "important");
+    if (floating) {
+      const rtl = getComputedStyle(openMenu).direction === "rtl";
+      const alignRight = openMenu.matches(".share-menu") !== rtl;
+      const width = panel.getBoundingClientRect().width;
+      const left = Math.max(4, Math.min(innerWidth - width - 4,
+        alignRight ? row.right - width : row.left));
+      panel.style.setProperty("left", left + "px", "important");
+    }
     panel.style.bottom = "auto";
     panel.style.overflowAnchor = "none";
     let offset = Number.parseFloat(panel.style.top);
@@ -90,7 +100,9 @@
     const desired = goesBelow ? row.bottom + gap : row.top - gap - height;
     const target = Math.min(Math.max(desired, top + gap),
       Math.max(top + gap, bottom - gap - height));
-    if (Math.abs(target - actual.top) > 0.1) {
+    if (floating) {
+      panel.style.setProperty("top", target + "px", "important");
+    } else if (Math.abs(target - actual.top) > 0.1) {
       panel.style.top = (offset + target - actual.top) + "px";
     }
   }
@@ -104,8 +116,14 @@
       // The story shelf, fonts and author suggestions can shift a post
       // without resizing the post itself or producing a scroll event.
       settleUntil = performance.now() + 1000;
-      placeMenu();
       const panel = menu.querySelector(":scope > div");
+      // Use viewport coordinates in the top layer, independent of the
+      // post's transforms, containment, scroll position or stacking context.
+      if (panel?.showPopover && menu.isConnected) {
+        panel.popover = "manual";
+        if (!panel.matches(":popover-open")) panel.showPopover();
+      }
+      placeMenu();
       if (panel) menuObserver?.observe(panel);
       const row = menu.closest('.post-actions');
       if (row) menuObserver?.observe(row);
@@ -115,7 +133,11 @@
       scheduleMenuPlacement();
     } else {
       const panel = menu.querySelector(":scope > div");
-      for (const property of ["box-sizing","min-height","max-height","top","bottom","overflow-anchor"]) {
+      if (panel?.hasAttribute("popover")) {
+        if (panel.matches(":popover-open")) panel.hidePopover();
+        panel.removeAttribute("popover");
+      }
+      for (const property of ["left","box-sizing","min-height","max-height","top","bottom","overflow-anchor"]) {
         panel?.style.removeProperty(property);
       }
       menu.style.removeProperty("--menu-height");
