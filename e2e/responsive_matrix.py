@@ -82,6 +82,32 @@ def test():
                     results.append(result)
                     if dev not in ("Compact320","Landscape"):
                         page.screenshot(path=OUT/f"{screen}-{dev}.png",animations="disabled",caret="hide")
+                    if screen=="Feed":
+                        actions=page.locator("main article.post .post-actions").first
+                        for cls in ("reaction-menu","share-menu"):
+                            actions.scroll_into_view_if_needed()
+                            actions.locator(f"> .{cls} > summary").tap()
+                            panel=actions.locator(f"> .{cls} > div")
+                            panel.wait_for(state="visible")
+                            page.wait_for_function("el => el.style.top !== '' && el.style.maxHeight !== ''",
+                                                   arg=panel.element_handle())
+                            bounds=panel.evaluate("""e => {
+                                const r=e.getBoundingClientRect(), v=visualViewport;
+                                const bar=document.querySelector('.topbar').getBoundingClientRect();
+                                const dock=document.querySelector('.bottom-nav').getBoundingClientRect();
+                                const top=Math.max(v?.offsetTop||0,bar.bottom);
+                                const end=v?v.offsetTop+v.height:innerHeight;
+                                const bottom=dock.height && dock.top>=top && dock.top<end?dock.top:end;
+                                return {x:r.left,y:r.top,w:r.width,h:r.height,top,bottom,
+                                    fits:r.width>0 && r.height>0 && r.left>=-1 && r.right<=innerWidth+1
+                                        && r.top>=top-1 && r.bottom<=bottom+1};
+                            }""")
+                            if not bounds["fits"]:
+                                result["problems"].append([f"{cls} outside viewport",bounds])
+                            if cls=="share-menu" and dev not in ("Compact320","Landscape"):
+                                page.screenshot(path=OUT/f"FeedMenu-{dev}.png",animations="disabled",caret="hide")
+                            page.keyboard.press("Escape")
+                            panel.wait_for(state="hidden")
                     print(dev,screen,"status",response.status,"problems",result["problems"][:5],flush=True)
                 page.goto(base+"/messages/lilia_demo",wait_until="domcontentloaded")
                 field=page.locator(".message-form textarea[name=body]")
@@ -103,10 +129,10 @@ def test():
     fontdir=Path("/usr/share/fonts/truetype/dejavu")
     bold=ImageFont.truetype(str(fontdir/"DejaVuSans-Bold.ttf"),52)
     regular=ImageFont.truetype(str(fontdir/"DejaVuSans.ttf"),32)
-    for screen,_ in SCREENS:
+    for screen in [screen for screen,_ in SCREENS]+["FeedMenu"]:
         sheet=Image.new("RGB",(3840,2160),"#11131a")
         draw=ImageDraw.Draw(sheet)
-        title={"Feed":"Feed","Inbox":"Messages","Chat":"Conversation","Profile":"Profile","Editor":"Video editor","Aura":"Aura"}[screen]
+        title={"Feed":"Feed","Inbox":"Messages","Chat":"Conversation","Profile":"Profile","Editor":"Video editor","Aura":"Aura","FeedMenu":"Post sharing"}[screen]
         draw.text((100,45),f"Orysa  /  {title}",font=bold,fill="#f5f6fa")
         draw.text((100,111),f"Local fixture accounts • {ENGINE.capitalize()} viewport emulation • same application code",font=regular,fill="#a9b1c1")
         for i,(dev,w,h) in enumerate(DEVICES[:4]):
