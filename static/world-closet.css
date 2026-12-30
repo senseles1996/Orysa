@@ -708,3 +708,15 @@ body.loft-ready #world-room .loft-style > a:is(:active,:focus-visible) {backgrou
   .profile-wardrobe:not(.wc-scenery) .wc-head .wc-logo img {display:none}
   .profile-wardrobe:not(.wc-scenery) .wc-head .wc-logo span {font-size:14px}
 }
+/* Leave the Aura switch beside the two touch targets in short landscape. */
+@media (orientation:landscape) and (max-height:539px) {
+  body.loft-ready.in-loft #world-room .loft-style > .loft-wardrobe {
+    width:44px;padding:0;gap:0;font-size:0
+  }
+  body.loft-ready.in-loft #world-room .loft-style {
+    right:max(8px,env(safe-area-inset-right));top:calc(60px + env(safe-area-inset-top))
+  }
+  body.loft-ready.in-loft #world-room .loft-hero:has(.loft-style) .aura-choice {
+    left:auto;right:calc(98px + max(8px,env(safe-area-inset-right)))
+  }
+}
