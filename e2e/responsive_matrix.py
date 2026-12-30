@@ -40,7 +40,9 @@ def test():
                 for username, model in (("lilia_demo",8),("orysa_demo",2)):
                     settings=dict(social_app.model_studio.DEFAULT, active=1, model=model)
                     db.execute("INSERT INTO profile_models(user_id,settings,revision) "
-                               "SELECT id,?,1 FROM users WHERE username=?",(json.dumps(settings),username))
+                               "SELECT id,?,1 FROM users WHERE username=? "
+                               "ON CONFLICT(user_id) DO UPDATE SET settings=excluded.settings,"
+                               "revision=profile_models.revision+1",(json.dumps(settings),username))
             for c,path,msg in ((peer,"/messages/orysa_demo","Привіт! Як твій день?"),(me,"/messages/lilia_demo","Чудово! Давай сьогодні разом подивимося відео."),(peer,"/messages/orysa_demo","З радістю 💜")):
                 status,_,raw=c.post_json(path,{"body":msg})
                 assert status==201, raw
