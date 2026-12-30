@@ -131,8 +131,11 @@ def lookup(path):
         return None
     try:
         record = json.loads(marker(root, stem).read_text())
-        if record["ready"] and name in record["files"]:
-            return StoredVideo(record["bucket"], key_for(stem, name), record["files"][name])
+        size = record["files"][name]
+        bucket = record["bucket"]
+        if (record["ready"] is True and type(size) is int and size > 0
+                and isinstance(bucket, str) and bucket):
+            return StoredVideo(bucket, key_for(stem, name), size)
     except (OSError, ValueError, KeyError, TypeError):
         return None
     return None

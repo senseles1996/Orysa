@@ -87,10 +87,20 @@
   reactions.forEach(emoji => {
     const b = button("chip", emoji, () => {
       const floater = el("span", "live-floater", emoji);
+      if (emoji === "❤️") {
+        floater.classList.add("pulse-live");
+        floater.setAttribute("aria-hidden","true");
+        const prior = stage.querySelectorAll(".live-floater.pulse-live");
+        if(prior.length >= 6) prior[0].remove();
+      }
       floater.style.left = (20 + Math.random()*60) + "%";
       stage.append(floater);
       setTimeout(() => floater.remove(), 1200);
     });
+    if (emoji === "❤️") {
+      b.classList.add("pulse-live");
+      b.setAttribute("aria-label",tr("Серце","Heart"));
+    }
     reactBar.append(b);
   });
   extras.append(reactBar);

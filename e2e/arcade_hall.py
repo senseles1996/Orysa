@@ -104,6 +104,76 @@ def check_taps(page, room, game, base):
         assert move(room.locator(".oc-confirm").tap) == {"play": code}
 
 
+def check_return_context(page):
+    """Keep the same shelf control after setup Back and Escape from a round."""
+    def position(control):
+        # Use explicit instant positioning rather than Playwright's auto-scroll: on
+        # short touch viewports it can start a smooth scroll that is still
+        # moving after a subsequent scrollIntoView call. Capture the actual
+        # settled launch position, not a transient position in that animation.
+        # Recheck placement as the details element expands and changes height.
+        expect(control).to_be_visible()
+        before = control.evaluate("""el => new Promise((resolve,reject) => {
+            let previous, stable=0, frames=0;
+            function check() {
+                const r=el.getBoundingClientRect(), scrolling=document.scrollingElement;
+                const top=Math.max(0,Math.min(scrolling.scrollHeight-scrolling.clientHeight,
+                    scrollY+r.top+(r.height-innerHeight)/2));
+                const current=[scrollY,r.x,r.y,r.width,r.height].join(',');
+                if(Math.abs(scrollY-top)>1) {
+                    window.scrollTo({top,behavior:'instant'});
+                    stable=0;
+                } else stable=current===previous ? stable+1 : 0;
+                previous=current;
+                if(stable>=6)resolve(scrollY);
+                else if(++frames>=120)reject(Error('Launch position did not settle'));
+                else requestAnimationFrame(check);
+            }
+            requestAnimationFrame(check);
+        })""")
+        expect(control).to_be_in_viewport(ratio=1)
+        return before
+
+    def tap_visible(control):
+        box = control.bounding_box()
+        page.touchscreen.tap(box["x"]+box["width"]/2, box["y"]+box["height"]/2)
+
+    back = page.locator(".practice-hall .pair-top a")
+    card = page.locator('[data-activity="deberts"]')
+    before = position(card)
+    card.evaluate("el=>el.focus({preventScroll:true})")
+    page.keyboard.press("Enter")
+    expect(page.locator(".ob-solo")).to_be_visible()
+    expect(back).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(card).to_be_focused()
+    after = page.evaluate("scrollY")
+    assert abs(after - before) <= 3, ("setup return", before, after)
+
+    # The medal list launches the game card internally, but returning must
+    # restore the visible medal row, not replace it with the hidden shelf.
+    summary = page.locator(".ob-collection-head")
+    position(summary)
+    tap_visible(summary)
+    row = page.locator('[data-goal="deberts"]')
+    before = position(row)
+    assert before > 0
+    # A real touch at the already-visible row must not trigger another
+    # automatic scroll between recording the position and launching.
+    tap_visible(row)
+    expect(back).to_be_focused()
+    page.locator(".ob-solo").tap()
+    room = page.locator(".arena-room[open]")
+    expect(room).to_have_attribute("data-game", "deberts")
+    page.keyboard.press("Escape")
+    expect(room).to_have_count(0)
+    expect(page.locator(".ob-collection")).to_have_attribute("open", "")
+    expect(row).to_be_focused()
+    after = page.evaluate("scrollY")
+    assert abs(after - before) <= 3, ("medal return", before, after)
+    page.locator(".ob-collection-head").tap()
+
+
 def exercise(browser, profile, user, base, width, height):
     page = browser.new_page(**{**profile, "viewport": {"width": width, "height": height},
                                "screen": {"width": width, "height": height}, "locale": "uk-UA", "has_touch": True,
@@ -115,6 +185,7 @@ def exercise(browser, profile, user, base, width, height):
     page.goto(base+"/play")
     expect(page.locator(".ob-goal")).to_have_count(len(GAMES))
     expect(page.locator(".ob-rank-count")).to_have_text("0 / 48")
+    check_return_context(page)
     room = page.locator(".arena-room[open]")
     for game in GAMES:
         print("Opening", width, height, game, flush=True)
@@ -155,6 +226,10 @@ def exercise(browser, profile, user, base, width, height):
         assert not errors, (game, errors)
         room.locator(".arena-back").tap()
         expect(room).to_have_count(0)
+        selector = ('[data-goal="pool"]' if game == "pool"
+                    else '[data-cat-play="'+game+'"]' if game in ("sky", "catapult")
+                    else '[data-activity="'+game+'"]')
+        expect(page.locator(selector)).to_be_focused()
     assert not errors, errors
     print(f"All 16 activities opened and closed at {width}x{height}", flush=True)
     page.context.close()

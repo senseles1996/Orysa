@@ -696,6 +696,7 @@
     const rows=[];
     for(const [key,btn] of buttons){
       const row=el(list,"button","ob-goal");
+      row.dataset.goal=key;
       const marks=el(row,"span","ob-marks");
       marks.setAttribute("aria-hidden","true");
       for(let i=0;i<3;i++)el(marks,"i","");
@@ -1005,12 +1006,37 @@
   if(hall){
     const hub=box,body=hub.querySelector(".practice-body"),warning=hub.querySelector(".pair-warning");
     const back=hub.querySelector("a"),title=hub.querySelector("h1");
+    let panel="home",origin=null;
+    // The solo shelf is rebuilt when closing a setup or a game. Record
+    // which shelf control was actually used before it is detached (a medal
+    // row internally clicks the matching game card, so ignore that click).
+    hub.addEventListener("click",event=>{
+      if(panel!=="home"||!event.isTrusted)return;
+      const button=event.target.closest("button[data-goal],button[data-activity],button[data-cat-play]");
+      if(!button||!body.contains(button))return;
+      const attr=button.hasAttribute("data-goal")?"data-goal":
+        button.hasAttribute("data-activity")?"data-activity":"data-cat-play";
+      origin={attr,key:button.getAttribute(attr),scroll:window.scrollY,
+        collection:!!body.querySelector(".ob-collection")?.open};
+    },true);
+    games.hallReturn=()=>{
+      if(panel!=="home"||!origin)return;
+      const target=body.querySelector('button['+origin.attr+'="'+origin.key+'"]');
+      if(!target)return;
+      const medals=body.querySelector(".ob-collection");
+      if(medals)medals.open=origin.collection;
+      window.scrollTo({top:origin.scroll,behavior:"instant"});
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"nearest",behavior:"instant"});
+    };
     const view=(key,label)=>{
+      panel=key;
       title.textContent=label;warning.textContent="";
       body.replaceChildren();
       back.setAttribute("aria-label",key==="home"?t("Чати","Chats"):t("Ігри","Games"));
       back.onclick=key==="home"?null:event=>{event.preventDefault();home();};
-      window.scrollTo(0,0);
+      window.scrollTo({top:0,behavior:"instant"});
+      if(key!=="home")back.focus({preventScroll:true});
     };
     function home(){
       view("home",t("Грати самому","Play solo"));
@@ -1022,6 +1048,7 @@
         el(btn,"strong","",name);
       }
       games.offer({hub,body,view,warning,grid});
+      games.hallReturn();
     }
     hub.open=true;hub.close=home;
     games.restart=game=>{

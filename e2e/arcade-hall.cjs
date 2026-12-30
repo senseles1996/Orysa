@@ -18,6 +18,7 @@ class Element{
   getAttribute(k){return this.attrs[k]}
   hasAttribute(k){return k in this.attrs}
   getContext(){return graphics}
+  focus(){}
   getBoundingClientRect(){return {left:0,top:0,width:this.clientWidth,height:this.clientHeight}}
   setPointerCapture(){}
   addEventListener(k,fn){this.events[k]=fn}

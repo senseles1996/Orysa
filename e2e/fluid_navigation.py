@@ -8,11 +8,75 @@ from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
 
 
+
+def check_scroll_motion(port, browser, user):
+    # Both returning to Home and tapping the active filter explicitly scroll
+    # to the top. Cover JS-triggered scrolling, not just CSS animation timing.
+    base = f"http://127.0.0.1:{port}"
+    author = register(port, "motion_writer")
+    assert user.post_json("/users/motion_writer/follow", {})[0] == 200
+    for n in range(15):
+        assert author.post_json("/posts", {"body": f"Sample {n} " + "motion " * 35})[0] == 201
+
+    for mode, os_preference, expected in [
+        ("off", "no-preference", "instant"),
+        ("system", "reduce", "instant"),
+        ("system", "no-preference", "smooth"),
+    ]:
+        # Fresh context: independent navigation history and device-local mode.
+        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 700},
+                                has_touch=True, is_mobile=True, service_workers="block",
+                                reduced_motion=os_preference)
+        page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in user.cookies.items()])
+        page.set_default_timeout(7000)
+        page.add_init_script(f"localStorage.setItem('orysa-fluid', {mode!r})")
+        page.goto(base + "/?feed=following")
+        page.wait_for_function("() => !!window.orysaFluidStill")
+        assert page.evaluate("orysaFluidStill()") == (expected == "instant")
+        page.evaluate("""() => {
+          const native = window.scrollTo;
+          window.testScrollCalls = [];
+          window.scrollTo = function(...args) {
+            const before = scrollY;
+            const result = native.apply(window, args);
+            window.testScrollCalls.push({top:args[0]?.top, behavior:args[0]?.behavior,
+                                        before, after:scrollY});
+            return result;
+          };
+        }""")
+
+        def verify_return(trigger):
+            page.evaluate("window.testScrollCalls = []")
+            trigger.tap()
+            # Record the actual native position synchronously so an assertion
+            # doesn't accidentally wait for an unwanted smooth animation.
+            entry = page.evaluate("window.testScrollCalls.find(e => e.top === 0)")
+            assert entry and entry["behavior"] == expected, (mode, os_preference, entry)
+            assert entry["before"] > 100, entry
+            if expected == "instant":
+                assert entry["after"] == 0, entry
+            else:
+                assert entry["after"] > 0, entry
+            page.wait_for_function("() => scrollY < 20")
+
+        page.evaluate("scrollTo({top:1200,behavior:'instant'})")
+        page.wait_for_function("() => scrollY > 1000")
+        verify_return(page.locator('.bottom-nav a[href="/"]'))
+        page.evaluate("scrollTo({top:1500,behavior:'instant'})")
+        page.wait_for_function("() => scrollY > 1400")
+        # Let the prior scroll event dispatch before revealing the controls.
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+        page.evaluate("scrollTo({top:800,behavior:'instant'})")
+        page.wait_for_function("() => document.querySelector('.home-filters.feed-return')")
+        verify_return(page.locator(".home-filters a[aria-current=page]"))
+        expect(page).to_have_url(base + "/?feed=following")
+        page.close()
+
 def check(port):
     base = f"http://127.0.0.1:{port}"
     user = register(port, "nav_demo")
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"), args=["--disable-webgl"])
         page = browser.new_page(locale="uk-UA", viewport={"width": 320, "height": 640},
                                 service_workers="block")
         page.set_default_timeout(6000)
@@ -76,6 +140,7 @@ def check(port):
         page.wait_for_url(base + "/model")
         expect(trigger).to_have_count(0)
         assert not errors and not writes, (errors, writes)
+        check_scroll_motion(port, browser, user)
         browser.close()
 
 

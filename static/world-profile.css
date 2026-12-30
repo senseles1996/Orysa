@@ -293,7 +293,8 @@ body.loft-ready:not(.in-loft) #world-room:is(.pm-active,.pm-preview) .loft-hero 
 .loft-ready #world-room .loft-idbar .loft-actions {padding:0;gap:4px;flex:none;pointer-events:auto}
 .loft-ready #world-room .loft-idbar .loft-actions a {
   min-width:52px;width:auto;flex:none;flex-direction:column;gap:4px;
-  min-height:44px;padding:3px 6px;font:550 .7rem/1.1 system-ui;
+  min-height:var(--orysa-icon-hit,44px);padding:3px 6px;
+  font-family:inherit;font-size:.7rem;font-weight:550;line-height:1.1;
   border-radius:14px;color:#f3e9fc;background:transparent;letter-spacing:0
 }
 .loft-ready #world-room .loft-idbar .loft-actions svg {
@@ -391,9 +392,14 @@ body:not(.in-loft) :is(.aura-art,.aura-pins,.aura-choice),
   url('/static/aura-room.webp') center / 100% 100%;mask-image:linear-gradient(#000 90%,transparent)}
 .aura-art::after {content:"";position:absolute;inset:0;background:linear-gradient(transparent 68%,#170e1a80)}
 .aura-active .pm-land {visibility:hidden}
-.aura-active .pm-set[data-light="0"] .aura-art {filter:saturate(.66) brightness(1.15) hue-rotate(24deg)}
-.aura-active .pm-set[data-light="2"] .aura-art {filter:hue-rotate(-45deg) saturate(1.25) brightness(.8)}
-.aura-active .pm-set:not([data-frame="0"]) .aura-art {filter:blur(4px) brightness(.7);scale:1.06}
+/* A closer camera blurs the room without changing its selected lighting. */
+.aura-active .pm-set .aura-art {
+  --aura-light-filter:brightness(1);--aura-frame-filter:blur(0);
+  filter:var(--aura-light-filter) var(--aura-frame-filter)
+}
+.aura-active .pm-set[data-light="0"] .aura-art {--aura-light-filter:saturate(.66) brightness(1.15) hue-rotate(24deg)}
+.aura-active .pm-set[data-light="2"] .aura-art {--aura-light-filter:hue-rotate(-45deg) saturate(1.25) brightness(.8)}
+.aura-active .pm-set:not([data-frame="0"]) .aura-art {--aura-frame-filter:blur(4px);scale:1.06}
 .aura-wide .pm-set:not(:has(.pm-duo)) .pm-plane {translate:min(15vw,12dvh) 0}
 .aura-active .world-room>.aura-art {z-index:0}
 .aura-active .world-room>.world-skyline {visibility:hidden}
@@ -1278,10 +1284,11 @@ dialog.miso.dressing[open] {
   position:relative;display:grid;place-items:center;isolation:isolate;pointer-events:auto;
   min-width:44px;width:44px;min-height:44px;height:44px;align-self:center;
   padding:0;margin:0;border:0;border-radius:50%;background:linear-gradient(135deg,#ab95f5,#542c7e);
-  color:#fff;box-shadow:0 0 0 1px #ffffff75,0 4px 14px #14081f38;cursor:pointer;
+  color:#fff;font-family:inherit;box-shadow:0 0 0 1px #ffffff75,0 4px 14px #14081f38;cursor:pointer;
 }
 #world-room .profile-meta .profile-picture::before {
-  content:attr(data-initials);font:650 16px/1 system-ui;letter-spacing:-.4px;
+  content:attr(data-initials);font-family:inherit;font-size:16px;
+  font-weight:650;line-height:1;letter-spacing:-.4px;
 }
 #world-room .loft-identity > span {position:relative}
 #world-room :is(.profile-picture,.loft-identity > span) > img {
@@ -1349,7 +1356,12 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
 
 #world-room .loft-story-frame {position:relative;flex:none;width:56px;height:56px;isolation:isolate;pointer-events:auto;margin-inline-end:4px}
 #world-room .loft-story-frame .profile-picture {width:100%;height:100%}
-#world-room .loft-story-frame .loft-story-add {position:absolute;inset-inline-end:-6px;bottom:-4px;z-index:2;width:26px;height:26px;min-width:0;min-height:0;padding:0;display:grid;place-content:center;border:2px solid #211828;border-radius:50%;font:600 18px/1 system-ui;color:#16142a;background:linear-gradient(130deg,#acf6ff,#d9baff)}
+/* The camera stays inside the portrait's hit area, opposite the larger
+   create target. The two actions must never cover one another. */
+#world-room .loft-story-frame .profile-picture > svg {
+  inset-inline-end:auto;inset-inline-start:1px;bottom:1px
+}
+#world-room .loft-story-frame .loft-story-add {position:absolute;inset-inline-end:-6px;bottom:-4px;z-index:2;width:26px;height:26px;min-width:0;min-height:0;padding:0;display:grid;place-content:center;border:2px solid #211828;border-radius:50%;font-family:inherit;font-size:18px;font-weight:600;line-height:1;color:#16142a;background:linear-gradient(130deg,#acf6ff,#d9baff)}
 .loft-story-add::after {content:"";position:absolute;inset:-8px}
 .loft-create {margin:auto;padding:8px;width:min(86vw,320px);border-radius:24px;border:1px solid #ffffff29;background:#211d30;color:#fff}
 .loft-create::backdrop {background:#0c081a99;backdrop-filter:blur(8px)}
@@ -1728,4 +1740,13 @@ body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-action
     padding:0 7px;font-size:.76rem;gap:3px
   }
   body.loft-ready.world-profile:not(.in-loft) .loft-actions:has(.loft-wardrobe) .loft-world-portrait:not([hidden]) {width:30px;height:42px}
+}
+/* Leave the compact portrait center free while keeping the 44px create target. */
+@media (max-height:539px) and (orientation:landscape) {
+  body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room .loft-idbar .loft-story-frame {
+    margin-inline-end:18px;
+  }
+  body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room .loft-story-frame .loft-story-add {
+    right:auto;inset-inline-end:-15px;
+  }
 }

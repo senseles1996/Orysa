@@ -204,7 +204,8 @@
   if (!list) return;
   const rows = [...list.querySelectorAll("a.dialog")];
   const message = row => row.pathname.startsWith("/messages/");
-  if (!rows.some(message) || !rows.some(row => !message(row))) return;
+  if (!rows.length) return;
+  const mixed = rows.some(message) && rows.some(row => !message(row));
   const group = document.createElement("div");
   group.className = "activity-filters";
   group.setAttribute("role","group");
@@ -225,13 +226,37 @@
     button.textContent = name;
     button.addEventListener("click", () => {
       selectFilter(index);
-      try { history.replaceState({...history.state, activityFilter:index}, ""); } catch {}
+      const {activityReturn, ...state} = history.state || {};
+      try { history.replaceState({...state, activityFilter:index}, ""); } catch {}
     });
     group.append(button);
   }
   const previousFilter = history.state?.activityFilter;
-  selectFilter(Number.isInteger(previousFilter) && filters[previousFilter] ? previousFilter : 0);
-  list.before(group);
+  selectFilter(mixed && Number.isInteger(previousFilter) && filters[previousFilter] ? previousFilter : 0);
+  if (mixed) list.before(group);
+  // Store only the server-provided stable key and layout offset, not the
+  // contents of an alert. This handles cold Back and the portable radio router.
+  list.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button || event.metaKey ||
+        event.ctrlKey || event.altKey || event.shiftKey) return;
+    const row = event.target.closest("a.dialog[data-notice-key]");
+    if (!row || row.target || row.hasAttribute("download")) return;
+    const activityReturn = {key:row.dataset.noticeKey, top:row.getBoundingClientRect().top};
+    try { history.replaceState({...history.state,activityReturn}, ""); } catch {}
+  });
+  function restoreNotice() {
+    const saved = history.state?.activityReturn;
+    if (!saved || !Number.isFinite(saved.top)) return;
+    requestAnimationFrame(() => {
+      const row = rows.find(r => !r.hidden && r.dataset.noticeKey === saved.key);
+      if (!row || !row.isConnected || !row.getClientRects().length) return;
+      if (document.activeElement !== document.body && document.activeElement !== row) return;
+      const offset = row.getBoundingClientRect().top - saved.top;
+      if (Math.abs(offset) > 1) scrollBy({top:offset, behavior:"instant"});
+      row.focus({preventScroll:true});
+    });
+  }
+  window.addEventListener("pageshow",restoreNotice);
 })();
 
 // A route into a specific look. Keep checkout and the heavy 3D viewer on the runway.

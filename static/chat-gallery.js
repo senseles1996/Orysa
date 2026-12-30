@@ -90,7 +90,7 @@
   const day = new Intl.DateTimeFormat(locale,{day:"numeric",month:"long",year:"numeric"});
   const clock = new Intl.DateTimeFormat(locale,{hour:"2-digit",minute:"2-digit"});
   const size = new Intl.NumberFormat(locale,{maximumFractionDigits:1});
-  let kind, request, next, pages, denied = false;
+  let kind, request, next, pages, returnTarget, denied = false;
   // A deletion can arrive via chat polling while an older media response is in flight.
   const removed = new Set();
   function visibilityButton(row) {
@@ -207,7 +207,7 @@
     if (!groups.childElementCount && !next) status.replaceChildren(icon(kind),node("span","",tabs[kind][1]));
   }
 
-  async function load(restore) {
+  async function load() {
     if (denied || !dialog.open || request) return;
     const current = request = new AbortController();
     const timeout = setTimeout(() => current.abort(),12000);
@@ -249,8 +249,12 @@
         groups.removeAttribute("aria-busy");
       }
     }
-    if (restore) {
-      if (next && pages < restore.pages) return load(restore);
+    // Retain the return target through failures of any page. Retry must
+    // continue paging toward the original attachment, not reopen at the top.
+    if (returnTarget) {
+      if (next && pages < returnTarget.pages) return load();
+      const restore = returnTarget;
+      returnTarget = null;
       panel.scrollTop = restore.scroll;
       const selected = groups.querySelector('[data-id="' + Number(restore.id) + '"]');
       if (selected) {
@@ -267,6 +271,8 @@
     kind = key;
     next = null;
     pages = 0;
+    // A manual tab change discards the previous tab's pending return.
+    returnTarget = restore || null;
     for (const tab of tablist.children) {
       const selected = tab.dataset.kind === kind;
       tab.setAttribute("aria-selected",String(selected));
@@ -277,7 +283,7 @@
     resetGroups();
     more.hidden = true;
     panel.scrollTop = 0;
-    load(restore);
+    load();
   }
   for (const [key,[label]] of Object.entries(tabs)) {
     const tab = node("button","gallery-tab",label);
@@ -319,6 +325,7 @@
   function clear() {
     request?.abort();
     request = null;
+    returnTarget = null;
     removed.clear();
     confirmation?.close();
     preview?.viewer.querySelector("video")?.pause();

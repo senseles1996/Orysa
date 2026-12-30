@@ -85,9 +85,12 @@
       invite.append(t("Разом","Together"));
       invite.onclick = () => {
         const title = card.querySelector(":scope > .post-body")?.textContent.trim();
-        if (window.orysaWatchTogether({kind:"clip",clip:"post:"+card.id.slice(5),title})) {
+        const menu = invite.closest("details");
+        // After playback the invite lives inside the share disclosure. Its
+        // summary stays visible once this action closes the menu.
+        const returnFocus = menu?.querySelector(":scope > summary");
+        if (window.orysaWatchTogether({kind:"clip",clip:"post:"+card.id.slice(5),title}, returnFocus)) {
           pause();
-          const menu = invite.closest("details");
           if (menu) menu.open = false;
         }
       };

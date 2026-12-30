@@ -50,85 +50,85 @@ main.container .home-filters ~ article.card.post > :is(img.post-image,video.post
 }
 main .home-filters ~ article.card.post video.post-video { background: var(--surface-2); }
 main .home-filters ~ article.card.post > .post-body { margin-block: 8px 2px; }
-main .home-filters ~ article.card.post > .post-head {
+main :is(.home-filters ~ article.card.post, .notice-post :where(main) > article.card.post) > .post-head {
   gap: 10px; min-height: 44px; grid-template-columns: 36px minmax(0, 1fr) 44px;
 }
-main .home-filters ~ article.card.post .post-head > .avatar-mini { width: 36px; height: 36px; }
-main .home-filters ~ article.post .post-meta {
+main :is(.home-filters ~ article.card.post, .notice-post :where(main) > article.card.post) .post-head > .avatar-mini { width: 36px; height: 36px; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-meta {
   min-width: 0; overflow-wrap: anywhere; display: grid;
   grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; align-items: center;
 }
-main .home-filters ~ article.post .post-meta > * { grid-column: 1; }
-main .home-filters ~ article.post .post-meta > .author-name {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-meta > * { grid-column: 1; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-meta > .author-name {
   font-size: .9625rem; line-height: 1.3; font-weight: 680; justify-self: start;
 }
-main .home-filters ~ article.post .post-meta > .muted { font-size: .785rem; }
-main .home-filters ~ article.post .post-meta > .badge-ai { justify-self: start; }
-main .home-filters ~ article.post .post-meta > .group-chip {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-meta > .muted { font-size: .785rem; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-meta > .badge-ai { justify-self: start; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-meta > .group-chip {
   grid-column: 2; grid-row: 1 / 3; display: block; max-width: min(30vw, 160px);
   min-width: 44px; margin: 0; padding: 0 4px; line-height: 44px; font-size: .8rem;
   border: 0; color: var(--muted); background: none; box-shadow: none;
   white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
 }
-main .home-filters ~ article.post .post-meta .group-chip svg { width: 17px; height: 17px; vertical-align: middle; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-meta .group-chip svg { width: 17px; height: 17px; vertical-align: middle; }
 /* The home community repeats the wordmark. Keep its link and accessible name. */
-main .home-filters ~ article.post .post-meta > .group-chip[href="/groups/orysa"] {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-meta > .group-chip[href="/groups/orysa"] {
   font-size: 0; text-align: center;
 }
-main .home-filters ~ article.post .post-meta .group-chip:is(:hover,:focus-visible) { color: var(--text); }
-main .home-filters ~ article.post .post-actions {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-meta .group-chip:is(:hover,:focus-visible) { color: var(--text); }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions {
   position: relative; margin-inline: -5px; gap: 2px;
 }
-main .home-filters ~ article.post .post-actions > .like-btn .icon { width: 21px; height: 21px; }
-main .home-filters ~ article.card.post:has(.post-actions > details[open]) {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > .like-btn .icon { width: 21px; height: 21px; }
+main :is(.home-filters ~ article.card.post, .notice-post :where(main) > article.card.post):has(.post-actions > details[open]) {
   content-visibility: visible; position: relative; z-index: 1; overflow: visible;
 }
-main .home-filters ~ article.post .post-actions > details > div {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > details > div {
   max-height: var(--menu-height, 45dvh); overflow: auto; overscroll-behavior: contain;
 }
-main .home-filters ~ article.post .post-actions > details.feed-below > div {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > details.feed-below > div {
   top: calc(100% + 6px); bottom: auto;
 }
-main .home-filters ~ article.post .share-menu-body {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .share-menu-body {
   width: min(288px, calc(100vw - 32px)); min-width: 0; overflow-wrap: anywhere;
 }
-main .home-filters ~ article.post .share-menu-body details { margin: 0; }
-main .home-filters ~ article.post .share-menu-body :is(a, summary, .bookmark-btn) {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .share-menu-body details { margin: 0; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .share-menu-body :is(a, summary, .bookmark-btn) {
   min-height: 44px; justify-content: flex-start; text-align: start;
 }
-main .home-filters ~ article.post .share-menu-body .bookmark-btn::after { content: attr(aria-label); }
-main .home-filters ~ article.post .post-actions .reaction-menu { position: static; }
-main .home-filters ~ article.post .reaction-bar {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .share-menu-body .bookmark-btn::after { content: attr(aria-label); }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions .reaction-menu { position: static; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .reaction-bar {
   width: fit-content; max-width: 100%; inset-inline: 0; margin: 0 auto;
   flex-wrap: wrap; justify-content: center; border-radius: 24px;
 }
-main .home-filters ~ article.post .reaction-btn { padding-inline: 4px; }
-main .home-filters ~ article.post > .comments { margin: 0 0 8px; }
-main .home-filters ~ article.post > .comments:not(:has(> *)) { display: none; }
-main .home-filters ~ article.post .comment-body {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .reaction-btn { padding-inline: 4px; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comments { margin: 0 0 8px; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comments:not(:has(> *)) { display: none; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .comment-body {
   min-width: 0; overflow-wrap: anywhere; background: none; border: 0; padding: 0; font-size: .9rem;
 }
-main .home-filters ~ article.post > .comment-form {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form {
   margin: 0; gap: 0; border-radius: 24px; padding-inline-start: 10px;
   background: color-mix(in srgb, var(--muted) 11%, transparent);
 }
-main .home-filters ~ article.post > .comment-form > .avatar-mini { width: 24px; height: 24px; }
-main .home-filters ~ article.post > .comment-form input[type=text] {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form > .avatar-mini { width: 24px; height: 24px; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form input[type=text] {
   padding: 4px 8px; border: none; outline: none; background: none; box-shadow: none;
 }
-main .home-filters ~ article.post > .comment-form input::placeholder { font-size: .9rem; color: var(--muted); }
-main .home-filters ~ article.post > .comment-form:focus-within {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form input::placeholder { font-size: .9rem; color: var(--muted); }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form:focus-within {
   outline: 2px solid var(--focus); outline-offset: 1px; background: var(--surface-2);
 }
-main .home-filters ~ article.post > .comment-form button.btn-send { background: none; }
-main .home-filters ~ article.post > .comment-form input:valid + button.btn-send {
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form button.btn-send { background: none; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form input:valid + button.btn-send {
   background: var(--fluid-orbit) content-box; padding: 5px;
 }
-main .home-filters ~ article.post > .comment-form button.btn-send svg { width: 19px; height: 19px; }
+main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form button.btn-send svg { width: 19px; height: 19px; }
 @media (prefers-reduced-motion: no-preference) {
   main .home-filters ~ article.card.post { animation: none; transition-duration: .18s; }
-  main .home-filters ~ article.post > .comment-form { transition: background-color .16s ease; }
-  main .home-filters ~ article.post .post-actions details[open] > div { animation: feed-reveal .16s ease-out; }
+  main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form { transition: background-color .16s ease; }
+  main :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions details[open] > div { animation: feed-reveal .16s ease-out; }
 }
 main .feed-actions ~ .hero-people .hero-people-rail { scroll-snap-type: inline proximity; }
 main .feed-actions ~ .hero-people .hero-person { scroll-snap-align: start; }
@@ -440,14 +440,14 @@ main.container > .home-filters a.chip-watch .icon {width:24px;height:24px;color:
 main.container .home-filters ~ article.card.post:not(:has(img.post-image,video,.repost)) {
   contain-intrinsic-size:auto 270px
 }
-main.container .home-filters ~ article.card.post > .post-head {
+main.container :is(.home-filters ~ article.card.post, .notice-post :where(main) > article.card.post) > .post-head {
   align-items:center;gap:8px;grid-template-columns:44px minmax(0,1fr) 44px;
 }
-.home-filters ~ article.post .feed-portrait {
+:is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .feed-portrait {
   flex:none;width:44px;height:44px;display:grid;place-items:center;
   margin:0;border-radius:50%;text-decoration:none
 }
-.home-filters ~ article.post .feed-portrait .avatar-mini {
+:is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .feed-portrait .avatar-mini {
   width:38px;height:38px;object-fit:cover;border-radius:50%;box-shadow:0 0 0 1px var(--border)
 }
 main.container .home-filters ~ article.post > .post-body {
@@ -467,34 +467,34 @@ main .home-filters ~ .post > button.feed-read:not([hidden]) {
   border:solid currentColor;border-width:0 1.5px 1.5px 0
 }
 .home-filters ~ .post > button.feed-read[aria-expanded=true]::after {transform:rotate(225deg);margin:4px 0 0}
-main.container .home-filters ~ article.post .post-actions {
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions {
   color:var(--text);align-items:center;gap:clamp(2px,1vw,8px);margin:1px -6px 0
 }
-main.container .home-filters ~ article.post .post-actions > :is(.like-btn,details > summary) {
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > :is(.like-btn,details > summary) {
   color:inherit;touch-action:manipulation;font-size:.85rem;font-weight:600;gap:6px;
   font-variant-numeric:tabular-nums
 }
-main.container .home-filters ~ article.post .post-actions > .like-btn .icon,
-main.container .home-filters ~ article.post .post-actions > details > summary .icon {
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > .like-btn .icon,
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > details > summary .icon {
   width:23px;height:23px;stroke-width:1.75
 }
-main.container .home-filters ~ article.post .post-actions > .like-btn[aria-pressed=true] {color:#f34e80}
-main.container .home-filters ~ article.post .post-actions > button.bookmark-btn[aria-pressed=true] {color:var(--link)}
-.home-filters ~ article.post .post-actions > .like-btn[aria-pressed=true] .icon {fill:currentColor}
-main.container .home-filters ~ article.post .post-actions > .share-menu {margin-inline-start:auto}
-main.container .home-filters ~ article.post .post-actions > .bookmark-btn {margin:0;flex:0 0 44px}
-main.container .home-filters ~ article.post > .comment-form:not(:focus-within) {
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > .like-btn[aria-pressed=true] {color:#f34e80}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > button.bookmark-btn[aria-pressed=true] {color:var(--link)}
+:is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > .like-btn[aria-pressed=true] .icon {fill:currentColor}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > .share-menu {margin-inline-start:auto}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > .bookmark-btn {margin:0;flex:0 0 44px}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form:not(:focus-within) {
   background:color-mix(in srgb,var(--muted) 7%,transparent);border:0
 }
-main.container .home-filters ~ article.post > .comment-form:not(:focus-within) .btn-send {color:var(--muted)}
-main.container .home-filters ~ article.post > .comment-form:not(:focus-within) input:valid + .btn-send {color:#221332}
-main.container .home-filters ~ article.post > .comment-form .avatar-mini {width:24px;height:24px}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form:not(:focus-within) .btn-send {color:var(--muted)}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form:not(:focus-within) input:valid + .btn-send {color:#221332}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) > .comment-form .avatar-mini {width:24px;height:24px}
 @media (max-width:354px) {
-  main.container .home-filters ~ article.post .post-actions {gap:1px;margin-inline:-9px}
-  main.container .home-filters ~ article.post .post-actions > .like-btn {padding-inline:3px}
+  main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions {gap:1px;margin-inline:-9px}
+  main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > .like-btn {padding-inline:3px}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .home-filters ~ article.post .post-actions > button.bookmark-btn.saved svg {animation:feed-save .36s ease-out}
+  :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > button.bookmark-btn.saved svg {animation:feed-save .36s ease-out}
   .home-filters ~ .post .feed-read::after {transition:transform .18s}
   .feed-density-label:not(:empty) {animation:feed-reveal .16s ease-out}
   @keyframes feed-save {0%{scale:.78}50%{scale:1.22;rotate:-9deg}100%{scale:1}}
@@ -513,11 +513,11 @@ main.container.feed-compact .home-filters ~ article.card.post .post-meta {displa
 main.container.feed-compact .home-filters ~ article.card.post .post-meta .muted {font-size:.76rem}
 main.container.feed-compact .home-filters ~ article.card.post .post-meta .author-name {font-size:.9375rem}
 .topbar .feed-density-label:empty {display:none}
-main.container .home-filters ~ article.post .post-actions > .share-menu {position:static}
-main.container .home-filters ~ article.post .post-actions > .share-menu .share-menu-body {inset-inline-end:0;max-width:100%}
-main.container .home-filters ~ article.post .post-actions > details > summary {color:var(--text)}
-main.container .home-filters ~ article.post .post-actions > :is(.like-btn,details > summary) {border-radius:14px}
-main.container .home-filters ~ article.post .post-actions > :is(.like-btn,details > summary):active {background:var(--fluid-tint)}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > .share-menu {position:static}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > .share-menu .share-menu-body {inset-inline-end:0;max-width:100%}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > details > summary {color:var(--text)}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > :is(.like-btn,details > summary) {border-radius:14px}
+main.container :is(.home-filters ~ article.post, .notice-post :where(main) > article.post) .post-actions > :is(.like-btn,details > summary):active {background:var(--fluid-tint)}
 main.container > .feed-arrivals {
   display:flex;justify-content:center;position:sticky;top:calc(var(--topbar-h,56px) + 10px);
   z-index:4;height:0;min-height:0;padding:0;margin:0;overflow:visible
@@ -543,4 +543,39 @@ main > .home-filters ~ .hero-people .hero-person-photo:not(:has([data-picture]))
 }
 main > .home-filters ~ .hero-people .hero-person .hero-person-photo:not(:has([data-picture])) canvas[data-studio-preview="0"] {
   object-fit:cover;object-position:center 50%;height:86px;transform:none
+}
+
+/* Focused notification reading preserves the entire caption and all actions.
+   Reuse the Figma touch, focus and icon tokens without adding feed chrome. */
+body.notice-post main#main.container > article.post .post-actions > .like-btn,
+body.notice-post main#main.container > article.post .post-actions > details > summary,
+body.notice-post main#main.container > article.post > .comment-form .btn-send {
+  min-width:var(--orysa-icon-hit);min-height:var(--orysa-icon-hit);
+  border-radius:var(--orysa-button-radius);
+}
+body.notice-post main#main.container > article.post .post-actions > .like-btn .icon,
+body.notice-post main#main.container > article.post .post-actions > details > summary .icon,
+body.notice-post main#main.container > article.post > .comment-form .btn-send svg {
+  width:var(--orysa-icon-size);height:var(--orysa-icon-size);
+}
+body.notice-post main#main.container > article.post > .comment-form .btn-send {
+  border-radius:var(--orysa-icon-radius);
+}
+body.notice-post main#main.container > article.post .post-actions > .like-btn,
+body.notice-post main#main.container > article.post .post-actions > details > summary {
+  padding-inline:3px;
+}
+body.notice-post main#main.container > article.post .post-actions {flex-wrap:wrap}
+body.notice-post main#main.container > article.post .post-actions > details {
+  flex:0 0 var(--orysa-icon-hit);min-width:var(--orysa-icon-hit);
+}
+body.notice-post main#main.container > article.post .post-actions > .share-menu {margin-inline-start:auto}
+body.notice-post main#main.container > article.post :is(.feed-portrait,.like-btn,.post-actions > details > summary,.btn-send):focus-visible {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:-2px;
+}
+body.notice-post main#main.container > article.post > .comment-form:focus-within {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:1px;
+}
+body.notice-post main#main.container > article.post > .comment-form input:valid + button.btn-send {
+  background:var(--fluid-orbit) content-box;color:var(--orysa-on-orbit);
 }

@@ -36,7 +36,7 @@ export function install(root,hero,t,paint) {
   clothes.setAttribute('aria-label',t('Гардероб','Wardrobe'));
   const close=node('button','miso-x',head,'×');
   close.setAttribute('aria-label',t('Закрити','Close'));
-  close.onclick=()=>dlg.close();
+  close.onclick=()=>closeCare();
   const friends=node('section','pet-friends',dlg);
   friends.id='pet-friends';
   friends.hidden=true;
@@ -112,7 +112,9 @@ export function install(root,hero,t,paint) {
     run(refresh);
   };
   dlg.addEventListener('cancel',e=>{
-    if(!friends.hidden){e.preventDefault();select(0);picker.focus();}
+    e.preventDefault();
+    if(!friends.hidden){select(0);picker.focus();}
+    else closeCare();
   });
   const tabs=node('div','miso-tabs',dlg);
   const panes=[t('Догляд','Care'),t('Колесо','Wheel'),t('Декор','Decor'),t('Призи','Prizes')].map((label,i)=>{
@@ -133,7 +135,7 @@ export function install(root,hero,t,paint) {
   const room=node('button','miso-floor',hero);
   room.setAttribute('aria-label',t('Догляд','Care'));
   room.setAttribute('aria-haspopup','dialog');
-  room.onclick=()=>launch.click();
+  room.onclick=()=>openCare(room);
   const portrait=node('button','miso-cat',field);
   portrait.disabled=true;
   portrait.setAttribute('aria-label',nameOf());
@@ -192,7 +194,7 @@ export function install(root,hero,t,paint) {
   invite.hidden=true;
   invite.onclick=()=>{
     if(busy||!model||home.classList.contains('tossing'))return;
-    dlg.close();
+    closeCare();
     model.call(friendship());
   };
   const petId='miso';
@@ -961,10 +963,18 @@ export function install(root,hero,t,paint) {
   const showRoom=node('button','award-room',prizes,t('Подивитись у кімнаті','View in room'));
   showRoom.onclick=()=>{
     if(busy)return;
-    dlg.close();
     const wardrobe=document.querySelector('.profile-wardrobe[open]');
-    if(wardrobe)root.closeLoftPanel('#world-room');
-    else if(location.hash!=='#world-room')location.hash='#world-room';
+    if(wardrobe){
+      closeCare(false,false);
+      root.closeLoftPanel('#world-room');
+    }else if(location.hash!=='#world-room'){
+      // Replace the care step when moving from the profile to the room;
+      // an asynchronous Back must not race the deliberate room link.
+      const replace=ownsCare();
+      closeCare(false,false);
+      if(replace){clearCare();location.replace('#world-room');}
+      else location.hash='#world-room';
+    }else closeCare();
   };
   function equip(slot,value){
     return run(async()=>{
@@ -1359,20 +1369,74 @@ export function install(root,hero,t,paint) {
       msg.textContent=t('У колекції · ','In collection · ')+t(ua,en);
     });
   }
+  // The care sheet is one local history step. Both the on-screen close
+  // control and the phone's Back gesture return to the exact same room or
+  // profile. The 3D animal and the named shortcut are distinct launchers.
+  // The rewards sheet opened from the wardrobe retains its nested-dialog
+  // navigation, rather than consuming the wardrobe's history entry.
+  const savedStep=history.state?.orysaCompanionCare;
+  const careId=savedStep?.url===location.href&&typeof savedStep.id==='string'?
+    savedStep.id:performance.timeOrigin+':'+performance.now();
+  const ownsCare=()=>history.state?.orysaCompanionCare?.id===careId&&
+    history.state.orysaCompanionCare.url===location.href;
+  let careOrigin=null,returning=false;
+  function clearCare(){
+    if(history.state?.orysaCompanionCare?.id!==careId)return;
+    const {orysaCompanionCare,...state}=history.state;
+    try{history.replaceState(state,'',location.href);}catch{}
+  }
+  function restoreOrigin(){
+    const target=careOrigin;
+    if(!target?.isConnected||!target.getClientRects().length||dlg.open||
+       document.querySelector('dialog[open]'))return;
+    target.focus({preventScroll:true});
+    requestAnimationFrame(()=>{
+      // Some mobile browsers clear focus after the popstate handler.
+      if(target.isConnected&&target.getClientRects().length&&!dlg.open&&
+         !document.querySelector('dialog[open]')&&document.activeElement===document.body)
+        target.focus({preventScroll:true});
+    });
+  }
+  function closeCare(traverse=true,restore=true){
+    if(dlg.open)dlg.close();
+    if(restore)restoreOrigin();
+    if(traverse&&ownsCare()&&!returning){
+      returning=true;
+      history.back();
+    }
+  }
+  function openCare(origin,push=true){
+    if(!root.isConnected||dlg.open||returning||(busy&&!ownsCare()))return;
+    if(!origin.getClientRects().length&&push)return;
+    careOrigin=origin;
+    invite.hidden=!model||room.hidden||!room.clientWidth;
+    select(0);
+    dlg.showModal();
+    if(push&&!ownsCare()){
+      try{history.pushState({...history.state,orysaCompanionCare:{
+        id:careId,url:location.href,opener:origin===room?'floor':'shortcut'}},'',location.href);}
+      catch{} // Closing remains usable if history storage is unavailable.
+    }
+    dlg.scrollTop=0;
+    run(visit);
+  }
+  function syncCare(){
+    const wasReturning=returning;
+    returning=false;
+    if(!root.isConnected)return;
+    if(ownsCare())openCare(history.state.orysaCompanionCare.opener==='floor'?room:launch,false);
+    else if(careOrigin&&(dlg.open||wasReturning))closeCare(false);
+  }
   root.showGameAwards=()=>{
-    if(busy||dlg.open)return;
+    if(busy||dlg.open||returning)return;
+    careOrigin=null;
     select(3);dlg.showModal();dlg.scrollTop=0;
     run(refresh);
   };
   root.dispatchEvent(new Event('journey-ready'));
-  launch.onclick=()=>{
-    if(busy)return;
-    invite.hidden=!model||room.hidden||!room.clientWidth;
-    select(0);
-    dlg.showModal();
-    dlg.scrollTop=0;
-    run(visit);
-  };
+  launch.onclick=()=>openCare(launch);
+  window.addEventListener('popstate',syncCare);
+  window.addEventListener('pageshow',syncCare);
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){
       active?.rollback?.();active=null;resetTouch();sound.close();
@@ -1382,6 +1446,7 @@ export function install(root,hero,t,paint) {
     else scheduleWake();
   });
   dlg.addEventListener('close',()=>{
+    if(dlg.open)return;
     active?.rollback?.();active=null;resetTouch();sound.close();
     clearMoment();
     resetWardrobe();
@@ -1390,7 +1455,10 @@ export function install(root,hero,t,paint) {
     if(home.classList.contains('tossing')){stopGame();draw();}
     if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
   });
-  window.addEventListener('hashchange',()=>{if(location.hash!=='#world-room'&&dlg.open)dlg.close();});
+  window.addEventListener('hashchange',()=>{
+    if(location.hash!=='#world-room'&&dlg.open&&!ownsCare())closeCare(false,false);
+    if(!ownsCare())clearCare();
+  });
   select(0);
   draw();
   scheduleWake();
@@ -1400,7 +1468,7 @@ export function install(root,hero,t,paint) {
     entry.searchParams.delete('pet');
     history.replaceState(history.state,'',entry);
     launch.click();
-  }
+  }else syncCare();
 }
 
 // All pet sounds are short envelopes created after a deliberate user gesture.

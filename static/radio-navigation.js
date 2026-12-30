@@ -10,7 +10,7 @@
   const owner=account(document), token=meta(document,"csrf-token");
   if(!owner||!token)return;
   const eligible=url=>url.origin===location.origin&&!url.username&&!url.password&&
-    /^\/(?:messages(?:\/[a-zA-Z0-9_]{3,30})?|profile\/[a-zA-Z0-9_]{3,30}|me|people|search|notifications|shop|marketplace|saved|connections|trending|groups(?:\/[0-9]+)?|posts\/[0-9]+|settings)?$/.test(url.pathname)&&
+    /^\/(?:messages(?:\/[a-zA-Z0-9_]{3,30})?|profile\/[a-zA-Z0-9_]{3,30}|me|people|search|notifications|shop|marketplace|saved|connections|trending|groups(?:\/[a-z0-9][a-z0-9-]{2,39})?|posts\/[0-9]+|settings)?$/.test(url.pathname)&&
     !url.searchParams.has("hidden")&&url.searchParams.get("world")!=="sofia";
   const busy=()=>!!document.querySelector('.incoming-call,.note-studio[open],.call-panel[open],[data-recording],.chats-obscured,meta[name="orysa-chat-until"]');
   const canVisit=url=>eligible(url)&&!busy()&&window.OrysaRadio?.portable;

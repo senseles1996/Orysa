@@ -32,6 +32,40 @@ export function editVideo(input, uk, workerUrl) {
   const stage=make("div");
   const video=document.createElement("video");
   stage.className="cut-stage";
+  // The quick editor has several ways to open a nested tool. Serialize
+  // those launches while the enhanced timeline module is loading, without
+  // natively disabling the trigger that needs to receive focus on return.
+  const toolLaunchers=[];
+  let toolLoading=false;
+  const canLaunch=trigger=>dialog.open && dialog.isConnected &&
+    !trigger.disabled && trigger.getClientRects().length &&
+    [...document.querySelectorAll("dialog[open]")].at(-1)===dialog;
+  async function launchTool(trigger,prepare,open,failure){
+    if(toolLoading || !canLaunch(trigger))return;
+    toolLoading=true;
+    const clearLoading=()=>{
+      for(const b of toolLaunchers)b.removeAttribute("aria-disabled");
+      trigger.removeAttribute("aria-busy");
+    };
+    for(const b of toolLaunchers)b.setAttribute("aria-disabled","true");
+    trigger.setAttribute("aria-busy","true");
+    video.pause();
+    try{
+      const core=prepare?await prepare():null;
+      if(!canLaunch(trigger))return;
+      clearLoading();
+      trigger.focus({preventScroll:true});
+      open(core);
+    }catch{
+      if(canLaunch(trigger)){
+        if(failure)failure();
+        else status.textContent=t("Не вдалося відкрити монтаж","Could not open editing tool");
+      }
+    }finally{
+      clearLoading();
+      toolLoading=false;
+    }
+  }
   if(location.pathname==="/video-editor"){
     const full=button(t("Повний монтаж в OpenCut","Full OpenCut editor"));
     full.classList.add("oc-full");
@@ -42,32 +76,30 @@ export function editVideo(input, uk, workerUrl) {
     const resume=button(t("Продовжити монтаж","Resume editing"));
     resume.classList.add("oc-resume");
     resume.hidden=!last;
-    const launch=id=>{
-      video.pause();
+    toolLaunchers.push(full,resume);
+    const launch=(trigger,id)=>launchTool(trigger,null,()=>{
       openClassic(input,id?null:result||original,id,t,close,value=>{
         last=value;resume.hidden=!key||!last;
         try{if(key)sessionStorage.setItem(key,value)}catch{}
       });
-    };
-    full.onclick=()=>launch("");
-    resume.onclick=()=>launch(last);
+    });
+    full.onclick=()=>launch(full,"");
+    resume.onclick=()=>launch(resume,last);
   }
   if(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream){
     const pro=button(t("Рух і субтитри","Motion & captions"));
     pro.classList.add("oc-pro");
-    pro.onclick=async()=>{
-      video.pause();pro.disabled=true;
-      try{
-        const url=new URL("./opencut-classic.js",import.meta.url);
-        url.search=new URL(import.meta.url).search;
-        const core=await import(url.href);
-        if(dialog.open)timelineStudio(input,result||original,t,close,core);
-      }catch{pro.textContent=t("Повторити запуск OpenCut","Retry OpenCut tools");}
-      finally{pro.disabled=false;}
-    };
+    pro.onclick=()=>launchTool(pro,()=>{
+      const url=new URL("./opencut-classic.js",import.meta.url);
+      url.search=new URL(import.meta.url).search;
+      return import(url.href);
+    },core=>timelineStudio(input,result||original,t,close,core),()=>{
+      pro.textContent=t("Повторити запуск OpenCut","Retry OpenCut tools");
+    });
     const multi=button(t("З’єднати кліпи","Join clips"));
     multi.classList.add("oc-open");
-    multi.onclick=()=>{video.pause();timelineStudio(input,result||original,t,close)};
+    toolLaunchers.push(pro,multi);
+    multi.onclick=()=>launchTool(multi,null,()=>timelineStudio(input,result||original,t,close));
   }
   const FILTERS = [
     ["none", "Без фільтра", "None", "none"],
@@ -297,14 +329,16 @@ function timelineStudio(input, source, t, finish, core=null) {
   undo.setAttribute("aria-label",t("Скасувати зміну","Undo"));
   const add=btn(bar,"＋ "+t("Кліп","Clip"),()=>picker.click());
   const picker=el("input",d);picker.type="file";picker.accept="video/*";picker.multiple=true;picker.hidden=true;
-  const tracks=el("div",d,"oc-track");
-  const lane=el("div",d,"oc-captions");
+  const controls=el("div",d,"oc-controls");
+  const tracks=el("div",controls,"oc-track");
+  const lane=el("div",controls,"oc-captions");
   lane.hidden=true;
-  const scrub=el("input",d,"oc-scrub");scrub.type="range";scrub.step=".01";scrub.min="0";
+  const scrub=el("input",controls,"oc-scrub");scrub.type="range";scrub.step=".01";scrub.min="0";
   scrub.setAttribute("aria-label",t("Позиція","Playhead"));
-  const tabs=el("nav",d);
-  const tools=el("div",d,"oc-tools");
-  const msg=el("small",d);msg.setAttribute("role","status");
+  const tabs=el("nav",controls);
+  const tools=el("div",controls,"oc-tools");
+  const msg=el("small",controls);msg.setAttribute("role","status");
+  const selected=(button,on)=>{button.classList.toggle("oc-active",on);button.setAttribute("aria-pressed",String(on));};
   const model={items:[],index:0,ratio:"9:16"};
   const history=[],assets=[];
   let tab=core?5:0,playing=false,busy=false,epoch=0,frame,rec,ac,mix,out,discard=false;
@@ -359,7 +393,10 @@ function timelineStudio(input, source, t, finish, core=null) {
       }
       if(lane.dataset.active!==(cue?.start.toString()||"")){
         lane.dataset.active=cue?.start.toString()||"";
-        for(const chip of lane.children)chip.classList.toggle("oc-active",chip.dataset.start===lane.dataset.active);
+        for(const chip of lane.children){
+          const active=chip.dataset.start===lane.dataset.active;
+          chip.classList.toggle("oc-active",active);chip.setAttribute("aria-current",String(active));
+        }
       }
     }
     scrub.value=v.currentTime;
@@ -451,7 +488,7 @@ function timelineStudio(input, source, t, finish, core=null) {
     lane.hidden=!visible.length;
     for(const q of visible){
       const chip=btn(lane,q.text.slice(0,42),()=>{if(!playing&&!busy)seek(Math.max(q.start,c.start))});
-      chip.dataset.start=q.start;
+      chip.dataset.start=q.start;chip.setAttribute("aria-current","false");
     }
   }
   function render(reset=true){
@@ -459,11 +496,12 @@ function timelineStudio(input, source, t, finish, core=null) {
     save.disabled=play.disabled=scrub.disabled=!c;undo.disabled=!history.length;
     tracks.replaceChildren();
     model.items.forEach((item,i)=>{
-      const b=btn(tracks,(i+1)+" · "+length(item).toFixed(1)+"s",()=>{model.index=i;render()},i===model.index?"oc-active":"");
+      const b=btn(tracks,(i+1)+" · "+length(item).toFixed(1)+"s",()=>{model.index=i;render()});
+      selected(b,i===model.index);
       b.style.flexGrow=length(item);
       if(assets[item.id].thumb)b.prepend(assets[item.id].thumb.cloneNode());
     });
-    [...tabs.children].forEach((b,i)=>b.classList.toggle("oc-active",tab===+b.dataset.tool));
+    [...tabs.children].forEach(b=>selected(b,tab===+b.dataset.tool));
     captionLane(c);
     panel();
     if(!c){time.textContent="0:00";return;}
@@ -566,7 +604,7 @@ function timelineStudio(input, source, t, finish, core=null) {
         captionLane(c);
         assets[c.id].gain.gain.value=c.volume;
         v.playbackRate=c.speed;scrub.min=c.start;scrub.max=c.end;
-        [...tracks.children].forEach((b,j)=>b.classList.toggle("oc-active",i===j));
+        [...tracks.children].forEach((b,j)=>selected(b,i===j));
         tracks.children[i].scrollIntoView({block:"nearest",inline:"nearest"});
         v.currentTime=c.start;
         if(v.seeking)await new Promise(resolve=>v.addEventListener("seeked",resolve,{once:true}));

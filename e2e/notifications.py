@@ -51,7 +51,7 @@ def check(port):
         expect(rows.nth(2).locator("small")).to_have_count(0)
         expect(rows.first.locator("canvas")).to_have_attribute("data-initials", "МК")
         expect(page.locator(".activity-list .notif-unread")).to_have_count(5)
-        expect(page.locator(f'.activity-list a[href="/#post-{post}"]')).to_have_count(2)
+        expect(page.locator(f'.activity-list a[href="/?notice_post={post}#post-{post}"]')).to_have_count(2)
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -66,7 +66,7 @@ def check(port):
         expect(page.locator(".activity-list .notif-unread")).to_have_count(0)
         expect(rows).to_have_count(5)
         rows.nth(2).click()
-        page.wait_for_url(base + f"/#post-{post}")
+        page.wait_for_url(base + f"/?notice_post={post}#post-{post}")
         expect(page.locator(f"#post-{post}")).to_be_visible()
         page.goto(base + "/notifications")
         rows.last.click()

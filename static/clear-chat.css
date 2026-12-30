@@ -2250,3 +2250,32 @@ body.group-chat .conversation-head .topic-toggle {
 body.group-chat .conversation-head .topic-toggle:focus-visible {
   outline:var(--orysa-focus-width,2px) solid var(--orysa-action-focus,var(--link));outline-offset:-2px
 }
+
+/* Frost the edges without creating a containing block for a floating player. */
+body.direct-chat main#main:not(.view-full) > .conversation-head:is(.scroll-cover,:has(.together-bar[data-view])) {
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  isolation:isolate;
+  background:transparent;
+}
+body.direct-chat main#main:not(.view-full) > .conversation-head:is(.scroll-cover,:has(.together-bar[data-view]))::before,
+body.direct-chat main#main > form.message-form.scroll-cover::before {
+  content:"";position:absolute;inset:-3px 0;z-index:-1;pointer-events:none;
+  background:color-mix(in srgb,var(--dm-base) 82%,transparent);
+  -webkit-backdrop-filter:blur(20px) saturate(135%);
+  backdrop-filter:blur(20px) saturate(135%);
+}
+body.direct-chat main#main > form.message-form.scroll-cover::before {
+  inset:-7px 0 calc(-8px - env(safe-area-inset-bottom,0px));
+  border-radius:24px 24px 0 0;
+  background:color-mix(in srgb,var(--dm-base) 54%,transparent);
+}
+body.direct-chat main#main > form.message-form:not(.chat-long) .chat-write {
+  -webkit-backdrop-filter:blur(16px) saturate(145%);
+  backdrop-filter:blur(16px) saturate(145%);
+}
+@media (prefers-reduced-transparency:reduce), (forced-colors:active) {
+  body.direct-chat main#main > .conversation-head::before,
+  body.direct-chat main#main > form.message-form.scroll-cover::before {
+    background:var(--dm-base)!important;
+  }
+}

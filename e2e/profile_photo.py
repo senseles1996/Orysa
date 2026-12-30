@@ -122,11 +122,11 @@ def check_reader_dismissal(server):
             first = page.locator('#gallery .loft-tile[aria-label*="First reader post"]')
             second = page.locator('#gallery .loft-tile[aria-label*="Second reader post"]')
 
+            origin = page.url
             first.focus()
             first.press("Enter")
             expect(reader).to_be_visible()
             expect(reader.locator("article.post:visible")).to_contain_text("First reader post")
-            origin = page.url
             rect = reader.bounding_box()
             outside = (rect["x"] + rect["width"] / 2, rect["y"] / 2)
             assert rect["y"] > 4, rect
@@ -152,7 +152,7 @@ def check_reader_dismissal(server):
                 page.mouse.click(*outside)
             expect(reader).to_be_hidden()
             expect(first).to_be_focused()
-            assert page.url == origin
+            expect(page).to_have_url(origin)
 
             second.focus()
             second.press("Enter")

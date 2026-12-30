@@ -36,7 +36,7 @@ def check(port):
                 }).observe(document, {subtree:true,childList:true})""")
             page.set_default_timeout(8000)
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+            page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and not (r.url.endswith("/gifts") and r.post_data_json.get("kind") == "enter") else None)
             page.context.add_cookies([{"name":k, "value":v, "url":url} for k,v in user.cookies.items()])
             page.goto(url + "/live/my_host")
             expect(page.locator(".live-applause")).to_have_count(1)
@@ -45,12 +45,12 @@ def check(port):
         h, f, a = enter(host, False), enter(fan, False), enter(audience, True)
         expect(h.locator(".live-free-gift")).to_have_count(0)
         f.locator(".broadcast-gift").tap()
-        expect(f.locator(".live-free-gift")).to_have_count(4)
+        expect(f.locator(".live-free-gift:visible")).to_have_count(4)
         expect(f.locator(".gift-tile")).to_have_count(60)
         for width, height in [(320,568), (390,844), (568,320)]:
             f.set_viewport_size({"width":width, "height":height})
             assert f.locator(".broadcast-sheet[open]").evaluate("d => d.scrollWidth <= d.clientWidth")
-            assert f.locator(".live-free-gift").evaluate_all("""els => els.every(el => {
+            assert f.locator(".live-free-gift:visible").evaluate_all("""els => els.every(el => {
               const r = el.getBoundingClientRect();
               return r.height >= 44 && r.width >= 44 && r.left >= 0 && r.right <= innerWidth;
             })""")

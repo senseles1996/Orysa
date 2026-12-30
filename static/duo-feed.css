@@ -1,0 +1,13 @@
+.duo-active :is(.watch-together,.watch-fit,.mood-open,.watch-play,.watch-sound){display:none!important}
+.duo-bar{position:fixed;top:calc(env(safe-area-inset-top) + 62px);left:50%;transform:translateX(-50%);z-index:80;display:grid;justify-items:center;gap:6px;pointer-events:none;color:white}
+.duo-bar [hidden]{display:none!important}
+.duo-bar button{pointer-events:auto;display:grid;place-items:center;color:white;min-width:42px;height:42px;padding:0;border-radius:25px;background:#29243acc;border:1px solid #faeaff45}
+.duo-bar .duo-ring{display:flex;justify-content:center;gap:0;height:47px;padding:0 6px;background:#130e2cb8;box-shadow:0 0 13px #d257ea63;border:1px solid #e694ff}
+.duo-ring span{font:600 39px/1 system-ui;background:linear-gradient(120deg,#9bb4ff,#ff95ef,#ffcd84);background-clip:text;color:transparent}
+.duo-bar .duo-ring.with-camera{background:none;border:none;box-shadow:none;height:58px}
+.duo-ring video{width:54px;height:54px;object-fit:cover;border-radius:50%;box-shadow:0 0 0 2px #ffa5d4,0 0 13px #ea67efa8}
+.duo-ring video.duo-self{order:-1;transform:scaleX(-1);box-shadow:0 0 0 2px #aa9aff,0 0 12px #a660f7aa}
+.duo-tools,.duo-note:not(:empty){display:flex;gap:4px;border-radius:26px;background:#101023ad;backdrop-filter:blur(14px);padding:4px}
+.duo-bar button[aria-pressed=true]{background:#6938a5}
+.duo-bar .duo-exit{background:#d73559}
+.duo-note:not(:empty){width:max-content;max-width:88vw;padding:8px 13px;font-size:13px}

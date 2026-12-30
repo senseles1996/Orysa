@@ -90,6 +90,59 @@ def mobile(target):
     print(device, "guest login and recovery screens passed")
 
 
+def check_settings_search(page, base):
+    """Static settings choices are searchable regardless of active theme or language."""
+    from playwright.sync_api import expect
+
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto(base + "/settings")
+    search = page.locator(".settings-search")
+    visible = page.locator("details.setting:not([hidden])")
+    empty = page.locator("main.clear-settings > p[role=status]")
+    total = page.locator("details.setting").count()
+    assert total > 0
+    expect(page.locator("html")).to_have_attribute("lang", "uk")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+    def find(term, key):
+        search.fill(term)
+        expect(page.locator(f"details#{key}")).to_be_visible()
+        expect(visible).to_have_count(1)
+        expect(page.locator("details#delete")).to_be_hidden()
+        expect(empty).to_be_hidden()
+
+    def reset():
+        search.fill("a-setting-that-does-not-exist-000")
+        expect(visible).to_have_count(0)
+        expect(empty).to_be_visible()
+        search.fill("")
+        expect(visible).to_have_count(total)
+        expect(page.locator("#about-orysa")).to_be_visible()
+        expect(empty).to_be_hidden()
+
+    for term in ("Face ID", "Face I", "відбитком", "відб", "PIN"):
+        find(term, "passkeys")
+    find("світла", "appearance")
+    page.locator("#appearance > summary").tap()
+    page.locator('#appearance a[href^="/theme/light"]').tap()
+    expect(page).to_have_url(base + "/settings#appearance")
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+    find("темна", "appearance")
+    reset()
+    find("English", "language")
+    find("Eng", "language")
+    page.locator("#language > summary").tap()
+    page.locator('#language select[name="language"]').select_option("en")
+    page.locator('#language button[type="submit"]').tap()
+    expect(page.locator("html")).to_have_attribute("lang", "en")
+    expect(search).to_have_attribute("placeholder", "Find a setting")
+    for term in ("Touch ID", "fingerprint", "PIN"):
+        find(term, "passkeys")
+    find("Dark", "appearance")
+    find("Українська", "language")
+    reset()
+
+
 def capture(output):
     # Keep fixtures isolated even if a developer's shell exports production settings.
     for name in ("REGISTRATION_MODE", "COOKIE_SECURE", "RESEND_API_KEY", "SENTRY_DSN",
@@ -171,6 +224,7 @@ def capture(output):
                     expect(page.locator(".meet-pair")).to_have_count(0)
                     page.locator(".meet-hide button").tap()
                     expect(page.locator(".meet-gate")).to_be_visible()
+            check_settings_search(page, base)
             browser.close()
         finally:
             server.shutdown()
