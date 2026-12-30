@@ -88,6 +88,10 @@ def test():
                         page.locator(".message-form textarea[name=body]").fill("Зустрінемось увечері?")
                         page.locator(".message-form textarea[name=body]").blur()
                     result=page.evaluate(BOUNDS)
+                    if screen=="Profile" and h>w:
+                        handle=page.locator(".loft-idbar .loft-idcopy .muted").first
+                        if not handle.count() or handle.evaluate("e=>getComputedStyle(e).whiteSpace!=='nowrap'"):
+                            result["problems"].append("profile handle is allowed to wrap")
                     if screen=="Editor":
                         heights=page.locator(".studio-ready .composer-media :is(.file-btn,[data-record-video]), .studio-ready .studio-launch > .btn:not(.studio-resume,[hidden])").evaluate_all(
                             "els => els.filter(e => e.getClientRects().length).map(e => Math.round(e.getBoundingClientRect().height))")

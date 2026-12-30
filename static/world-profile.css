@@ -1802,3 +1802,11 @@ body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-action
 }
 body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room:has(.loft-actions a[href="#world-room"])
   .pm-guides [data-guide="frame"]:not(:focus-visible) span {display:none}
+
+/* Do not let one leftover character change the identity strip's height. */
+@media (orientation:portrait) {
+  body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-idcopy .muted {
+    display:block;min-width:0;max-width:100%;font-size:clamp(.76rem,3.45vw,.9rem);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;
+  }
+}
