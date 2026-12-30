@@ -1802,11 +1802,12 @@ dialog.miso.chalet header .pet-picker {position:absolute;left:50%;transform:tran
 .miso .ch-bond:first-letter {color:#ff8cb2}
 .ch-tools {position:absolute;top:calc(var(--ch-top) + 84px);right:5%;display:flex;gap:10px;z-index:3}
 .miso .ch-room .ch-actor {position:absolute;width:min(98vw,51dvh);aspect-ratio:1;left:50%;bottom:29%;translate:-50% 0;z-index:1;background-size:200% 200%;background-repeat:no-repeat;border-radius:0;padding:0;filter:drop-shadow(2px 10px 7px #2e0b2844)}
+.ch-portrait {position:absolute;inset:0;pointer-events:none;background-size:200% 200%;background-repeat:no-repeat}
 .ch-shadow {position:absolute;left:50%;width:min(85vw,45dvh);height:10%;bottom:29%;translate:-50% 0;background:radial-gradient(ellipse,#231026b5,transparent 70%)}
-.ch-room[data-pose=eat] .ch-actor {background-position:100% 0}
-.ch-room[data-pose=jump] .ch-actor {background-position:0 100%}
-.ch-room[data-pose=sleep] .ch-actor {background-position:100% 100%}
-.ch-say {position:absolute;bottom:62%;left:max(6%,calc(50% - 23dvh));padding:13px 18px;background:#fff2d9;color:#49253a;line-height:1.1;font-size:clamp(16px,4.9vw,23px);font-weight:760;max-width:9em;border-radius:26px 26px 26px 12px;transform:rotate(-5deg);box-shadow:0 4px 16px #43133440;z-index:2;pointer-events:none}
+.ch-room[data-pose=eat] .ch-portrait {background-position:100% 0}
+.ch-room[data-pose=jump] .ch-portrait {background-position:0 100%}
+.ch-room[data-pose=sleep] .ch-portrait {background-position:100% 100%}
+.ch-say {position:absolute;bottom:64%;left:max(6%,calc(50% - 23dvh));padding:13px 18px;background:#fff2d9;color:#49253a;line-height:1.1;font-size:clamp(16px,4.9vw,23px);font-weight:760;max-width:9em;border-radius:26px 26px 26px 12px;transform:rotate(-5deg);box-shadow:0 4px 16px #43133440;z-index:2;pointer-events:none}
 .ch-say:after {content:'';position:absolute;top:95%;left:26%;border-top:14px solid #fff2d9;border-left:14px solid transparent}
 .ch-heart {position:absolute;top:37%;right:24%;color:#ff689b;font-size:44px;opacity:0;z-index:3;pointer-events:none}
 .miso .ch-room .ch-toy {position:absolute;left:50%;top:71%;translate:-50% -50%;width:clamp(54px,10dvh,92px);aspect-ratio:1;border-radius:50%;touch-action:none;z-index:3;
@@ -1842,11 +1843,11 @@ dialog.miso.chalet header .pet-picker {position:absolute;left:50%;transform:tran
 }
 @media(prefers-reduced-motion:no-preference){
   .ch-room:not(.ch-flight) .ch-toy:after {animation:ch-wave 1.8s ease-out infinite}
-  .ch-room[data-pose=ready] .ch-actor {animation:ch-breath 3s ease-in-out infinite}
+  .ch-room[data-pose=ready] .ch-portrait {animation:ch-breath 3s ease-in-out infinite}
   .ch-room[data-pose=sleep] .ch-say {animation:ch-breath 4s ease-in-out infinite}
   .ch-room .ch-key:active {transform:scale(.92)}
   .ch-hint:before {animation:ch-lift 1.5s ease-in-out infinite alternate}
   @keyframes ch-wave {from{opacity:.95;scale:.84}to{opacity:0;scale:1.35}}
-  @keyframes ch-breath {50%{translate:-50% -3px}}
+  @keyframes ch-breath {50%{translate:0 -3px}}
   @keyframes ch-lift {to{translate:0 -5px}}
 }

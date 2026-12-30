@@ -1442,8 +1442,9 @@ export function install(root,hero,t,paint) {
   soundKey.onclick=()=>{speaker.click();chSound();};
   const bubble=node('div','ch-say',chalet);
   bubble.setAttribute('role','status');
-  const shadow=node('div','ch-shadow',chalet);
+  node('div','ch-shadow',chalet);
   const actor=node('button','ch-actor',chalet);
+  const portraitArt=node('span','ch-portrait',actor);
   const reward=node('span','ch-heart',chalet,'♥');
   const chToy=node('button','ch-toy',chalet);
   const hint=node('span','ch-hint',chalet);
@@ -1475,7 +1476,7 @@ export function install(root,hero,t,paint) {
     if(asleep)chMode=2;
     else if(chMode===2)chMode=1;
     const id=companion();
-    if(chalet.dataset.pet!==id){chStop();chRound=0;chalet.dataset.pet=id;actor.style.backgroundImage=asset(id);}
+    if(chalet.dataset.pet!==id){chStop();chRound=0;chalet.dataset.pet=id;portraitArt.style.backgroundImage=asset(id);}
     chBond.textContent='♥ '+t('Дружба · ','Friendship · ')+t('Рівень ','Level ')+(data.journey?.level||1);
     actor.setAttribute('aria-label',nameOf());
     keys[2].lastChild.textContent=asleep?t('Будити','Wake'):t('Сон','Sleep');
