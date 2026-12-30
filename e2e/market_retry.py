@@ -25,7 +25,7 @@ def check(port):
         page.route("**/avatar3d.js*", lambda route: route.abort(), times=1)
         page.route("**/item-dress.glb*", lambda route: route.abort(), times=1)
         page.goto(f"http://127.0.0.1:{port}/marketplace?cat=items")
-        dress = page.locator('.basic3d-card:has(canvas[data-item-3d*="dress.glb"]) .item-expand')
+        dress = page.locator('.basic3d-card:has(canvas[data-item-3d*="item-dress.glb"]) .item-expand')
         dress.click()
         dialog = page.locator("dialog.item-viewer[open]")
         retry = dialog.get_by_role("button", name="Повторити")

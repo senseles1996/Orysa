@@ -470,3 +470,31 @@ body.direct-chat main#main:has(.together-bar:is([data-view=float],[data-view=ful
 body.direct-chat main#main .together-bar[data-view=float] .view-stage {
   transition:none;box-sizing:border-box;
 }
+
+/* A single compact activity row. Group chats retain their independent radio. */
+body.direct-chat dialog.chat-tools .pair-actions {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;
+  padding:3px;border-radius:17px;background:var(--fluid-tint)
+}
+body.direct-chat dialog.chat-tools .pair-actions:not(:has(.radio-shortcut)){grid-template-columns:repeat(2,minmax(0,1fr))}
+body.direct-chat dialog.chat-tools .pair-actions > button {
+  display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;
+  color:var(--dm-ink);background:none;margin:0;padding:5px 1px;border:0;border-radius:14px;
+  font:600 .78rem/1.25 system-ui;min-width:0;min-height:50px;overflow-wrap:anywhere
+}
+body.direct-chat dialog.chat-tools .pair-actions > button:is(:active,:hover,:focus-visible){background:var(--fluid-tint)}
+body.direct-chat dialog.chat-tools .pair-actions button svg {width:20px;height:20px;color:var(--dm-accent)}
+body.direct-chat dialog.chat-tools .pair-actions .pair-watch[data-source=youtube] svg {color:#fa647d}
+.together-hub .pair-body > .pair-media {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px}
+.together-hub .pair-media .pair-current {margin:0;justify-content:start;gap:7px;padding:8px;color:var(--dm-accent)}
+.pair-media .pair-current span {display:grid;gap:3px;min-width:0}
+.pair-media .pair-current strong {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--text)}
+.pair-media .pair-current svg {flex:none}
+.together-hub .pair-games-title {font:650 16px/1.3 system-ui;margin:16px 4px 8px;color:var(--text)}
+.together-hub .pair-form label:has(.pair-paste) {grid-template-columns:1fr auto;align-items:center}
+.together-hub .pair-form label .together-url {grid-row:2;grid-column:1/-1;box-sizing:border-box}
+.together-hub .pair-form .pair-paste {grid-row:1;grid-column:2;padding-inline:8px;min-height:44px}
+
+body.direct-chat dialog.chat-tools .pair-actions > button[hidden]{display:none}
+body.direct-chat dialog.chat-tools .pair-actions:has(.pair-watch[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+.together-hub .pair-media:has([data-activity=radio][hidden]) .pair-current {grid-column:1/-1}

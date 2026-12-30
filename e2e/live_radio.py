@@ -114,6 +114,14 @@ def run(port):
             expect(page.locator(".radio-mini")).to_be_hidden()
         print("Private listening, invitation, one-tap join and live listener status verified", flush=True)
 
+        a.locator(".chat-more").tap()
+        expect(a.locator(".pair-actions .pair-watch")).to_be_hidden()
+        a.locator(".chat-tools .together-open").tap()
+        expect(a.locator(".pair-current")).to_contain_text("Midnight Radio")
+        expect(a.locator('[data-activity="youtube"]')).to_be_hidden()
+        expect(a.locator('[data-activity="radio"]')).to_be_hidden()
+        a.keyboard.press("Escape")
+        expect(a.locator("#reply-box")).to_have_value(draft)
         # Live streams are independent. A local pause must leave the other decoder running.
         b.locator(".together-play").tap()
         expect(b.locator(".radio-audio")).to_have_count(0)

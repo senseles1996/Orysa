@@ -154,6 +154,38 @@
     if(button!==duel) el(button,"small","",t("Ігри, YouTube, музика","Games, YouTube, music"));
     button.onclick=()=>home(button);
   });
+  // Both launchers use the same session and preserve the unsent chat draft.
+  function watch(trigger){
+    if(room)return options(false,trigger);
+    const draft=document.getElementById("reply-box")?.value.trim()||"";
+    youtube(possibleVideo(draft)?draft:"",null,trigger);
+  }
+  const shortcut=tools?.querySelector(".together-open");
+  let quickWatch;
+  if(shortcut){
+    const actions=el(tools,"div","pair-actions");
+    actions.setAttribute("role","group");
+    actions.setAttribute("aria-label",title);
+    shortcut.before(actions);
+    actions.append(shortcut);
+    shortcut.querySelector("small")?.remove();
+    quickWatch=el(actions,"button","pair-watch");
+    quickWatch.setAttribute("aria-haspopup","dialog");
+    quickWatch.onclick=()=>watch(quickWatch);
+    syncShortcut();
+  }
+  function syncShortcut(){
+    if(!quickWatch)return;
+    quickWatch.hidden=!!(local&&live(room));
+    const key=room?"together":"youtube";
+    const label=room?t("Сеанс","Session"):"YouTube";
+    if(quickWatch.dataset.source!==key){
+      quickWatch.dataset.source=key;
+      quickWatch.innerHTML=icon(key);
+      el(quickWatch,"span","",label);
+    }
+    quickWatch.setAttribute("aria-label",room?label+" · "+name(room):label);
+  }
   // Games stay in the conversation menu. The writing row keeps one job: the message.
   let boardReady=false;
   function showTurn(){
@@ -174,13 +206,11 @@
   function home(trigger){
     view("home",title,trigger);
     el(body,"p","pair-with",peer);
-    if(room){
-      const open=el(body,"button","pair-current",name(room));
-      el(open,"span","",t("До сеансу ›","Session ›"));
-      open.onclick=()=>options();
-    }
-    const grid=el(body,"div","pair-grid");
     const media=el(body,"div","pair-media");
+    const open=el(media,"button","pair-current");
+    open.onclick=()=>options();
+    el(body,"h3","pair-games-title",t("Ігри","Games"));
+    const grid=el(body,"div","pair-grid");
     function card(key,label,detail,fn){
       const btn=el(key==="youtube"||key==="radio"?media:grid,"button","pair-card");
       btn.dataset.activity=key;
@@ -202,11 +232,9 @@
       hub.close();document.dispatchEvent(new Event("orysa:open-four"));
     });
     card("duel",t("Рикошет","Ricochet"),t("По 6 пострілів","6 shots each"),()=>{hub.close();openPearl();});
-    card("youtube","YouTube",t("Дивитися разом","Watch together"),()=>{
-      const draft=document.getElementById("reply-box")?.value.trim()||"";
-      if(room)options();else youtube(possibleVideo(draft)?draft:"");
-    });
-    card("radio",t("Музика","Music"),t("Радіо й треки","Radio & tracks"),()=>music());
+    card("youtube","YouTube",t("Дивитися разом","Watch together"),()=>watch());
+    card("radio",t("Радіо","Radio"),t("Соло або вдвох","Solo or together"),music);
+    syncMedia();
     window.OrysaBoards.offer?.({hub,body,view,warning,grid});
     if(musicOption) {
       const more=el(media,"button","pair-other pair-track-entry");
@@ -216,6 +244,24 @@
       more.insertAdjacentHTML("beforeend",icon("next"));
       more.onclick=()=>{hub.close();musicOption.click();};
     }
+  }
+  // Update only the media tiles on a remote invitation or a station change.
+  // Rebuilding the games would lose focus and reset the selected mode.
+  function syncMedia(){
+    if(!hub.open||panel!=="home")return;
+    const current=body.querySelector(".pair-current");
+    if(!current)return;
+    current.hidden=!room;
+    body.querySelector('[data-activity="youtube"]').hidden=!!room;
+    body.querySelector('[data-activity="radio"]').hidden=!!(local&&live(room));
+    if(!room)return;
+    const key=room.session+":"+name(room);
+    if(current.dataset.session===key)return;
+    current.dataset.session=key;
+    current.innerHTML=icon(isVideo(room)?"youtube":"radio");
+    const copy=el(current,"span","");
+    el(copy,"strong","",name(room));
+    el(copy,"small","",t("До сеансу","Session controls"));
   }
   function fourLabel(){
     return currentGame?.status==="active" ? currentGame.turn?t("Твій хід","Your turn"):t("Гра триває","In progress"):
@@ -246,10 +292,10 @@
     input.type="url"; input.value=url;
     input.inputMode="url";input.autocomplete="off";input.placeholder="https://youtu.be/…";
     input.required=true;input.maxLength=2048;input.spellcheck=false;
-    const note=el(form,"p","pair-help",t("Після запрошення відкриється плеєр YouTube. Коли друг приєднається, натисни ▶ біля назви для спільного старту. Деякі відео доступні лише на YouTube.","Inviting opens a YouTube player. When your friend joins, tap ▶ next to the title to start together. Some videos play only on YouTube."));
+    const note=el(form,"p","pair-help",t("Коли друг приєднається, натисни ▶ для спільного старту. Деякі відео доступні лише на YouTube.","When your friend joins, tap ▶ to start together. Some videos play only on YouTube."));
     if(navigator.clipboard?.readText){
       const paste=el(form,"button","pair-paste",t("Вставити","Paste"));
-      note.before(paste);
+      label.append(paste);
       paste.onclick=async()=>{
         try{input.value=(await navigator.clipboard.readText()).trim();input.focus();}
         catch{input.focus();warning.textContent=t("Встав посилання в поле.","Paste the link in the field.");}
@@ -677,6 +723,8 @@
     if(desc.textContent!==subtitle)desc.textContent=subtitle;
   }
   function render(){
+    syncShortcut();
+    syncMedia();
     dock.hidden=!room;
     if(!room)return;
     feedButton.hidden=!(room.kind==="clip" && room.peerJoined && local);
