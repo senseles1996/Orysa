@@ -307,7 +307,30 @@
     const id=match[1];
     const panel=document.createElement('dialog');
     panel.className='fluid-thread';
-    if(host.matches('article.post[id]')) panel.dataset.threadPost=host.id;
+    if(host.matches('article.post[id]')){
+      panel.dataset.threadPost=host.id;
+      const top=offsetInView(host);
+      panel.dataset.threadOffset=String(top);
+      // A native close can move focus before queued onclose cleanup runs.
+      // Anchor the card independently, including rapid close and reopen.
+      panel.addEventListener('close',()=>{
+        if(activeThread && activeThread.panel!==panel)return;
+        const guard=new AbortController();
+        const release=()=>guard.abort();
+        for(const type of ['pointerdown','wheel','touchstart','keydown','pagehide'])
+          window.addEventListener(type,release,{capture:true,passive:true,signal:guard.signal});
+        let frames=0;
+        function restore(){
+          if(guard.signal.aborted)return;
+          if(!host.isConnected || document.querySelector('dialog[open]'))return release();
+          const delta=offsetInView(host)-top;
+          if(Math.abs(delta)>1)scrollBy({top:delta,behavior:'instant'});
+          if(++frames<5)requestAnimationFrame(restore);
+          else release();
+        }
+        restore();
+      },{once:true});
+    }
     panel.setAttribute('aria-labelledby','thread-title');
     panel.innerHTML='<header><button type="button" class="thread-grip" aria-label="'+
       t('Змінити висоту','Change height')+'"><i></i></button><h2 id="thread-title">'+
@@ -557,7 +580,9 @@
       const page = Number(post.dataset.feedPage) || 1;
       if (page > 1) url.searchParams.set('page',page);
       else url.searchParams.delete('page');
-      const feedReturn = {owner, mode, post:post.id, offset:offsetInView(post), time:Date.now()};
+      const sheetOffset = Number(link.closest('.fluid-thread[open]')?.dataset.threadOffset);
+      const offset = Number.isFinite(sheetOffset) ? sheetOffset : offsetInView(post);
+      const feedReturn = {owner, mode, post:post.id, offset, time:Date.now()};
       // A return via the dock should resume the same intentionally opened
       // card as browser Back, rather than an earlier, partly visible post.
       clickedReturn = {...feedReturn, page};
