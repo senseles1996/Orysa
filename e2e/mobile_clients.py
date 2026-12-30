@@ -216,7 +216,7 @@ def verify_aura(browser, server, account, name, device, gpu):
           requestAnimationFrame(check);
         })""")
         issues = page.evaluate("""() => {
-          const keys = '.miso-floor,.aura-power,.aura-inspect,.aura-choice,.pm-room-guides button,.loft-room-closet';
+          const keys = '.miso-floor,.aura-power,.aura-inspect,.aura-choice,.pm-room-guides button,.loft-room-closet,.loft-store';
           return [...document.querySelectorAll(keys)].flatMap(b=>{
             const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
             return r.width>=44 && r.height>=44 && r.left>=0 && r.right<=innerWidth+.5 &&

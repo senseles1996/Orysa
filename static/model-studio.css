@@ -1547,3 +1547,16 @@ dialog.pm-proof {margin:auto;padding:0 14px;width:min(94vw,1080px,calc((100dvh -
 @media (min-width:850px) and (min-height:681px) {
   #portrait-editor .pm-guides [data-guide=scene] {top:min(70%,100% - 135px)}
 }
+
+#portrait-editor .pm-ident .pm-garments {
+  display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;
+  border-radius:50%;background:#ffffff12;flex:none
+}
+#portrait-editor .pm-ident .pm-garments svg {width:21px;height:21px}
+#portrait-editor .pm-ident .pm-garments::after {content:none}
+#portrait-editor .pm-ident:has(.pm-garments) .pm-title {min-width:0}
+#portrait-editor .pm-ident:has(.pm-garments) h2 {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#portrait-editor .pm-options .pm-links .pm-garments {color:#36223e}
+@media(max-width:370px) {
+  #portrait-editor .pm-ident:has(.pm-garments) .pm-mine span {display:none}
+}

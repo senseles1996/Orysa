@@ -58,6 +58,9 @@
     root.after(panel);
     const share=bar.querySelector('[data-share-profile]');
     const menu=bar.querySelector('.loft-menu .more-grid');
+    // Once the inline editor is mounted, keep just one 3D studio entry.
+    // The standalone route remains available to direct links and My 3D.
+    menu?.querySelector('a[href="/model"]')?.remove();
     const shareIcon=share?.parentElement;
     const shareLabel=document.createTextNode(t('Поділитися профілем','Share profile'));
     if(share && menu) {
@@ -277,7 +280,7 @@
   const lights=t(['День','Захід','Неон'],['Day','Sunset','Neon']);
   const places=t(['Лофт','Зала','Місто'],['Loft','Hall','City']);
   const motions=t(['Живий образ','Крок','Без руху'],['Living portrait','Step','Still']);
-  const names={cast:t('Образ','Look'),shape:t('Риси','Face'),style:t('Гардероб','Wardrobe'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
+  const names={cast:t('Образ','Look'),shape:t('Риси','Face'),style:t('Стиль','Style'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
   const icon=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const wrap=document.createElement('div');
   wrap.className='pm-set';
@@ -1172,7 +1175,7 @@
       return null;
     }
   }
-  const garmentLink=()=>`<a class="pm-garments" href="${editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe'}">${t('Мої речі','My items')}</a>`;
+  const garmentLink=()=>`<a class="pm-garments" href="${editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe'}">${t('Гардероб','Wardrobe')}</a>`;
   const downloadLink=()=>`<button class="pm-glb" type="button" title="${t('Оригінал без ваших змін','Original without your edits')}">${t('Оригінал GLB','Original GLB')}</button>`;
   function wardrobe(){
     const female=draft.model===15||draft.model===16;
@@ -1289,6 +1292,19 @@
       <div class="pm-line">${t('Місце','Place')}${buttons('scene',places)}</div>
       <button type="button" class="pm-scene-reset">${t('Відновити фон і світло','Restore backdrop and light')}</button>`;
     }
+    // Style customises the current rig. Keep a single link to the owner's
+    // full wardrobe even when a category has no outfit action row.
+    const direct=editor.querySelector('.pm-ident .pm-garments');
+    if(tab==='style'&&!options.querySelector('.pm-garments')){
+      if(!direct){
+        const source=editor.querySelector('.pm-source');
+        source.insertAdjacentHTML('beforebegin',garmentLink());
+        const shortcut=source.previousElementSibling;
+        shortcut.title=shortcut.textContent;
+        shortcut.setAttribute('aria-label',shortcut.title);
+        shortcut.innerHTML=icon('M9 6a3 3 0 1 1 4 2.82q-1 .3-1 1.6v1L2 18q-1 2 1 2h18q2 0 1-2l-10-6.58');
+      }
+    }else direct?.remove();
     syncButtons();
     options.scrollTop=0;
     centerChoice();

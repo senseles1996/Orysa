@@ -135,7 +135,7 @@ def check(port, db):
         with page.expect_navigation():
             page.locator(".loft-remove").click()
         expect(photo).to_have_count(0)
-        expect(page.locator(".loft-identity .loft-choose")).to_be_visible()
+        expect(page.locator(".loft-style .loft-choose")).to_be_visible()
         expect(page.locator("[data-avatar-hero]")).to_have_count(0)
         # A short landscape viewport needs room for the identity, statistics and
         # filters above the fixed dock when no model or pinned cover is present.
@@ -159,6 +159,7 @@ def check(port, db):
         page.locator(".loft-choose").click()
         wardrobe = page.locator("dialog.profile-wardrobe")
         expect(wardrobe).to_be_visible()
+        expect(wardrobe.locator('[aria-controls="wc-tabs"]')).to_have_count(1)
         # Even the compact landscape and small portrait layouts keep the
         # wardrobe's most-used controls at the shared 44px touch target.
         for width,height in [(844,390),(320,568),(390,844)]:
@@ -173,6 +174,16 @@ def check(port, db):
                 });
             }""")
             assert all(w >= 43.5 and h >= 43.5 and inside for _,w,h,inside in controls), (width,height,controls)
+        page.set_viewport_size({"width":568,"height":320})
+        inventory=wardrobe.locator(".wc-inventory")
+        expect(wardrobe.locator(".wc-head .wc-inventory")).to_be_visible()
+        if inventory.get_attribute("aria-expanded") != "true":
+            inventory.click()
+        expect(wardrobe.locator("#wc-tabs")).to_be_visible()
+        inventory.click()
+        expect(wardrobe.locator("#wc-tabs")).to_be_hidden()
+        page.set_viewport_size({"width":390,"height":844})
+        expect(wardrobe.locator("#closet-heading .wc-inventory")).to_be_visible()
         wardrobe.locator(".wc-close").click()
         expect(wardrobe).to_be_hidden()
         # Keep the close-friends photo outside the visitor's total, even over the page limit.
@@ -186,7 +197,7 @@ def check(port, db):
         visitor.on("pageerror",lambda err:errors.append(str(err)))
         visitor.context.add_cookies([{"name":k, "value":v, "url":base} for k,v in bob.cookies.items()])
         visitor.goto(base + "/profile/alice")
-        expect(visitor.locator(".loft-choose, [data-avatar-hero]")).to_have_count(0)
+        expect(visitor.locator(".loft-choose, .loft-style, [data-avatar-hero]")).to_have_count(0)
         expect(visitor.locator(".loft-count strong")).to_have_text("51")
         expect(visitor.locator("#gallery .loft-tile")).to_have_count(50)
         expect(visitor.locator("[data-account]")).to_have_count(0)
