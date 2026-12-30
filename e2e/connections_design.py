@@ -58,9 +58,10 @@ def check(port):
             expect(row).to_be_focused()
             page.keyboard.press("Tab")
             expect(page.locator(approve)).to_be_focused()
-            ring = page.locator(approve).evaluate("el => [getComputedStyle(el).outlineWidth,getComputedStyle(el).outlineColor]")
             expected = "rgb(178, 203, 250)" if theme == "dark" else "rgb(51, 91, 150)"
-            assert ring == ["2px", expected], ring
+            expect(page.locator(approve)).to_have_css("outline-width", "2px")
+            expect(page.locator(approve)).to_have_css("outline-color", expected)
+            expect(page.locator(approve)).to_have_css("outline-style", "solid")
             # Approve/decline are distinct actions and still process the correct request.
             page.locator(approve if n == 0 else reject).tap()
             expect(page.locator(".cx-empty")).to_be_visible()
