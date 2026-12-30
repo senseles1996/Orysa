@@ -2265,7 +2265,7 @@ body.direct-chat main#main > form.message-form.scroll-cover::before {
   backdrop-filter:blur(20px) saturate(135%);
 }
 body.direct-chat main#main > form.message-form.scroll-cover::before {
-  inset:-7px -6px calc(-8px - env(safe-area-inset-bottom,0px));
+  inset:-7px 0 calc(-8px - env(safe-area-inset-bottom,0px));
   border-radius:24px 24px 0 0;
   background:color-mix(in srgb,var(--dm-base) 54%,transparent);
 }

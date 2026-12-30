@@ -7813,6 +7813,8 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 }
 .live-tools .live-camera[aria-pressed=false], .live-tools .live-sound[aria-pressed=true],
 .lens-tools button[aria-pressed=true], .lens-dialog > button:first-of-type { background:#5623ba; }
+.broadcast .live-tools { grid-template-columns:minmax(0,1fr); }
+.broadcast .live-options { min-width:0; max-width:100%; }
 .live-options summary { width:fit-content; margin-left:auto; display:flex; align-items:center; gap:8px; }
 .live-options summary::after { content:"＋"; }
 .live-options[open] summary::after { content:"−"; }
