@@ -52,6 +52,8 @@ def check(port, database):
             return post.get_attribute("id")
 
         def restored(ident):
+            print("Return", ident, page.evaluate("""id=>[scrollY,document.getElementById(id)?.getBoundingClientRect().top,
+                ...Array.from(document.querySelectorAll('.fluid-thread'),d=>[d.open,d.dataset.threadOffset])]""",ident),flush=True)
             page.wait_for_function("""id => {
               const post = document.getElementById(id);
               return post && Math.abs(post.getBoundingClientRect().top - 130) < 4;

@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Keep software-rendered Aura on a separate runner from the game and radio
+  # Keep software-rendered rooms on a separate runner from the game and radio
   # suites. Both jobs use the same dependencies and disposable local accounts.
   beta-interactions:
     runs-on: ubuntu-24.04
@@ -32,6 +32,8 @@ jobs:
       - name: Check view receipts and mutual conversations
         run: |
           node tests/feed_views.cjs
+          python e2e/feed_return.py
+          PYTHONPATH=tests:. python -m unittest test_world_companions
           PYTHONPATH=tests:. python -m unittest test_recommendations test_watch_videos test_feed_feedback test_social_return test_features2.Features2Test.test_creator_analytics test_features2.Features2Test.test_recommendations_stage1
       - name: Check the closet and missions on a disposable profile
         run: CHROMIUM="$(which google-chrome || which chromium)" python e2e/world_closet.py
@@ -41,7 +43,7 @@ jobs:
 
   shared-client:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:

@@ -1406,3 +1406,5 @@ dialog.live-device-check[open] {
  @keyframes orysa-touch-light {from {filter:brightness(1.24)}}
  @keyframes orysa-settle {0%{translate:0 0}43%{translate:0 -2px}100%{translate:0 0}}
 }
+
+dialog.fluid-thread:not([open]) {display:none!important}

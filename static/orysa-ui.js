@@ -307,9 +307,15 @@
     const id=match[1];
     const panel=document.createElement('dialog');
     panel.className='fluid-thread';
+    let realign;
     if(host.matches('article.post[id]')){
       panel.dataset.threadPost=host.id;
-      const top=offsetInView(host);
+      const top=host.getBoundingClientRect().top;
+      realign=()=>{
+        if(!host.isConnected||panel.open||document.querySelector('dialog[open]'))return;
+        const delta=host.getBoundingClientRect().top-top;
+        if(Math.abs(delta)>.5)scrollBy({top:delta,behavior:'instant'});
+      };
       panel.dataset.threadOffset=String(top);
       // A native close can move focus before queued onclose cleanup runs.
       // Anchor the card independently, including rapid close and reopen.
@@ -323,9 +329,8 @@
         function restore(){
           if(guard.signal.aborted)return;
           if(!host.isConnected || document.querySelector('dialog[open]'))return release();
-          const delta=offsetInView(host)-top;
-          if(Math.abs(delta)>1)scrollBy({top:delta,behavior:'instant'});
-          if(++frames<5)requestAnimationFrame(restore);
+          realign();
+          if(++frames<12)requestAnimationFrame(restore);
           else release();
         }
         restore();
@@ -363,7 +368,12 @@
       grip.setAttribute('aria-label',t('Змінити висоту','Change height')+' · '+sizes[size]+'%');
     };
     resize(1);
-    const close=()=>panel.close();
+    // Closing returns focus synchronously. Do not leave geometry or
+    // scroll restoration to a queued onclose, which may follow a new tap.
+    const close=()=>{
+      panel.close();
+      realign?.();
+    };
     panel.querySelector('.thread-exit').onclick=close;
     grip.onpointerdown=e=>{
       if(e.isPrimary&&e.button===0){start=e.clientY;grip.setPointerCapture(e.pointerId);}
