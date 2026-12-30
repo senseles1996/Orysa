@@ -311,7 +311,16 @@
     if(host.matches('article.post[id]')){
       panel.dataset.threadPost=host.id;
       const top=host.getBoundingClientRect().top;
+      const openingWidth=innerWidth;
+      const guard=new AbortController();
+      const release=()=>guard.abort();
+      // A rotation reflows the card and invalidates the saved pixel offset,
+      // even if the phone rotates back before the close event is delivered.
+      window.addEventListener('resize',()=>{
+        if(innerWidth!==openingWidth)release();
+      },{signal:guard.signal});
       realign=()=>{
+        if(guard.signal.aborted||innerWidth!==openingWidth)return;
         if(!host.isConnected||panel.open||document.querySelector('dialog[open]'))return;
         const delta=host.getBoundingClientRect().top-top;
         if(Math.abs(delta)>.5)scrollBy({top:delta,behavior:'instant'});
@@ -320,9 +329,7 @@
       // A native close can move focus before queued onclose cleanup runs.
       // Anchor the card independently, including rapid close and reopen.
       panel.addEventListener('close',()=>{
-        if(activeThread && activeThread.panel!==panel)return;
-        const guard=new AbortController();
-        const release=()=>guard.abort();
+        if(guard.signal.aborted||activeThread && activeThread.panel!==panel)return release();
         for(const type of ['pointerdown','wheel','touchstart','keydown','pagehide'])
           window.addEventListener(type,release,{capture:true,passive:true,signal:guard.signal});
         let frames=0;
@@ -330,7 +337,7 @@
           if(guard.signal.aborted)return;
           if(!host.isConnected || document.querySelector('dialog[open]'))return release();
           realign();
-          if(++frames<12)requestAnimationFrame(restore);
+          if(++frames<5)requestAnimationFrame(restore);
           else release();
         }
         restore();
