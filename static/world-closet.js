@@ -14,6 +14,7 @@
     inventory.daily=event.detail;
     wallet=event.detail.balance;
     publishInventory();
+    if(modal.open && choices && !personal)sync();
   });
   const uk = document.documentElement.lang === 'uk';
   const t = (ua,en) => uk ? ua : en;
@@ -94,6 +95,7 @@
       </div>
       <div class="wc-message" role="status"></div>
       <div class="wc-tray wc-glass">
+        <div class="wc-offer" id="wc-offer" role="status" hidden></div>
         <div class="wc-actions">
           <h2 id="closet-heading"><button class="wc-sections wc-inventory" aria-expanded="false" aria-controls="wc-tabs">${title}${icon('next')}</button></h2>
           <button type="button" class="wc-compare" hidden aria-pressed="false">
@@ -122,6 +124,7 @@
   const display = $('.wc-display'), shop = $('.wc-shop'), message = $('.wc-message');
   const person = $('.wc-person'), wear=$('.wc-fit');
   const buy=$('.wc-buy'), account=$('.wc-logo span'), sections=$('.wc-sections');
+  const offer=$('.wc-offer');
   const fullScene=$('.wc-focus-scene'), compare=$('.wc-compare');
   const shopBag=storeLink.firstElementChild.cloneNode(true);
   shopBag.setAttribute('viewBox','0 0 24 24');
@@ -223,6 +226,7 @@
   function onActor(index) {
     actor=index;
     unsupported=false;
+    if(personal)identifyPrivate();
     session?.remember(owner,shelf.active,actor);
   }
   function showWalk() {
@@ -248,6 +252,17 @@
     const role=document.createElement('small');
     role.textContent=description;
     account.append(role);
+  }
+  function identifyPrivate() {
+    const id=actor?shelf.active.partner:shelf.active.id;
+    const name=shelf.items.find(item=>item.id===id)?.name || t('Мої 3D','My 3D');
+    identify(t('Лише я · ','Only me · ')+name);
+  }
+  function showOffer(text) {
+    offer.hidden=!text;
+    offer.textContent=text;
+    if(text)buy.setAttribute('aria-describedby',offer.id);
+    else buy.removeAttribute('aria-describedby');
   }
   function stop(keepFit=false) {
     token++;
@@ -284,6 +299,7 @@
     stage.classList.remove('zoom-piece');
     pin.setAttribute('aria-pressed','false');
     pin.hidden=person.hidden=buy.hidden=create.hidden=mine.hidden=true;
+    showOffer('');
     create.removeAttribute('href');
     shop.removeAttribute('aria-label');
     save.hidden=false;
@@ -355,12 +371,19 @@
     create.hidden=slot!=='choose'||waiting||failed;
     mine.hidden=!owner||!(slot==='choose'||isGarment()&&!editorial&&(!shelf?.active||unsupported));
     buy.hidden=!!(waiting||failed||!need.length||!total||!canPurchase);
-    buy.textContent=total>wallet?t('Бракує ','Need ')+(total-wallet)+' OC':
+    buy.textContent=total>wallet?t('До місій','View missions'):
       t('Купити','Buy')+(need.length>1?' × '+need.length:'')+' · '+total+' OC';
     wear.disabled=person.disabled=busy||loading;
     modal.classList.toggle('wc-fitting',activeFit());
     if(activeFit()&&!buy.hidden)save.hidden=true;
     if(sceneMode())sceneControls(waiting);
+    // Keep the amount separate from the next action. A comparison, expired
+    // preview or completed purchase must never retain an earlier price.
+    if(buy.hidden)showOffer('');
+    else if(total>wallet)showOffer(t('Ціна ','Price ')+total+' OC · '+t('Бракує ','Short by ')+(total-wallet)+' OC');
+    else if(activeFit())showOffer(t('Після купівлі натисни «Одягнути»','Choose Wear after purchase'));
+    else if(slot==='scene')showOffer(t('Після купівлі натисни «Зберегти»','Choose Save after purchase'));
+    else showOffer(t('До колекції · 3D-образ не зміниться','Collection only · Your 3D look stays the same'));
     for(const [i,b] of Array.from(rack.children).entries()){
       b.setAttribute('aria-pressed',String(i===selected));
       b.disabled=!!(busy||studio?.failed||studio?.posterOnly);
@@ -493,7 +516,7 @@
     if(roomView && root.roomActor?.draftModel===Number(key)) {
       display.classList.remove('wc-chooser');
       previewRoom(saved.scene);
-      identify(t('Мій 3D-образ','My 3D look'));
+      identify(t('Огляд · ','Preview · ')+label);
     } else {
       const image=new Image();
       image.alt=label;
@@ -505,7 +528,7 @@
       sceneActor?.unmount();sceneActor=null;
       modal.querySelectorAll('.wc-location').forEach(layer=>layer.remove());locationArt=null;
       stage.dataset.mode='choose';
-      identify(t('Вибір 3D-моделі','Choose a 3D model'));
+      identify(t('Огляд · ','Preview · ')+label);
       display.classList.add('wc-chooser');
       display.replaceChildren(image);
     }
@@ -558,7 +581,7 @@
   const previewConfig=()=>fitApi.tryOn(shelf.active,actor,layer,items);
   function previewPiece(label) {
     actor=fitting.actor;
-    identify(t('Примірка 3D','3D fitting'));
+    identifyPrivate();
     fitting.preview(previewConfig(),label,fittingSlot());
   }
   function changeActor() {
@@ -612,7 +635,7 @@
       } else if(studio) {
         studioTone=index;
         studio.preview(index);
-        identify(t('Мій 3D-образ','My 3D look'));
+        identify(t('У профілі · ','On profile · ')+studioNames[studioModelId(studio.model)]);
         const look=Object.keys(studioRunwayCast).find(n=>studioRunwayCast[n]===studio.model);
         shop.href=look?'/shop/runway?look='+look:'/shop';
       } else if(slot==='models') {
@@ -731,7 +754,7 @@
     if(!tabs.hidden)tabsByKey.get(slot)?.scrollIntoView({block:'nearest',inline:'nearest'});
     if(slot==='personal') {
       flat=false;
-      identify(t('Мої 3D · лише я','My 3D · only me'));
+      identifyPrivate();
       modal.setAttribute('aria-busy','true');
       save.disabled=true;
       const id=token;
@@ -884,17 +907,15 @@
     const key=choices[selected]?.[0];
     if(slot==='looks'?!need.every(([field,value])=>looks[Number(key)-1]?.[field]===value):
        (need.length!==1||need[0][1]!==key))return;
+    // A missions shortcut only navigates. Keep the selected piece, dye and
+    // camera for the return trip, without entering the payment flow.
+    if(total>wallet) {
+      location.assign('/missions'+rememberTrip());
+      return;
+    }
     const list=need.map(nameOf).join(', ');
     busy=true;sync();
     try {
-      if(total>wallet) {
-        const message=t('Вартість','Price')+' · '+total+' OC. '+t('Баланс','Balance')+' · '+wallet+' OC. '+
-          t('Монети можна заробити за виконані місії.','You can earn coins by completing missions.');
-        if(await confirmSheet(message,t('До місій','View missions'))&&modal.open) {
-          location.assign('/missions'+rememberTrip());
-        }
-        return;
-      }
       const action=activeFit()?t('Додати до гардероба. Щоб вдягнути річ після покупки, натисніть «Одягнути»','Add to wardrobe. Choose Wear after purchase to apply'):
         slot==='scene'?t('Додати сцену до гардероба','Add scene to wardrobe'):
         t('Одяг 3D-моделі не зміниться. Додати до колекції','Your 3D outfit stays the same. Add to collection');
@@ -925,7 +946,7 @@
       }
       if(slot==='scene')notice(t('У колекції. Натисни «Зберегти», щоб змінити кімнату.',
         'Added to collection. Choose Save to change your room.'));
-      else if(activeFit())identify(t('У гардеробі · ','Added · ')+wallet+' OC');
+      else if(activeFit())notice(t('У гардеробі · ','Added · ')+wallet+' OC');
       else notice(t('У гардеробі · Залишок ','Added · Balance ')+wallet+' OC');
     } catch(e) {
       notice(e.rejected?e.message:t('Оновіть сторінку, щоб перевірити покупку.','Refresh to check your purchase.'));
@@ -946,7 +967,7 @@
         const synced=await store.setActive(owner,next,shelf.active);
         shelf.active=next;
         root.dispatchEvent(new CustomEvent('personal-saved',{detail:next}));
-        identify(synced?t('Одягнено · на пристроях','Wearing · on devices'):t('Одягнено · лише тут','Wearing · this browser'));
+        notice(synced?t('Одягнено · синхронізовано','Wearing · synced'):t('Одягнено · лише в цьому браузері','Wearing · in this browser only'));
       } else if(studio) {
         await studio.save(studioTone);
         notice(t('Колір збережено','Colour saved'));

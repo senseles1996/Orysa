@@ -7,7 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
 
 
-def check(port):
+def check(port, db):
     base = f"http://127.0.0.1:{port}"
     viewer, author = (register(port, name) for name in ("ff_reader", "ff_writer"))
     for writer, text in ((author, "Місто"), (viewer, "Мій допис"), (author, "Подорож")):
@@ -22,7 +22,17 @@ def check(port):
         page.context.add_cookies([{"name": name, "value": value, "url": base}
                                   for name, value in viewer.cookies.items()])
         page.set_default_timeout(7000)
-        page.goto(base + "/?feed=foryou")
+        # A real mobile viewport, not just a successful page response.
+        with page.expect_response("**/feed/views") as view:
+            page.goto(base + "/?feed=foryou")
+            first = page.locator("article.post:has(.feed-options):visible").first
+            first.evaluate("el => el.scrollIntoView({block:'center'})")
+        assert view.value.status == 200
+        reported = view.value.request.post_data_json["views"]
+        with social_app.connect(db) as conn:
+            rows = conn.execute("SELECT post_id, mode FROM post_impressions").fetchall()
+            assert rows and all(r["mode"] == "foryou" for r in rows)
+            assert any(r["post_id"] == item["id"] for r in rows for item in reported)
         sheet = page.locator(".feed-feedback[open]")
         cards = page.locator("article.post:has(.feed-options):visible")
         expect(cards).to_have_count(2)
@@ -146,7 +156,7 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, tmp + "/feedback.db")
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            check(server.server_port)
+            check(server.server_port, tmp + "/feedback.db")
         finally:
             server.shutdown()
             server.server_close()

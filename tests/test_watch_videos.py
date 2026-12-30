@@ -56,7 +56,11 @@ class WatchVideosTest(unittest.TestCase):
             self.assertEqual(self.ids(mode=mode, limit=2), [third, second])
             self.assertEqual(self.ids(mode=mode, limit=2, offset=2), [first])
         self.assertCountEqual(self.ids(mode="foryou"), [first, second, third])
+        self.assertFalse(self.conn.execute("SELECT 1 FROM post_views").fetchone())
+        self.handler._confirm_feed_views(self.conn, self.viewer, [
+            {"id": pid, "receipt": token} for pid, token in self.handler._feed_views.items()])
         self.assertEqual(self.ids(guest=True, limit=2, offset=1), [second, first])
+        self.assertFalse(self.handler._feed_views)
         views = self.conn.execute("SELECT post_id FROM post_views").fetchall()
         self.assertCountEqual([x[0] for x in views], [first, second, third])
         self.assertEqual(len(self.handler._fetch_posts(self.conn, self.viewer)[0]), 50)
@@ -120,7 +124,7 @@ class WatchVideosTest(unittest.TestCase):
         for start, mood in [(first, ""), (second, "curious")]:
             more = self.ids(mode="foryou", mood=mood, limit=5, offset=4, lookahead=True)
             self.assertFalse(set(start[:4]).intersection(more))
-        modes = self.conn.execute("SELECT DISTINCT mode FROM post_impressions").fetchall()
+        modes = self.conn.execute("SELECT DISTINCT mode FROM post_deliveries").fetchall()
         self.assertCountEqual([row[0] for row in modes], ["watch", "watch_mix"])
 
     def test_mood_reaches_past_the_fresh_page(self):

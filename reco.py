@@ -6,7 +6,7 @@
 exploration для нових авторів, MMR-різноманіття, пояснення з компонентів.
 
 №83: бачене демотується штрафом (не фільтром — стрічка не порожніє),
-а style/gifts/velocity — окремі компоненти скору в ``parts``, а не
+а style/velocity — окремі компоненти скору в ``parts``, а не
 розчинені в affinity/quality: видно в поясненнях і аудиті, кожен сигнал
 має власну стелю. Поля необов'язкові: відсутнє/нульове = нейтрально.
 """
@@ -23,7 +23,7 @@ W_AFFINITY = 3.0
 W_AUTHOR = 1.5  # bounded below topical affinity, even after many interactions
 W_STYLE = 1.2  # стиль образу: окремо від тегів, щоб не тонув у tanh(tag+style)
 W_QUALITY = 2.5
-W_GIFTS = 0.8  # стеля: подарунки платні, гроші не купують ранг
+
 W_SOCIAL = 1.0
 W_FRESH = 1.0
 W_EXPLORE = 1.2
@@ -56,7 +56,7 @@ class Post:
     likes: int = 0
     comments: int = 0
     saves: int = 0
-    gifts: int = 0  # подарунки, віднесені до допису (або автора за вікно)
+    gifts: int = 0  # Сумісність із попередніми клієнтами. Не впливає на ранг.
     impressions: int = 0
     completion: float = 0.0  # середня частка додивлення відео 0..1
     author_followers: int = 0
@@ -114,21 +114,6 @@ def style_affinity(user: UserProfile, post: Post) -> float:
     return math.tanh(weight)
 
 
-def gift_signal(post: Post) -> float:
-    """Подарунки як осмислена дія: 0..1, насичення й поправка на покази.
-
-    Той самий десяток подарунків на 100 показів важить більше, ніж на
-    100 тисяч. Стеля компонента — W_GIFTS: платний сигнал підсилює,
-    але не перебиває affinity/quality.
-    """
-    gifts = max(0, getattr(post, "gifts", 0) or 0)
-    if not gifts:
-        return 0.0
-    impressions = max(0, getattr(post, "impressions", 0) or 0)
-    effective = gifts * 100.0 / (impressions + 100.0)
-    return math.tanh(math.log1p(effective) / 1.5)
-
-
 def velocity_penalty(post: Post) -> float:
     """Підозра на накрутку: 0..1 (штраф у score — ``-W_VELOCITY * це``).
 
@@ -151,8 +136,7 @@ def seen_signal(seen_count: int) -> float:
 def quality(post: Post) -> float:
     """Дії на показ із байєсівським згладжуванням, а не сирі лічильники.
 
-    Gifts і velocity сюди більше не входять — вони окремі компоненти
-    (gift_signal/velocity_penalty), без подвійного рахунку.
+    Подарунки не є сигналом якості або ранжування.
     """
     actions = post.saves * 3 + post.comments + post.likes * 0.5
     prior_rate, prior_n = 0.02, 50  # апріорна якість середнього поста
@@ -194,7 +178,6 @@ def score(user: UserProfile, post: Post,
         "author": W_AUTHOR * math.tanh(user.author_weights.get(post.author_id, 0.0)),
         "style": W_STYLE * style_affinity(user, post),
         "quality": W_QUALITY * quality(post),
-        "gifts": W_GIFTS * gift_signal(post),
         "social": W_SOCIAL * social(user, post),
         "fresh": W_FRESH * freshness(post),
         "explore": W_EXPLORE * exploration(post),
@@ -209,7 +192,6 @@ REASONS = {
     "author": "Ти вже цікавився дописами цього автора",
     "style": "Образ у стилі, який тобі подобається",
     "quality": "Люди зберігають і додивляються це",
-    "gifts": "Автору дарують подарунки за такі дописи",
     "social": "Автор, на якого ти підписаний",
     "fresh": "Свіжий допис",
     "explore": "Новий автор — даємо шанс",
