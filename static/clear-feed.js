@@ -200,14 +200,25 @@
   };
   setDensity();
 
+  // Mutating a sibling while ResizeObserver delivers entries can invalidate
+  // the parent and cause a second layout in the same delivery cycle.
+  const pendingCaptions = new Set();
+  let captionFrame = 0;
   const captionResize = window.ResizeObserver && new ResizeObserver(entries => {
-    for (const {target} of entries) {
+    for (const {target} of entries) pendingCaptions.add(target);
+    if (!captionFrame) captionFrame = requestAnimationFrame(updateCaptions);
+  });
+  function updateCaptions() {
+    captionFrame = 0;
+    for (const target of pendingCaptions) {
+      if (!target.isConnected) continue;
       const more = target.nextElementSibling;
       if (more?.classList.contains("feed-read") && !target.classList.contains("caption-open")) {
         more.hidden = target.scrollHeight <= target.clientHeight + 2;
       }
     }
-  });
+    pendingCaptions.clear();
+  }
   function enhance(post) {
     if (!post.matches?.("article.post") || post.dataset.feedReady) return;
     const existing = post.querySelector(":scope > .feed-caption");
@@ -552,7 +563,7 @@
     };
     const modeBar = root.querySelector(".news-modes");
     const all = modeBar.querySelector('[data-topic="all"]');
-    all.textContent = label("Усі", "All");
+    all.textContent = label("Головне", "Top");
     const star = '<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" ' +
       'stroke-linejoin="round"><path d="m12 2.7 3 6 6.6 1-4.8 4.7 1.1 6.6-5.9-3.1L6.1 21l1.1-6.6-4.8-4.7 6.6-1Z"/></svg>';
     const channels = document.createElement("button");

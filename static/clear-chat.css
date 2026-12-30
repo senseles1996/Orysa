@@ -2279,3 +2279,5 @@ body.direct-chat main#main > form.message-form:not(.chat-long) .chat-write {
     background:var(--dm-base)!important;
   }
 }
+
+.chat-picker .invite-friend:not([hidden]) {display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;flex-shrink:0;margin-top:8px}

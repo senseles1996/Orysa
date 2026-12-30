@@ -74,3 +74,8 @@
  .sky-map .sky-hint {display:none}
  .sky-hud {font-size:10px}
 }
+
+.solo-categories {display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-block:10px}
+.solo-categories button {flex:none;border:0;min-height:44px;border-radius:22px;padding:0 14px;background:#ffffff10;color:inherit;font:600 .89rem system-ui}
+.solo-categories button[aria-pressed=true] {background:#deccff;color:#221638}
+.practice-list [data-activity][hidden] {display:none}

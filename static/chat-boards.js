@@ -909,7 +909,7 @@
       if(match&&!grid.classList.contains("practice-list"))resume(match,hub);else setup("sky");
     };
     if(hall){
-      const care=el(featured,"a","sky-care",t("Догляд за Місо","Care for Miso")+"  ›");
+      const care=el(featured,"a","sky-care",t("Мій улюбленець","My companion")+"  ›");
       care.href="/me?tab=world&pet=miso";
     }
     const shelf=el(body,"div","ob-resume-list");
@@ -956,6 +956,35 @@
       buttons.set("sky",sky);
       for(const key of ["four","duel"])buttons.set(key,grid.querySelector('[data-activity="'+key+'"]'));
       collection(body,featured,buttons);
+      const groups=[
+        ["all",t("Усі","All")],
+        ["sport",t("Спорт","Sports"),"pool","hockey","tennis","penalty"],
+        ["arcade",t("Аркади","Arcade"),"tower","duel","race"],
+        ["table",t("Настільні","Tabletop"),"four","fleet","durak","deberts","puzzle"],
+        ["other",t("Інші","Other"),"detective","sketch"]
+      ];
+      const filters=el(body,"div","solo-categories");
+      filters.setAttribute("role","group");
+      filters.setAttribute("aria-label",t("Категорії ігор","Game categories"));
+      grid.before(filters);
+      function choose(key){
+        const category=groups.find(g=>g[0]===key)||groups[0];
+        hub.dataset.category=category[0];
+        for(const button of filters.children)
+          button.setAttribute("aria-pressed",String(button.dataset.category===category[0]));
+        for(const card of grid.querySelectorAll("[data-activity]"))
+          card.hidden=category[0]!=="all"&&!category.includes(card.dataset.activity);
+      }
+      for(const [key,title] of groups){
+        const filter=el(filters,"button","",title);
+        filter.type="button";
+        filter.dataset.category=key;
+        filter.onclick=()=>choose(key);
+      }
+      choose(hub.dataset.category);
+      body.querySelector(".ob-collection")?.addEventListener("click",e=>{
+        if(e.target.closest("[data-goal]"))choose("all");
+      },true);
     }
     let stamp=null;
     paintShelf=rounds=>{

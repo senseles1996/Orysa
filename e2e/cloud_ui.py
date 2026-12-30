@@ -184,6 +184,8 @@ def capture(output):
                     result = page.goto(base + "/" + name, wait_until="domcontentloaded")
                     if not result.ok or page.url != base + "/" + name:
                         raise RuntimeError(f"{name} did not load")
+                    if name == "threads":
+                        page.locator(".rt-draft summary").click()
                     page.locator(selector).first.wait_for()
                     page.evaluate("document.fonts.ready.then(() => true)")
                     if page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):

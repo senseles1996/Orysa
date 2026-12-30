@@ -8129,6 +8129,12 @@ class SocialHandler(BaseHTTPRequestHandler):
 <main id="main" data-tour-owner="{esc(user["username"])}" tabindex="-1">{content}</main>
 </body>
 </html>"""
+        footer = ""
+        if current_path != "/settings":
+            intro = f'{esc(APP_NAME)} · {t("tagline")} · ' if user is None else ""
+            footer = (f'<footer class="footer">{intro}<a href="/trust">{self._p("Довіра")}</a> · '
+                      f'<a href="/rules">{self._p("Правила")}</a> · '
+                      f'<a href="/pricing">{self._p("Як Orysa заробляє")}</a></footer>')
         if body_class == "entry-page":
             version = static_version()
             back = "/login" if current_path in ("/forgot-password", "/reset-password") else "/"
@@ -8172,9 +8178,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <main class="container" id="main" tabindex="-1">
 {content}
 </main>
-<footer class="footer">{esc(APP_NAME)} · {t("tagline")} ·
-<a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
-<a href="/pricing">{self._p('Як Orysa заробляє')}</a></footer>
+{footer}
 {bottom_nav}
 <script src="/static/fluid-motion.js?v={static_version()}" defer></script>
 {before_app}<script src="/static/filters.js?v={static_version()}" defer></script>
@@ -10486,7 +10490,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             cls = "chip selected" if feed_mode == value else "chip"
             current = ' aria-current="page"' if feed_mode == value else ""
             return f'<a class="{cls}" href="/?feed={value}"{current}>{label}</a>'
-        latest = tab("all", "Усі" if uk else "All")
+        latest = tab("all", "Нові" if uk else "Latest")
         links = latest if guest else (
             tab("foryou", self._t("for_you", lang)) + latest
             + tab("following", "Підписки" if uk else self._t("following_tab", lang)))
@@ -10511,8 +10515,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<nav class="feed-tabs" aria-label="{"Стрічка і відео" if uk else "Feed and video"}">'
                 + links + f'<a class="chip chip-watch" href="/watch" aria-label="{vertical}">'
                 + f'{icon("play")}<span>{watch}</span></a></nav>'
-                + f'<p class="tab-meaning muted">{hint}</p>'
-                + (regional.links(uk, adult) if not guest else ""))
+                + f'<p class="tab-meaning muted">{hint}</p>')
 
     def _story_authors(self, conn, _vid):
         return conn.execute(
@@ -10592,7 +10595,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                            + f'<h1 id="news-heading" class="visually-hidden">{title}</h1>'
                            + f'<nav class="news-modes" aria-label="{title}">'
                            + f'<button type="button" data-topic="all" aria-pressed="true">{"Усі новини" if lang == "uk" else "All news"}</button>'
-                           + f'<button type="button" data-topic="full" aria-pressed="false">{"Повністю" if lang == "uk" else "Full stories"}</button>'
+                           + f'<button type="button" data-topic="full" aria-pressed="false">{"Статті" if lang == "uk" else "Full stories"}</button>'
                            + f'<button type="button" data-topic="video" aria-pressed="false">{"Відео" if lang == "uk" else "Videos"}</button>'
                            + f'<a href="/live">{"Ефіри" if lang == "uk" else "Live"}</a></nav>'
                            + '<div class="news-notice"><button class="news-update" type="button" hidden></button></div>'
@@ -11825,6 +11828,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a href="/groups">{self._p('Спільноти')}</a>
           <a href="/shop/runway">{self._p('Магазин')}</a>
         </nav></noscript>
+        {regional.links(lang == "uk", viewer["age_band"] == "18+") if viewer and not query_text else ""}
         {tabs_html}
         {''.join(sections)}"""
         self._send_html(self._page("Пошук", content, viewer))
@@ -14354,6 +14358,8 @@ class SocialHandler(BaseHTTPRequestHandler):
               <h2>{self._p('Ще')}</h2>
               <nav class="more-grid" aria-label="{"Обліковий запис" if uk else "Account"}">
                 <a href="#wardrobe" data-profile-closet>{icon('person')} {self._p('Гардероб')}</a>
+                <a href="/studio">{icon('play')} {"Студія автора" if uk else "Creator studio"}</a>
+                <a href="/model">{icon('person')} {"3D-студія" if uk else "3D studio"}</a>
                 <a href="/settings">{icon('gear')} {self._p('Налаштування')}</a>
                 <a href="/settings#privacy">{icon('lock')} {"Приватність" if uk else "Privacy"}</a>
                 <a href="/saved">{icon('bookmark')} {self._p('Збережене')}</a>

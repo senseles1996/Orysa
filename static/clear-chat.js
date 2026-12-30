@@ -13,11 +13,16 @@
   const label = document.querySelector('.bottom-nav a[href="/messages"] > span:not(.bn-icon)');
   if (label?.textContent.trim()) head.querySelector("h1").textContent = label.textContent.trim();
   // Reuse the actual invite trigger, including its dialog and return focus.
-  invite.title = invite.getAttribute("aria-label");
-  invite.innerHTML = '<svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.7"/><path d="M2 20c0-8.6 14-8.6 14 0M19 8v6m-3-3h6"/></svg>';
   compose.title = compose.getAttribute("aria-label");
   compose.innerHTML = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z"/></svg>';
-  head.insertBefore(invite, compose);
+  const picker = document.querySelector("dialog.chat-picker");
+  if (picker) {
+    picker.append(invite);
+    invite.addEventListener("click", () => picker.close(), {capture:true});
+    document.querySelector("dialog.friend-sheet")?.addEventListener("close", () => {
+      if (!picker.open) compose.focus({preventScroll:true});
+    });
+  }
 
   const filters = main.querySelector(".inbox-filters");
   filters?.addEventListener("keydown", event => {
