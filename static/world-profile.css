@@ -1851,3 +1851,6 @@ dialog.miso.chalet header .pet-picker {position:absolute;left:50%;transform:tran
   @keyframes ch-breath {50%{translate:0 -3px}}
   @keyframes ch-lift {to{translate:0 -5px}}
 }
+
+.ch-room.ch-flight .ch-hint {visibility:hidden}
+.ch-room .ch-key:disabled {opacity:.52}

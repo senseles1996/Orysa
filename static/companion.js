@@ -105,6 +105,7 @@ export function install(root,hero,t,paint) {
     const show=friends.hidden;
     select(0);
     if(!show)return;
+    chalet.inert=true;
     picker.setAttribute('aria-expanded','true');
     tabs.hidden=home.hidden=true;
     friends.hidden=false;
@@ -1167,6 +1168,7 @@ export function install(root,hero,t,paint) {
   }
   function select(active) {
     tabs.hidden=false;
+    chalet.inert=false;
     friends.hidden=true;
     picker.setAttribute('aria-expanded','false');
     clearMoment();
@@ -1473,6 +1475,7 @@ export function install(root,hero,t,paint) {
   function chPaint(){
     if(chalet.hidden)return;
     const asleep=!!data.pet.rest;
+    keys[0].disabled=keys[1].disabled=asleep;
     if(asleep)chMode=2;
     else if(chMode===2)chMode=1;
     const id=companion();
@@ -1506,7 +1509,7 @@ export function install(root,hero,t,paint) {
     model?.refresh();
   }
   function details(adventure=false){
-    if(busy)return;
+    if(busy||chLocked)return;
     showChalet(false);
     select(0);
     if(adventure)journey.scrollIntoView({block:'start'});
@@ -1545,10 +1548,19 @@ export function install(root,hero,t,paint) {
     chLocked=true;
     const session=chSession;
     const meal=chMode===0;
+    if(meal&&data.fed&&data.pet.food>=85){
+      chLocked=false;
+      bubble.textContent=t('Дякую, досить!','Full, thanks!');
+      chTimer=setTimeout(()=>{chMode=1;chPaint();},1600);
+      return;
+    }
     const w=chalet.clientWidth,h=chalet.clientHeight;
     const limit=w*.37;
     const speed=Math.min(1,Math.max(.32,-dy/(h*.42)));
-    let x=dx,y=Math.max(-h*.44,dy),vx=dx*2,vy=-h*(.75+speed*.54);
+    const impulse={miso:1,luna:.88,dachshund:.95,leo:1.08}[companion()]||1;
+    let x=Math.min(limit,Math.max(-limit,dx)),y=Math.max(-h*.44,dy);
+    let vx=Math.max(-w,Math.min(w,dx*2)),vy=-h*(.75+speed*.54)*impulse;
+    let rolling;
     let last=performance.now(),elapsed=0,bounced=false;
     const gravity=h*3.25;
     chalet.classList.add('ch-flight');
@@ -1574,20 +1586,41 @@ export function install(root,hero,t,paint) {
       if(session!==chSession)return;
       const dt=Math.max(0,Math.min(.05,(now-last)/1000));
       elapsed+=dt;last=now;
+      let rotation=0;
       if(meal){
         const u=Math.min(1,elapsed*3);
         x=dx*(1-u)-w*.065*u;y=dy*(1-u)-h*.069*u;
         if(u===1)chalet.dataset.pose='eat';
+        if(elapsed>.78){
+          const back=Math.min(1,(elapsed-.78)/.36);
+          x*=1-back;y*=1-back;
+        }
+      }else if(rolling){
+        // On the final bounce, the paw sends the ball back along the rug.
+        const progress=Math.min(1,(elapsed-rolling.start)/.54);
+        x=rolling.x*(1-progress)**2;
+        y=-h*.021*Math.sin(progress*Math.PI);
+        rotation=rolling.angle+(x-rolling.x)/Math.max(1,chToy.offsetWidth/2)*180/Math.PI;
+        if(progress>.33)chalet.dataset.pose='ready';
+        if(!reduced.matches)actor.style.transform='translateX('+rolling.reach*(1-progress)+'px)';
       }else{
+        rotation=elapsed*410;
         vy+=gravity*dt;x+=vx*dt;y+=vy*dt;
         if(Math.abs(x)>limit){x=Math.sign(x)*limit;vx*=-.68;}
-        if(y>=0&&vy>0){vy*=-.46;y=0;vx*=.72;if(!bounced)sound.note(195,85,.12);bounced=true;}
+        if(y< -h*.53){y=-h*.53;vy=Math.abs(vy)*.6;}
+        if(y>=0&&vy>0){
+          if(bounced)rolling={x,start:elapsed,angle:rotation,reach:x*.34};
+          vy*=-.46;y=0;vx*=.72;
+          sound.note(bounced?145:195,85,.1);
+          bounced=true;
+        }
         const leap=Math.max(0,Math.sin(Math.min(1,elapsed/.82)*Math.PI));
         chalet.dataset.pose=leap>.48?'jump':bounced?'eat':'ready';
-        if(!reduced.matches)actor.style.transform='translate('+x*.37*leap+'px,'+(-h*.07*leap)+'px)';
+        if(!reduced.matches)actor.style.transform='translate('+x*(bounced?.34:.37*leap)+'px,'+(-h*.07*leap)+'px)';
       }
-      if(!reduced.matches)chToy.style.transform='translate('+x+'px,'+y+'px) rotate('+(meal?0:elapsed*410)+'deg)';
-      if(elapsed>=(reduced.matches?.42:meal?1.08:1.34))settle();
+      if(!reduced.matches)chToy.style.transform='translate('+x+'px,'+y+'px) rotate('+rotation+'deg)';
+      const finished=meal ? elapsed>=1.14 : rolling && elapsed-rolling.start>=.54;
+      if(reduced.matches ? elapsed>=.42 : finished)settle();
       else chFrame=requestAnimationFrame(step);
     }
     chFrame=requestAnimationFrame(step);
@@ -1611,7 +1644,7 @@ export function install(root,hero,t,paint) {
   };
   chToy.onlostpointercapture=()=>{if(chDrag){chDrag=null;chToy.style.transform='';}};
   chToy.onclick=e=>{if(!e.detail&&!chDrag&&!chLocked)launchToy(0,0);};
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&!chalet.hidden){chStop();chPaint();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&!chalet.hidden){chStop();chPaint();chSound();}});
 
   const careId=savedStep?.url===location.href&&typeof savedStep.id==='string'?
     savedStep.id:performance.timeOrigin+':'+performance.now();

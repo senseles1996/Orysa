@@ -34,7 +34,7 @@ def run(port):
             expect(room).to_have_attribute('data-pet',key)
             ready()
             p.wait_for_timeout(480)
-            p.screenshot(path=output/(key+'.png'))
+            if not (output/(key+'.png')).exists():p.screenshot(path=output/(key+'.png'))
         def toss(dx,dy):
             ready()
             ball=room.locator('.ch-toy')
@@ -95,6 +95,13 @@ def run(port):
                     duration=stamps[i+1]-stamp if i+1<len(stamps) else .5
                     f.write(f"file '{i:05}.jpg'\nduration {max(.001,duration):.5f}\n")
             print('Captured',len(stamps),'frames',stamps[-1]-stamps[0],flush=True)
+            # Switching back restores Luna’s nap. Continue without earning again.
+            pick('luna')
+            expect(room).to_have_attribute('data-pose','sleep')
+            expect(dock.first).to_be_disabled()
+            dock.nth(2).tap()
+            ready()
+            expect(room).to_have_attribute('data-pose','ready')
             for width,height in [(320,568),(430,932),(915,412)]:
                 p.set_viewport_size({'width':width,'height':height})
                 for key in dock.all():
