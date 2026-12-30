@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import os
 import media_bucket
+from threading import Lock
 import time
 
 
@@ -90,7 +91,8 @@ CREATE INDEX IF NOT EXISTS idx_live_gift_sender ON live_gift_events(sender_id, s
 CREATE INDEX IF NOT EXISTS idx_live_gift_expiry ON live_gift_events(sent_ms);
 """
 FIREBIRD_KEY = "orysa-firebird-v2.mp4"
-_cached_film = (0, None)
+_film_lock = Lock()
+_film_cache = (None, 0, {})
 
 
 PRIVATE_STORIES = ("wolf", "lion", "whale", "panther", "dragon", "stag", "irbis", "orca")
@@ -109,21 +111,33 @@ def _film(kind="firebird"):
         if os.environ.get("ORYSA_GIFT_WEBM") == "1":
             path = path.with_suffix(".webm")
         return path if path.is_file() and not path.is_symlink() else None
-    if kind != "firebird" or not os.environ.get("ORYSA_S3_BUCKET"):
+    bucket = os.environ.get("ORYSA_S3_BUCKET")
+    if not bucket:
         return None
-    global _cached_film
-    now = time.monotonic()
-    if now < _cached_film[0]:
-        return _cached_film[1]
-    try:
-        bucket = media_bucket.bucket_name()
-        info = media_bucket.client().head_object(Bucket=bucket, Key=FIREBIRD_KEY)
-        size = info["ContentLength"]
-        target = media_bucket.StoredVideo(bucket,FIREBIRD_KEY,size) if 0 < size <= 25000000 else None
-    except Exception:
-        target = None
-    _cached_film = (now + (300 if target else 30), target)
-    return target
+    return _bucket_films(bucket).get(kind)
+
+
+def _bucket_films(bucket):
+    """Share one bounded, allowlisted catalog across room polls and video ranges."""
+    global _film_cache
+    with _film_lock:
+        cached_bucket, expires, catalog = _film_cache
+        if cached_bucket == bucket and time.monotonic() < expires:
+            return catalog
+        try:
+            client = media_bucket.client()
+            listing = client.list_objects_v2(Bucket=bucket, Prefix="orysa-", MaxKeys=1000)
+            sizes = {entry["Key"]: entry["Size"] for entry in listing.get("Contents", [])}
+            catalog = {
+                kind: media_bucket.StoredVideo(bucket, key, sizes[key])
+                for kind, key in FILMS.items()
+                if 0 < sizes.get(key, 0) <= 25_000_000
+            }
+        except Exception:
+            catalog = {}
+        ttl = 300 if len(catalog) == len(FILMS) else 30
+        _film_cache = (bucket, time.monotonic() + ttl, catalog)
+        return catalog
 
 
 def has_firebird():
