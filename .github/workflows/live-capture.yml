@@ -1,0 +1,254 @@
+name: Disposable Live browser check
+on:
+  push:
+    branches: ['qa/live-cinema-realtime', 'review/orysa-unified-live-413']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m pip install playwright==1.55.0 websockets==16.0
+          python3 scripts/decode_assets.py
+          python3 -m unittest discover -s tests -p 'test_and28*.py'
+          python3 -m unittest discover -s tests -p 'test_live*.py'
+          python3 -m unittest discover -s tests -p 'test_reliability_and28.py'
+          PYTHONPATH=tests python3 -m unittest test_app.SocialNetworkTest.test_arrival_locale_onboarding_and_sound
+          node tests/call_initial_restart.cjs
+          # No private Runway uploads. Use a disposable moving test pattern if needed.
+          export ORYSA_PRIVATE_GIFTS="$(mktemp -d)"
+          if [ ! -s "$ORYSA_PRIVATE_GIFTS/orysa-firebird-v2.mp4" ]; then
+            python3 -m pip install imageio-ffmpeg
+            encoder=$(python3 -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')
+            "$encoder" -loglevel error -f lavfi -i testsrc2=size=480x854:rate=24 -t 15 -c:v libx264 -preset ultrafast "$ORYSA_PRIVATE_GIFTS/orysa-firebird-v2.mp4"
+          fi
+          mkdir shots
+          cat > e2e/live_capture_tmp.py <<'PY'
+          import tempfile,threading,sqlite3,shutil
+          from pathlib import Path
+          from chat_flow import register,social_app
+          from playwright.sync_api import sync_playwright
+          def snap(p,n):
+              p.screenshot(path='shots/'+n+'.png',timeout=6000)
+          def click(p,s):
+              print('tap',s,flush=True)
+              p.locator(s).first.click()
+          def moving(p,s):
+              p.wait_for_function('s=>{let v=document.querySelector(s);return v&&v.videoWidth>0&&v.currentTime>0.2&&!v.paused}',arg=s)
+              a=p.locator(s).first.evaluate('v=>v.currentTime')
+              p.wait_for_timeout(700)
+              assert p.locator(s).first.evaluate('v=>v.currentTime')>a
+              print('frames confirmed',s,flush=True)
+          with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
+              db=tmp+'/test.db'
+              srv=social_app.make_server('127.0.0.1',0,db,upload_dir=tmp+'/uploads')
+              threading.Thread(target=srv.serve_forever,daemon=True).start()
+              base=f'http://127.0.0.1:{srv.server_port}'
+              browser=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),args=['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required'])
+              errors=[]
+              def page(name):
+                  u=register(srv.server_port,name)
+                  with sqlite3.connect(db) as con:
+                      con.execute('update users set is_private=0 where username=?',(name,))
+                  p=browser.new_page(viewport=dict(width=390,height=844),device_scale_factor=3840/844,is_mobile=True,has_touch=True,locale='uk-UA',permissions=['camera','microphone'])
+                  p.context.add_cookies([dict(name=k,value=v,url=base) for k,v in u.cookies.items()])
+                  p.set_default_timeout(16000)
+                  p.on('pageerror',lambda e:print('error',str(e)[:180]))
+                  p.on('pageerror',lambda e:errors.append(str(e)[:180]))
+                  import base64,secrets
+                  portrait=p.evaluate("""name=>{
+                    const a=document.createElement('canvas');a.width=a.height=128;
+                    const c=a.getContext('2d');c.fillStyle=name.startsWith('ira')?'#354b95':'#ad426e';c.fillRect(0,0,128,128);
+                    c.font='92px sans-serif';c.textAlign='center';c.fillText(name.startsWith('ira')?'🌻':'🌷',64,96);
+                    return a.toDataURL('image/jpeg').split(',')[1]
+                  }""",name)
+                  with sqlite3.connect(db) as con:
+                      con.execute("insert into profile_photos select id,?,? from users where username=?",(secrets.token_hex(16),base64.b64decode(portrait),name))
+                  return p
+              h,g=page('marta_live'),page('denys_live')
+              try:
+                  h.goto(base+'/live')
+                  click(h,'.live-open')
+                  h.fill('form[action="/live/start"] input[name=title]','Вечір разом')
+                  snap(h,'01-start')
+                  click(h,'form[action="/live/start"] button')
+                  h.wait_for_selector('.live-room')
+                  print('Live started',h.url)
+                  def join(p):
+                      click(p,'.live-camera')
+                      click(p,'dialog[open] .btn-primary')
+                      moving(p,'.live-video')
+                  join(h)
+                  v=page('ira_live')
+                  # Seed a previous catalog debit only in the disposable test wallet.
+                  with sqlite3.connect(db) as con:
+                      con.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at) SELECT id,-50,'gift',CURRENT_TIMESTAMP FROM users WHERE username='ira_live'")
+                      con.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at) SELECT id,-20,'gift',CURRENT_TIMESTAMP FROM users WHERE username IN ('marta_live','denys_live')")
+                  v.goto(h.url)
+                  h.wait_for_selector('.entrance-card')
+                  snap(h,'18-entry')
+                  def say(p,msg):
+                      p.locator('form[action$="/chat"] input[name=body]').fill(msg)
+                      p.locator('form[action$="/chat"] input[name=body]').press('Enter')
+                      p.wait_for_timeout(1400)
+                  say(v,'Привіт зі Львова! Як настрій?')
+                  say(h,'Вітаю! Сьогодні граємо разом 💜')
+                  snap(h,'02-host')
+                  g.goto(h.url)
+                  join(g)
+                  click(g,'.guest-open')
+                  click(g,'.guest-request')
+                  click(h,'.guest-open')
+                  click(h,'.guest-invite')
+                  def open_panel(p):
+                      if not p.locator('.guest-sheet').is_visible(): click(p,'.guest-open')
+                  open_panel(g)
+                  click(g,'.guest-video')
+                  g.wait_for_timeout(1300)
+                  open_panel(h)
+                  click(h,'.guest-watch')
+                  moving(h,'.guest-screen')
+                  moving(g,'.live-video')
+                  click(h,'.duel-clock')
+                  h.wait_for_selector('.duel-bar')
+                  v.reload()
+                  join(v)
+                  click(v,'.guest-open')
+                  click(v,'.guest-watch')
+                  moving(v,'.guest-screen')
+                  say(v,'Підтримую обох! ✨')
+                  click(h,'.honor-sound')
+                  h.wait_for_selector('.honor-sound[aria-pressed=true]')
+                  snap(h,'03-duo')
+                  click(v,'.broadcast-gift')
+                  v.wait_for_selector('.duel-pick button')
+                  g.wait_for_timeout(600)
+                  v.wait_for_function("()=>document.querySelectorAll('.live-free-list canvas[data-frame]').length===4")
+                  snap(v,'04-gifts')
+                  for kind in ['heart','bloom','comet','wave']:
+                      if not v.locator('.live-free-gift').first.is_visible(): click(v,'.broadcast-gift')
+                      v.locator('.duel-pick button').nth(int(kind=='bloom')).click()
+                      click(v,'.live-free-gift[data-kind='+kind+']')
+                      h.wait_for_selector('.live-applause-pill [data-kind='+kind+']')
+                      canvas=h.locator('.duel-burst canvas')
+                      canvas.wait_for()
+                      first=canvas.get_attribute('data-frame')
+                      h.wait_for_timeout(1650)
+                      assert float(h.locator('.honor-sound').get_attribute('data-peak') or 0)>0
+                      assert canvas.get_attribute('data-frame') not in (None,first)
+                      snap(h,'05-'+kind)
+                      v.wait_for_timeout(6200)
+                  for p in [h,g,v]:
+                      assert p.locator('.duel-bar b').all_text_contents()==['3','1']
+                      assert p.locator(".duel-bar").evaluate("bar=>bar.clientHeight>=bar.firstElementChild.offsetHeight")
+                  v.wait_for_selector('.live-rank')
+                  v.wait_for_function("()=>document.querySelector('.fan-face img')?.naturalWidth>0")
+                  snap(v,'06-scores')
+                  click(v,'.ruby-tap')
+                  v.wait_for_selector('.ruby-rise')
+                  def track_flight(p):
+                      p.evaluate("""() => {
+                        window.rubyTravel=0;
+                        const seen=new WeakMap();
+                        const start=performance.now();
+                        function observe(){
+                          for(const el of document.querySelectorAll('.ruby-rise')){
+                            const box=el.getBoundingClientRect();
+                            if(box.x<0||box.x>390||box.y<0||box.y>844)continue;
+                            if(!seen.has(el))seen.set(el,box.y);
+                            window.rubyTravel=Math.max(window.rubyTravel,seen.get(el)-box.y)
+                          }
+                          if(performance.now()-start<9000)requestAnimationFrame(observe);
+                        }
+                        observe()
+                      }""")
+                  track_flight(v)
+                  track_flight(h)
+                  v.wait_for_function("()=>window.rubyTravel>15")
+                  snap(v,'07-rubies')
+                  h.wait_for_function("()=>window.rubyTravel>15")
+                  snap(h,'08-received')
+                  v.wait_for_selector('.duel-board.bonus',timeout=112000)
+                  snap(v,'09-bonus')
+                  click(v,'.broadcast-gift')
+                  click(v,'.live-free-gift[data-kind=heart]')
+                  for p in [h,v,g]:
+                      p.wait_for_function("()=>document.querySelector('.duel-bar b').textContent==='5'")
+                  h.wait_for_timeout(6100)
+                  v.wait_for_selector('.honor-streak',timeout=30000)
+                  v.wait_for_selector('.victory-scene[data-side="0"]:not([hidden])')
+                  snap(v,'10-winner')
+                  click(v,'.honor-open')
+                  v.wait_for_selector('.honor-row')
+                  v.wait_for_timeout(600)
+                  assert v.locator('.honor-row').count()>=2
+                  assert v.locator('.medalist').count()==3
+                  snap(v,'11-hall')
+                  click(v,'.honor-self')
+                  v.wait_for_selector('.rank-track .current')
+                  assert v.locator('.rank-track .current').inner_text()=='4'
+                  assert v.locator('.rank-sheet progress').evaluate('p=>p.value===50 && p.max===56')
+                  assert v.locator('.live-rank').first.inner_text().endswith('4')
+                  snap(v,'13-levels')
+                  click(v,'.rank-scale summary')
+                  assert v.locator('.rank-scale div').count()==50
+                  v.locator('.rank-scale .earned').scroll_into_view_if_needed()
+                  snap(v,'16-scale')
+                  click(v,'.rank-sheet .honor-close')
+                  click(v,'.honor-modes button:last-child')
+                  v.wait_for_selector('.honor-list:not([hidden]) .honor-row')
+                  snap(v,'14-wins')
+                  click(v,'.honor-close')
+                  click(v,'.broadcast-gift')
+                  click(v,'.wallet-open')
+                  v.wait_for_selector('.wallet-card')
+                  before=v.locator('.wallet-card strong').inner_text()
+                  click(v,'.wallet-pack:nth-child(3)')
+                  assert before==v.locator('.wallet-card strong').inner_text()
+                  snap(v,'15-wallet')
+                  click(v,'.wallet-history summary')
+                  click(v,'.wallet-sheet .honor-close')
+                  v.keyboard.press('Escape')
+                  click(h,'.duel-clock')
+                  h.wait_for_function("()=>document.querySelector('.duel-bar b').textContent==='0'")
+                  v.wait_for_selector('.victory-scene',state='hidden')
+                  snap(h,'12-rematch')
+                  click(v,'.broadcast-gift')
+                  v.wait_for_selector('.story-cover')
+                  assert v.locator('.story-cover').evaluate('c=>c.width===480 && c.height===854')
+                  click(v,'.story-feature[data-story=firebird] .story-preview')
+                  moving(v,'.story-sample')
+                  click(v,'.story-dialog .honor-close')
+                  click(v,'.live-free-gift[data-kind=firebird]')
+                  moving(h,'.firebird-film')
+                  moving(v,'.firebird-film')
+                  v.wait_for_selector('.story-sparks[data-cue] .cinema-fx')
+                  assert v.locator('.firebird-film').evaluate('e=>e.muted')
+                  assert h.locator('.firebird-film').evaluate('e=>!e.muted')
+                  v.wait_for_function("()=>Number(document.querySelector('.story-seconds')?.textContent)<15")
+                  snap(h,'17-player-test')
+                  click(h,'.story-skip')
+                  assert h.locator('.firebird-film').count()==0
+                  click(v,'.story-skip')
+                  assert not v.locator('.story-sparks,.story-seconds,.firebird-film').count()
+                  assert not errors, errors
+              finally:
+                  for p,n in [(h,'host'),(g,'guest')]:
+                      if p.url.startswith(base):
+                          print(n,p.url,p.locator('body').inner_text()[:550])
+                          snap(p,'last-'+n)
+                  browser.close()
+                  srv.shutdown()
+          PY
+          python3 e2e/live_capture_tmp.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-frames
+          path: shots/*.png
+          retention-days: 2

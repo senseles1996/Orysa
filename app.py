@@ -27,7 +27,7 @@ import radio_stations
 import radio_library
 import round_video
 import media_bucket
-from contextlib import closing
+from contextlib import closing, contextmanager
 import gzip
 import hashlib
 import hmac
@@ -2939,9 +2939,9 @@ _wal_ready: set = set()
 _wal_lock = threading.Lock()
 
 
-def connect(db_path: str) -> sqlite3.Connection:
+def connect(db_path: str, *, reusable: bool = False) -> sqlite3.Connection:
     Path(db_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=10)
+    conn = sqlite3.connect(db_path, timeout=10, check_same_thread=not reusable)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     # journal_mode=WAL на кожному підключенні коштує мілісекунди й
@@ -6133,13 +6133,24 @@ class SocialHandler(BaseHTTPRequestHandler):
         # HTTP/1.1 may carry a different session, cookie or language next time.
         self._viewer_id = None
         self._lang_memo = None
+        # Keep translated and escaped labels local to one HTTP request.
+        self._translations = {}
+        self._phrases = {}
         self._news_embeds = self._channel_thumbs = False
         self._radio_view = self._radio_page = False
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         self.query = parse_qs(parsed.query)
         try:
-            self._route(method, path)
+            # Short page reads compete for Python and SQLite time under bursts.
+            # Never queue calls, chat delivery or writes behind page rendering.
+            limited = (method == "GET" and path in ("/", "/messages", "/notifications", "/api/v1/me")
+                       and self.server.page_slots.acquire(timeout=0.12))
+            try:
+                self._route(method, path)
+            finally:
+                if limited:
+                    self.server.page_slots.release()
             if os.environ.get("ORYSA_JSON_LOG"):
                 print(json.dumps({"method": method, "path": path}),
                       flush=True)
@@ -6199,6 +6210,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             return
         if self._chat_guard(method, path):
             return
+        if method in ("GET","HEAD") and (m := re.fullmatch(r"/live/([0-9]{1,18})/firebird", path)):
+            return live_gifts.stream_firebird(self, int(m[1]), connect)
         if method in ("GET", "POST") and (m := re.fullmatch(r"/live/([0-9]{1,18})/guests", path)):
             return live_guests.handle(self, int(m[1]), method, connect, immediate)
         if method in ("GET", "POST") and (m := re.fullmatch(r"/live/([0-9]{1,18})/gifts", path)):
@@ -7468,7 +7481,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return cached[1]
         if viewer_id is not None:
             try:
-                with connect(self.db_path) as conn:
+                with self.server.page_connection() as conn:
                     row = conn.execute(
                         "SELECT language FROM user_prefs WHERE user_id = ?",
                         (viewer_id,)).fetchone()
@@ -7490,11 +7503,17 @@ class SocialHandler(BaseHTTPRequestHandler):
         return lang
 
     def _t(self, key: str, lang: str) -> str:
-        return esc(i18n.translate(key, lang))
+        pair = (lang, key)
+        if pair not in self._translations:
+            self._translations[pair] = esc(i18n.translate(key, lang))
+        return self._translations[pair]
 
     def _p(self, text: str) -> str:
         """Підпис екрана мовою глядача."""
-        return esc(i18n.phrase(text, self._language()))
+        pair = (self._language(), text)
+        if pair not in self._phrases:
+            self._phrases[pair] = esc(i18n.phrase(text, pair[0]))
+        return self._phrases[pair]
 
     def _day1_hint(self, lang: str) -> str:
         """Ідея дня з контенту першого дня (№63), ротація за датою."""
@@ -7888,9 +7907,16 @@ class SocialHandler(BaseHTTPRequestHandler):
         url = self._profile_pictures.get(username)
         return f'data-picture="{esc(url)}" data-person="{esc(username)}" ' if url else ""
 
+    _default_avatar_attr = esc(json.dumps(DEFAULT_AVATAR))
+
     def _mini_avatar(self, row: object, size: str = "") -> str:
         """Use an authorized photo with initials as the offline fallback."""
-        config = avatar_config_of(row)
+        try:
+            raw = row["avatar_config"]
+        except (KeyError, IndexError, TypeError):
+            raw = None
+        config_attr = (self._default_avatar_attr if not raw or raw == "{}"
+                       else esc(json.dumps(avatar_config_of(row))))
         cls = f"avatar-mini {size}".strip()
         try:
             name = row["display_name"] or row["username"]
@@ -7899,7 +7925,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         ini = initials(name, "") if name else ""
         username = row["username"] if row is not None and "username" in row.keys() else ""
         return (f'<canvas class="{cls}" width="96" height="96" {self._picture_attrs(username)}'
-                f'data-avatar-mini="{esc(json.dumps(config))}" '
+                f'data-avatar-mini="{config_attr}" '
                 f'data-initials="{esc(ini)}" aria-hidden="true"></canvas>')
 
     def _follow_button(self, viewer: sqlite3.Row | None, target: sqlite3.Row,
@@ -8825,18 +8851,21 @@ class SocialHandler(BaseHTTPRequestHandler):
             placeholders = ",".join("?" for _ in posts)
             rows = conn.execute(
                 f"""
-                SELECT * FROM (
-                    SELECT c.*, u.username, u.display_name, u.avatar_config, u.is_ai,
-                           EXISTS(SELECT 1 FROM comment_videos cv WHERE cv.comment_id=c.id) AS has_clip,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY c.post_id ORDER BY c.id DESC
-                           ) AS rn
-                    FROM comments c JOIN users u ON u.id = c.author_id
-                    WHERE c.post_id IN ({placeholders})
+                -- At most three visible IDs per post, before fetching bodies
+                -- and avatars. Keep the audience filter inside the limit.
+                SELECT c.*, u.username, u.display_name, u.avatar_config, u.is_ai,
+                       EXISTS(SELECT 1 FROM comment_videos cv WHERE cv.comment_id=c.id) AS has_clip
+                FROM posts page CROSS JOIN comments c
+                JOIN users u ON u.id = c.author_id
+                WHERE page.id IN ({placeholders}) AND c.id IN (
+                    SELECT recent.id FROM comments recent
+                    WHERE recent.post_id = page.id
                       AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
-                          (b.blocker_id = ? AND b.blocked_id = c.author_id)
-                          OR (b.blocker_id = c.author_id AND b.blocked_id = ?))
-                ) WHERE rn <= 3 ORDER BY post_id, id ASC
+                          (b.blocker_id = ? AND b.blocked_id = recent.author_id)
+                          OR (b.blocker_id = recent.author_id AND b.blocked_id = ?))
+                    ORDER BY recent.id DESC LIMIT 3
+                )
+                ORDER BY c.post_id, c.id ASC
                 """,
                 [p["id"] for p in posts] + [viewer_id or 0, viewer_id or 0],
             ).fetchall()
@@ -9186,10 +9215,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.execute("PRAGMA busy_timeout = 50")
             try:
                 with conn:
-                    conn.executemany(
-                    "INSERT OR IGNORE INTO post_views"
-                    " (post_id, viewer_id, viewed_on) VALUES (?, ?, ?)",
-                    rows)
+                    # Limit bound parameters even on SQLite builds with a 999-variable cap.
+                    for start in range(0, len(rows), 300):
+                        batch = rows[start:start + 300]
+                        marks = ",".join(["(?,?,?)"] * len(batch))
+                        conn.execute("INSERT OR IGNORE INTO post_views"
+                                     " (post_id, viewer_id, viewed_on) VALUES " + marks,
+                                     [value for row in batch for value in row])
             finally:
                 conn.execute("PRAGMA busy_timeout = 5000")
         except sqlite3.Error:
@@ -9495,6 +9527,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                          extra_headers=[("Cache-Control", cache)])
 
     def serve_static(self, name: str) -> None:
+        if Path(name).name.lower() in live_gifts.PRIVATE_FILES:
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         if ((name.endswith(".mp4") and name[:-4] in studio_films.FILMS)
                 or name in ("ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4")):
             clip = STATIC_DIR / name
@@ -10169,7 +10203,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             feed_mode = "all"
         page = self._page_number()
         per_page = 20
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             # An alert names one post, which may be older than any loaded
             # feed page. Resolve it directly using the existing post ACL.
@@ -17546,7 +17580,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _header_state(self, user: sqlite3.Row) -> tuple[int, int, int, dict]:
         """Бейджі, нагадування й перевірені станції в одному підключенні."""
         try:
-            with connect(self.db_path) as conn:
+            with self.server.page_connection() as conn:
                 row = chat_counts(conn, user)
                 community_radio = radio_library.approved(conn)
             return row["m"], row["n"], row["reminder"], community_radio
@@ -17657,7 +17691,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                          post_id=post_id)
 
     def page_notifications(self) -> None:
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
@@ -18211,7 +18245,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         group = re.fullmatch(r"/chats/(\d+)(/.*)?", path)
         if not folder and not direct and not group:
             return False
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if not viewer:
                 return False
@@ -18474,7 +18508,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
 
     def page_messages(self) -> None:
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
@@ -18494,18 +18528,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 """, {"uid":viewer["id"]}).fetchone()[0]
             dialogs = conn.execute(
                 f"""
-                WITH ranked AS (
-                    SELECT m.*,
-                           CASE WHEN m.sender_id = :uid THEN m.recipient_id
-                                ELSE m.sender_id END AS partner_id,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY CASE WHEN m.sender_id = :uid
-                                                 THEN m.recipient_id
-                                                 ELSE m.sender_id END
-                               ORDER BY m.id DESC) AS rn
-                    FROM messages m
-                    WHERE (m.sender_id = :uid OR m.recipient_id = :uid)
-                      AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                -- Discover peers via narrow indexes, then seek only their last
+                -- visible message in each direction. A hidden row must not
+                -- mask an older preview. MAX ignores a missing direction.
+                WITH peers(peer) AS (
+                    SELECT DISTINCT recipient_id FROM messages WHERE sender_id=:uid
+                    UNION
+                    SELECT DISTINCT sender_id FROM messages WHERE recipient_id=:uid
                 )
                 SELECT r.id AS last_id, r.body AS last_body, r.created_at AS last_at,
                        r.voice_name IS NOT NULL AND r.voice_name != '' AS is_voice,
@@ -18517,9 +18546,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                           AND {chat_organization.NOT_GAME.format(mid='x.id')}
                           AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=x.id)
                           AND x.id>coalesce(i.cleared_through,0) AND x.read_at IS NULL) AS unread
-                FROM ranked r JOIN users u ON u.id = r.partner_id
+                FROM peers l JOIN users u ON u.id = l.peer
+                JOIN messages r ON r.id = (SELECT MAX(candidate) FROM (
+                    SELECT (SELECT m.id FROM messages m
+                        WHERE m.sender_id=:uid AND m.recipient_id=l.peer
+                          AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                        ORDER BY m.id DESC LIMIT 1) AS candidate UNION ALL
+                    SELECT (SELECT m.id FROM messages m
+                        WHERE m.recipient_id=:uid AND m.sender_id=l.peer
+                          AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                        ORDER BY m.id DESC LIMIT 1) AS candidate)
+                )
                 LEFT JOIN dm_inbox i ON i.user_id=:uid AND i.peer_id=u.id
-                WHERE r.rn = 1 AND coalesce(i.hidden,0)=:hidden
+                WHERE coalesce(i.hidden,0)=:hidden
                   AND r.id>coalesce(i.cleared_through,0) AND {chat_spaces.CONTACT}
                 ORDER BY r.id DESC
                 """,
@@ -18567,7 +18606,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             '<p class="muted">Знайдіть своїх людей і напишіть першим.</p>'
             '<p><a class="btn btn-primary" href="/people">Знайти людей</a></p>'
             '</section>')
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             # Inbox links open the general stream. Keep the topic-aware unread
             # total but never borrow another topic's text, author or timestamp.
             chats = conn.execute(f"""
@@ -21816,7 +21855,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         })
 
     def api_v1_me(self) -> None:
-        with connect(self.db_path) as conn:
+        with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
         if viewer is None:
             return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
@@ -26065,8 +26104,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             if live is not None:
                 chat = conn.execute(
                     """
-                    SELECT c.*, u.username, u.display_name
+                    SELECT c.*, u.username, u.display_name, pic.revision,
+                        CASE WHEN u.is_private=0 AND u.is_ai=0 THEN COALESCE((SELECT spent FROM live_gift_spend WHERE uid=c.user_id),0) ELSE 0 END spent
                     FROM live_chat c JOIN users u ON u.id = c.user_id
+                    LEFT JOIN profile_photos pic ON pic.user_id=u.id AND u.is_private=0 AND u.is_ai=0
                     WHERE c.live_id = ? ORDER BY c.id DESC LIMIT 50
                     """, (live["id"],)).fetchall()[::-1]
         config_json = esc(json.dumps(avatar_config_of(host)))
@@ -26087,8 +26128,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f'data-user="{esc(m["username"])}" '
                     f'aria-label="Видалити {esc(m["display_name"])} з ефіру" '
                     f'title="Видалити з ефіру">×</button>')
+        def live_identity(m):
+            label = esc(m["display_name"])
+            level = live_gifts.gifter_level(m["spent"])
+            face = esc(initials(m["display_name"], m["username"]))
+            if m["revision"] and viewer:
+                face = f'<img alt="" src="/profile-photo/{esc(m["revision"])}.jpg">'
+            badge = (f'<span class="live-rank" title="Рівень дарувальника">✦ {level}</span> ' if level else "")
+            return (f'<span class="live-face" aria-hidden="true">{face}</span>'
+                    f'{badge}<strong>{label}</strong> ')
+
         chat_items = "".join(
-            f'<div class="live-chat-item"><strong>{esc(m["display_name"])}</strong> '
+            f'<div class="live-chat-item">{live_identity(m)}'
             f'{linkify_hashtags(m["body"])}{ban_button(m)}</div>'
             for m in chat) or (
             '<p class="muted">Чат поки тихий — привітайтеся!</p>')
@@ -26109,7 +26160,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <h1><span class="live-dot" aria-hidden="true"></span> {esc(live["title"] or host["display_name"])}{self._ai_badge(host)}</h1>
         {'<p class="ai-label">' + icon("sparkles") + ' Ефір ШІ-персонажа, не реальної людини. ' + esc(host["ai_disclosure"]) + '</p>' if host["is_ai"] else ""}
-        <section class="card live-room" data-live-viewer="{esc(viewer['username']) if viewer else ''}" data-live-public="{int(not host['is_private'])}" data-live-session="{live['id']}"{' data-sfu="1"' if self._livekit_config() and not host["is_ai"] else ""}>
+        <section class="card live-room" data-firebird="{int(live_gifts.has_firebird())}" data-live-viewer="{esc(viewer['username']) if viewer else ''}" data-live-public="{int(not host['is_private'])}" data-live-session="{live['id']}"{' data-sfu="1"' if self._livekit_config() and not host["is_ai"] else ""}>
           <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
                   data-avatar-3d="{config_json}" data-avatar-hero="1"
                   role="img" aria-label="3D-аватар ведучого {esc(host["display_name"])}"></canvas>
@@ -32478,10 +32529,15 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     """Ліміт одночасних з'єднань: надлишок отримує 503, а не новий потік."""
 
     daemon_threads = True
-    request_queue_size = 128
+    request_queue_size = 512
 
     def __init__(self, *args, max_connections: int = 64, **kwargs):
         self.request_slots = threading.BoundedSemaphore(max_connections)
+        self.page_slots = threading.BoundedSemaphore(4)
+        self._db_lock = threading.Lock()
+        self._idle_db = []
+        self._idle_limit = min(16, max_connections) if sqlite3.threadsafety == 3 else 0
+        self._saturated = False
         self.wakeups = realtime.Wakeups()
         self.practice = chat_solo.Practice()
         self.tables = chat_sockets.Tables()
@@ -32489,6 +32545,33 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
         self._chat_visits = {}
         self._chat_lock = threading.Lock()
         super().__init__(*args, **kwargs)
+
+    @contextmanager
+    def page_connection(self):
+        """Exclusive lease for short page queries, with no shared viewer state."""
+        with self._db_lock:
+            conn = self._idle_db.pop() if self._idle_db else None
+        if conn is None:
+            conn = connect(self.RequestHandlerClass.db_path, reusable=bool(self._idle_limit))
+        try:
+            with conn:
+                yield conn
+            with self._db_lock:
+                if len(self._idle_db) < self._idle_limit:
+                    self._idle_db.append(conn)
+                    conn = None
+        finally:
+            # Discard on query/commit failure, overflow or shutdown.
+            if conn is not None:
+                conn.close()
+
+    def server_close(self):
+        with self._db_lock:
+            self._idle_limit = 0
+            idle, self._idle_db = self._idle_db, []
+        for conn in idle:
+            conn.close()
+        super().server_close()
 
     _next_delivery = 0.0
 
@@ -32529,15 +32612,20 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
             return (peer_id, viewer_id) in self._chat_visits
 
     def process_request(self, request, client_address):
-        if not self.request_slots.acquire(blocking=False):
+        # The accept loop owns this flag. Absorb a short burst without adding
+        # worker threads. After a timeout, fail fast until a slot is free.
+        wait = 0.0 if self._saturated else 0.35
+        if not self.request_slots.acquire(timeout=wait):
+            self._saturated = True
             try:
                 request.sendall(
-                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\n"
                     b"Content-Length: 0\r\nConnection: close\r\n\r\n")
             except OSError:
                 pass
             self.shutdown_request(request)
             return
+        self._saturated = False
         super().process_request(request, client_address)
 
     def transfer_slot(self):
