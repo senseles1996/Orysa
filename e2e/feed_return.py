@@ -113,23 +113,28 @@ def check(port, database):
         # Simulate a preceding card getting its final height after the old
         # 650 ms restore window. Disable native scroll anchoring so this
         # actually exercises Orysa's correction rather than the browser's.
-        page.add_init_script("""() => {
+        # Python Playwright accepts a script string here, not a callable.
+        # Invoke the initializer explicitly before the page consumes reading.
+        page.add_init_script("""(() => {
+          if (location.pathname !== '/') return;
           const reading = JSON.parse(sessionStorage.getItem('orysa:reading') || 'null');
-          if (location.pathname !== '/' || !reading ||
-              reading.pending !== location.pathname + location.search) return;
-          window.addEventListener('load', () => {
+          if (!reading || reading.pending !== location.pathname + location.search) return;
+          window.addEventListener('DOMContentLoaded', () => {
             setTimeout(() => {
               const post = document.getElementById(reading.post);
-              if (!post) return;
+              if (!post) throw Error('Missing delayed-layout test post');
               document.documentElement.style.overflowAnchor = 'none';
+              document.body.style.overflowAnchor = 'none';
+              const top = post.offsetTop;
               post.style.marginTop = (parseFloat(getComputedStyle(post).marginTop) + 96) + 'px';
-              window.lateFeedShiftDone = true;
+              window.lateFeedShift = post.offsetTop - top;
             }, 900);
           }, {once:true});
-        }""")
+        })();""")
         page.locator('main .thread-card + p > a[href="/"]').tap()
         restored(later)
-        page.wait_for_function("()=>window.lateFeedShiftDone === true")
+        page.wait_for_function("()=>Number.isFinite(window.lateFeedShift)")
+        assert page.evaluate("()=>window.lateFeedShift") >= 90, "The delayed layout fixture did not shift the post"
         restored(later)
         # Once the reader interacts again, layout must not pull them back.
         page.mouse.wheel(0, 190)
