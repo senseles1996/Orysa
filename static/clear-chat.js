@@ -2145,14 +2145,22 @@ function chatMusicCard(content, link, t) {
         const adding=button.getAttribute("aria-pressed")!=="true";
         if (group) await change("react",{emoji});
         else await react(row, emoji);
-        if (!adding || !row.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const duration=window.orysaCueTime?.(320) ?? (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 320);
+        if (!adding || !row.isConnected || !duration) return;
         const to=(row.querySelector(".reaction-chip") || row.querySelector(".bubble")).getBoundingClientRect();
         const flight=element("span","dm-flight",emoji);
         flight.setAttribute("aria-hidden","true");
         document.body.append(flight);
-        flight.animate([{transform:"translate("+from.left+"px,"+from.top+"px)"},
-          {transform:"translate("+to.left+"px,"+to.top+"px) scale(.56)",opacity:0}],
-          {duration:260,easing:"ease-out"}).finished.finally(()=>flight.remove());
+        const arc=(x,y,k)=>"translate("+x+"px,"+y+"px) scale("+k+")";
+        const lift=Math.min(46,Math.hypot(to.left-from.left,to.top-from.top)*.22);
+        const landing=row.querySelector(".reaction-chip[aria-pressed=true]");
+        const trip=flight.animate([{transform:arc(from.left,from.top,1)},
+          {transform:arc((from.left+to.left)/2,Math.max(0,(from.top+to.top)/2-lift),1.16),offset:.46},
+          {transform:arc(to.left,to.top,.56),opacity:0}],{duration,easing:"ease-in-out"});
+        trip.finished.then(()=>{
+          flight.remove();
+          window.orysaCue?.(landing,[{opacity:.52},{opacity:1}],170);
+        },()=>flight.remove());
       });
       reactions.append(button);
     }

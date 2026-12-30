@@ -542,8 +542,7 @@
       bar.style.setProperty("--ratio",(a+b?Math.max(8,Math.min(92,100*a/(a+b))):50)+"%");
       totals.forEach((v,i)=>{
         if(v.textContent===String(d.scores[i]))return;
-        if(v.textContent && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-          v.animate([{transform:"scale(1)"},{transform:"scale(1.35)"},{transform:"scale(1)"}],{duration:360});
+        if(v.textContent)window.orysaCue?.(v,[{scale:'1'},{scale:'1.18',offset:.38},{scale:'1'}],310);
         v.textContent=d.scores[i];
       });
       const key=JSON.stringify([d.names,d.streaks]);

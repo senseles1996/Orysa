@@ -591,8 +591,17 @@
     if (changing) {
       motion.forEach(animation => animation.cancel());
       motion = [];
-      if (shade.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        const options = {duration:open ? 420 : 300, easing:"cubic-bezier(.23,.74,.26,1)"};
+      const duration = window.orysaCueTime?.(open ? 440 : 310) ?? (reduceMotion.matches ? 0 : 340);
+      if (shade.animate && duration) {
+        const options = {duration, easing:"cubic-bezier(.23,.74,.26,1)"};
+        // Only the artwork moves. The avatar camera, focus and touch targets stay independent.
+        const labels = open ? [heading, back.querySelector("svg"), root.querySelector(".loft-room-closet svg"),
+          root.querySelector(".loft-store svg")] : [heading, stats, actions];
+        labels.forEach((el,i)=>{
+          const cue=window.orysaCue?.(el,[{opacity:.24,translate:open?"0 7px":"0 0"},
+            {opacity:1,translate:"0 0"}],220,i*30);
+          if(cue)motion.push(cue);
+        });
         if (before?.height && plane.animate) {
           requestAnimationFrame(() => {
             if (previousRoom !== open || !hero.contains(plane)) return;
@@ -613,7 +622,7 @@
           {transform:open ? "scale(1.055)" : "scale(1.015)", offset:.48},
           {transform:"scale(1)"}
         ], options));
-        motion.push(shade.animate([{opacity:0},{opacity:.68,offset:.33},{opacity:0}], options));
+        motion.push(shade.animate([{opacity:0},{opacity:open ? .42 : .26,offset:.32},{opacity:0}], options));
       }
     }
     previousRoom = open;

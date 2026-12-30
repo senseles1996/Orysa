@@ -1408,3 +1408,23 @@ dialog.live-device-check[open] {
 }
 
 dialog.fluid-thread:not([open]) {display:none!important}
+
+/* Only decorative children move, so long presses and selection stay anchored. */
+@media(prefers-reduced-motion:no-preference) {
+ html:not([data-fluid=off]) .dm-popover[open] .dm-reactions .dm-item {
+   animation:orysa-reaction-in var(--fluid-tab,240ms) ease-out backwards;
+ }
+ .dm-popover[open] .dm-reactions .dm-item:nth-child(2) {animation-delay:18ms}
+ .dm-popover[open] .dm-reactions .dm-item:nth-child(3) {animation-delay:36ms}
+ .dm-popover[open] .dm-reactions .dm-item:nth-child(n+4) {animation-delay:54ms}
+ html:not([data-fluid=off]) .dm-popover[open].dm-actions-open .dm-extra {animation:orysa-reaction-in var(--fluid-quick,160ms) ease-out}
+ @keyframes orysa-reaction-in {from{opacity:.25}to{opacity:1}}
+ html:not([data-fluid=off]) .post-actions :is(.like-btn,.bookmark-btn) .icon {
+   transition:scale var(--fluid-quick,160ms) var(--fluid-spring),rotate var(--fluid-tab,240ms) ease-out;
+ }
+ html:not([data-fluid=off]) .post-actions .like-btn:active .icon {scale:.79;rotate:-12deg}
+ html:not([data-fluid=off]) .post-actions .bookmark-btn:active .icon {scale:.81;rotate:9deg}
+ html:not([data-fluid=off]) .post-actions .like-btn[aria-pressed=true] .icon {scale:1.09}
+ html:not([data-fluid=off]) dialog.profile-wardrobe[open] .wc-stage {animation:orysa-fitting var(--fluid-sheet,350ms) var(--fluid-ease)}
+ @keyframes orysa-fitting {from{opacity:.52}to{opacity:1}}
+}

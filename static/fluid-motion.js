@@ -52,3 +52,26 @@
     if (event.key === "orysa-fluid") apply(event.newValue || "system", false);
   });
 })();
+
+// One transient cue per visual element. Never delay route, focus or network work.
+(() => {
+  const cues = new WeakMap();
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  window.orysaCueTime = ms => {
+    if (reduce.matches || window.orysaFluidStill()) return 0;
+    const mode = document.documentElement.dataset.fluid;
+    return Math.round(ms * (mode === 'calm' ? 1.45 : mode === 'lively' ? .68 : 1));
+  };
+  window.orysaCue = (el, frames, ms, delay = 0) => {
+    if (!el?.animate) return;
+    cues.get(el)?.cancel();
+    const duration = window.orysaCueTime(ms);
+    if (!duration || document.hidden || !el.isConnected) return;
+    const animation = el.animate(frames, {duration, delay:window.orysaCueTime(delay),
+      easing:'cubic-bezier(.21,.77,.23,1)', fill:'backwards'});
+    cues.set(el, animation);
+    const clear = () => { if (cues.get(el) === animation) cues.delete(el); };
+    animation.finished.then(clear, clear);
+    return animation;
+  };
+})();
