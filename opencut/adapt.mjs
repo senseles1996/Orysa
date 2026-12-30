@@ -72,10 +72,11 @@ function RemoteSoundsView() {`));
 patch('components/editor/export-button.tsx',s=>s.replace('const hasProject = !!activeProject;', 'const canExport = useEditor(e=>e.timeline.getTotalDuration()>0); const hasProject = !!activeProject && canExport;')
 .replace('className={cn(', 'data-orysa-export="" className={cn(')
 .replace('До Orysa · до 25 МБ','Повернути в Orysa')
-.replace('<Button onClick={handleExport}', '<p className="export-note">До 25 МБ. Після експорту перевірте відео в Orysa й окремо підтвердьте публікацію.</p><Button onClick={handleExport}')
+.replace('<Button onClick={handleExport}', '<p className="export-note">До 25 МБ. Після експорту перевірте відео в Orysa й окремо підтвердьте публікацію.</p><Button data-orysa-export-confirm="" onClick={handleExport}')
 .replace('MP4 (H.264) - Better compatibility','MP4 · для більшості пристроїв').replace('WebM (VP9) - Smaller file size','WebM · менший файл'));
 patch('components/editor/editor-header.tsx',s=>s.replace('‹ Orysa','‹ Назад'));
-patch('components/editor/panels/assets/views/assets.tsx',s=>s.replace('title="Медіатека"','title="Файли"').replace(' Імпорт',' ＋ Додати'));
+patch('components/editor/panels/assets/views/assets.tsx',s=>s.replace('title="Медіатека"','title="Файли"').replace(' Імпорт',' ＋ Додати')
+ .replace('onClick={onImport}', 'data-orysa-import="" onClick={onImport}'));
 
 patch("timeline/components/timeline-toolbar.tsx",s=>s.replace('variant={isActive ?', 'aria-label={tooltip} data-cut-action={tooltip} variant={isActive ?')
  .replace('Split element','Розділити').replace('Split left','Зрізати зліва').replace('Split right','Зрізати справа')

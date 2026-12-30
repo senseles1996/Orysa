@@ -46,7 +46,8 @@
       }
       const next = doc.querySelector(".cx-results");
       if (!next) throw Error();
-      history.replaceState(history.state, "", url);
+      const {cxReturn, ...state} = history.state || {};
+      history.replaceState(state, "", url);
       results.replaceChildren(...next.childNodes);
       const tabs = results.querySelector(".cx-tabs");
       tabs?.classList.add("mobile-tab-row");
@@ -138,7 +139,7 @@
       search();
       return;
     }
-    if (pending && (tab || link.closest(".cx-person"))) {
+    if (pending && (tab || link.closest(".cx-person,.cx-chat"))) {
       history.replaceState(history.state, "", target(form.elements.tab.value));
     }
     if (tab && link.href === location.href) {
@@ -146,10 +147,28 @@
       if (pending) search();
       return;
     }
+    if (link.matches(".cx-person,.cx-chat")) {
+      const cxReturn = {page:location.href, link:link.getAttribute("href"), top:link.getBoundingClientRect().top};
+      try { history.replaceState({...history.state,cxReturn}, ""); } catch {}
+    }
     cancel();
   });
   window.addEventListener("pagehide", cancel);
   window.addEventListener("pageshow", event => {
-    if (event.persisted) location.reload();
+    if (event.persisted) { location.reload(); return; }
+    const saved = history.state?.cxReturn;
+    if (!saved || saved.page !== location.href || !Number.isFinite(saved.top)) return;
+    requestAnimationFrame(() => {
+      const link = [...results.querySelectorAll(".cx-person,.cx-chat")]
+        .find(a => a.getAttribute("href") === saved.link);
+      if (document.activeElement !== document.body || !root.isConnected) return;
+      if (!link?.getClientRects().length) {
+        input.focus({preventScroll:true});
+        return;
+      }
+      const offset = link.getBoundingClientRect().top - saved.top;
+      if (Math.abs(offset) > 1) scrollBy({top:offset,behavior:"instant"});
+      link.focus({preventScroll:true});
+    });
   });
 })();

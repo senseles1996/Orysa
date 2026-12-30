@@ -98,6 +98,34 @@ def verify(server):
         browser.close()
 
 
+def verify_aura_lighting(page):
+    """Room camera filters must compose with all scene lighting presets."""
+    art = page.locator('.aura-active .pm-set:not([hidden]) .aura-art').first
+    samples = art.evaluate("""art => {
+      const actor = art.closest('.pm-set');
+      const previous = Object.fromEntries(['light','frame'].map(key=>[key,actor.getAttribute('data-'+key)]));
+      try {
+        return ['0','1','2'].map(light => {
+          actor.dataset.light = light;
+          return ['0','1','2'].map(frame => {
+            actor.dataset.frame = frame;
+            return getComputedStyle(art).filter;
+          });
+        });
+      } finally {
+        // Restore synchronously; the observer and persisted settings do not change.
+        for (const [key,value] of Object.entries(previous)) {
+          if (value === null) actor.removeAttribute('data-'+key);
+          else actor.setAttribute('data-'+key,value);
+        }
+      }
+    }""")
+    assert len({row[0] for row in samples}) == 3, samples
+    for full, medium, close in samples:
+        assert full.endswith('blur(0px)'), samples
+        assert medium == close == full.removesuffix('blur(0px)') + 'blur(4px)', samples
+
+
 def verify_aura(browser, server, account, name, device, gpu):
     """Owner's view, portrait and landscape. No production data or hardware FPS claims."""
     base = f"http://127.0.0.1:{server.server_port}"
@@ -163,6 +191,7 @@ def verify_aura(browser, server, account, name, device, gpu):
     expect(lamp).to_be_visible()
     page.wait_for_function("() => document.querySelector('.aura-furniture img')?.naturalWidth > 0")
     assert not models
+    verify_aura_lighting(page)
     miso = page.locator(".aura-wide .miso-floor")
     expect(miso).to_be_visible()
     print("Aura:", name, "room and furniture ready (ms)", page.evaluate("Math.round(performance.now())"),

@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS dm_together (
     CHECK(playing=0 OR (low_joined=1 AND high_joined=1))
 );
 CREATE INDEX IF NOT EXISTS idx_together_expiry ON dm_together(expires_ms);
+CREATE TABLE IF NOT EXISTS dm_clip_cursor (
+    message_id INTEGER NOT NULL PRIMARY KEY REFERENCES dm_together(message_id) ON DELETE CASCADE,
+    clip TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS dm_live_listeners (
     message_id INTEGER NOT NULL REFERENCES dm_together(message_id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -162,7 +166,8 @@ def _state(conn, uid, pid, floor, now):
                  startsAt=row["updated_ms"] if row["playing"] and row["updated_ms"] > now else None,
                  now=now, expires=row["expires_ms"])
     if clip:
-        state.update(kind="clip", video=None, clip=row["media"][5:])
+        cursor = conn.execute("SELECT clip FROM dm_clip_cursor WHERE message_id=?", (row["message_id"],)).fetchone()
+        state.update(kind="clip", video=None, clip=cursor["clip"] if cursor else row["media"][5:])
     if not video and row["media"] not in SCORES:
         # Keep the invitation and its receipt immutable. Only the current
         # selection changes. Withdrawing either station retires the session.

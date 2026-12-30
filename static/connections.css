@@ -7,17 +7,19 @@
   display:flex;align-items:center;gap:2px;border-radius:17px;background:var(--surface-2);
   padding-inline:14px 3px;margin:0 0 10px;
 }
-.cx-directory form[role=search]:focus-within {outline:2px solid var(--lilac);outline-offset:2px}
+.cx-directory form[role=search]:focus-within {outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:2px}
 .cx-directory input[type=search] {
   min-width:0;flex:1;width:100%;font:inherit;font-size:1rem;min-height:46px;
   box-shadow:none;border:0;outline:0;background:none;color:var(--text);padding:0;
 }
 .cx-directory input::placeholder {color:var(--muted);opacity:1}
 .cx-directory form[role=search] button,.cx-directory .cx-chat {
-  display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;
-  border:0;border-radius:50%;padding:0;box-shadow:none;background:none;color:var(--text);
+  display:grid;place-items:center;flex:none;
+  width:var(--orysa-icon-hit);height:var(--orysa-icon-hit);min-height:var(--orysa-icon-hit);
+  border:0;border-radius:var(--orysa-icon-radius);padding:0;box-shadow:none;background:none;
+  color:var(--orysa-action-link);
 }
-.cx-directory .icon {width:21px;height:21px;flex:none}
+.cx-directory .icon {width:var(--orysa-icon-size);height:var(--orysa-icon-size);flex:none}
 .cx-tabs {display:flex;gap:6px;justify-content:space-between;border-bottom:1px solid var(--border)}
 .cx-tabs a {
   position:relative;display:flex;align-items:center;gap:4px;min-height:48px;
@@ -41,24 +43,37 @@
 }
 .cx-person strong {font-size:1.04rem;font-weight:650;letter-spacing:-.018em;color:var(--text)}
 .cx-person small {font-size:.76rem;color:var(--lilac);font-weight:550}
-.cx-directory .cx-chat {color:var(--lilac);background:color-mix(in srgb,#9968ff 14%,var(--bg))}
+.cx-directory .cx-chat {color:var(--orysa-action-text);background:var(--orysa-action-surface)}
 .cx-count {
   flex:none;white-space:nowrap;
   background:var(--lilac);color:var(--bg);border-radius:16px;
   padding:2px 5px;min-width:18px;text-align:center;font-size:.72rem;font-variant-numeric:tabular-nums;
 }
-.cx-decisions {display:flex;gap:8px}
-.cx-decisions form {display:flex;flex:1;margin:0}
+/* Acceptance is the primary action; decline and message use the shared
+   secondary surface. Keep equal widths and fully readable labels. */
+.cx-decisions {display:flex;gap:var(--orysa-button-gap)}
+.cx-decisions form {display:flex;flex:1;min-width:0;margin:0}
 .cx-decisions button {
-  display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;
-  padding:0 15px;border:0;border-radius:15px;font-size:.89rem;font-weight:650;
-  box-shadow:none;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;width:100%;min-width:0;
+  min-height:var(--orysa-button-height);padding:10px min(4vw,var(--orysa-button-pad));
+  border:0;border-radius:var(--orysa-button-radius);font-family:inherit;font-size:var(--orysa-label-size);font-weight:var(--orysa-label-weight);line-height:var(--orysa-label-line);
+  white-space:normal;overflow-wrap:anywhere;box-shadow:none;cursor:pointer;
 }
-.cx-decisions .cx-approve {background:linear-gradient(110deg,#6741c9,#8742b8);color:#fff}
-.cx-decisions .cx-reject {background:var(--surface-2);color:var(--text)}
-.cx-decisions button:disabled {opacity:.61;cursor:wait}
-.cx-decisions button:focus-visible {outline:2px solid var(--lilac);outline-offset:2px}
-.cx-decisions button:enabled:active {scale:.97}
+.cx-decisions .cx-approve {background:var(--fluid-orbit);color:var(--orysa-on-orbit)}
+.cx-decisions .cx-reject {background:var(--orysa-action-surface);color:var(--orysa-action-text)}
+.cx-decisions button:disabled {opacity:var(--orysa-action-disabled);cursor:wait}
+.cx-directory :is(.cx-decisions button,.cx-chat,form[role=search] button):focus-visible {
+  outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:2px;
+}
+/* Four long/localized tab names must never be individually clipped. Scroll
+   the track on small devices; clear-nav already reveals the active tab. */
+body.connections-page #main .cx-tabs a {
+  flex:1 0 auto;min-width:max-content;overflow:visible;text-overflow:clip;padding-inline:10px;
+}
+@media(forced-colors:active) {
+  .cx-decisions button,.cx-directory .cx-chat {border:1px solid ButtonText}
+}
+
 @media (max-width:520px) {
   .cx-list li {flex-wrap:wrap;gap:6px}
   .cx-decisions {flex-basis:100%;padding-block-end:5px}
@@ -75,7 +90,15 @@
 .cx-results[aria-busy=true] .cx-list {opacity:.52}
 .cx-status:not(:empty) {text-align:center;color:var(--muted);margin:12px 0}
 .cx-directory a:is(:hover,:focus-visible) {color:var(--lilac)}
-.cx-directory .cx-chat:is(:hover,:focus-visible) {background:color-mix(in srgb,#9968ff 24%,var(--bg))}
+.cx-directory .cx-chat:is(:hover,:focus-visible) {
+  color:var(--orysa-action-text);background:color-mix(in srgb,var(--orysa-action-text) 6.5%,var(--orysa-action-surface))
+}
+@media(hover:hover) {
+  .cx-decisions .cx-approve:enabled:hover {background:linear-gradient(#26163211,#26163211),var(--fluid-orbit)}
+  .cx-decisions .cx-reject:enabled:hover {background:color-mix(in srgb,var(--orysa-action-text) 6.5%,var(--orysa-action-surface))}
+}
+.cx-decisions .cx-approve:enabled:active {background:linear-gradient(#26163222,#26163222),var(--fluid-orbit)}
+.cx-decisions .cx-reject:enabled:active {background:color-mix(in srgb,var(--orysa-action-text) 13.5%,var(--orysa-action-surface))}
 @media (prefers-reduced-motion:no-preference) {
   .cx-person,.cx-chat,.cx-tabs a,.cx-list {transition:opacity .16s,background-color .18s,scale .18s}
   .cx-person:active,.cx-chat:active {scale:.97}

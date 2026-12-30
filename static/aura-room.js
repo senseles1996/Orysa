@@ -76,6 +76,22 @@ export function interior(root, hero, url, t) {
   }
   dialog.append(link);
   let display, task, origin, yaw = 0, retired = false;
+  // A dialog is a local navigation step. Keep the room's URL, router
+  // state and camera intact, and never traverse an entry we did not create.
+  const savedStep = history.state?.orysaAuraInspector;
+  const inspectorStep = savedStep?.url === location.href && typeof savedStep.id === 'string'
+    ? savedStep.id : performance.timeOrigin + ':' + performance.now();
+  const ownsStep = () => history.state?.orysaAuraInspector?.id === inspectorStep &&
+    history.state.orysaAuraInspector.url === location.href;
+  let returning = false;
+  function clearStep() {
+    if (!history.state?.orysaAuraInspector) return;
+    const {orysaAuraInspector, ...state} = history.state;
+    try { history.replaceState(state, '', location.href); } catch {}
+  }
+  // A reload of an inspector entry can restore it; a different room or
+  // profile must never consume that entry.
+  if (history.state?.orysaAuraInspector && !ownsStep()) clearStep();
   const pictures = {
     on: url('/static/aura-on.webp'), off: url('/static/aura-off.webp')
   };
@@ -171,15 +187,42 @@ export function interior(root, hero, url, t) {
     status.textContent = t('Показано зображення. 3D-модель нижче.',
                            'Showing a still. 3D model below.');
   }
-  close.onclick = () => { dispose(); dialog.close(); };
+  function closeInspector(traverse = false, restore = true) {
+    dispose();
+    if (dialog.open) dialog.close();
+    if (restore && inspect.getClientRects().length) {
+      inspect.focus({preventScroll:true});
+      // Chromium can clear focus again after same-document history traversal.
+      // Do not steal focus if the user has already reached another control.
+      requestAnimationFrame(() => {
+        if (!retired && !dialog.open && !document.querySelector('dialog[open]') &&
+            document.activeElement === document.body && inspect.getClientRects().length)
+          inspect.focus({preventScroll:true});
+      });
+    }
+    if (traverse && ownsStep() && !returning) {
+      returning = true;
+      history.back();
+    }
+  }
+  close.onclick = () => closeInspector(true);
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    closeInspector(true);
+  });
   dialog.addEventListener('close', () => {
     if (!dialog.open) dispose();
   });
-  inspect.onclick = async () => {
-    if (dialog.open || retired || !root.isConnected) return;
+  async function openInspector(push = false) {
+    if (dialog.open || returning || retired || !root.isConnected ||
+        !inspect.getClientRects().length) return;
     dispose();
     if (quick) link.querySelector('img').src = url('/static/aura-on.webp');
     dialog.showModal();
+    if (push && !ownsStep()) {
+      try { history.pushState({...history.state,orysaAuraInspector:{id:inspectorStep,url:location.href}}, '', location.href); }
+      catch {} // Closing is still available when the history API is blocked.
+    }
     status.textContent = t('Завантажуємо 3D…','Loading 3D…');
     const job = task = new AbortController();
     const timeout = setTimeout(() => { if (job === task) fallback(); }, 15000);
@@ -206,7 +249,16 @@ export function interior(root, hero, url, t) {
       if (model) releaseModel(model);
       clearTimeout(timeout);
     }
-  };
+  }
+  inspect.onclick = () => openInspector(true);
+  function syncInspector() {
+    const closed = returning;
+    returning = false;
+    if (retired || !root.isConnected) return;
+    if (ownsStep()) openInspector();
+    else if (dialog.open || closed) closeInspector();
+  }
+  window.addEventListener('popstate', syncInspector);
 
   const inside = () => location.hash === '#world-room';
   function update() {
@@ -234,8 +286,8 @@ export function interior(root, hero, url, t) {
       }
     } else {
       art.remove();
-      if (dialog.open) dialog.close();
-      dispose();
+      closeInspector(false,false);
+      if (ownsStep()) clearStep();
     }
   }
   switcher.onclick = () => {
@@ -260,7 +312,7 @@ export function interior(root, hero, url, t) {
   window.addEventListener('storage', event => {
     if (event.key === key + ':light') restoreLight();
   });
-  window.addEventListener('pageshow',() => { if (!retired) { restoreLight(); update(); } });
+  window.addEventListener('pageshow',() => { if (!retired) { restoreLight(); update(); syncInspector(); } });
   window.addEventListener('pagehide',() => { if (dialog.open) dialog.close(); dispose(); });
   window.addEventListener('orysa:depart',() => {
     retired = true;
@@ -271,6 +323,7 @@ export function interior(root, hero, url, t) {
     prefetched = null;
   },{once:true});
   update();
+  syncInspector();
 }
 
 // A short, retargetable easing track, independent of frame rate. A gesture

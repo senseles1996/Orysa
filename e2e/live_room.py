@@ -109,7 +109,7 @@ def check_live(port, db):
         expect(sample).to_have_text("🌹")
         expect(page.locator(".gift-review .btn-primary")).to_contain_text("10 ◈")
         replay.click()
-        assert sample.evaluate("el => getComputedStyle(el).animationName") == "gift-bloom"
+        assert sample.evaluate("el => getComputedStyle(el).animationName") == "orysa-preview-arrival"
         page.set_viewport_size({"width":390,"height":844})
         page.locator(".gift-tabs button").last.click()
         expect(sample).to_be_hidden()

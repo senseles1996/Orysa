@@ -31,7 +31,7 @@ def check(port):
         browser = pw.chromium.launch(
             executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"),
             args=["--disable-webgl"])
-        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
+        page = browser.new_page(locale="uk-UA", timezone_id="America/New_York", viewport={"width": 390, "height": 844},
                                 reduced_motion="reduce", service_workers="block")
         page.set_default_timeout(5000)
         page.context.add_cookies([{"name": k, "value": v, "url": base}
@@ -145,12 +145,19 @@ def check(port):
         # A transient read failure can use the next successful connectivity
         # probe. Neither that probe nor the manual refresh should repeat a POST.
         page.set_viewport_size({"width": 320, "height": 568})
+        def check_local_clock():
+            stamp = page.locator(".bubble-time[data-sent-at]").last
+            expect(stamp).to_be_attached()
+            assert stamp.evaluate("""e => e.textContent === new Intl.DateTimeFormat(
+                'uk-UA', {hour:'2-digit',minute:'2-digit'}).format(new Date(e.dataset.sentAt))""")
+
         incoming("Після відновлення")
         page.route(chat, lambda r: r.fulfill(status=503, body="Busy"), times=1)
         refresh.click()
         expect(status).to_contain_text("Не вдалося оновити")
         page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
         expect(rows.last).to_have_text("Після відновлення")
+        check_local_clock()
         expect(status).to_be_empty()
         expect(field).to_have_value("Ще одна чернетка")
 
@@ -204,6 +211,7 @@ def check(port):
         page.goto(chat)
         expect(field).to_have_value("")
         expect(page.locator(".bubble p")).to_have_count(12)
+        check_local_clock()
         page.locator(".chat-more").click()
         expect(member).to_have_count(0)
         options.locator('form[action$="/leave"] button').click()

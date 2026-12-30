@@ -61,6 +61,7 @@ import chat_boards
 import chat_solo
 import chat_sockets
 import watch_together
+import duo_feed
 import studio_films
 import sealed_chat
 import experiments
@@ -101,7 +102,7 @@ _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "sports-core", "c
                 "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
                 "chat-sky", "chat-catapult", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends",
+                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends", "duo-feed",
                     "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
                    for ext in ("css", "js"))
 
@@ -687,10 +688,12 @@ def _strip_mp4(data: bytes) -> bytes:
                 break
             box = blob[pos:pos + size]
             if kind in drop:
-                pass
+                # A fast-start file has absolute sample offsets after moov.
+                # Scrub metadata without moving mdat or exposing its old bytes.
+                out += box[:4] + b"free" + box[8:header] + bytes(size - header)
             elif kind in (b"moov", b"trak", b"mdia") and depth < 4:
                 inner = walk(box[header:], depth + 1)
-                out += (header + len(inner)).to_bytes(4, "big") + kind + inner
+                out += box[:header] + inner
             else:
                 out += box
             pos += size
@@ -7538,7 +7541,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         search_title = "Пошук" if lang == "uk" else t("search")
         # Make the same four destinations available on first paint and without JS.
         # Do not mark a parent tab as the exact page while visiting a child.
-        if section in {"people", "profile", "trending", "groups", "shop", "marketplace",
+        if section in {"people", "meet", "profile", "trending", "groups", "shop", "marketplace",
                        "city", "games", "designer", "registry", "ai"}:
             parent = "/search"
         elif section in {"messages", "chats", "calls"}:
@@ -7555,7 +7558,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             current_path = parent = profile_url
 
         def tab(href: str, symbol: str, label: str, aria: str = "", count: str = "") -> str:
-            active = (' aria-current="page"' if current_path == href else
+            active = (' aria-current="location"' if body_class == "notice-post" and href == "/" else
+                      ' aria-current="page"' if current_path == href else
                       ' aria-current="location"' if parent == href else "")
             spoken = f' aria-label="{aria}"' if aria else ""
             if user is None and href == "/":
@@ -7585,6 +7589,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             if destination:
                 parent_link = (f'<a class="section-back" href="{destination}" aria-label="{t("back")}">'
                                '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
+        if body_class == "notice-post":
+            # The post was opened from an alert, not from a chronological page.
+            # The return arrow is the one notification destination in the header.
+            parent_link = (f'<a class="section-back" href="/notifications" aria-label="{t("notifications")}">'
+                           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
+            nav = ""
         if current_path == "/video-editor" and getattr(self, "query", {}).get("reply"):
             # The verified comment link in the reply card is the sole return path.
             parent_link = ""
@@ -7628,6 +7638,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             assets += ("live-guests", "live-gifts")
         if current_path == "/watch" or body_class == "news-page" or (current_path == "/" and user is not None):
             assets += ("watch-friends",)
+            if current_path == "/watch" and self.query.get("duo"):
+                assets += ("duo-feed",)
         if current_path == "/" and user is not None and body_class != "news-page" and self.query.get("world") != ["sofia"]:
             assets += ("feed-video", "feed-feedback")
         if current_path == "/live" or getattr(self, "_channel_thumbs", False):
@@ -7669,7 +7681,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             and not getattr(self, "_chat_closed", False) and not query.get("hidden")
             and re.fullmatch(r"/(?:messages(?:/[a-zA-Z0-9_]{3,30})?|profile/[a-zA-Z0-9_]{3,30}|"
                              r"me|people|search|notifications|shop|marketplace|saved|connections|trending|"
-                             r"groups(?:/[0-9]+)?|posts/[0-9]+|settings)?", current_path))
+                             r"groups(?:/[a-z0-9][a-z0-9-]{2,39})?|posts/[0-9]+|settings)?", current_path))
         if self._radio_page:
             assets += ("radio",)
             catalog = radio_stations.CATALOG
@@ -7983,7 +7995,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         def comment_html(r, depth=0):
             media = ""
             if viewer and r["grade"] is not None:
-                media = (f'<video id="video-{r["id"]}" controls playsinline preload="none" tabindex="0" '
+                label = "Відеовідповідь" if self._language(viewer) == "uk" else "Video reply"
+                media = (f'<video id="video-{r["id"]}" aria-label="{label} @{esc(r["username"])}" controls playsinline preload="none" tabindex="0" '
                          f'style="display:block;width:100%;max-width:360px;max-height:55vh;border-radius:16px;background:#111" '
                          f'class="filter-{esc(r["grade"])}" src="/comments/{r["id"]}/video"></video>')
                 target = r["target_id"]
@@ -10158,6 +10171,31 @@ class SocialHandler(BaseHTTPRequestHandler):
         per_page = 20
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
+            # An alert names one post, which may be older than any loaded
+            # feed page. Resolve it directly using the existing post ACL.
+            if "notice_post" in self.query:
+                if viewer is None:
+                    return self._redirect("/login")
+                raw = (self.query["notice_post"] or [""])[0]
+                post_id = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 18 else 0
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
+                allowed = self._post_visible(conn, viewer["id"], post_id) if post_id else None
+                posts, comments = (self._posts_by_ids(conn, viewer["id"], [post_id])
+                                   if allowed and allowed["status"] == "published" and not allowed["held"]
+                                   else ([], {}))
+                title = self._p("Допис")
+                if not posts:
+                    content = (f'<h1>{title}</h1><section class="card empty">'
+                               f'<p>{self._p("Допис не знайдено.")}</p></section>')
+                    return self._send_html(self._page(title, content, viewer, body_class="notice-post"),
+                                           HTTPStatus.NOT_FOUND)
+                # Populate the reaction strip for this exact visible post,
+                # just as the timeline does. Do not reuse handler state.
+                self._reactions = self._attach_reactions(conn, posts, viewer["id"])
+                content = (f'<h1 class="visually-hidden">{title}</h1>'
+                           + self._post_card(posts[0], comments.get(post_id, []), viewer))
+                return self._send_html(self._page(title, content, viewer, body_class="notice-post"))
             # No feed queries, media or navigation until a guest chooses to explore.
             if (viewer is None and self.query.get("world") != ["sofia"]
                     and not {"before", "page", "feed"} & self.query.keys()):
@@ -10532,7 +10570,21 @@ class SocialHandler(BaseHTTPRequestHandler):
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             posts, learn = [], False
-            if clip_ids is not None:
+            pair = self.query.get("duo", [""])[0]
+            if pair:
+                if not viewer or not re.fullmatch("[A-Za-z0-9_]{3,30}", pair):
+                    return self._error("Сеанс недоступний.", HTTPStatus.FORBIDDEN)
+                conn.execute("BEGIN")
+                peer = self._together_partner(conn, viewer, pair, "together")
+                state = self._duo_state(conn, viewer, peer)
+                if not state or self.query.get("pair") != [str(state["id"])]:
+                    return self._error("Сеанс недоступний.", HTTPStatus.FORBIDDEN)
+                mode, mood, page, clip_ids = "foryou", "", 1, None
+                ids = duo_feed.playlist(self, conn, viewer, peer, state)
+                per_page = len(ids) + 1
+                posts, _ = self._posts_by_ids(conn, viewer["id"], ids)
+                posts = sorted(posts, key=lambda row:ids.index(row["id"]))
+            elif clip_ids is not None:
                 # Re-evaluate public visibility on playback as well as on the
                 # cover. Never substitute a recommended post when access changes.
                 if not conn.in_transaction:
@@ -10695,7 +10747,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </section>""")
         # Small communities start with the studio reel. Keep subscriptions and
         # chronological results personal, never interleave a synthetic post.
-        if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query):
+        if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query or pair):
             first = {"calm": "northern-lights", "energy": "solar-pulse",
                      "curious": "lunar-passage", "inspired": "sofia-feed"}.get(mood)
             for clip, film in studio_films.FILMS.items():
@@ -10732,6 +10784,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if has_next:
             pager += f'<a class="btn btn-primary" data-infinite-next href="/watch?mode={mode}&page={page + 1}{suffix}">{t("next")}</a>'
         pager += "</nav>"
+        if pair:
+            # The two-person controller is the only autoplay owner here.
+            slides = [slide.replace("data-autoplay-video", "data-duo-video") for slide in slides]
         content = (f'<h1 class="visually-hidden">{t("vertical_feed")}</h1>'
                    + tabs + '<div class="watch-feed">' + "".join(slides)
                    + "</div>" + pager)
@@ -15730,7 +15785,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if self._wants_json():
             self._send_json({"ok": True})
         else:
-            self._redirect("/settings")
+            self._redirect("/settings#notifications")
 
     def action_restore_feed(self) -> None:
         """Undo manual exclusions separately from learned preferences."""
@@ -17693,12 +17748,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                 else:
                     description = "ви підписані на цей профіль" if uk else "you follow this account"
             elif row["post_id"]:
-                href = f"/#post-{row['post_id']}"
+                href = f"/?notice_post={row['post_id']}#post-{row['post_id']}"
             else:
                 href = "/"
+            # A notification group keeps its identity even when a new event
+            # arrives while the reader is away. Identical post URLs alone do
+            # not distinguish a comment from a like.
+            key = (f'message:{row["actor_id"]}' if row["kind"] == "message" else
+                   f'{row["kind"]}:{row["post_id"]}:{row["created_at"][:10]}'
+                   if row["kind"] in ("like", "repost", "duet") and row["post_id"]
+                   else str(row["id"]))
             unread_cls = " notif-unread" if not row["read_at"] else ""
             items.append(f"""
-            <a class="person dialog{unread_cls}" href="{href}">
+            <a class="person dialog{unread_cls}" href="{href}" data-notice-key="{esc(key)}">
               {self._mini_avatar(row)}
               <span class="person-meta">
                 <span><strong>{esc(row["actor_name"])}</strong>
@@ -17935,6 +17997,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             return dict(state, src="/media/" + name, trimStart=edit["trim_start"],
                         trimEnd=edit["trim_end"], speed=edit["speed"])
 
+    def _duo_state(self, conn, user, peer):
+        if (not peer or self._is_restricted(user) or self._is_restricted(peer)
+                or not self._mutual_follow(conn, user["id"], peer["id"])
+                or not self._chat_allowed(conn, user, "direct", peer["id"])):
+            return None
+        uid, pid = user["id"], peer["id"]
+        state = watch_together.snapshot(conn, uid, pid, chat_organization.state(conn, uid, pid)[1])
+        if state and state["kind"] == "clip" and state["joined"] and state["peerJoined"]:
+            return self._watch_clip(conn, uid, pid, state)
+
     def api_together(self, username):
         """Refresh an already joined live radio without polling or reading chat history."""
         with connect(self.db_path) as conn:
@@ -17949,6 +18021,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not self._chat_allowed(conn, user, "direct", pid):
                 return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
             floor = chat_organization.state(conn, uid, pid)[1]
+            if "pair" in self.query:
+                state = self._duo_state(conn, user, peer)
+                if not state or self.query["pair"] != [str(state["id"])]:
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                return self._send_json({"together": state,
+                    "camera": duo_feed.signal(self.server, state, uid, pid)})
             state = watch_together.snapshot(conn, uid, pid, floor)
             if state and (not state["joined"] or "tuneVersion" not in state):
                 state = None
@@ -18008,7 +18086,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                     previous = watch_together.snapshot(conn, uid, pid, floor)
                     if previous and not self._watch_clip(conn, uid, pid, previous):
                         watch_together.close_pair(conn, uid, pid)
-                state = watch_together.change(conn, uid, pid, floor, data)
+                if action in ("swipe", "camera"):
+                    active = self._duo_state(conn, user, peer)
+                    if not active or any(active[key] != data.get(key) for key in ("session","id")):
+                        raise LookupError
+                    if action == "camera":
+                        result = duo_feed.signal(self.server, active, uid, pid, data)
+                        return self._send_json({"ok": True, "camera": result})
+                    state = duo_feed.swipe(self, conn, user, peer, active, floor, data)
+                else:
+                    state = watch_together.change(conn, uid, pid, floor, data)
                 if state and not (state := self._watch_clip(conn, uid, pid, state)):
                     raise LookupError
             created = bool(state and state.pop("created", False))
@@ -20732,7 +20819,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 {self._forward_html(forwards.get(mid))}
                 {original}<p>{esc(m['body'])}</p>
                 <span class="msg-edited">{edited}</span>
-                <span class="bubble-time">{esc(format_datetime(m['created_at']))}</span>
+                <span class="bubble-time" data-sent-at="{esc(m['created_at'])}">{esc(format_datetime(m['created_at']))}</span>
                 <span class="bubble-reactions">{esc(reacts)}</span>
               </div>
             </div>""")
@@ -23500,7 +23587,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if self._wants_json():
             self._send_json({"ok": True, "is_private": bool(is_private)})
         else:
-            self._back("/settings")
+            self._redirect("/settings#privacy")
 
     def api_vapid_public_key(self) -> None:
         key = os.environ.get("VAPID_PUBLIC_KEY", "")

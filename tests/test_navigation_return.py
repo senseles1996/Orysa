@@ -36,7 +36,7 @@ class NavigationReturnTests(unittest.TestCase):
               archive.classList.toggle=(name,value)=>{if(name==='dock-redundant') archiveHidden=value;};
               const dockChat=makeLink('/messages');
               dockChat.getClientRects=()=>dockShown?[{}]:[];
-              const main={classList:{add(){}},querySelector:s=>s.startsWith('.saved-index')?archive:null};
+              const main={querySelectorAll:()=>[],classList:{add(){}},querySelector:s=>s.startsWith('.saved-index')?archive:null};
               const document={
                 referrer:ref,visibilityState:'visible',documentElement:{lang:'uk'},
                 querySelectorAll:s=>s==='nav.bottom-nav a[href]'?[dockChat]:[],

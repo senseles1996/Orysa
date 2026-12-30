@@ -89,6 +89,11 @@ def run(port):
         for page in (a, b):
             bar = page.locator(".conversation-head .together-bar")
             expect(bar).to_be_in_viewport(timeout=12000)
+            assert page.locator(".conversation-head").evaluate("""h => {
+                const more = h.querySelector(".chat-more").getBoundingClientRect();
+                const photo = h.querySelector(".chat-portrait").getBoundingClientRect();
+                return more.top < photo.bottom && more.bottom > photo.top;
+            }""")
             expect(bar.locator(".pair-info strong")).to_have_text("Midnight Radio")
             expect(page.locator("#reply-box")).to_be_in_viewport()
             assert bar.evaluate("""el => el.scrollWidth <= el.clientWidth + 1 &&

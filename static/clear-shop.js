@@ -33,13 +33,26 @@
   query.autocomplete = "off";
   query.value=params.get("q")?.slice(0,90)||"";
   function updateUrl(state, q, category, collection) {
-    const url=new URL(location.href);
+    const oldURL=location.href;
+    const url=new URL(oldURL);
+    // A new marketplace query exits any earlier edition deep link. Leaving
+    // the fragment behind would keep its hidden card highlighted and could
+    // focus an obsolete result on reload or Back.
+    const clearEdition=!!market && new URLSearchParams(url.hash.slice(1)).has("edition");
+    if(clearEdition) url.hash="";
     url.searchParams.delete("piece");
     url.searchParams.delete("look");
     if(collection) url.searchParams.set("collection",collection); else url.searchParams.delete("collection");
     if(q) url.searchParams.set("q",q); else url.searchParams.delete("q");
     if(category) url.searchParams.set("slot",category); else url.searchParams.delete("slot");
-    try {history.replaceState({...history.state,...state},"",url);}catch{}
+    try {
+      history.replaceState({...history.state,...state},"",url);
+      // replaceState does not dispatch hashchange; notify the existing
+      // edition-link cleanup without pushing a new browser history entry.
+      if(clearEdition) window.dispatchEvent(new HashChangeEvent("hashchange",{
+        oldURL,newURL:location.href
+      }));
+    }catch{}
     sharedSearch();
   }
   function sharedSearch() {

@@ -26,6 +26,10 @@
     student: label("Студентський статус", "Student badge"),
     delete: label("Видалити акаунт", "Delete account")
   };
+  // Match familiar names for visible settings without indexing private form values.
+  const aliases = {
+    passkeys: ["Face ID", "Touch ID", "PIN", ...label(["біометрія", "відбиток", "відбитком"], ["biometric", "fingerprint"])]
+  };
   const make = (tag, cls, text) => {
     const el = document.createElement(tag);
     el.className = cls;
@@ -62,13 +66,20 @@
       heading.remove();
       toggle.append(make("span", "setting-name", name));
       let note = panel.dataset.settingNote;
+      const terms = [...(aliases[key] || [])];
       if (key === "appearance") {
         for (const link of panel.querySelectorAll('a[href^="/theme/"]')) {
+          terms.push(link.textContent.trim());
           if (link.pathname === "/theme/" + currentTheme) {
             link.setAttribute("aria-current", "true");
             note = link.textContent.trim();
           }
           link.setAttribute("href", link.pathname + "?" + new URLSearchParams({ next: "/settings#appearance" }));
+        }
+      }
+      if (key === "language") {
+        for (const option of panel.querySelectorAll('select[name="language"] option')) {
+          terms.push(option.textContent.trim());
         }
       }
       if (key === "privacy") {
@@ -81,7 +92,7 @@
       if (key === "appearance" && note === name) note = label("Системна", "System");
       if (note && note!==name) toggle.append(make("span", "setting-note", note));
       row.append(toggle, panel);
-      rows.set(key, {row, index:[name, initial, note, title, key].join(" ").toLocaleLowerCase()});
+      rows.set(key, {row, index:[name, initial, note, title, key].join(" ").toLocaleLowerCase(), terms:terms.map(term => term.toLocaleLowerCase())});
       group.append(row);
     }
     if (group.childElementCount > 1) main.append(group);
@@ -92,9 +103,16 @@
   const aboutLinks = [...(about?.querySelectorAll(".about-links a") || [])];
   const aboutTitle = about?.querySelector("h2")?.textContent.trim().toLocaleLowerCase() || "";
   if (about) main.append(about);
+  function matchesTerm(term, text) {
+    // Additional terms match word prefixes: PIN should not find Filipino.
+    for (let at = term.indexOf(text); at >= 0; at = term.indexOf(text, at + 1)) {
+      if (at === 0 || /[^\p{L}\p{N}\p{M}]$/u.test(term.slice(0, at))) return true;
+    }
+    return false;
+  }
   function filter() {
     const text = search.value.toLocaleLowerCase().trim();
-    for (const {row,index} of rows.values()) row.hidden = !index.includes(text);
+    for (const {row,index,terms} of rows.values()) row.hidden = !index.includes(text) && !terms.some(term => matchesTerm(term, text));
     const groups = [...main.querySelectorAll(".settings-group")];
     for (const group of groups) group.hidden = !group.querySelector("details:not([hidden])");
     for (const link of aboutLinks) {
@@ -117,11 +135,65 @@
     search.value = "";
     filter();
     selected.open = true;
-    selected.firstElementChild.focus({preventScroll:true});
+    const toggle = selected.firstElementChild;
+    toggle.focus({preventScroll:true});
     selected.scrollIntoView({block:"start", behavior:"instant"});
+    // During initial fragment navigation Chromium may focus the anchor
+    // after the deferred script, clearing the summary's focus. Restore it
+    // after layout, but never override focus the user moved elsewhere.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (location.hash === "#" + selected.id && selected.open &&
+          document.activeElement === document.body) toggle.focus({preventScroll:true});
+    }));
   }
   window.addEventListener("hashchange", reveal);
-  reveal();
+  // Preserve this entry's visual state when visiting a link from Settings.
+  // Only queries found in static, public labels can be remembered: the
+  // username note and arbitrary user-entered text must not enter history.
+  const owner = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  const dock = [...document.querySelectorAll(".bottom-nav a[href]")];
+  const publicLabels = [...main.querySelectorAll(".setting-name, .settings-group > h2"),
+    ...aboutLinks, about?.querySelector("h2")].filter(Boolean)
+    .map(node => node.textContent.toLocaleLowerCase().trim());
+  const safeQuery = value => {
+    if (typeof value !== "string" || value.length > 80) return "";
+    const text = value.toLocaleLowerCase().trim();
+    return text && publicLabels.some(label => label.includes(text)) ? value : "";
+  };
+  document.addEventListener("click", event => {
+    if (!main.isConnected || !owner || event.defaultPrevented ||
+        event.button || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey) return;
+    const link = event.target.closest("a[href]");
+    if (!link || link.target || link.hasAttribute("download") ||
+        link.origin !== location.origin || link.pathname === location.pathname) return;
+    const query = safeQuery(search.value);
+    try {
+      history.replaceState({...history.state, orysaSettings:{
+        owner, hash:location.hash, query,
+        open:[...rows].filter(([,entry]) => entry.row.open).map(([key]) => key),
+        about:aboutLinks.indexOf(link), panel:link.closest("details.setting")?.id,
+        dock:dock.indexOf(link),
+        y:search.value && !query ? null : scrollY
+      }}, "");
+    } catch {}
+  }, true);
+  const previous = history.state?.orysaSettings;
+  if (owner && previous?.owner === owner && previous.hash === location.hash &&
+      Array.isArray(previous.open)) {
+    search.value = safeQuery(previous.query);
+    for (const [key, entry] of rows) entry.row.open = previous.open.includes(key);
+    filter();
+    const link = Number.isInteger(previous.about) ? aboutLinks[previous.about] : null;
+    const dockLink = Number.isInteger(previous.dock) ? dock[previous.dock] : null;
+    const row = rows.get(previous.panel)?.row;
+    const target = link?.getClientRects().length ? link :
+      row?.getClientRects().length ? row.firstElementChild :
+      dockLink?.getClientRects().length ? dockLink : search;
+    target.focus({preventScroll:true});
+    if (Number.isFinite(previous.y)) requestAnimationFrame(() =>
+      requestAnimationFrame(() => window.scrollTo({top:previous.y, behavior:"instant"})));
+  } else reveal();
   const version = main.querySelector(".app-version");
   if (version) main.append(version);
 })();

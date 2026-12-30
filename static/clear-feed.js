@@ -2,43 +2,44 @@
 (() => {
   const home = document.querySelector("main > .home-filters");
   const editor = document.querySelector(".feed-actions details.composer");
-  if (!home || location.pathname !== "/") return;
+  const reading = document.body.classList.contains("notice-post");
+  const main = home?.parentElement || (reading ? document.querySelector("main.container") : null);
+  if (!main || location.pathname !== "/") return;
   const uk = document.documentElement.lang === "uk";
   const localCopy = uk || document.documentElement.lang === "en";
   const label = (ua, en) => uk ? ua : en;
-  const main = home.parentElement;
   let hasDraft = () => false;
   // A sideways stroke on the mode strip switches feeds. Leave screen edges
   // to iOS, overflow to native scrolling and all media gestures untouched.
-  const modes = [...home.querySelectorAll('a[href^="/?feed="]')];
-  const active = modes.findIndex(link => link.hasAttribute("aria-current"));
-  let start;
-  home.addEventListener("touchstart", event => {
-    const point = event.touches[0];
-    start = event.touches.length === 1 && active >= 0 &&
-      point.clientX > 24 && point.clientX < innerWidth - 24 &&
-      home.scrollWidth <= home.clientWidth ? point : null;
-  }, {passive:true});
-  home.addEventListener("touchcancel", () => { start = null; });
-  home.addEventListener("touchend", event => {
-    if (!start) return;
-    const dx = event.changedTouches[0].clientX - start.clientX;
-    const dy = event.changedTouches[0].clientY - start.clientY;
-    start = null;
-    if (Math.abs(dx) < Math.max(48, Math.abs(dy) * 2)) return;
-    event.preventDefault();
-    if (editor?.open || hasDraft() || main.querySelector(".comment-form input[name=body]:not(:placeholder-shown)")) return;
-    const forward = getComputedStyle(home).direction === "rtl" ? 1 : -1;
-    modes[active + Math.sign(dx) * forward]?.click();
-  }, {passive:false});
+  if (home) {
+    const modes = [...home.querySelectorAll('a[href^="/?feed="]')];
+    const active = modes.findIndex(link => link.hasAttribute("aria-current"));
+    let start;
+    home.addEventListener("touchstart", event => {
+      const point = event.touches[0];
+      start = event.touches.length === 1 && active >= 0 &&
+        point.clientX > 24 && point.clientX < innerWidth - 24 &&
+        home.scrollWidth <= home.clientWidth ? point : null;
+    }, {passive:true});
+    home.addEventListener("touchcancel", () => { start = null; });
+    home.addEventListener("touchend", event => {
+      if (!start) return;
+      const dx = event.changedTouches[0].clientX - start.clientX;
+      const dy = event.changedTouches[0].clientY - start.clientY;
+      start = null;
+      if (Math.abs(dx) < Math.max(48, Math.abs(dy) * 2)) return;
+      event.preventDefault();
+      if (editor?.open || hasDraft() || main.querySelector(".comment-form input[name=body]:not(:placeholder-shown)")) return;
+      const forward = getComputedStyle(home).direction === "rtl" ? 1 : -1;
+      modes[active + Math.sign(dx) * forward]?.click();
+    }, {passive:false});
+  }
 
   const news = main.querySelector("#news-feed");
   if (news) {
     mountNews(news);
     return;
   }
-  if (!editor) return;
-
   function feedBounds() {
     const viewport = window.visualViewport;
     const bar = document.querySelector(".topbar")?.getBoundingClientRect();
@@ -52,7 +53,9 @@
   let openMenu;
   function placeMenu() {
     if (!openMenu?.open) return;
-    const box = openMenu.querySelector("summary").getBoundingClientRect();
+    // The share panel anchors to the entire actions row, not the icon.
+    const panel = openMenu.querySelector(":scope > div");
+    const box = (panel?.offsetParent || openMenu).getBoundingClientRect();
     const {top,bottom} = feedBounds();
     const above = box.top - top;
     const below = bottom - box.bottom;
@@ -101,6 +104,29 @@
     if (event.target.matches("article.post > .comment-form input")) requestAnimationFrame(keepReplyVisible);
   });
   window.visualViewport?.addEventListener("resize", keepReplyVisible);
+  // A notification opens the same post card without the feed chrome.
+  // Keep shared reading controls, but never clamp the standalone caption.
+  function polishPost(post) {
+    const bar = post.querySelector(":scope > .post-actions");
+    const save = bar?.querySelector(".share-menu-body button[data-bookmark]");
+    if (save) bar.append(save);
+    const head = post.querySelector(":scope > .post-head");
+    const author = head?.querySelector(".author-name");
+    const avatar = head?.querySelector(":scope > .avatar-mini");
+    if (avatar && author && !avatar.matches("a")) {
+      const link = document.createElement("a");
+      link.href = author.href;
+      link.className = "feed-portrait";
+      link.setAttribute("aria-label",author.textContent.trim());
+      avatar.before(link);
+      link.append(avatar);
+    }
+  }
+  if (reading) {
+    main.querySelectorAll(":scope > article.post").forEach(polishPost);
+    return;
+  }
+  if (!editor) return;
   const form = editor.querySelector(".composer-form");
   const controls = form.elements;
   const field = name => controls.namedItem(name);
@@ -195,20 +221,7 @@
       topNav.prepend(density);
       topNav.after(hint);
     }
-    const bar = post.querySelector(":scope > .post-actions");
-    const save = bar?.querySelector(".share-menu-body button[data-bookmark]");
-    if (save) bar.append(save);
-    const head = post.querySelector(":scope > .post-head");
-    const author = head?.querySelector(".author-name");
-    const avatar = head?.querySelector(":scope > .avatar-mini");
-    if (avatar && author && !avatar.matches("a")) {
-      const link = document.createElement("a");
-      link.href = author.href;
-      link.className = "feed-portrait";
-      link.setAttribute("aria-label",author.textContent.trim());
-      avatar.before(link);
-      link.append(avatar);
-    }
+    polishPost(post);
     const caption = post.querySelector(":scope > .post-body");
     if (!caption || !captionResize || (caption.textContent.length < 54 && !caption.textContent.includes("\n"))) return;
     const more = document.createElement("button");

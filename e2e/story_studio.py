@@ -121,7 +121,8 @@ def run(port):
         snap("Move")
         p.mouse.move(x-185,y+96)
         p.mouse.down()
-        p.wait_for_timeout(550)
+        # Keep holding until the shape menu paints, including on software GPUs.
+        expect(p.locator('[data-shape="3"]')).to_be_visible(timeout=10000)
         p.mouse.up()
         p.locator('[data-shape="3"]').tap()
         action('shoot').tap()

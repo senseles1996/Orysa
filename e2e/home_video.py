@@ -92,6 +92,23 @@ def check(port, root):
         card.locator(".share-menu-body .clip-together").tap()
         expect(page.locator(".wf-title")).to_have_text("Погляд на гори")
         assert video.evaluate("v=>v.paused")
+        # Shared viewing closes the disclosure containing its opener. The
+        # visible disclosure summary, not the hidden invite button or page
+        # body, is the correct return focus target on both touch and Escape.
+        summary = card.locator(".share-menu > summary")
+        expect(card.locator(".share-menu")).not_to_have_attribute("open", "")
+        page.locator(".wf-close").tap()
+        expect(page.locator(".watch-friends")).to_have_count(0)
+        expect(summary).to_be_focused()
+        page.keyboard.press("Enter")
+        invite = card.locator(".share-menu-body .clip-together")
+        invite.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator(".wf-title")).to_have_text("Погляд на гори")
+        page.keyboard.press("Escape")
+        expect(page.locator(".watch-friends")).to_have_count(0)
+        expect(summary).to_be_focused()
+        expect(card.locator(".share-menu")).not_to_have_attribute("open", "")
         page.close()
 
         # The Studio tile and a post may both fit without any scrolling.

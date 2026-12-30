@@ -38,6 +38,74 @@ def uninterrupted(page, streams, expected):
     page.evaluate("() => playbackProof.time = playbackProof.audio.currentTime")
 
 
+def run_community(port):
+    """A named community is an eligible view, not a second player/session."""
+    base = f"http://127.0.0.1:{port}"
+    owner = register(port, "nav_community")
+    slug = "street-style-ua"
+    assert owner.post_json("/groups", {"name": "Street style", "slug": slug, "privacy": "public"})[0] == 201
+    group_url = base + "/groups/" + slug
+    first = next(iter(STATIONS))
+    source = STATIONS[first]["stream"]
+    mp3 = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                                   "sine=frequency=330:duration=30", "-f", "mp3", "pipe:1"])
+    streams, errors = [], []
+    with sync_playwright() as pw, patch("radio_directory.now_playing", return_value={"title": "Local test"}):
+        browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
+                                     args=["--disable-webgl"])
+        page = browser.new_page(viewport={"width":390,"height":690}, has_touch=True,
+                                is_mobile=True, locale="uk-UA", reduced_motion="reduce", service_workers="block")
+        page.set_default_timeout(12000)
+        page.context.add_cookies([{"name":k,"value":v,"url":base} for k,v in owner.cookies.items()])
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        def intercept(route):
+            req = route.request
+            if req.url.startswith(base + "/"):
+                return route.continue_()
+            if req.url != source or "referer" in req.headers or "cookie" in req.headers:
+                errors.append("Unexpected external request or identifying headers")
+                return route.abort()
+            streams.append(first)
+            return route.fulfill(content_type="audio/mpeg", body=mp3)
+
+        page.context.route("**/*", intercept)
+        page.goto(base + "/groups")
+        page.locator(".radio-launch").tap()
+        page.locator(".radio-toggle").tap()
+        page.locator(".radio-titlebar button").last.tap()
+        observe(page)
+        page.locator(f'a[href="/groups/{slug}"]').tap()
+        page.wait_for_url(group_url)
+        expect(page.locator("main h1")).to_have_text("Street style")
+        uninterrupted(page, streams, [first])
+        # Slugs still cannot open extra routes, external URLs or hidden views
+        # through the in-document player router. Avoid actual navigation.
+        assert page.evaluate("""() => {
+            const disallowed = ['/groups/ab','/groups/upper_CASE','/groups/'+ 'a'.repeat(41),
+              '/groups/street-style-ua/channels/12','/groups/street-style-ua?hidden=1',
+              'https://example.invalid/groups/street-style-ua'];
+            return disallowed.every(url => {
+                const item = document.createElement('a');
+                item.href = url;
+                document.body.append(item);
+                let intercepted;
+                const stop = event => {intercepted = event.defaultPrevented; event.preventDefault();};
+                window.addEventListener('click',stop,{once:true});
+                item.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+                item.remove();
+                return intercepted === false;
+            });
+        }""")
+        page.go_back()
+        page.wait_for_url(base + "/groups")
+        expect(page.locator(f'a[href="/groups/{slug}"]')).to_be_visible()
+        uninterrupted(page, streams, [first])
+        assert not errors, errors
+        browser.close()
+        print("One decoder and stream across a named community and Back verified", flush=True)
+
+
 def run(port):
     base = f"http://127.0.0.1:{port}"
     host, guest = [register(port, name) for name in ("nav_owner", "nav_guest")]
@@ -244,6 +312,7 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "chat.db"), str(Path(tmp) / "media"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            run_community(server.server_port)
             run(server.server_port)
         finally:
             server.shutdown()
