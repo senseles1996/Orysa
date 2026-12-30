@@ -148,16 +148,24 @@ def check(port, database):
               if (!post) throw Error('Missing delayed-layout test post');
               document.documentElement.style.overflowAnchor = 'none';
               document.body.style.overflowAnchor = 'none';
-              const top = post.offsetTop;
-              post.style.marginTop = (parseFloat(getComputedStyle(post).marginTop) + 96) + 'px';
-              window.lateFeedShift = post.offsetTop - top;
+              // An independent in-flow box has no Orysa card transitions or
+              // logical margin overrides. It models delayed content above.
+              const top = post.getBoundingClientRect().top + scrollY;
+              const spacer = document.createElement('div');
+              spacer.id = 'feed-return-test-spacer';
+              spacer.setAttribute('aria-hidden','true');
+              spacer.style.cssText = 'all:initial;display:block;position:static;'+
+                'height:96px;min-height:96px;flex:0 0 96px;grid-column:1/-1;visibility:hidden';
+              post.before(spacer);
+              window.lateFeedShift = post.getBoundingClientRect().top + scrollY - top;
             }, 900);
           }, {once:true});
         })();""")
         page.locator('main .thread-card + p > a[href="/"]').tap()
         restored(later, expected_offset)
         page.wait_for_function("()=>Number.isFinite(window.lateFeedShift)")
-        assert page.evaluate("()=>window.lateFeedShift") >= 90, "The delayed layout fixture did not shift the post"
+        displacement = page.evaluate("()=>window.lateFeedShift")
+        assert displacement >= 90, ("The delayed layout fixture did not shift the post", displacement)
         restored(later, expected_offset)
         # Once the reader interacts again, layout must not pull them back.
         page.mouse.wheel(0, 190)
@@ -173,9 +181,14 @@ def check(port, database):
           }
           return last;
         }""")
-        page.locator(f"#{later}").evaluate("""post => {
-          post.style.marginTop = (parseFloat(getComputedStyle(post).marginTop) + 72) + 'px';
+        shifted = page.locator(f"#{later}").evaluate("""post => {
+          const before = post.getBoundingClientRect().top + scrollY;
+          const spacer = document.getElementById('feed-return-test-spacer');
+          spacer.style.height = spacer.style.minHeight = '168px';
+          spacer.style.flexBasis = '168px';
+          return post.getBoundingClientRect().top + scrollY - before;
         }""")
+        assert shifted >= 66, ("Second layout shift did not occur", shifted)
         page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
         assert abs(page.evaluate("()=>scrollY") - before) < 4
         page.goto(base+"/")
