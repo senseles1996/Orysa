@@ -24,6 +24,29 @@
     });
   }
 
+  // An extra gesture uses the very same server-gated route as the folder.
+  // Keep the visible option for keyboard, pointer and assistive users.
+  const folder = main.querySelector('.inbox-folder[data-filter="hidden"]');
+  const tab = document.querySelector('.bottom-nav a[href="/messages"]');
+  if (folder && tab) {
+    let hold, origin;
+    const cancel = () => { clearTimeout(hold); origin = null; };
+    tab.addEventListener("pointerdown", e => {
+      cancel();
+      if (e.pointerType !== "touch" || !e.isPrimary) return;
+      origin = [e.clientX,e.clientY];
+      hold = setTimeout(() => {
+        cancel();
+        location.assign(folder.href);
+      }, 550);
+    });
+    tab.addEventListener("pointermove", e => {
+      if (origin && Math.hypot(e.clientX-origin[0], e.clientY-origin[1]) > 9) cancel();
+    });
+    for (const type of ["pointerup","pointercancel","lostpointercapture"]) tab.addEventListener(type,cancel);
+    window.addEventListener("pagehide",cancel);
+    tab.addEventListener("contextmenu", e => { if (origin) e.preventDefault(); });
+  }
   const filters = main.querySelector(".inbox-filters");
   filters?.addEventListener("keydown", event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

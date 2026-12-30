@@ -46,40 +46,95 @@
     const dock = document.querySelector("nav.bottom-nav")?.getBoundingClientRect();
     const top = Math.max(viewport?.offsetTop || 0, bar?.bottom || 0);
     const end = viewport ? viewport.offsetTop + viewport.height : innerHeight;
-    const bottom = Math.min(end, dock?.top > innerHeight / 2 ? dock.top : innerHeight);
+    const bottom = dock?.height && dock.top >= top && dock.top < end ? dock.top : end;
     return {top, bottom};
   }
-  // Place the native menus on the side with room, also on short text posts.
-  let openMenu;
+  // Anchor both native post menus to their action row. Measure the actual
+  // panel after limiting its height, because long share lists and a short
+  // viewport can otherwise push it behind the header or bottom navigation.
+  let openMenu, menuFrame;
+  const menuObserver = typeof ResizeObserver === "function" ?
+    new ResizeObserver(() => scheduleMenuPlacement()) : null;
   function placeMenu() {
-    if (!openMenu?.open) return;
-    // The share panel anchors to the entire actions row, not the icon.
+    if (!openMenu?.open || !openMenu.isConnected) return;
     const panel = openMenu.querySelector(":scope > div");
-    const box = (panel?.offsetParent || openMenu).getBoundingClientRect();
+    const row = openMenu.closest(".post-actions")?.getBoundingClientRect();
+    if (!panel || !row || !panel.offsetParent) return;
     const {top,bottom} = feedBounds();
-    const above = box.top - top;
-    const below = bottom - box.bottom;
-    openMenu.classList.toggle("feed-below", below > above);
-    openMenu.style.setProperty("--menu-height", Math.max(88, Math.max(above, below) - 16) + "px");
+    const room = Math.max(0, bottom - top);
+    const gap = Math.min(12, room / 4);
+    const above = row.top - top;
+    const below = bottom - row.bottom;
+    const goesBelow = below > above;
+    const sideRoom = Math.max(above, below) - 2 * gap;
+    // When very little room remains on either side, prioritize a scrollable
+    // visible menu over preserving the anchor's exact vertical alignment.
+    const usable = Math.max(0, Math.floor(Math.min(room - 2 * gap,
+      sideRoom >= 64 ? sideRoom : room - 2 * gap)));
+    openMenu.classList.toggle("feed-below", goesBelow);
+    openMenu.style.setProperty("--menu-height", usable + "px");
+    panel.style.boxSizing = "border-box";
+    panel.style.minHeight = "0";
+    panel.style.maxHeight = usable + "px";
+    panel.style.bottom = "auto";
+    panel.style.overflowAnchor = "none";
+    let offset = Number.parseFloat(panel.style.top);
+    if (!Number.isFinite(offset)) {
+      offset = 0;
+      panel.style.top = "0px";
+    }
+    // Correct from the measured on-screen position rather than jumping to
+    // zero every frame. This avoids perturbing scroll anchoring on long posts.
+    const actual = panel.getBoundingClientRect();
+    const height = actual.height;
+    const desired = goesBelow ? row.bottom + gap : row.top - gap - height;
+    const target = Math.min(Math.max(desired, top + gap),
+      Math.max(top + gap, bottom - gap - height));
+    if (Math.abs(target - actual.top) > 0.1) {
+      panel.style.top = (offset + target - actual.top) + "px";
+    }
   }
   main.addEventListener("toggle", event => {
     const menu = event.target;
     if (!menu.matches(".post-actions > :is(.reaction-menu,.share-menu)")) return;
     if (menu.open) {
       if (openMenu && openMenu !== menu) openMenu.open = false;
+      menuObserver?.disconnect();
       openMenu = menu;
       placeMenu();
-    } else if (openMenu === menu) openMenu = null;
+      const panel = menu.querySelector(":scope > div");
+      if (panel) menuObserver?.observe(panel);
+      const row = menu.closest('.post-actions');
+      if (row) menuObserver?.observe(row);
+      const post = menu.closest("article.post");
+      if (post) menuObserver?.observe(post);
+      for (const bar of document.querySelectorAll('.topbar, nav.bottom-nav')) menuObserver?.observe(bar);
+      scheduleMenuPlacement();
+    } else {
+      const panel = menu.querySelector(":scope > div");
+      for (const property of ["box-sizing","min-height","max-height","top","bottom","overflow-anchor"]) {
+        panel?.style.removeProperty(property);
+      }
+      menu.style.removeProperty("--menu-height");
+      menu.classList.remove("feed-below");
+      if (openMenu === menu) {
+        openMenu = null;
+        menuObserver?.disconnect();
+      }
+    }
   }, true);
-  // A keyboard or a scroll can change which side has room even without a
-  // window resize. Coalesce viewport updates to one measurement per frame.
-  let menuFrame;
+  // A keyboard, expanding share list or scroll can change the available
+  // space. Coalesce all geometry updates to one measurement per frame.
   function scheduleMenuPlacement() {
     if (!openMenu?.open || !openMenu.isConnected || menuFrame) return;
     menuFrame = requestAnimationFrame(() => { menuFrame = 0; placeMenu(); });
   }
   window.addEventListener("resize", scheduleMenuPlacement);
   window.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
+  // Scroll anchoring and nested scrolling can move the row without resizing it.
+  document.addEventListener("scroll", event => {
+    if (!openMenu?.contains(event.target)) scheduleMenuPlacement();
+  }, {capture:true,passive:true});
   window.visualViewport?.addEventListener("resize", scheduleMenuPlacement);
   window.visualViewport?.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
   main.addEventListener("pointerdown", event => {

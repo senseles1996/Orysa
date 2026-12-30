@@ -4792,7 +4792,9 @@ def miso_state(conn, uid, stamp, anchor=None, companion="miso"):
                              tz_row["tz_offset_minutes"] if tz_row else 0, anchor,
                              play=char_play, calm=char_calm)
     _companion_labels(companion, stage, character, wish, activity)
+    mood_ua, mood_en = miso_mood_word(mood)
     return dict(id=companion, food=food, energy=energy, mood=mood, clean=clean,
+                moodWord={"ua": mood_ua, "en": mood_en},
                 health=health, love=love, sick=health < 60,
                 revision=revision, rest=rest, stage=stage, care=care,
                 friendship=dict(days=days, score=stage["score"]),
@@ -12216,7 +12218,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 </svg>{self._p("Пауза")}
               </button>
             </form></div>{pairs}
-            <p class="muted meet-note" role="status">{self._p("Спочатку люди зі спільними інтересами. Симпатія видима лише за взаємності.")}</p>
+            <p class="muted meet-note" role="status">{self._p("Фото на бал не впливає. Симпатія видима лише за взаємності.")}</p>
             <div class="meet-stage" aria-live="polite">{cards or
                 '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
             <div class="meet-actions">
@@ -14331,7 +14333,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         pet_card_section = ""
         if not profile["is_ai"] and miso_pet_card_visible(conn, profile, viewer):
             _stamp = int(datetime.fromisoformat(now_iso()).timestamp())
-            _pet = miso_state(conn, profile["id"], _stamp)
+            _selection = conn.execute(
+                "SELECT companion FROM world_companion_selection WHERE user_id=?",
+                (profile["id"],)).fetchone() if is_own else None
+            _active_pet = _selection["companion"] if _selection else "miso"
+            _pet = miso_state(conn, profile["id"], _stamp, companion=_active_pet)
             _mood_ua, _mood_en = miso_mood_word(_pet["mood"])
             _uk = self._language(viewer) == "uk"
             _stage = _pet["stage"]["ua"] if _uk else _pet["stage"]["en"]
@@ -14345,7 +14351,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             pet_card_section = f"""
         <section class="card miso-pet-card">
           <h2>{"Улюбленець" if _uk else "Pet"}</h2>
-          <p class="miso-pet-line"><strong>Місо</strong> · {esc(_stage)} ·
+          <p class="miso-pet-line"><strong>{esc(COMPANIONS[_active_pet][0 if _uk else 1])}</strong> · {esc(_stage)} ·
             {esc(_character)}</p>
           <p class="muted">{"Настрій" if _uk else "Mood"}: {esc(_mood)}</p>
           {_visit}
@@ -14359,6 +14365,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               <nav class="more-grid" aria-label="{"Обліковий запис" if uk else "Account"}">
                 <a href="#wardrobe" data-profile-closet>{icon('person')} {self._p('Гардероб')}</a>
                 <a href="/studio">{icon('play')} {"Студія автора" if uk else "Creator studio"}</a>
+                <a href="/play">{icon('target')} {"Ігровий зал" if uk else "Game room"}</a>
                 <a href="/model">{icon('person')} {"3D-студія" if uk else "3D studio"}</a>
                 <a href="/settings">{icon('gear')} {self._p('Налаштування')}</a>
                 <a href="/settings#privacy">{icon('lock')} {"Приватність" if uk else "Privacy"}</a>

@@ -1059,6 +1059,12 @@ main#main :is(.studio-compose,.video-reply-form) .studio-launch .btn:not([hidden
   margin:0;min-width:0;padding-inline:min(var(--orysa-button-pad),3vw);
   font-size:1rem;border:0;background:var(--orysa-action-surface);color:var(--orysa-action-text);
 }
+/* Keep the four studio tools aligned as labels wrap at different phone widths.
+   Draft-resume remains a separate quiet action rather than a large tile. */
+main#main .studio-compose.studio-ready .studio-launch > .btn:not([hidden],.studio-resume) {
+  min-height:max(62px,var(--orysa-button-height));
+}
+
 main#main :is(.studio-compose,.video-reply-form) .studio-launch .studio-resume:not([hidden]),
 dialog.story-review[data-testid="video-editor"] .cut-actions > .btn-secondary:not([hidden]),
 dialog.story-review[data-testid="video-editor"] > .oc-resume:not([hidden]) {

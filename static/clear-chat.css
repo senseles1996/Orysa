@@ -2223,9 +2223,12 @@ body:is(.direct-chat,.group-chat) main .conversation-head .chat-radio {
   padding:0;border:0;background:none;color:inherit;border-radius:50%
 }
 .conversation-head .chat-radio svg {width:21px;height:21px}
-@media(max-width:390px) {
+/* Smooth the header spacing around 390px; a 3px wider device should not
+   jump directly from compact to roomy gaps. Keep 44px action targets. */
+@media(max-width:420px) {
   body:is(.direct-chat,.group-chat) main .conversation-head.conversation-head:has(.chat-radio) {
-    gap:1px;padding-inline:4px
+    gap:clamp(1px, calc(1px + (100vw - 390px) * .1), 4px);
+    padding-inline:clamp(4px, calc(4px + (100vw - 390px) * .067), 6px);
   }
 }
 

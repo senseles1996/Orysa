@@ -161,7 +161,7 @@ export function install(root,hero,t,paint) {
     model?.inspect(on);
   }
   zoom.onclick=()=>inspect(zoom.getAttribute('aria-pressed')!=='true');
-  const tip=node('small','miso-tip',field,t('Мейн-кун','Maine Coon'));
+  const tip=node('small','miso-tip',field,nameOf());
   let model,restTimer;
   inspect(false);
   const stats=node('div','miso-stats',home);
@@ -1194,6 +1194,16 @@ export function install(root,hero,t,paint) {
     if(fallbackPhoto)fallbackPhoto.alt=nameOf();
     if(fallbackPhoto)fallbackPhoto.src=versioned('/static/'+face[companion()]+'.webp');
     launch.querySelector('span').textContent=nameOf();
+    const line = document.querySelector('.miso-pet-card .miso-pet-line');
+    if (line && data.pet.stage && data.pet.character) {
+      const {stage,character} = data.pet;
+      const title = document.createElement('strong');
+      title.textContent = nameOf();
+      line.replaceChildren(title, ' · '+t(stage.ua,stage.en)+' · '+t(character.ua,character.en));
+      const moodLabel = line.parentElement.querySelector('.muted');
+      const word = data.pet.moodWord;
+      if (moodLabel && word) moodLabel.textContent = t('Настрій: ','Mood: ')+t(word.ua,word.en);
+    }
     dlg.setAttribute('aria-label',t(nameOf()+' й декор',nameOf()+' and decor'));
     if(panel.hidden)clothes.setAttribute('aria-label',wardrobeName());
     room.setAttribute('aria-label',t('Відкрити догляд · ','Open care · ')+nameOf());

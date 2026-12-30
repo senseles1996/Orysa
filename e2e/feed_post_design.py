@@ -5,7 +5,7 @@ from shutil import which
 import tempfile
 import threading
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect, sync_playwright, TimeoutError as PlaywrightTimeout
 from chat_flow import register, social_app
 
 
@@ -78,14 +78,28 @@ def check(port):
                     summary.tap()
                     panel = actions.locator(f"> .{cls} > div")
                     expect(panel).to_be_visible()
-                    page.wait_for_function("document.querySelector('.post-actions details[open]')?.style.getPropertyValue('--menu-height')")
-                    assert panel.evaluate("""e => {
+                    # Pass a function (not a string expression evaluated as code)
+                    # so the production CSP remains enabled in Chromium.
+                    page.wait_for_function(
+                        "selector => document.querySelector(selector)?.style.getPropertyValue('--menu-height')",
+                        arg=f"article#post-{post_id} .post-actions .{cls}[open]",
+                    )
+                    in_bounds = """e => {
                         const r=e.getBoundingClientRect();
                         const top = Math.max(0, document.querySelector('.topbar').getBoundingClientRect().bottom);
                         const bottom = document.querySelector('.bottom-nav').getBoundingClientRect().top;
                         return r.left >= -1 && r.right <= innerWidth+1 &&
                             r.top >= top-1 && r.bottom <= bottom+1;
-                    }"""), (theme, focused, cls, panel.bounding_box())
+                    }"""
+                    # Placement is coalesced to an animation frame after a
+                    # tap/scroll. Require the same strict bounds once settled;
+                    # a menu that stays outside still fails this scenario.
+                    try:
+                        page.wait_for_function(in_bounds, arg=panel.element_handle(), timeout=1500)
+                    except PlaywrightTimeout:
+                        pass
+                    assert panel.evaluate(in_bounds), (theme, focused, cls, panel.bounding_box(),
+                        panel.evaluate("e => ({top:e.style.top,maxHeight:e.style.maxHeight,scrollY,computed:getComputedStyle(e).top})"))
                     page.keyboard.press("Escape")
                     expect(panel).not_to_be_visible()
                     expect(summary).to_be_focused()
