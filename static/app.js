@@ -3197,7 +3197,10 @@ if (itemCanvases.length) {
           moveItem(stage, canvas);
           reconstruction?.parentElement?.remove();
           dialog.remove();
-          expand.focus({preventScroll: true});
+          // Native dialog focus restoration can precede the queued close
+          // event. Respect a user who has already moved to another control.
+          if (document.activeElement === document.body && expand.isConnected)
+            expand.focus({preventScroll: true});
         }, {once: true});
         const origin = stage.getBoundingClientRect();
         dialog.showModal();

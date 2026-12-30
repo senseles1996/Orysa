@@ -38,8 +38,22 @@ def check(port):
             attach = page.locator(".attach-plus")
 
             more.tap()
+            row = page.locator(".chat-tools .pair-actions")
+            expect(row.locator("button:visible")).to_have_count(3)
+            assert row.evaluate("""e => [...e.querySelectorAll('button')].every(b => {
+                const r=b.getBoundingClientRect();
+                return r.width>=44 && r.height>=44 && r.left>=0 && r.right<=innerWidth;
+            })""")
+            row.locator(".pair-watch").tap()
+            expect(hub.locator(".together-url")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(more).to_be_focused()
+            expect(text).to_have_value(draft)
+            more.tap()
             page.locator(".chat-tools .together-open").tap()
             expect(hub).to_be_visible()
+            expect(hub.locator('[data-activity="radio"]')).to_be_in_viewport(ratio=1)
+            expect(hub.locator('[data-activity="youtube"]')).to_be_in_viewport(ratio=1)
             expect(page.locator("dialog.chat-tools")).to_be_hidden()
             hub.locator(".pair-top button").last.tap()
             expect(hub).to_be_hidden()

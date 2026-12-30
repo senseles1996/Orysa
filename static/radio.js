@@ -419,7 +419,12 @@
     if(together)add(entry,"small","",t("Для себе або вдвох","Solo or together"));
     entry.insertAdjacentHTML("afterbegin",icon("wave"));
     const after=tools.querySelector(".together-open")||tools.querySelector(".sheet-head");
-    if(after)after.after(entry);
+    const actions=tools.querySelector(".pair-actions");
+    if(actions){
+      entry.querySelector("small")?.remove();
+      entry.setAttribute("aria-haspopup","dialog");
+      actions.append(entry);
+    }else if(after)after.after(entry);
     entry.onclick=()=>{tools.close();open();};
   }
   let locked=false, id="", state="idle", audio=null, engine=null, timer, metadata, generation=0;
