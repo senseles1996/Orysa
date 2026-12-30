@@ -2284,3 +2284,22 @@ body.direct-chat main#main > form.message-form:not(.chat-long) .chat-write {
 }
 
 .chat-picker .invite-friend:not([hidden]) {display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;flex-shrink:0;margin-top:8px}
+
+main.calls-log .recent-launch,.recent-sheet h2 button {margin-inline-start:auto;flex:none;width:44px;height:44px;border-radius:50%;border:0;background:#c9c1ff;color:#221946;font:500 26px system-ui;cursor:pointer}
+dialog.recent-sheet {margin:auto auto 0;width:min(100vw,480px);max-width:100%;max-height:80dvh;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;border:1px solid #8884;border-radius:28px 28px 0 0;padding:18px 18px max(20px,env(safe-area-inset-bottom));background:#181724;color:#faf9ff}
+.recent-sheet::backdrop {background:#08051699;backdrop-filter:blur(6px)}
+.recent-sheet h2 {display:flex;align-items:center;font-size:20px;margin:0 0 14px}
+.recent-sheet .recent-find {box-sizing:border-box;width:100%;min-height:46px;border-radius:18px;border:1px solid #8886;background:#8882;color:inherit;font:16px system-ui;padding:0 14px}
+.recent-person:not([hidden]) {display:flex;gap:8px;align-items:center;border-bottom:1px solid #8884;padding:12px 0}
+.recent-person strong {flex:1;min-width:0;overflow-wrap:anywhere}
+.recent-person small {display:block;font-size:13px;opacity:.75;font-weight:400}
+.recent-person .chat-icon {display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;background:#9885ff30;color:inherit}
+.recent-person .chat-icon:last-child {background:#c4bdff;color:#211947}
+.recent-sheet>a {display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:600}
+[data-theme=light] dialog.recent-sheet {background:#faf9ff;color:#231f35}
+@media(prefers-reduced-motion:no-preference){
+  dialog.recent-sheet[open] {animation:recent-rise .32s cubic-bezier(.16,1,.3,1)}
+  @keyframes recent-rise {from{opacity:.3;transform:translateY(36px)}}
+  .calls-log :is(.recent-launch,.chat-icon,.inbox-filters button) {transition:transform .15s,background-color .2s}
+  .calls-log :is(.recent-launch,.chat-icon,.inbox-filters button):active {transform:scale(.93)}
+}

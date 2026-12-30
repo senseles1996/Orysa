@@ -14,6 +14,7 @@ import app
 from test_app import Client
 
 
+@patch.object(app, "COMPANIONS", app.COMPANION_ARCHIVE)
 class CompanionTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -335,6 +336,15 @@ class CompanionTests(unittest.TestCase):
             self.assertEqual(self.act()["pet"]["revision"], 1)
 
 
+
+    def test_retired_pet_data_preserved(self):
+        old = self.switch(self.act(), 'luna')
+        with patch.object(app, 'COMPANIONS', {k: app.COMPANION_ARCHIVE[k] for k in ('miso','dachshund')}):
+            self.assertEqual(self.act()['companion'], 'miso')
+            self.assertTrue(self.act('feed', old)['stale'])
+            self.assertIsNotNone(app._companion_row(self.db, self.uid, 'luna'))
+            self.switch(self.act(), 'dachshund')
+
 class CompanionHTTPTests(unittest.TestCase):
     def test_authenticated_selection_and_stale_request(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -353,27 +363,30 @@ class CompanionHTTPTests(unittest.TestCase):
                     return json.loads(body)
 
                 initial = post({"action": "state"})
-                selection = dict(action="switch_companion", day=initial["day"], value="leo",
+                selection = dict(action="switch_companion", day=initial["day"], value="dachshund",
                                  companion="miso", companionRevision=initial["companionRevision"])
+                self.assertEqual([c["id"] for c in initial["companions"]], ["miso", "dachshund"])
+                for retired in ("luna", "leo"):
+                    post(dict(selection, value=retired), 400)
                 post(selection, 403, csrf=False)
                 post(dict(selection, value="unknown"), 400)
                 post(dict(selection, action="pet"), 400)
                 switched = post(selection)
                 post(dict(selection, action="pet"), 400)
-                self.assertEqual(switched["pet"]["id"], "leo")
+                self.assertEqual(switched["pet"]["id"], "dachshund")
                 code, _, profile = client.request("GET", "/profile/companion_http")
                 self.assertEqual(code, 200)
-                self.assertIn('class="miso-pet-line"><strong>Лео</strong>', profile)
+                self.assertIn('class="miso-pet-line"><strong>Бруно</strong>', profile)
                 self.assertEqual(switched["pet"]["moodWord"]["ua"], app.miso_mood_word(switched["pet"]["mood"])[0])
                 self.assertEqual(switched["companionRevision"], 1)
                 self.assertTrue(post(selection)["stale"])
-                self.assertEqual(post({"action": "state"})["companion"], "leo")
+                self.assertEqual(post({"action": "state"})["companion"], "dachshund")
                 self.assertTrue(post(dict(selection, action="feed"))["stale"])
-                fed = post(dict(action="feed", day=initial["day"], companion="leo",
+                fed = post(dict(action="feed", day=initial["day"], companion="dachshund",
                                 companionRevision=1, revision=switched["pet"]["revision"]))
                 self.assertEqual(fed["earned"], app.WORLD_CARE)
                 self.assertEqual(fed["journal"][0]["kind"], "care_feed")
-                self.assertEqual(fed["companions"][2]["done"], 1)
+                self.assertEqual(fed["companions"][1]["done"], 1)
             finally:
                 server.shutdown()
                 server.server_close()

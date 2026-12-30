@@ -79,6 +79,8 @@ def check(port, db_path):
         compare = dialog.locator(".wc-person")
         photo = dialog.locator(".wc-photos img")
         buy = dialog.locator(".wc-buy")
+        offer = dialog.locator("#wc-offer")
+        identity = dialog.locator(".wc-logo small")
         pin = dialog.locator(".piece-pin")
         layout = dialog.locator(".wc-layout")
         models = dialog.locator('.wc-rack[data-mode="choose"] button[data-model]')
@@ -135,6 +137,7 @@ def check(port, db_path):
         choice = dialog.locator('.wc-rack [data-model="16"]')
         choice.click()
         expect(choice).to_have_attribute("aria-pressed", "true")
+        expect(identity).to_have_text("Огляд · Соломія")
         expect(dialog.locator(".wc-create")).to_have_attribute("href", "/me?tab=studio&look=16")
         assert urlsplit(dialog.locator(".wc-display img").get_attribute("src")).path == "/static/portrait-16.webp"
         dialog.locator(".wc-create").click()
@@ -273,6 +276,8 @@ def check(port, db_path):
         expect(dialog.locator('[data-piece="hoodie"]')).to_have_attribute("aria-pressed","true")
         expect(dialog.locator(".wc-save")).to_be_disabled()
         expect(dialog.locator(".wc-buy")).to_be_visible()
+        expect(offer).to_have_text("До колекції · 3D-образ не зміниться")
+        expect(buy).to_have_attribute("aria-describedby", "wc-offer")
         expect_layout("hoodie", config=dict(changed, top="hoodie", top_color="#d2b89c"))
         capture(page,"item")
         # Browsing a different slot must not put a paid hoodie in the cart.
@@ -280,6 +285,7 @@ def check(port, db_path):
         expect_layout(changed["bottoms"], config=changed)
         expect(layout.locator('[data-item="hoodie"]')).to_have_count(0)
         expect(dialog.locator(".wc-buy")).to_be_hidden()
+        expect(offer).to_be_hidden()
         slot("top")
         dialog.locator('[data-piece="orysa_loop"]').click()
         expect(dialog.locator(".wc-save")).to_be_enabled()
@@ -303,6 +309,11 @@ def check(port, db_path):
         assert urlsplit(dialog.locator(".wc-runway img").get_attribute("src")).path == "/static/portrait-16.webp"
         for w,h in [(390,844),(568,320),(844,390)]:
             page.set_viewport_size({"width":w,"height":h})
+            # Device emulation can deliver the landscape media query before
+            # dynamic viewport units adopt the new visual viewport.
+            page.wait_for_function("""([w,h])=>innerWidth===w && innerHeight===h &&
+              Math.round(visualViewport.width)===w && Math.round(visualViewport.height)===h""",arg=[w,h])
+            page.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
             box=dialog.locator(".wc-runway").bounding_box()
             panel=dialog.locator(".wc-bottom").bounding_box()
             assert box["y"]>=-1 and box["y"]+box["height"]<=h+1, box
@@ -328,12 +339,36 @@ def check(port, db_path):
         assert current() == changed
         assert not orders
 
+        # An underfunded set has a missions shortcut and a separate shortfall.
+        # Return to the exact outfit without a charge or profile change.
+        with social_app.connect(db_path) as conn:
+            conn.execute("UPDATE wallets SET balance=20 WHERE user_id=?", (uid,))
+            conn.commit()
+        page.goto(url + "/me?tab=wardrobe&runway=4")
+        expect(buy).to_have_text("До місій")
+        expect(offer).to_have_text("Ціна 630 OC · Бракує 610 OC")
+        for w, h in [(320, 568), (568, 320), (390, 844)]:
+            page.set_viewport_size({"width": w, "height": h})
+            expect(buy).to_be_in_viewport(ratio=.99)
+            expect(offer).to_be_in_viewport(ratio=.99)
+        buy.click()
+        expect(page).to_have_url(url + "/missions#outfit=4")
+        page.locator(".mission-return").click()
+        expect(page).to_have_url(url + path + "#outfit=4")
+        expect(buy).to_have_text("До місій")
+        assert not orders and current() == changed
+        with social_app.connect(db_path) as conn:
+            assert conn.execute("SELECT balance FROM wallets WHERE user_id=?", (uid,)).fetchone()[0] == 20
+            conn.execute("UPDATE wallets SET balance=1000 WHERE user_id=?", (uid,))
+            conn.commit()
+
         # A paid trio has one discounted charge. Confirmation unlocks the set
         # and a separate save applies its colours without affecting the model.
         page.goto(url + "/me?tab=wardrobe&runway=4")
         expect(page).to_have_url(url + path + "#outfit=4")
         expect_layout("jacket", "cargo", "boots", config=runway)
         expect(buy).to_contain_text("630 OC")
+        expect(offer).to_have_text("До колекції · 3D-образ не зміниться")
         buy.click()
         page.locator(".confirm-sheet .btn-secondary").click()
         expect(buy).to_be_enabled()
@@ -345,6 +380,7 @@ def check(port, db_path):
         assert len(orders) == 1 and orders[0]["total"] == 630
         assert set(orders[0]["items"]) == {"jacket", "cargo", "boots"}
         expect(buy).to_be_hidden()
+        expect(offer).to_be_hidden()
         expect(save).to_be_enabled()
         assert current() == changed
         with page.expect_response("**/avatar/save") as applied:
@@ -364,6 +400,7 @@ def check(port, db_path):
         page.goto(url + "/me?tab=wardrobe")
         expect(dialog.locator('.wc-rack[data-mode="portrait"] button')).to_have_count(7, timeout=15000)
         expect(dialog.locator(".wc-studio-host .pm-set")).to_be_visible()
+        expect(identity).to_have_text("У профілі · Денис")
         assert page.locator("#world-room").evaluate("e=>JSON.parse(e.dataset.studio)") == portrait
         expect(dialog.locator(".wc-shop")).to_have_attribute("href", "/shop/runway?look=3")
         expect(rack.nth(3)).to_have_attribute("aria-pressed", "true")
@@ -414,6 +451,7 @@ def check(port, db_path):
         page.locator(".loft-wardrobe").click()
         expect(dialog.locator('.wc-rack[data-mode="personal"]')).to_have_count(1, timeout=30000)
         expect(dialog.locator(".pc-people button")).to_have_text("Local")
+        expect(identity).to_have_text("Лише я · Local")
         expect(models).to_have_count(0)
         expect_profile()
         assert current() == runway

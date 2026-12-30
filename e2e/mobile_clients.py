@@ -98,35 +98,7 @@ def verify(server):
         browser.close()
 
 
-def verify_aura_lighting(page):
-    """Room camera filters must compose with all scene lighting presets."""
-    art = page.locator('.aura-active .pm-set:not([hidden]) .aura-art').first
-    samples = art.evaluate("""art => {
-      const actor = art.closest('.pm-set');
-      const previous = Object.fromEntries(['light','frame'].map(key=>[key,actor.getAttribute('data-'+key)]));
-      try {
-        return ['0','1','2'].map(light => {
-          actor.dataset.light = light;
-          return ['0','1','2'].map(frame => {
-            actor.dataset.frame = frame;
-            return getComputedStyle(art).filter;
-          });
-        });
-      } finally {
-        // Restore synchronously; the observer and persisted settings do not change.
-        for (const [key,value] of Object.entries(previous)) {
-          if (value === null) actor.removeAttribute('data-'+key);
-          else actor.setAttribute('data-'+key,value);
-        }
-      }
-    }""")
-    assert len({row[0] for row in samples}) == 3, samples
-    for full, medium, close in samples:
-        assert full.endswith('blur(0px)'), samples
-        assert medium == close == full.removesuffix('blur(0px)') + 'blur(4px)', samples
-
-
-def verify_aura(browser, server, account, name, device, gpu):
+def verify_owner_room(browser, server, account, name, device, gpu):
     """Owner's view, portrait and landscape. No production data or hardware FPS claims."""
     base = f"http://127.0.0.1:{server.server_port}"
     page = browser.new_page(**device, locale="uk-UA", reduced_motion="reduce", service_workers="block")
@@ -157,14 +129,15 @@ def verify_aura(browser, server, account, name, device, gpu):
     page.locator(".ch-more").tap()
     # The floor pet scales with the room. The new care portrait fills its
     # own scene, with a height cap to keep care and game controls reachable.
-    frame = page.locator(".miso-field").bounding_box()
-    portrait = page.locator(".miso-cat").bounding_box()
+    expect(page.locator(".miso-cat")).to_be_visible()
+    frame, portrait = page.evaluate("""() => ['.miso-field','.miso-cat'].map(
+        sel => document.querySelector(sel).getBoundingClientRect().toJSON())""")
     height = device["viewport"]["height"]
     expected = max(size, min(frame["width"] * .97, height * .38, 344))
     assert abs(portrait["width"] - expected) < 1, (portrait, frame)
     assert portrait["width"] < frame["width"] and portrait["y"] >= frame["y"] - 1
     assert abs(portrait["x"] + portrait["width"]/2 - frame["x"] - frame["width"]/2) < 1
-    assert portrait["y"] + portrait["height"] <= frame["y"] + frame["height"] + 1
+    assert portrait["y"] + portrait["height"] <= frame["y"] + frame["height"] + 1, (portrait,frame)
     expect(page.locator(".miso-nap")).to_be_in_viewport(ratio=1)
     # A bigger portrait must leave the daily tools visible at first open.
     tools = page.locator(".miso-care button")
@@ -175,153 +148,27 @@ def verify_aura(browser, server, account, name, device, gpu):
         assert box["width"] >= 44 and box["height"] >= 44, box
     page.locator(".miso-x").tap()
     assert not models
-    if name.startswith("WebKit"):
-        response = page.request.get(base + "/static/orysa-aura.usdz")
-        assert response.ok and response.headers["content-type"] == "model/vnd.usdz+zip"
-    page.goto(base + "/me?tab=world")
-    choice = page.locator(".aura-choice")
-    lamp = page.locator(".aura-power")
-    inspect = page.locator(".aura-inspect")
-    dialog = page.locator(".aura-detail")
-    expect(choice).to_have_attribute("aria-pressed", "false")
-    expect(page.locator(".aura-art")).to_have_count(0)
-    expect(inspect).to_be_hidden()
-    print("Aura:", name, "saved room by default", flush=True)
-    page.goto(base + "/me?tab=world&room=aura")
-    expect(choice).to_have_attribute("aria-pressed", "true")
-    expect(lamp).to_be_visible()
-    page.wait_for_function("() => document.querySelector('.aura-furniture img')?.naturalWidth > 0")
-    assert not models
-    verify_aura_lighting(page)
-    miso = page.locator(".aura-wide .miso-floor")
-    expect(miso).to_be_visible()
-    print("Aura:", name, "room and furniture ready (ms)", page.evaluate("Math.round(performance.now())"),
-          "WebGL test", gpu, flush=True)
-    dimensions = [(320,568), (360,740), (568,320), (844,390), (430,932),
-                  (device["viewport"]["width"],device["viewport"]["height"])]
-    for w,h in dimensions:
-        page.set_viewport_size({"width":w, "height":h})
-        # WebKit changes the layout and visual viewport on separate frames.
-        # Wait for both to match the requested orientation before hit testing.
-        page.wait_for_function("""([w,h]) => innerWidth===w && innerHeight===h &&
-          Math.round(visualViewport.width)===w && Math.round(visualViewport.height)===h""",arg=[w,h])
-        page.evaluate("""() => new Promise(resolve=>{
-          let prev,stable=0,frames=0;
-          function check() {
-            const box=document.querySelector('.aura-pins').getBoundingClientRect();
-            const next=[box.x,box.y,box.width,box.height].join(',');
-            stable=prev===next ? stable+1 : 0;
-            prev=next;
-            if(stable>=3||++frames>60)resolve();else requestAnimationFrame(check);
-          }
-          requestAnimationFrame(check);
-        })""")
-        issues = page.evaluate("""() => {
-          const keys = '.miso-floor,.aura-power,.aura-inspect,.aura-choice,.pm-room-guides button,.loft-room-closet,.loft-store';
-          return [...document.querySelectorAll(keys)].flatMap(b=>{
-            const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-            return r.width>=44 && r.height>=44 && r.left>=0 && r.right<=innerWidth+.5 &&
-              r.top>=0 && r.bottom<=innerHeight+.5 && b.contains(hit) ? [] :
-              [[b.className,r.x,r.y,r.width,r.height,hit?.className]];
-          });
-        }""")
-        print("Aura:", name, w, h, issues or "tap targets OK", flush=True)
-        assert not issues, (w,h,issues)
-        cat = miso.locator(".miso-view").bounding_box()
-        if w < h:
-            assert abs(cat["width"] - min(w * .58, 300)) < 1, cat
-            assert abs(cat["x"] + cat["width"] / 2 - w * .82) < 1, cat
-        elif h < 540:
-            assert abs(cat["width"] - min(h * .58, 300)) < 1, cat
-            assert abs(cat["x"] + cat["width"] / 2 - w * .71) < 1, cat
-    miso.tap()
-    expect(page.locator("dialog.miso")).to_be_visible()
-    expect(page.locator("dialog.miso")).not_to_have_attribute("aria-busy","true")
-    page.locator(".ch-more").tap()
-    page.locator(".miso-invite").tap()
-    expect(miso).to_have_attribute("data-greeting","miso")
-    expect(miso.locator(".miso-view")).to_be_visible()
-    if not name.startswith("WebKit"):
-        page.emulate_media(reduced_motion="no-preference")
-        miso.tap()
-        expect(page.locator("dialog.miso")).not_to_have_attribute("aria-busy","true")
-        page.locator(".ch-more").tap()
-        page.locator(".miso-invite").tap()
-        expect(miso).to_have_attribute("data-greeting", "together" if gpu else "miso")
-        page.emulate_media(reduced_motion="reduce")
-        expect(page.locator(".miso-floor[data-greeting]")).to_have_count(0)
-        expect(page.locator(".pm-set.pm-static")).to_be_visible()
-    lamp.tap()
-    expect(lamp).to_have_attribute("aria-pressed","false")
-    inspect.tap()
-    expect(dialog).to_be_visible()
-    expect(dialog.locator(".aura-lamp")).to_have_attribute("aria-pressed","false")
-    if gpu:
-        canvas = dialog.locator("canvas")
-        expect(canvas).to_be_visible(timeout=18000)
-        page.wait_for_function("() => document.querySelector('.aura-orbit canvas')?.width > 300")
-        first = canvas.screenshot()
-        # Exercise the eased button rotation at normal motion, then verify
-        # that the full-resolution frame returns when the transition settles.
-        page.emulate_media(reduced_motion="no-preference")
-        dialog.locator(".aura-rotate").last.tap()
-        start = page.evaluate("performance.now()")
-        page.wait_for_function("""start => {
-          const c=document.querySelector('.aura-orbit canvas'), parent=c?.parentElement;
-          return c && performance.now()-start>=220 && c.width===
-            Math.min(1440,Math.ceil(parent.clientWidth*Math.min(3,devicePixelRatio||1)));
-        }""",arg=start)
-        assert first != canvas.screenshot(), "Rotation did not repaint the model"
-        page.emulate_media(reduced_motion="reduce")
-        # A real touch sequence in the Chromium device emulator exercises pointer
-        # capture, rather than dispatching artificial DOM mouse events.
-        session = page.context.new_cdp_session(page)
-        box = canvas.bounding_box()
-        before = canvas.screenshot()
-        for kind, frac in [("touchStart", .25), ("touchMove", .45), ("touchMove", .70), ("touchEnd", None)]:
-            pts = [] if frac is None else [{"x":box["x"] + box["width"]*frac,
-                                            "y":box["y"] + box["height"]*.55}]
-            session.send("Input.dispatchTouchEvent", {"type":kind, "touchPoints":pts})
-        assert before != canvas.screenshot(), "Finger swipe did not repaint the model"
-        session.detach()
-        print("Aura:", name, "GLB visible, finger rotation verified", canvas.evaluate("c=>[c.width,c.height]"), flush=True)
-    else:
-        expect(dialog.locator('[role=status]')).to_contain_text("зображення",timeout=18000)
-        expect(dialog.locator(".aura-orbit img")).to_be_visible()
-    assert models
-    toggle = dialog.locator(".aura-lamp")
-    for state in ("true", "false", "true"):
-        toggle.tap()
-        expect(toggle).to_have_attribute("aria-pressed", state)
-        expect(lamp).to_have_attribute("aria-pressed", state)
-        assert page.evaluate("localStorage.getItem('orysa:aura:v1:' + location.pathname + ':light')") == ("1" if state == "true" else "0")
-    if gpu:
-        lit_frame = canvas.screenshot()
-        toggle.tap()
-        expect(lamp).to_have_attribute("aria-pressed","false")
-        assert lit_frame != canvas.screenshot(), "Switching the lamp off did not repaint the model"
-        toggle.tap()
-        expect(toggle).to_have_attribute("aria-pressed","true")
-    dialog.locator(".aura-close").tap()
-    expect(dialog.locator("canvas")).to_have_count(0)
-    expect(lamp).to_have_attribute("aria-pressed","true")
-    choice.tap()
-    expect(inspect).to_be_hidden()
-    assert "room=aura" not in page.url
-    page.reload()
-    expect(choice).to_have_attribute("aria-pressed", "false")
-    expect(page.locator(".aura-art")).to_have_count(0)
-    choice.tap()
-    expect(inspect).to_be_visible()
+    for path in ("/me?tab=world", "/me?tab=world&room=aura"):
+        page.goto(base + path)
+        expect(page.locator(".miso-floor")).to_be_visible()
+        expect(page.locator(".aura-choice,.aura-art,.aura-inspect")).to_have_count(0)
+        assert not models and 'room=aura' not in page.url
+    for w,h in [(320,568),(360,740),(568,320),(844,390),(430,932)]:
+        page.set_viewport_size({"width":w,"height":h})
+        expect(page.locator(".miso-floor")).to_be_in_viewport()
+    page.set_viewport_size(device["viewport"])
+    page.locator(".miso-floor").tap()
+    expect(page.locator(".ch-room")).to_be_visible()
+    page.locator(".pet-picker").tap()
+    expect(page.locator(".pet-friend")).to_have_count(2)
+    page.locator(".pet-picker").tap()
+    page.locator(".miso-x").tap()
     page.locator(".loft-room-closet").tap()
     expect(page.locator(".profile-wardrobe")).to_be_visible()
-    expect(choice).to_be_hidden()
     page.locator(".wc-close").tap()
-    expect(inspect).to_be_visible()
     page.locator("[data-loft-back]").tap()
-    expect(choice).to_be_hidden()
     assert not errors and not writes, (errors, writes)
-    print("Aura:",name,"toggle, detail, close, wardrobe return, profile OK",flush=True)
+    print(name,"room fallback, care, wardrobe and profile OK",flush=True)
     page.close()
 
 
@@ -855,7 +702,7 @@ def verify_detector(browser, server, account):
         page.context.close()
 
 
-def mobile_aura(server):
+def mobile_owner_room(server):
     owner = register(server.server_port, "aura_room")
     cfg = dict(social_app.model_studio.DEFAULT, active=1, model=14, tone=3, motion=2, angle=10)
     assert owner.post_json("/model/save", {"settings":cfg,"revision":0})[0] == 200
@@ -864,7 +711,7 @@ def mobile_aura(server):
             browser = pw.webkit.launch()
             try:
                 verify_riviera(browser,server,pw.devices["iPhone 13"],"WebKit iPhone 13")
-                verify_aura(browser,server,owner,"WebKit iPhone 13",pw.devices["iPhone 13"],False)
+                verify_owner_room(browser,server,owner,"WebKit iPhone 13",pw.devices["iPhone 13"],False)
             finally:
                 browser.close()
         for name, gpu in [("iPhone 13",False), ("Pixel 7",True)]:
@@ -874,7 +721,7 @@ def mobile_aura(server):
                 if gpu:
                     verify_detector(browser, server, owner)
                 verify_riviera(browser,server,pw.devices[name],name)
-                verify_aura(browser,server,owner,name,pw.devices[name],gpu)
+                verify_owner_room(browser,server,owner,name,pw.devices[name],gpu)
             finally:
                 browser.close()
 
@@ -1376,7 +1223,7 @@ if __name__ == "__main__":
             verify_page_routes(server.server_port)
             verify_composer_recording(server.server_port)
             verify_capture(server.server_port)
-            mobile_aura(server)
+            mobile_owner_room(server)
             verify(server)
         finally:
             server.shutdown()

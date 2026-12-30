@@ -51,9 +51,14 @@ def run(port):
             p.goto(base+'/me?tab=world&pet=miso',wait_until='domcontentloaded')
             expect(room).to_be_visible(timeout=25000)
             ready()
-            p.evaluate("""async()=>await Promise.all(['room','icons','dachshund','luna','miso','leo'].map(async k=>{
+            p.evaluate("""async()=>await Promise.all(['room','icons','dachshund','miso'].map(async k=>{
                 let i=new Image();i.src='/static/chalet-'+k+'.webp';await i.decode()
             }))""")
+            dlg.locator('.pet-picker').tap()
+            ready()
+            p.wait_for_timeout(700)
+            p.screenshot(path=output/'picker.png')
+            dlg.locator('.pet-picker').tap()
             pick('dachshund')
             session=p.context.new_cdp_session(p)
             stamps=[]
@@ -79,14 +84,13 @@ def run(port):
             ready()
             expect(room).to_have_attribute('data-pose','ready')
             p.wait_for_timeout(680)
-            for key in ('miso','luna','leo'):
-                pick(key)
-                p.wait_for_timeout(700)
-                toss(-35,-78)
-                if key=='luna':
-                    dock.nth(2).tap()
-                    ready()
-                    p.wait_for_timeout(950)
+            pick('miso')
+            toss(-35,-78)
+            dock.nth(2).tap()
+            ready()
+            expect(room).to_have_attribute('data-pose','sleep')
+            p.wait_for_timeout(950)
+            p.screenshot(path=output/'sleep.png')
             p.wait_for_timeout(1000)
             session.send('Page.stopScreencast')
             assert len(stamps)>50,len(stamps)
@@ -95,8 +99,8 @@ def run(port):
                     duration=stamps[i+1]-stamp if i+1<len(stamps) else .5
                     f.write(f"file '{i:05}.jpg'\nduration {max(.001,duration):.5f}\n")
             print('Captured',len(stamps),'frames',stamps[-1]-stamps[0],flush=True)
-            # Switching back restores Luna’s nap. Continue without earning again.
-            pick('luna')
+            pick('dachshund')
+            pick('miso')
             expect(room).to_have_attribute('data-pose','sleep')
             expect(dock.first).to_be_disabled()
             dock.nth(2).tap()

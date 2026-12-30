@@ -558,13 +558,6 @@
     }
   }
   if (owner) new MutationObserver(arrange).observe(stage, {attributes:true,attributeFilter:['data-scene','data-preview']});
-  let aura;
-  function showInterior() {
-    if (!owner || aura) return;
-    // The profile and wardrobe do not need the room assets.
-    aura = import(versioned("/static/aura-room.js")).then(module =>
-      module.interior(root, hero, versioned, label)).catch(() => { aura = null; });
-  }
   function route() {
     returning = false;
     const open = inside();
@@ -631,7 +624,6 @@
     }
     if (open) {
       arrange();
-      showInterior();
       menu.open = false;
       window.scrollTo(0,0);
       back.focus({preventScroll:true});

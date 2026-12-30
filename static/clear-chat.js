@@ -409,6 +409,68 @@
   search.placeholder = uk ? "Ім’я або @нікнейм" : "Name or @username";
   search.setAttribute("aria-label", uk ? "Пошук серед останніх дзвінків" : "Search recent calls");
   filters.before(search);
+  // One row per contact from the visible history. Never start media on open.
+  const launch=document.createElement("button");
+  launch.className="recent-launch";
+  launch.type="button";
+  launch.textContent="+";
+  launch.setAttribute("aria-label",uk?"Новий виклик":"New call");
+  launch.setAttribute("aria-haspopup","dialog");
+  section.closest("main").querySelector("h1").append(launch);
+  const sheet=document.createElement("dialog");
+  sheet.className="recent-sheet";
+  const heading=document.createElement("h2");
+  heading.textContent=uk?"Новий виклик":"New call";
+  sheet.setAttribute("aria-label",heading.textContent);
+  const close=document.createElement("button");
+  close.textContent="×";
+  close.setAttribute("aria-label",uk?"Закрити":"Close");
+  close.onclick=()=>sheet.close();
+  heading.append(close);
+  const find=search.cloneNode();
+  find.className="recent-find";
+  const list=document.createElement("div");
+  const more=document.createElement("a");
+  more.href="/messages";
+  more.textContent=uk?"Усі чати →":"All chats →";
+  sheet.append(heading,find,list,more);
+  section.append(sheet);
+  const people=new Map();
+  for(const {row,name} of entries){
+    const profile=row.querySelector('a[href^="/profile/"]');
+    if(people.has(profile.pathname))continue;
+    const item=document.createElement("div");
+    item.className="recent-person";
+    const title=document.createElement("strong");
+    title.textContent=profile.textContent;
+    const handle=document.createElement("small");
+    handle.textContent="@"+profile.pathname.split("/").pop();
+    title.append(handle);
+    item.append(title,...Array.from(row.querySelectorAll("a.chat-icon"),a=>a.cloneNode(true)));
+    list.append(item);
+    people.set(profile.pathname,{item,name});
+  }
+  const none=document.createElement("p");
+  none.textContent=uk?"Серед недавніх немає збігів":"No recent contacts match";
+  list.append(none);
+  find.oninput=()=>{
+    let any=false;
+    for(const {item,name} of people.values()){
+      item.hidden=!name.includes(normalize(find.value));
+      if(!item.hidden)any=true;
+    }
+    none.hidden=any;
+  };
+  launch.onclick=()=>{find.value="";find.oninput();sheet.showModal();};
+  sheet.onclose=()=>{find.value="";find.oninput();};
+  window.addEventListener("pagehide",()=>sheet.close());
+  filters.addEventListener("click",()=>{
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    entries.filter(e=>!e.row.hidden).slice(0,6).forEach(({row},i)=>{
+      row.animate?.([{opacity:.55,transform:"translateY(5px)"},{opacity:1,transform:"none"}],
+        {duration:180,delay:i*22,easing:"ease-out"});
+    });
+  });
   function apply() {
     const query = normalize(search.value);
     const missed = buttons[1]?.getAttribute("aria-pressed") === "true";

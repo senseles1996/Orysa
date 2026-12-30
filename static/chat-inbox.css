@@ -265,3 +265,22 @@ main.chat-inbox .screen-head .moment-stack {border-radius:22px}
 main.chat-inbox .screen-head .moment-stack:has(svg) {background:var(--fluid-tint);width:44px}
 main.chat-inbox .screen-head .moment-stack:has(svg):after {display:none}
 main.chat-inbox .screen-head .moment-stack svg {width:21px;height:21px}
+
+.moment-studio .moment-tools {position:absolute;inset-inline-start:12px;top:32%;display:grid;gap:8px;z-index:2}
+.moment-studio .moment-tools button {padding:0 6px;font-size:15px}
+.moment-studio .moment-tools button[aria-pressed=false][data-a=delay] {font-size:26px}
+.moment-grid {pointer-events:none;position:absolute;background:
+ linear-gradient(90deg,transparent calc(100% - 1px),#ffffff8c 0) 0 0/33.3333% 100%,
+ linear-gradient(transparent calc(100% - 1px),#ffffff8c 0) 0 0/100% 33.3333%;
+ border-radius:28px}
+.moment-studio [data-a=cancel-delay] {position:absolute;top:45%;z-index:3;font-size:18px}
+.moment-studio [data-a=cancel-delay][hidden],.moment-studio:is(.editing,.recording) :is(.moment-tools,.moment-grid),
+.moment-studio.counting :is(.moment-tools,[data-a=mode],[data-a=gallery],[data-a=flip],[data-a=dual]) {visibility:hidden}
+@media (prefers-reduced-motion:no-preference) {
+  .moment-studio[open] .moment-tools,.moment-studio .moment-grid:not([hidden]) {animation:moment-in .28s ease-out}
+  .moment-studio button {transition:transform .16s,background-color .2s,box-shadow .2s}
+  .moment-studio button:active {transform:scale(.93)}
+  .moment-studio.recording [data-a=shoot] {animation:moment-pulse 1.5s ease-in-out infinite alternate}
+  @keyframes moment-in {from {opacity:0;transform:translateY(8px)}}
+  @keyframes moment-pulse {to {box-shadow:0 0 0 7px #ff587d42,0 0 22px #ff587d61}}
+}

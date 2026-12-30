@@ -109,20 +109,72 @@ class RecommendationTest(unittest.TestCase):
             self.assertEqual(len(batch), min(6, 16 - offset))
             delivered.extend(batch[:5])
             records = self.conn.execute(
-                "SELECT post_id FROM post_impressions WHERE mode='watch' ORDER BY position").fetchall()
+                "SELECT post_id FROM post_deliveries WHERE mode='watch' ORDER BY position").fetchall()
             self.assertEqual([p[0] for p in records], delivered)
             if not offset:
                 self.assertFalse(self.conn.execute(
                     "SELECT 1 FROM post_views WHERE post_id=?", (batch[5],)).fetchone())
                 self.feed(limit=3)  # opening the general stream must not reset Watch
         self.assertCountEqual(delivered, clips)
+        self.assertFalse(self.conn.execute("SELECT 1 FROM post_impressions").fetchone())
+        self.assertFalse(self.conn.execute("SELECT 1 FROM post_views").fetchone())
 
     def test_refresh_prefers_unseen_but_still_fills_a_short_feed(self):
         ids = {self.post(a) for a in [self.a, self.b, self.c]}
         first = set(self.feed(limit=2))
+        self.assertEqual(set(self.feed(limit=2)), first)
+        self.handler._confirm_feed_views(self.conn, self.viewer, [
+            {"id": post, "receipt": self.handler._feed_views[post]} for post in first])
         second = self.feed(limit=2)
         self.assertEqual(len(second), 2)
         self.assertEqual({second[0]}, ids - first)
+
+    def test_confirmation_checks_account_expiry_and_current_access(self):
+        clip, other, own = self.post(self.a), self.post(self.b), self.post(self.viewer)
+        self.feed(video_only=True)
+        tokens = self.handler._feed_views
+        def send(user, post, token):
+            self.conn.commit()
+            self.handler._confirm_feed_views(self.conn, user, [{"id":post, "receipt":tokens[token]}])
+        send(self.c, clip, clip)
+        send(self.viewer, clip, other)
+        send(self.viewer, own, own)
+        self.conn.execute("UPDATE posts SET held=1 WHERE id=?", (clip,))
+        send(self.viewer, clip, clip)
+        self.conn.execute("UPDATE post_deliveries SET created_at='2000-01-01' WHERE post_id=?", (other,))
+        send(self.viewer, other, other)
+        self.assertFalse(self.conn.execute("SELECT 1 FROM post_impressions").fetchone())
+        self.assertFalse(self.conn.execute("SELECT 1 FROM post_views").fetchone())
+        self.conn.execute("UPDATE posts SET held=0 WHERE id=?", (clip,))
+        for _ in range(2):
+            send(self.viewer, clip, clip)
+        rows = self.conn.execute("SELECT post_id, mode FROM post_impressions").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [(clip, "watch")])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM post_views").fetchone()[0], 1)
+
+    def test_confirmation_rechecks_consent_and_age(self):
+        clip = self.post(self.a)
+        self.feed()
+        message = [{"id": clip, "receipt": self.handler._feed_views[clip]}]
+        self.conn.execute("INSERT INTO user_prefs(user_id,personalization) VALUES(?,0)", (self.viewer,))
+        self.conn.commit()
+        self.handler._confirm_feed_views(self.conn, self.viewer, message)
+        self.conn.execute("UPDATE users SET age_band='16-17' WHERE id=?", (self.viewer,))
+        self.conn.execute("UPDATE user_prefs SET personalization=1 WHERE user_id=?", (self.viewer,))
+        self.conn.commit()
+        self.handler._confirm_feed_views(self.conn, self.viewer, message)
+        self.assertFalse(self.conn.execute("SELECT 1 FROM post_impressions").fetchone())
+        self.assertFalse(self.conn.execute("SELECT 1 FROM post_views").fetchone())
+        self.feed()
+        self.assertFalse(self.handler._feed_views)
+
+    def test_links_are_found_in_original_text_before_html_escaping(self):
+        rendered = app.linkify_hashtags("М'ята <em> & #Київ @Orysa '")
+        self.assertNotIn("/tags/x27", rendered)
+        self.assertIn("М&#x27;ята &lt;em&gt; &amp;", rendered)
+        self.assertIn(">#Київ</a>", rendered)
+        self.assertIn('href="/profile/orysa">@Orysa</a>', rendered)
+        self.assertEqual(rendered.count("<a "), 2)
 
     def test_diversity_after_ten_slots_and_single_author_fallback(self):
         posts = [reco.Post(i, i % 6, 0, likes=1000 if i % 6 == 1 else 1) for i in range(36)]
@@ -142,18 +194,21 @@ class RecommendationTest(unittest.TestCase):
         self.assertEqual(ranked[0][1], "Близький друг")
         self.assertEqual(ranked[1][1], "Свіжий допис")
 
-    def test_gifts_nudge_a_tie_but_do_not_buy_the_top(self):
+    def test_gifts_never_influence_score_order_or_explanations(self):
         gifted = self.post(self.a)
         plain = self.post(self.b)
+        before = self.feed()
+        self.assertCountEqual(before, [gifted, plain])
         self.conn.execute(
             "INSERT INTO gifts(sender_id,recipient_id,field,value,created_at)"
             " VALUES(?,?,?,?,?)",
             (self.viewer, self.a, "top", "hoodie", self.stamp))
         self.conn.commit()
-        ranked = self.feed()
-        self.assertLess(ranked.index(gifted), ranked.index(plain))
+        self.assertEqual(self.feed(), before)
         user = reco.UserProfile(tag_weights={"dance": 4})
         bought = reco.Post(1, 1, 5, gifts=40, impressions=20)
+        self.assertEqual(reco.score(user, bought), reco.score(user, reco.Post(1, 1, 5, impressions=20)))
+        self.assertNotIn("gifts", reco.score(user, bought)[1])
         cared = reco.Post(2, 2, 5, tags={"dance"})
         order = [post.id for post, _, _ in reco.rank(user, [bought, cared])]
         self.assertEqual(order[0], 2)

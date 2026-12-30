@@ -107,6 +107,14 @@
       <button data-shape="2">${t('Портрет','Portrait')}</button>
       <button data-shape="3">Aura</button>
     </div>
+    <div class="moment-tools">
+      <button data-a="delay" aria-pressed="false"></button>
+      <button data-a="grid" aria-pressed="false" aria-label="${t('Сітка кадру','Framing grid')}">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="4"/><path d="M9 2v20M15 2v20M2 9h20M2 15h20"/></svg>
+      </button>
+    </div>
+    <div class="moment-grid" hidden></div>
+    <button data-a="cancel-delay" hidden aria-live="polite"></button>
     <output aria-live="polite"></output>
     <div class="moment-type"><input maxlength="38" autocomplete="off" placeholder="${t('Текст на фото','Text on photo')}"><button data-a="star" aria-label="${t('Додати зірки','Add stars')}">✨</button></div>
     <nav aria-label="${t('Ефект','Effect')}">
@@ -143,7 +151,58 @@
     v.srcObject = null;
     v.remove();
   }
+  const grid=modal.querySelector('.moment-grid'), counter=el('cancel-delay');
+  let delay=0, countdown;
+  function alignGrid() {
+    if (grid.hidden) return;
+    Object.assign(grid.style,{left:canvas.offsetLeft+'px',top:canvas.offsetTop+'px',
+      width:canvas.offsetWidth+'px',height:canvas.offsetHeight+'px'});
+  }
+  if (window.ResizeObserver) new ResizeObserver(alignGrid).observe(canvas);
+  window.addEventListener('resize',alignGrid);
+  el('grid').onclick=()=>{
+    grid.hidden=!grid.hidden;
+    el('grid').setAttribute('aria-pressed',String(!grid.hidden));
+    alignGrid();
+  };
+  function updateDelay(){
+    const button=el('delay');
+    button.textContent=delay ? delay+t(' с','s') : '◷';
+    button.setAttribute('aria-label',t('Автоспуск','Self-timer')+' · '+(delay ? button.textContent : t('Вимкнено','Off')));
+    button.setAttribute('aria-pressed',String(!!delay));
+  }
+  updateDelay();
+  el('delay').onclick=()=>{ delay=delay===0?3:delay===3?10:0; updateDelay(); };
+  function cancelDelay(){
+    clearInterval(countdown);
+    countdown=null;
+    counter.hidden=true;
+    modal.classList.remove('counting');
+  }
+  counter.onclick=cancelDelay;
+  function capture(){
+    if (countdown) return cancelDelay();
+    if (!delay) return videoMode ? record(true) : photo();
+    if (busy || !front || recorder) return;
+    const token=generation;
+    let left=delay;
+    function show(){
+      counter.textContent=left+' · '+t('Скасувати','Cancel');
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        counter.animate?.([{transform:'scale(1.12)'},{transform:'scale(1)'}],{duration:260,easing:'ease-out'});
+    }
+    counter.hidden=false;
+    modal.classList.add('counting');
+    show();
+    countdown=setInterval(()=>{
+      if (token!==generation || document.hidden || !modal.open) return cancelDelay();
+      if (--left) return show();
+      cancelDelay();
+      if (videoMode) record(true); else photo();
+    },1000);
+  }
   function resetSources() {
+    cancelDelay();
     generation++;
     clearTimeout(longTouch);
     shapes.hidden=true;
@@ -166,6 +225,10 @@
     takePhoto=false;
   }
   function close() {
+    delay=0;
+    updateDelay();
+    grid.hidden=true;
+    el('grid').setAttribute('aria-pressed','false');
     resetSources();
     still = null;
     label.value = gallery.value = '';
@@ -379,7 +442,7 @@
       if (token===generation && blob) preview(new File([blob],'story.jpg',{type:'image/jpeg'}));
     },'image/jpeg',.94);
   };
-  el('gallery').onclick=()=>gallery.click();
+  el('gallery').onclick=()=>{cancelDelay();gallery.click();};
   gallery.onchange=async()=>{
     const file=gallery.files?.[0];
     if (!file) return;
@@ -519,7 +582,7 @@
     if (pressing || e.button!==0) return;
     if (recorder) { if (recorder.state==='recording') recorder.stop(); return; }
     if (busy) return;
-    if (videoMode) return record(true);
+    if (videoMode || countdown) return capture();
     shoot.setPointerCapture(e.pointerId);
     pressing={x:e.clientX,y:e.clientY,id:e.pointerId};
     hold=setTimeout(()=>{if (pressing) {pressing.long=true;record(false);}},320);
@@ -546,11 +609,10 @@
     if (recorder?.state==='recording') recorder.stop();
   };
   shoot.onclick=e=>{
-    if (takePhoto) { takePhoto=false; photo(); return; }
+    if (takePhoto) { takePhoto=false; capture(); return; }
     if (e.detail===0) {
       if (recorder?.state==='recording') recorder.stop();
-      else if (videoMode) record(true);
-      else photo();
+      else capture();
     }
   };
 })();

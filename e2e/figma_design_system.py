@@ -140,22 +140,8 @@ def check(port, output=None):
             page.keyboard.press("Escape")
             expect(page.locator(modal)).to_be_hidden()
             go("/me?tab=world&room=aura")
-            layouts("aura", [
-                (".aura-choice", "secondary", "dark", 44, 16),
-                (".aura-inspect", "primary", "dark", 44, 16),
-                (".aura-power", "", "dark", 44, 22),
-            ])
-            page.locator(".aura-inspect").click()
-            layouts("aura-detail", [
-                (".aura-detail .aura-lamp", "", "dark", 48, 16),
-                (".aura-detail .aura-close", "secondary", "dark", 44, 22),
-            ])
-            lamp = page.locator(".aura-detail .aura-lamp")
-            was = lamp.get_attribute("aria-pressed")
-            lamp.click()
-            expect(lamp).to_have_attribute("aria-pressed", "false" if was == "true" else "true")
-            page.locator(".aura-detail .aura-close").click()
-            expect(page.locator(".aura-detail")).to_be_hidden()
+            expect(page.locator(".miso-floor")).to_be_visible()
+            expect(page.locator(".aura-choice,.aura-inspect,.aura-detail")).to_have_count(0)
             go("/looks")
             layouts("looks", [('form[action="/looks/save"] .btn-primary', "primary", theme, 48, 16)])
             go("/live")
@@ -175,7 +161,7 @@ def check(port, output=None):
             assert not errors, errors
             page.close()
         browser.close()
-    print("Figma actions passed: chat, feed, profile, video, Aura, looks and live × 3 widths × 2 themes")
+    print("Figma actions passed: chat, feed, profile, video, room, looks and live × 3 widths × 2 themes")
 
 
 if __name__ == "__main__":
