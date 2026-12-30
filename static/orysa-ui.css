@@ -1398,3 +1398,11 @@ dialog.live-device-check[open] {
 .live-device-check h2 {font-size:1.28rem;margin:0}
 .live-device-check meter,.live-device-check button {display:block;width:100%;margin-top:14px}
 .live-device-check button {min-height:48px}
+
+/* Keep the finger target and neighbouring messages fixed as feedback fades. */
+@media (prefers-reduced-motion:no-preference) {
+ :where(button,a.btn,[role=tab]):not(:disabled):active {animation:orysa-touch-light .24s ease-out}
+ :where(nav a[aria-current=page],[role=tab][aria-selected=true]) > svg {animation:orysa-settle .27s ease-out}
+ @keyframes orysa-touch-light {from {filter:brightness(1.24)}}
+ @keyframes orysa-settle {0%{translate:0 0}43%{translate:0 -2px}100%{translate:0 0}}
+}

@@ -1854,3 +1854,23 @@ dialog.miso.chalet header .pet-picker {position:absolute;left:50%;transform:tran
 
 .ch-room.ch-flight .ch-hint {visibility:hidden}
 .ch-room .ch-key:disabled {opacity:.52}
+
+/* The portrait owns its footprint even in a short, scrollable care sheet. */
+.miso .miso-pane:not(.tossing) .miso-field {display:flow-root;flex:none;height:auto;max-height:none;padding-bottom:5px}
+.miso .miso-pane:not(.tossing) .miso-field button.miso-cat {position:relative;inset:auto;display:block;height:auto;aspect-ratio:5/4}
+.miso.chalet .pet-friends {background:linear-gradient(150deg,#fff8f2fa,#f9effbfa);border:1px solid #fff9}
+.miso .pet-friends .pet-friend:before {background-image:var(--portrait);background-size:240%;background-position:7% 8%;background-color:#ffdfc5;border:2px solid #fff9}
+.miso .pet-friends .pet-friend[data-companion=miso]:before {background-color:#dbd4ff}
+.ch-room[data-pose=sleep] .ch-shadow:after {content:'Z ᶻ';position:absolute;left:68%;bottom:170%;color:white;font:italic 700 22px Georgia;text-shadow:0 2px 6px #332147}
+.ch-room .ch-shadow {pointer-events:none}
+@media(prefers-reduced-motion:no-preference) {
+ .ch-room[data-pose=sleep] .ch-shadow:after {animation:ch-dream 3.4s infinite}
+ .ch-room .ch-shadow {transition:opacity .22s,scale .22s}
+ .ch-room[data-pose=jump] .ch-shadow {opacity:.48;scale:.68}
+ .ch-room[data-pet=dachshund] .ch-portrait {animation-duration:2.35s}
+ .miso.chalet .pet-friends:not([hidden]) {animation:ch-arrive .24s ease-out}
+ .miso .pet-friend {transition:box-shadow .2s,background-color .2s}
+ .ch-key[aria-pressed=true] i {animation:ch-arrive .25s ease-out}
+ @keyframes ch-arrive {from {opacity:.25;translate:0 9px} to {opacity:1;translate:0 0}}
+ @keyframes ch-dream {0%,100%{opacity:0}35%{opacity:1}90%,100%{translate:15px -42px;opacity:0}}
+}

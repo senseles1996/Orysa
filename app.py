@@ -4449,12 +4449,13 @@ def advance_journey(conn, uid, day, journey, data):
 
 
 # Server-owned companions. UI labels and traits cannot be supplied by clients.
-COMPANIONS = {
+COMPANION_ARCHIVE = {
     "miso": ("Місо", "Miso", (50, 50, 50)),
     "luna": ("Луна", "Luna", (42, 78, 59)),
     "leo": ("Лео", "Leo", (80, 39, 55)),
     "dachshund": ("Бруно", "Bruno", (85, 45, 70)),
 }
+COMPANIONS = {key: COMPANION_ARCHIVE[key] for key in ("miso", "dachshund")}
 COMPANION_ACTIONS = ("switch_companion", "journey", "feed", "play", "sleep",
                      "wake", "snack", "fetch", "bath", "heal")
 COMPANION_CARE = {"care_feed": "fed", "care_snack": "fed", "care_play": "played",
@@ -5126,7 +5127,7 @@ _LUNA_JOURNAL = {
 def _companion_labels(companion, stage, character, wish, activity):
     if companion == "miso":
         return
-    ua, en, _ = COMPANIONS[companion]
+    ua, en, _ = COMPANION_ARCHIVE[companion]
     for label in (wish, activity):
         label["ua"] = label["ua"].replace("Місо", ua)
         label["en"] = label["en"].replace("Miso", en)
@@ -5154,7 +5155,7 @@ def _journal_entry(companion, row):
     kind = row["kind"]
     ua, en = MISO_JOURNAL_TEXT[kind]
     if companion != "miso":
-        name, name_en, _ = COMPANIONS[companion]
+        name, name_en, _ = COMPANION_ARCHIVE[companion]
         ua = ua.replace("Місо", name)
         en = en.replace("Miso", name_en)
         if companion == "dachshund":
@@ -5600,7 +5601,7 @@ def daily_state(conn, uid, day, stamp=None):
     # інакше ніколи не встигла б показатись.
     selected = conn.execute("SELECT companion,revision FROM world_companion_selection"
                             " WHERE user_id=?", (uid,)).fetchone()
-    companion = selected["companion"] if selected else "miso"
+    companion = selected["companion"] if selected and selected["companion"] in COMPANIONS else "miso"
     anchor = _journal_cursor(conn, uid, companion)
     if anchor is None:
         miso_row = _companion_row(conn, uid, companion)
@@ -13870,7 +13871,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._redirect("/login" + (fragment if tab == "wardrobe" else ""))
         look = self.query.get("look", [""])[0]
         room = self.query.get("room", [""])[0]
-        if tab == "world" and room in ("aura", "riviera", "penthouse"):
+        if tab == "world" and room in ("riviera", "penthouse"):
             fragment = "?room=" + room + fragment
         if tab == "world" and self.query.get("pet", [""])[0] == "miso":
             fragment = "?pet=miso#world-room"
@@ -14432,7 +14433,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             _selection = conn.execute(
                 "SELECT companion FROM world_companion_selection WHERE user_id=?",
                 (profile["id"],)).fetchone() if is_own else None
-            _active_pet = _selection["companion"] if _selection else "miso"
+            _active_pet = _selection["companion"] if _selection and _selection["companion"] in COMPANIONS else "miso"
             _pet = miso_state(conn, profile["id"], _stamp, companion=_active_pet)
             _mood_ua, _mood_en = miso_mood_word(_pet["mood"])
             _uk = self._language(viewer) == "uk"

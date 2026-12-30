@@ -46,9 +46,10 @@ export function install(root,hero,t,paint) {
   node('p','',friends,t('Кожен росте у своєму темпі. Обери, з ким проведеш час сьогодні.',
     'Each grows at their own pace. Choose who to spend time with today.'));
   const favorites={miso:'bay',luna:'meadow',leo:'express',dachshund:'express'};
-  const cardsByPet=Object.keys(names).map(id=>{
+  const cardsByPet=['miso','dachshund'].map(id=>{
     const card=node('button','pet-friend',friends);
     card.dataset.companion=id;
+    card.style.setProperty('--portrait','url("'+versioned('/static/chalet-'+id+'.webp')+'")');
     avatar(card,face[id]);
     const copy=node('span','',card);
     node('b','',copy,names[id]);
@@ -1464,6 +1465,8 @@ export function install(root,hero,t,paint) {
   let chMode=1,chDrag=null,chFrame=0,chTimer=0,chRound=0,chLocked=false,chSession=0;
   function chStop(){
     chSession++;
+    actor.getAnimations().forEach(a=>a.cancel());
+    actor.style.translate='';
     clearTimeout(chTimer);
     cancelAnimationFrame(chFrame);
     chLocked=false;
@@ -1526,7 +1529,13 @@ export function install(root,hero,t,paint) {
     if(busy||chLocked||data.pet.rest)return;
     heart();
     bubble.textContent=t('Радий тебе бачити!','So good to see you!');
-    if(companion()==='luna')bubble.textContent=t('Як добре разом!','So good together!');
+    if(!reduced.matches){
+      actor.getAnimations().forEach(a=>a.cancel());
+      const dog=companion()==='dachshund';
+      const beats=dog?[0,-13,0,-6,0]:[0,-4,-7,-4,0];
+      actor.animate(beats.map(y=>({translate:'-50% '+y+'px'})),
+        {duration:dog?540:720,easing:'ease-in-out'});
+    }
     clearTimeout(chTimer);
     chTimer=setTimeout(chPaint,1400);
   };
@@ -1633,16 +1642,20 @@ export function install(root,hero,t,paint) {
   chToy.onpointermove=e=>{
     if(chDrag?.id!==e.pointerId)return;
     const dx=e.clientX-chDrag.x,dy=e.clientY-chDrag.y;
+    if(!reduced.matches){
+      const reach=companion()==='miso'?14:21;
+      actor.style.translate='calc(-50% + '+Math.max(-reach,Math.min(reach,dx*.19))+'px) 0';
+    }
     chToy.style.transform='translate('+dx+'px,'+dy+'px)';
   };
   chToy.onpointerup=e=>{
     if(chDrag?.id!==e.pointerId)return;
     const {x,y}=chDrag;
-    chDrag=null;chToy.style.transform='';
+    chDrag=null;actor.style.translate=chToy.style.transform='';
     const dx=e.clientX-x,dy=e.clientY-y;
     if(Math.hypot(dx,dy)<10||dy< -18)launchToy(dx,dy);
   };
-  chToy.onlostpointercapture=()=>{if(chDrag){chDrag=null;chToy.style.transform='';}};
+  chToy.onlostpointercapture=()=>{if(chDrag){chDrag=null;actor.style.translate=chToy.style.transform='';}};
   chToy.onclick=e=>{if(!e.detail&&!chDrag&&!chLocked)launchToy(0,0);};
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&!chalet.hidden){chStop();chPaint();chSound();}});
 

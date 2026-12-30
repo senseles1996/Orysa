@@ -1,4 +1,4 @@
-"""The Aura furniture inspector is a local step, not an exit from the room."""
+"""Retired Aura links return to the saved interior without a phantom history entry."""
 from pathlib import Path
 from shutil import which
 import tempfile
@@ -26,51 +26,15 @@ def check(port):
             page.goto(base + "/profile/aura_back_owner")
             page.goto(base + "/me?tab=world&room=aura")
             room_url = page.url
-            inspect = page.locator(".aura-inspect")
-            dialog = page.locator("dialog.aura-detail")
-            expect(inspect).to_be_visible()
-            original_length = page.evaluate("history.length")
-            inspect.tap()
-            expect(dialog).to_be_visible()
-            page.evaluate("history.back()")
-            expect(dialog).to_be_hidden()
-            expect(page).to_have_url(room_url)
-            expect(inspect).to_be_focused()
-            # Forward opens exactly the same local inspector, not another room.
-            page.evaluate("history.forward()")
-            expect(dialog).to_be_visible()
-            expect(page).to_have_url(room_url)
-            assert page.evaluate("history.length") == original_length + 1
-            # Both on-screen close and Escape consume only the inspector entry.
-            dialog.locator(".aura-close").tap()
-            expect(dialog).to_be_hidden()
-            expect(inspect).to_be_focused()
-            page.wait_for_function("history.state?.orysaAuraInspector == null")
-            inspect.tap()
-            expect(dialog).to_be_visible()
-            page.keyboard.press("Escape")
-            expect(dialog).to_be_hidden()
-            expect(inspect).to_be_focused()
-            page.wait_for_function("history.state?.orysaAuraInspector == null")
-            assert page.evaluate("history.length") == original_length + 1
-            assert not page.locator(".aura-orbit canvas").count()
-            # Reloading a local history entry restores its inspector without
-            # adding another entry or making Close navigate out of the room.
-            inspect.tap()
-            expect(dialog).to_be_visible()
-            page.reload()
-            expect(dialog).to_be_visible()
-            dialog.locator(".aura-close").tap()
-            expect(dialog).to_be_hidden()
-            expect(inspect).to_be_focused()
-            page.wait_for_function("history.state?.orysaAuraInspector == null")
-            expect(page).to_have_url(room_url)
-            assert page.evaluate("history.length") == original_length + 1
-            # A second Back is free to leave the room.
-            page.evaluate("history.back()")
+            expect(page.locator(".miso-floor")).to_be_visible()
+            assert 'room=aura' not in room_url
+            page.go_back()
             expect(page).to_have_url(base + "/profile/aura_back_owner")
+            page.go_forward()
+            expect(page).to_have_url(room_url)
+            expect(page.locator(".miso-floor")).to_be_visible()
+            expect(page.locator(".aura-inspect,.aura-detail,.aura-choice")).to_have_count(0)
             assert not writes and not errors, (writes, errors)
-            print(f"Aura inspector Back / Forward / Close / Escape passed at {width}x{height}", flush=True)
             page.close()
         browser.close()
 
