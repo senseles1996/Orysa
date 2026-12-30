@@ -77,15 +77,22 @@
     panel.style.minHeight = "0";
     panel.style.maxHeight = usable + "px";
     panel.style.bottom = "auto";
-    panel.style.top = "0px";
-    // Using the rendered zero offset also accounts for the containing
-    // block's border and scroll position, not merely the tapped icon.
-    const origin = panel.getBoundingClientRect();
-    const height = origin.height;
+    panel.style.overflowAnchor = "none";
+    let offset = Number.parseFloat(panel.style.top);
+    if (!Number.isFinite(offset)) {
+      offset = 0;
+      panel.style.top = "0px";
+    }
+    // Correct from the measured on-screen position rather than jumping to
+    // zero every frame. This avoids perturbing scroll anchoring on long posts.
+    const actual = panel.getBoundingClientRect();
+    const height = actual.height;
     const desired = goesBelow ? row.bottom + gap : row.top - gap - height;
     const target = Math.min(Math.max(desired, top + gap),
       Math.max(top + gap, bottom - gap - height));
-    panel.style.top = (target - origin.top) + "px";
+    if (Math.abs(target - actual.top) > 0.1) {
+      panel.style.top = (offset + target - actual.top) + "px";
+    }
   }
   main.addEventListener("toggle", event => {
     const menu = event.target;
@@ -99,11 +106,13 @@
       if (panel) menuObserver?.observe(panel);
       const row = menu.closest('.post-actions');
       if (row) menuObserver?.observe(row);
+      const post = menu.closest("article.post");
+      if (post) menuObserver?.observe(post);
       for (const bar of document.querySelectorAll('.topbar, nav.bottom-nav')) menuObserver?.observe(bar);
       scheduleMenuPlacement();
     } else {
       const panel = menu.querySelector(":scope > div");
-      for (const property of ["box-sizing","min-height","max-height","top","bottom"]) {
+      for (const property of ["box-sizing","min-height","max-height","top","bottom","overflow-anchor"]) {
         panel?.style.removeProperty(property);
       }
       menu.style.removeProperty("--menu-height");
@@ -123,7 +132,9 @@
   window.addEventListener("resize", scheduleMenuPlacement);
   window.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
   // Scroll anchoring and nested scrolling can move the row without resizing it.
-  document.addEventListener("scroll", scheduleMenuPlacement, {capture:true,passive:true});
+  document.addEventListener("scroll", event => {
+    if (!openMenu?.contains(event.target)) scheduleMenuPlacement();
+  }, {capture:true,passive:true});
   window.visualViewport?.addEventListener("resize", scheduleMenuPlacement);
   window.visualViewport?.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
   main.addEventListener("pointerdown", event => {
