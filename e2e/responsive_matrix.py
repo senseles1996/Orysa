@@ -1,0 +1,96 @@
+"""Disposable Orysa mobile screenshots and layout measurements."""
+from pathlib import Path
+from shutil import which
+import os, sys, tempfile, threading, json
+from playwright.sync_api import sync_playwright
+from chat_flow import Client, social_app
+from mobile_bounds import BOUNDS
+
+OUT=Path(sys.argv[1]).resolve()
+OUT.mkdir(parents=True, exist_ok=True)
+DEVICES=[("iPhone13",390,844),("iPhone16",393,852),("Android360",360,800),("Android412",412,915),("Compact320",320,640),("Landscape",844,390)]
+SCREENS=[("Feed","/"),("Inbox","/messages"),("Chat","/messages/lilia_demo"),("Profile","/profile/orysa_demo"),("Editor","/video-editor"),("Aura","/me?tab=world&room=aura")]
+def register(port, username, name):
+    c=Client(port)
+    assert c.request("POST","/register",data={"username":username,"display_name":name,"password":"temporary123","date_of_birth":"1990-01-01","rules_accepted":"1","starter_look":"ocean"})[0]==303
+    return c
+
+def test():
+    results=[]
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+        server=social_app.make_server("127.0.0.1",0,str(Path(tmp)/"demo.db"),upload_dir=str(Path(tmp)/"uploads"))
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            base=f"http://127.0.0.1:{server.server_port}"
+            me=register(server.server_port,"orysa_demo","Андрій")
+            peer=register(server.server_port,"lilia_demo","Лілія")
+            for c,path,msg in ((peer,"/messages/orysa_demo","Привіт! Як твій день?"),(me,"/messages/lilia_demo","Чудово! Давай сьогодні разом подивимося відео."),(peer,"/messages/orysa_demo","З радістю 💜")):
+                assert c.post_json(path,{"body":msg})[0]==201
+            assert peer.post_json("/posts",{"body":"Маленькі моменти, які роблять день особливим 💜"})[0]==201
+            assert me.post_json("/posts",{"body":"Відкриваю новий світ Orysa."})[0]==201
+            photo=Path("static/sofia-feed.webp")
+            if photo.is_file():
+                status,_,b=peer.post_multipart("/posts",{"body":"Натхнення сьогодні"},file_field="photo",filename="sofia.webp",file_bytes=photo.read_bytes(),file_type="image/webp")
+                print("fixture photo",status,b[:100],flush=True)
+            browser=p.chromium.launch(executable_path=which("google-chrome") or which("chromium"),args=["--no-sandbox","--disable-webgl"])
+            for dev,w,h in DEVICES:
+                page=browser.new_page(locale="uk-UA",color_scheme="dark",is_mobile=True,has_touch=True,viewport={"width":w,"height":h},device_scale_factor=3,reduced_motion="reduce",service_workers="block")
+                page.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
+                page.context.add_cookies([{"name":k,"value":v,"url":base} for k,v in me.cookies.items()]+[{"name":"orysa_theme","value":"dark","url":base}])
+                page.set_default_timeout(6000)
+                for screen,path in SCREENS:
+                    response=page.goto(base+path,wait_until="domcontentloaded")
+                    page.evaluate("document.fonts.ready")
+                    page.wait_for_timeout(200)
+                    if screen=="Chat":
+                        page.locator(".message-form textarea[name=body]").fill("Зустрінемось увечері?")
+                        page.locator(".message-form textarea[name=body]").blur()
+                    result=page.evaluate(BOUNDS)
+                    result.update(device=dev,screen=screen,status=response.status,width=w,height=h,actual_path=page.url.removeprefix(base),layout=page.evaluate("({innerWidth,innerHeight,scrollWidth:document.documentElement.scrollWidth,visualWidth:visualViewport.width})"))
+                    if response.status != 200 or "/login" in page.url:
+                        result["problems"].append("route unavailable")
+                    if result["layout"]["innerWidth"] != w:
+                        result["problems"].append("viewport does not match device width")
+                    results.append(result)
+                    if dev not in ("Compact320","Landscape"):
+                        page.screenshot(path=OUT/f"{screen}-{dev}.png",animations="disabled",caret="hide")
+                    print(dev,screen,"status",response.status,"problems",result["problems"][:5],flush=True)
+                page.goto(base+"/messages/lilia_demo",wait_until="domcontentloaded")
+                field=page.locator(".message-form textarea[name=body]")
+                field.fill("Перевірка клавіатури")
+                page.set_viewport_size({"width":w,"height":max(300,h-300)})
+                page.wait_for_timeout(250)
+                bb=field.bounding_box()
+                short_problems=page.evaluate(BOUNDS)["problems"]
+                if not bb or bb["y"] < -1 or bb["y"] + bb["height"] > max(300,h-300)+1:
+                    short_problems.append("composer outside shortened viewport")
+                print(dev,"short chat field",bb,flush=True)
+                results.append({"device":dev,"screen":"Chat-short-viewport","width":w,"height":max(300,h-300),"field":bb,"problems":short_problems})
+                page.close()
+            browser.close()
+        finally:
+            server.shutdown(); server.server_close()
+    (OUT/"measurements.json").write_text(json.dumps(results,ensure_ascii=False,indent=2))
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
+    fontdir=Path("/usr/share/fonts/truetype/dejavu")
+    bold=ImageFont.truetype(str(fontdir/"DejaVuSans-Bold.ttf"),52)
+    regular=ImageFont.truetype(str(fontdir/"DejaVuSans.ttf"),32)
+    for screen,_ in SCREENS:
+        sheet=Image.new("RGB",(3840,2160),"#11131a")
+        draw=ImageDraw.Draw(sheet)
+        title={"Feed":"Feed","Inbox":"Messages","Chat":"Conversation","Profile":"Profile","Editor":"Video editor","Aura":"Aura"}[screen]
+        draw.text((100,45),f"Orysa  /  {title}",font=bold,fill="#f5f6fa")
+        draw.text((100,111),"Local fixture accounts • Chromium viewport emulation • same application code",font=regular,fill="#a9b1c1")
+        for i,(dev,w,h) in enumerate(DEVICES[:4]):
+            image=Image.open(OUT/f"{screen}-{dev}.png").convert("RGB")
+            image.thumbnail((840,1810),Image.Resampling.LANCZOS)
+            cx=480+960*i
+            name={"iPhone13":"iPhone 13","iPhone16":"iPhone 16","Android360":"Android compact","Android412":"Android large"}[dev]
+            draw.text((cx,185),f"{name}  ·  {w} × {h}",font=regular,anchor="mt",fill="#e1e4ec")
+            sheet.paste(image,(cx-image.width//2,240))
+        sheet.save(OUT/f"Orysa-{screen}-4K.png",optimize=True)
+    failed=[r for r in results if r["problems"]]
+    print(f"{len(results)} layout checks; {len(failed)} with flagged problems.")
+    if failed:
+        raise SystemExit(1)
+if __name__=="__main__": test()
