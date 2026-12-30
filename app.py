@@ -9926,6 +9926,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         # повторні візити не качали мегабайти, а оновлення підхоплювалось.
         if self.query.get("v", [""])[0] == static_version():
             cache_control = "public, max-age=31536000, immutable"
+        elif target.name == "sw.js":
+            # Сервіс-воркер не можна тримати в кеші годину: браузер має
+            # перепровіряти sw.js при кожному завантаженні (ETag вище
+            # лишає це дешевим — 304 без тіла), інакше оновлення
+            # застосунку не доходять до встановлених PWA.
+            cache_control = "no-cache"
         elif target.suffix == ".glb":
             cache_control = ("public, max-age=86400, "
                              "stale-while-revalidate=604800")
