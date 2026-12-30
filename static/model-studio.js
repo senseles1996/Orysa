@@ -280,7 +280,7 @@
   const lights=t(['День','Захід','Неон'],['Day','Sunset','Neon']);
   const places=t(['Лофт','Зала','Місто'],['Loft','Hall','City']);
   const motions=t(['Живий образ','Крок','Без руху'],['Living portrait','Step','Still']);
-  const names={cast:t('Образ','Look'),shape:t('Риси','Face'),style:t('Гардероб','Wardrobe'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
+  const names={cast:t('Образ','Look'),shape:t('Риси','Face'),style:t('Стиль','Style'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
   const icon=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const wrap=document.createElement('div');
   wrap.className='pm-set';
@@ -1292,6 +1292,19 @@
       <div class="pm-line">${t('Місце','Place')}${buttons('scene',places)}</div>
       <button type="button" class="pm-scene-reset">${t('Відновити фон і світло','Restore backdrop and light')}</button>`;
     }
+    // Style customises the current rig. Keep a single link to the owner's
+    // full wardrobe even when a category has no outfit action row.
+    const direct=editor.querySelector('.pm-ident .pm-garments');
+    if(tab==='style'&&!options.querySelector('.pm-garments')){
+      if(!direct){
+        const source=editor.querySelector('.pm-source');
+        source.insertAdjacentHTML('beforebegin',garmentLink());
+        const shortcut=source.previousElementSibling;
+        shortcut.title=shortcut.textContent;
+        shortcut.setAttribute('aria-label',shortcut.title);
+        shortcut.innerHTML=icon('M9 6a3 3 0 1 1 4 2.82q-1 .3-1 1.6v1L2 18q-1 2 1 2h18q2 0 1-2l-10-6.58');
+      }
+    }else direct?.remove();
     syncButtons();
     options.scrollTop=0;
     centerChoice();
