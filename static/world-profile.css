@@ -1750,3 +1750,14 @@ body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar .loft-action
     right:auto;inset-inline-end:-15px;
   }
 }
+.miso .miso-guests {margin:16px 3px 4px;text-align:left}
+.miso .miso-guests h3 {font:700 14px/1.4 system-ui;color:#584438;margin:0 0 8px}
+.miso .miso-guests-row {display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#faf5ec;border:1px solid #eadfcd;border-radius:12px;padding:10px 12px}
+.miso .miso-guests-row label {display:flex;gap:8px;align-items:center;font:600 12.5px system-ui;color:#584438}
+.miso .miso-guests-row select {font:600 12.5px system-ui;padding:5px 8px;border-radius:8px;border:1px solid #d8c9ae;background:#fff;color:#584438}
+.miso .miso-guests-note {font:500 12px/1.5 system-ui;color:#8a7663;margin:8px 0 0}
+.miso-pet-card .miso-pet-line {font:500 15px/1.5 system-ui;margin:4px 0}
+.miso-visit .miso-pet-line {font:500 16px/1.5 system-ui}
+.miso-visit .miso-pet-wish {font:600 15px/1.5 system-ui;color:#584438}
+.miso-visit-actions {display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.miso-visit-msg {margin-top:10px}

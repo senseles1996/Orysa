@@ -9,6 +9,8 @@
 
 TEXT_EN: dict[str, str] = {
     "Для перегляду 3D увімкніть JavaScript.": "Enable JavaScript to see 3D.",
+    "Місо": "Miso",
+    "Місо зараз спить — зазирни пізніше.": "Miso is sleeping — drop by later.",
     "Схоже на теми, які тебе цікавлять": "Similar to topics you care about",
     "Ти вже цікавився дописами цього автора": "You have spent time with this author’s posts",
     "Образ у стилі, який тобі подобається": "A look in a style you like",
