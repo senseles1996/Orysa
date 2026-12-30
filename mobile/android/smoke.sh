@@ -9,21 +9,18 @@ adb reverse tcp:18761 tcp:18761
 reverse_installed=yes
 adb install -t build/Orysa-smoke.apk
 component='app.orysa.mobile/.MainActivity'
-for attempt in 1 2; do
-    adb shell am start -W -n "$component" -a app.orysa.mobile.messages
-    for i in {1..6}; do
-        sleep 3
-        adb shell pidof app.orysa.mobile
-        timeout 12 adb shell uiautomator dump /sdcard/view.xml >/dev/null || continue
-        adb exec-out cat /sdcard/view.xml >build/view.xml
-        if [[ -f "$state/form" ]] && grep -q 'android.webkit.WebView' build/view.xml && grep -q 'android.widget.EditText' build/view.xml && grep -q 'password="true"' build/view.xml; then
-            adb exec-out screencap -p >build/login.png
-            echo "Signed-out chat shortcut displayed the Orysa login form"
-            exit 0
-        fi
-        # A short connectivity failure is recoverable. Reopen only this read-only route.
-        if grep -q 'Спробувати ще' build/view.xml && (( i >= 4 )); then break; fi
-    done
+adb logcat -c
+adb shell am start -W -n "$component" -a app.orysa.mobile.messages
+for i in {1..30}; do
+    sleep 2
+    pid=$(adb shell pidof app.orysa.mobile | tr -d '\r')
+    if [[ -f "$state/form" && -n "$pid" ]] &&
+       adb logcat -d --pid="$pid" -v raw -s OrysaSmoke:I | tr -d '\r' | grep -Fx 'login-form-visible' >/dev/null; then
+        adb exec-out screencap -p >build/login.png
+        test -s build/login.png
+        echo "Signed-out chat shortcut displayed the Orysa login form"
+        exit 0
+    fi
 done
 adb exec-out screencap -p >build/login.png
 echo "The login form was not visible" >&2

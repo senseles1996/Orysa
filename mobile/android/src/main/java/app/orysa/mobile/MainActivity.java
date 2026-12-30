@@ -184,6 +184,18 @@ public final class MainActivity extends Activity {
                 attempts = 0;
                 retryUrl = url;
                 attachCall();
+                if ("smoke".equals(BuildConfig.BUILD_TYPE) && (routes.origin + "/login").equals(url)) {
+                    // CI runs on a clean emulator. Never read the input value.
+                    view.evaluateJavascript(
+                        "(() => {const p = document.querySelector('form[action=\"/login\"] input[type=password]');" +
+                        "return location.pathname === '/login' && !!p && getComputedStyle(p).visibility === 'visible' && " +
+                        "p.getBoundingClientRect().width > 0 && p.getBoundingClientRect().height > 0;})()",
+                        result -> {
+                            if ("true".equals(result) && url.equals(view.getUrl())) {
+                                android.util.Log.i("OrysaSmoke", "login-form-visible");
+                            }
+                        });
+                }
             }
             CookieManager.getInstance().flush();
         }
