@@ -78,7 +78,12 @@ def check(port):
                     summary.tap()
                     panel = actions.locator(f"> .{cls} > div")
                     expect(panel).to_be_visible()
-                    page.wait_for_function("document.querySelector('.post-actions details[open]')?.style.getPropertyValue('--menu-height')")
+                    # Pass a function (not a string expression evaluated as code)
+                    # so the production CSP remains enabled in Chromium.
+                    page.wait_for_function(
+                        "selector => document.querySelector(selector)?.style.getPropertyValue('--menu-height')",
+                        arg=f"article#post-{post_id} .post-actions .{cls}[open]",
+                    )
                     assert panel.evaluate("""e => {
                         const r=e.getBoundingClientRect();
                         const top = Math.max(0, document.querySelector('.topbar').getBoundingClientRect().bottom);
