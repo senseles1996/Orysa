@@ -69,12 +69,12 @@ public final class MainActivity extends Activity {
             }
         });
         web.postWebMessage(new WebMessage("orysa-call-state", new WebMessagePort[]{pair[1]}),
-                Uri.parse("https://" + routes.host));
+                Uri.parse(routes.origin));
     }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        routes = new Routes(getString(R.string.orysa_host));
+        routes = new Routes(getString(R.string.orysa_host), "smoke".equals(BuildConfig.BUILD_TYPE));
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(INK);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -129,7 +129,7 @@ public final class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         }
-        load("https://" + routes.host + routes.launch(getIntent().getAction()));
+        load(routes.origin + routes.launch(getIntent().getAction()));
     }
 
     private int dp(int value) { return Math.round(getResources().getDisplayMetrics().density * value); }
@@ -137,7 +137,7 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         String path = routes.launch(intent.getAction());
-        if (!path.equals("/")) load("https://" + routes.host + path);
+        if (!path.equals("/")) load(routes.origin + path);
     }
 
     private void load(String url) {
@@ -184,6 +184,18 @@ public final class MainActivity extends Activity {
                 attempts = 0;
                 retryUrl = url;
                 attachCall();
+                if ("smoke".equals(BuildConfig.BUILD_TYPE) && (routes.origin + "/login").equals(url)) {
+                    // CI runs on a clean emulator. Never read the input value.
+                    view.evaluateJavascript(
+                        "(() => {const p = document.querySelector('form[action=\"/login\"] input[type=password]');" +
+                        "return location.pathname === '/login' && !!p && getComputedStyle(p).visibility === 'visible' && " +
+                        "p.getBoundingClientRect().width > 0 && p.getBoundingClientRect().height > 0;})()",
+                        result -> {
+                            if ("true".equals(result) && url.equals(view.getUrl())) {
+                                android.util.Log.i("OrysaSmoke", "login-form-visible");
+                            }
+                        });
+                }
             }
             CookieManager.getInstance().flush();
         }

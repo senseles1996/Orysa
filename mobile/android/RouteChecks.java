@@ -3,6 +3,13 @@ package app.orysa.mobile;
 public class RouteChecks {
     public static void main(String[] args) {
         Routes routes = new Routes("example.test");
+        assert routes.origin.equals("https://example.test");
+        Routes smoke = new Routes("example.test", true);
+        assert smoke.trusted(smoke.origin + "/login");
+        assert !routes.trusted(smoke.origin);
+        assert !smoke.trusted("https://example.test/messages");
+        assert !smoke.trusted("http://10.0.2.2:18762/login");
+        assert !smoke.trusted("http://x@10.0.2.2:18761/login");
         assert routes.trusted("https://example.test/messages");
         assert routes.trusted("https://example.test:443/");
         assert !routes.trusted(null);
