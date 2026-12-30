@@ -3,7 +3,7 @@ from pathlib import Path
 from shutil import which
 import argparse
 import tempfile, threading, json
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from chat_flow import Client, social_app
 from mobile_bounds import BOUNDS
 
@@ -83,6 +83,11 @@ def test():
                     if dev not in ("Compact320","Landscape"):
                         page.screenshot(path=OUT/f"{screen}-{dev}.png",animations="disabled",caret="hide")
                     if screen=="Feed":
+                        media=page.locator("main > article.post > img.post-image").first
+                        if media.count():
+                            fit=media.evaluate("e => getComputedStyle(e).objectFit")
+                            if fit!="cover":
+                                result["problems"].append(["feed photo can show letterboxing",fit])
                         actions=page.locator("main article.post .post-actions").first
                         for cls in ("reaction-menu","share-menu"):
                             actions.scroll_into_view_if_needed()
@@ -91,7 +96,7 @@ def test():
                             panel.wait_for(state="visible")
                             page.wait_for_function("el => el.style.top !== '' && el.style.maxHeight !== ''",
                                                    arg=panel.element_handle())
-                            bounds=panel.evaluate("""e => {
+                            measure="""e => {
                                 const r=e.getBoundingClientRect(), v=visualViewport;
                                 const bar=document.querySelector('.topbar').getBoundingClientRect();
                                 const dock=document.querySelector('.bottom-nav').getBoundingClientRect();
@@ -101,7 +106,15 @@ def test():
                                 return {x:r.left,y:r.top,w:r.width,h:r.height,top,bottom,
                                     fits:r.width>0 && r.height>0 && r.left>=-1 && r.right<=innerWidth+1
                                         && r.top>=top-1 && r.bottom<=bottom+1};
-                            }""")
+                            }"""
+                            # Menus reposition on the next animation frame after scroll/resize.
+                            # Poll the same strict bounds rather than weakening the pixel tolerance.
+                            try:
+                                page.wait_for_function(f"e => ({measure})(e).fits",
+                                                       arg=panel.element_handle(),timeout=1500)
+                            except PlaywrightTimeout:
+                                pass
+                            bounds=panel.evaluate(measure)
                             if not bounds["fits"]:
                                 result["problems"].append([f"{cls} outside viewport",bounds])
                             if cls=="share-menu" and dev not in ("Compact320","Landscape"):

@@ -62,7 +62,7 @@
     if (!panel || !row || !panel.offsetParent) return;
     const {top,bottom} = feedBounds();
     const room = Math.max(0, bottom - top);
-    const gap = Math.min(6, room / 4);
+    const gap = Math.min(12, room / 4);
     const above = row.top - top;
     const below = bottom - row.bottom;
     const goesBelow = below > above;
@@ -97,6 +97,9 @@
       placeMenu();
       const panel = menu.querySelector(":scope > div");
       if (panel) menuObserver?.observe(panel);
+      const row = menu.closest('.post-actions');
+      if (row) menuObserver?.observe(row);
+      for (const bar of document.querySelectorAll('.topbar, nav.bottom-nav')) menuObserver?.observe(bar);
       scheduleMenuPlacement();
     } else {
       const panel = menu.querySelector(":scope > div");
@@ -119,6 +122,8 @@
   }
   window.addEventListener("resize", scheduleMenuPlacement);
   window.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
+  // Scroll anchoring and nested scrolling can move the row without resizing it.
+  document.addEventListener("scroll", scheduleMenuPlacement, {capture:true,passive:true});
   window.visualViewport?.addEventListener("resize", scheduleMenuPlacement);
   window.visualViewport?.addEventListener("scroll", scheduleMenuPlacement, {passive:true});
   main.addEventListener("pointerdown", event => {

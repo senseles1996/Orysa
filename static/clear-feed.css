@@ -48,6 +48,12 @@ main.container:has(> .home-filters) > article.card.post {
 main.container .home-filters ~ article.card.post > :is(img.post-image,video.post-image,.video-wrap,.duet-pair,.post-look) {
   margin-block: 6px 0;
 }
+/* Preserve edge-to-edge still photos when a short phone limits media height.
+   The full original is still available on tap; video and focused reading keep
+   their existing framing rather than being cropped. */
+main.container:has(> .home-filters) > article.card.post > img.post-image {
+  object-fit: cover; object-position: center 22%;
+}
 main .home-filters ~ article.card.post video.post-video { background: var(--surface-2); }
 main .home-filters ~ article.card.post > .post-body { margin-block: 8px 2px; }
 main :is(.home-filters ~ article.card.post, .notice-post :where(main) > article.card.post) > .post-head {
