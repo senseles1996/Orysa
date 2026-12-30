@@ -52,8 +52,6 @@ def check(port, database):
             return post.get_attribute("id")
 
         def restored(ident):
-            print("Return", ident, page.evaluate("""id=>[scrollY,document.getElementById(id)?.getBoundingClientRect().top,
-                ...Array.from(document.querySelectorAll('.fluid-thread'),d=>[d.open,d.dataset.threadOffset])]""",ident),flush=True)
             page.wait_for_function("""id => {
               const post = document.getElementById(id);
               return post && Math.abs(post.getBoundingClientRect().top - 130) < 4;
@@ -95,6 +93,8 @@ def check(port, database):
           window.finishPreviousThread = () => { close.call(old); delete window.finishPreviousThread; };
         }""")
         page.locator(".fluid-thread[open] .thread-exit").tap()
+        print("Reopened",page.evaluate("""id=>[scrollY,document.getElementById(id)?.getBoundingClientRect().top,
+                ...Array.from(document.querySelectorAll('.fluid-thread'),d=>[d.open,d.dataset.threadOffset])]""", later),flush=True)
         restored(later)
         # A failed modal fetch offers the standalone page. Its explicit link
         # should preserve both the selected filter and the loaded page, even
