@@ -114,8 +114,10 @@ def check(tmp, port):
         expect(video).to_have_js_property("controls", True)
         expect(seek).to_be_hidden()
         expect(page.locator(".bottom-nav")).to_be_hidden()
+        page.wait_for_function("() => document.querySelector('.slide video').offsetHeight === innerHeight")
         page.keyboard.press("Escape")
         expect(video).to_have_js_property("controls", False)
+        expect(page.locator(".bottom-nav")).to_be_visible()
         page.locator(".watch-share").click()
         assert page.evaluate("window.shared") == url + permalink
         for selector in ("[data-bookmark]", "[data-like]"):

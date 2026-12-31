@@ -1,8 +1,29 @@
 /* Hold the same bounds when switching from cover to native playback. */
 main .home-filters ~ article.card.post > .video-wrap.feed-clip {
   display:block;position:relative;isolation:isolate;overflow:hidden;
-  background:radial-gradient(ellipse at 5% -10%,#344260,transparent 68%),
-             radial-gradient(ellipse at 105% 105%,#4d3251,transparent 72%),#171526
+}
+main .home-filters ~ article.card.post > .video-wrap.feed-clip,
+main .home-filters ~ article.card.post > img.post-image.media-reveal:not(.media-loaded),
+.feed-clip > .media-curtain {
+  background:radial-gradient(ellipse at 5% -10%,#495b89,transparent 68%),
+             radial-gradient(ellipse at 105% 105%,#784f81,transparent 72%),#292441
+}
+/* Never spend 450 ms fading a ready photo through a dark feed background. */
+main .home-filters ~ article.card.post > img.post-image.media-reveal {
+  opacity:1;transition:none
+}
+.feed-clip > .media-curtain {
+  position:absolute;inset:0;display:block;overflow:hidden;pointer-events:none;
+  /* Keep the native transport controls visible and tappable during startup. */
+  mask-image:linear-gradient(#000 max(0px,100% - 80px),transparent calc(100% - 40px))
+}
+.feed-clip > .media-curtain > img {
+  display:block;width:100%;height:100%;object-fit:contain;pointer-events:none
+}
+.feed-clip > .clip-ambience ~ .media-curtain:has(img) {background:none}
+.feed-clip > .media-curtain.media-revealed {opacity:0}
+@media (prefers-reduced-motion:no-preference) {
+  .feed-clip > .media-curtain {transition:opacity .16s ease-out}
 }
 main .home-filters ~ article.card.post > .feed-clip > video.post-video {
   position:relative;display:block;margin:0;width:100%;min-height:0;

@@ -4372,17 +4372,110 @@ if (!orysaNativeShell && "serviceWorker" in navigator) {
   });
 }
 
+/* Keep a still over the decoder until a real frame is ready. This does
+   not start playback, seek the video, or issue a second video request. */
+const feedPosterImages = new WeakMap();
+const feedHandoffs = new WeakSet();
+window.orysaHoldPoster = function (video) {
+  if (feedHandoffs.has(video) || !video.parentElement) return;
+  feedHandoffs.add(video);
+  const watch = video.hasAttribute("data-autoplay-video");
+  const curtain = document.createElement("span");
+  curtain.className = "media-curtain";
+  curtain.setAttribute("aria-hidden", "true");
+  video.after(curtain);
+  const scope = new AbortController();
+  const opts = {signal:scope.signal};
+  let frame, revealTimer, started, sampled = -1;
+  function attach() {
+    const src = video.poster || video.dataset.watchPoster;
+    if (!src) return;
+    const url = new URL(src, document.baseURI).href;
+    const image = feedPosterImages.get(video) || new Image();
+    feedPosterImages.delete(video);
+    image.alt = "";
+    image.draggable = false;
+    image.decoding = "async";
+    const paint = () => {
+      if (!image.naturalWidth || scope.signal.aborted || image.src !== url ||
+          src !== (video.poster || video.dataset.watchPoster)) return;
+      try { if (blankVideoCover(image)) return; } catch { /* Keep a protected still. */ }
+      curtain.replaceChildren(image);
+    };
+    if (image.src !== url) image.src = url;
+    if (image.complete) paint();
+    else image.addEventListener("load",paint,{...opts,once:true});
+  }
+  function reveal() {
+    if (scope.signal.aborted) return;
+    scope.abort();
+    if (frame != null) video.cancelVideoFrameCallback?.(frame);
+    clearTimeout(revealTimer);
+    curtain.classList.add("media-revealed");
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) curtain.remove();
+    else setTimeout(() => curtain.remove(), 200);
+  }
+  function inspect() {
+    if (!video.isConnected) return reveal();
+    if (video.readyState < 2 || video.seeking || video.currentTime + .04 < (Number(video.dataset.trimStart) || 0)) return;
+    // Sample at most ten tiny thumbnails per second, and only at startup.
+    if (Math.abs(video.currentTime - sampled) < .1) return;
+    sampled = video.currentTime;
+    try { if (blankVideoCover(video)) return; } catch { /* Tainted canvas: trust the decoder. */ }
+    reveal();
+  }
+  function presented() {
+    frame = null;
+    inspect();
+    if (!scope.signal.aborted && !video.paused) frame = video.requestVideoFrameCallback(presented);
+  }
+  function playing() {
+    started = true;
+    // A deliberately dark opening must not leave a permanent overlay.
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(reveal, 2100);
+    if (video.requestVideoFrameCallback && frame == null) frame = video.requestVideoFrameCallback(presented);
+    else if (!video.requestVideoFrameCallback) requestAnimationFrame(inspect);
+  }
+  attach();
+  video.addEventListener("playing",playing,opts);
+  video.addEventListener("timeupdate", () => { if (started) inspect(); },opts);
+  video.addEventListener("seeked", () => { if (started || video.currentTime > 0) inspect(); },opts);
+  video.addEventListener("pause", () => {
+    clearTimeout(revealTimer);
+    if (!watch || (started && video.readyState >= 2)) reveal();
+  },opts);
+  video.addEventListener("error", () => { if (!watch) reveal(); },opts);
+  if (!video.paused && video.readyState >= 3) playing();
+};
+
 /* HLS: нативна підтримка (Safari/iOS) — плейлист, інші — MP4 як є. */
 (() => {
   // Плейлист тягнемо лише біля екрана: 10-20 HLS-запитів на старті
   // Watch/стрічки — трафік і декодери в нікуди.
+  const lightweight = (video) => {
+    const connection = navigator.connection;
+    const limited = connection?.saveData || /2g|3g/.test(connection?.effectiveType || "") ||
+      (connection?.downlink > 0 && connection.downlink < 1.5);
+    return limited && video.hasAttribute("data-autoplay-video") && video.dataset.lowSrc;
+  };
   const attach = (video) => {
-    if (!video.canPlayType("application/vnd.apple.mpegurl")) return;
+    const alternate = lightweight(video) ||
+      (video.canPlayType("application/vnd.apple.mpegurl") && video.dataset.hls);
+    if (!alternate || !video.paused || video.played.length) return;
     const fallback = video.getAttribute("src");
+    let requested = false;
+    const signals = new AbortController();
+    video.addEventListener("play", () => { requested = true; }, {signal:signals.signal});
+    video.addEventListener("pause", () => { if (!video.error) requested = false; }, {signal:signals.signal});
     video.addEventListener("error", () => {
-      if (fallback && video.src !== fallback) video.src = fallback;
+      signals.abort();
+      if (!fallback || video.getAttribute("src") !== alternate) return;
+      const resume = video.hasAttribute("data-autoplay-video") && requested && !document.hidden && video.isConnected;
+      video.src = fallback;
+      if (resume) video.play().catch(() => {});
     }, { once: true });
-    video.src = video.dataset.hls;
+    video.src = alternate;
   };
   const io = ("IntersectionObserver" in window)
     ? new IntersectionObserver((entries) => {
@@ -4395,7 +4488,9 @@ if (!orysaNativeShell && "serviceWorker" in navigator) {
     (root || document).querySelectorAll("video[data-hls]:not([data-hls-bound])")
       .forEach((v) => {
         v.dataset.hlsBound = "1";
-        if (io) io.observe(v); else attach(v);
+        // Choose a known small, local file before an autoplay observer can
+        // start the original. preload=none still defers the network request.
+        if (io && !lightweight(v)) io.observe(v); else attach(v);
       });
   };
   observeHls(document);
@@ -11567,7 +11662,10 @@ function prepareFeedCards(root) {
             };
             image.onerror = recover;
             image.onload = () => {
-              try { if (blankVideoCover(image)) recover(); } catch { /* Keep a protected poster. */ }
+              try {
+                if (blankVideoCover(image)) recover();
+                else if (image.src === video.poster) feedPosterImages.set(video, image);
+              } catch { /* Keep a protected poster. */ }
             };
             image.src = video.poster;
           });

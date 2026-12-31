@@ -11,6 +11,40 @@
   const playLabel = t("Відтворити відео","Play video");
   const togetherLabel = t("Дивитися разом","Watch together");
   let active, away = false;
+  // Work with the original img node. Reissuing its URL would bypass the
+  // browser's lazy loader, private response policy and image request queue.
+  const near = new Set();
+  const ahead = Math.min(640, Math.ceil(innerHeight * .75));
+  function preparePhotos() {
+    const net = navigator.connection;
+    if (away || document.hidden || navigator.onLine === false || net?.saveData ||
+        /2g|3g/.test(net?.effectiveType || "") || (net?.downlink > 0 && net.downlink < 1.5)) return;
+    for (const photo of near) {
+      if (!main.contains(photo)) { near.delete(photo); photos.unobserve(photo); continue; }
+      const rect = photo.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top > innerHeight + ahead || !rect.width) continue;
+      near.delete(photo);
+      photos.unobserve(photo);
+      if (!photo.complete) {
+        // Only promote visible work. A single screen of lookahead uses
+        // normal priority and never competes with an active video.
+        if (rect.top < innerHeight) photo.fetchPriority = "high";
+        else if (active && !active.paused) continue;
+        photo.loading = "eager";
+      }
+      photo.decode?.().catch(() => {}); // Native error/alt rendering stays available.
+    }
+  }
+  const photos = window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) near.add(entry.target);
+      else near.delete(entry.target);
+    }
+    preparePhotos();
+  }, {rootMargin:"0px 0px " + ahead + "px"});
+  document.addEventListener("visibilitychange", preparePhotos, {signal});
+  window.addEventListener("online", preparePhotos, {signal});
+  navigator.connection?.addEventListener?.("change",preparePhotos,{signal});
   const floating = video => video === document.pictureInPictureElement ||
     video === document.fullscreenElement || video.webkitDisplayingFullscreen;
   function pause() {
@@ -67,6 +101,18 @@
     duration.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2,"0");
   }
   function enhance(card) {
+    const photo = card.querySelector(":scope > img.post-image");
+    if (photo) {
+      // The first eager photo and paginated posts bypass the global lazy
+      // reveal pass. Give them the same pending state, including alt on error.
+      if (!photo.complete && !photo.classList.contains("media-reveal")) {
+        photo.classList.add("media-reveal");
+        const ready = () => photo.classList.add("media-loaded");
+        photo.addEventListener("load", ready, {once:true});
+        photo.addEventListener("error", ready, {once:true});
+      }
+      photos?.observe(photo);
+    }
     const video = card.querySelector(":scope > video.post-video, :scope > .video-wrap > video.post-video");
     if (!video?.controls || !video.paused || video.played.length || video.closest(".feed-clip")) return;
     let wrap = video.parentElement;
@@ -106,6 +152,7 @@
     // to the browser even if playback was denied, so the user can retry.
     function handoff() {
       if (!wrap.classList.contains("clip-preview")) return;
+      if (!video.error) window.orysaHoldPoster?.(video);
       const focused = document.activeElement === play;
       // Keep shared viewing reachable after native controls take over.
       const invite = wrap.querySelector(".clip-together");
@@ -129,7 +176,10 @@
     }
     play.onclick = () => {
       handoff();
-      video.play().catch(() => { /* Native controls remain usable. */ });
+      video.play().catch(() => {
+        // Rejected autoplay/gesture promises may never dispatch a media error.
+        if (video.paused) wrap.querySelector(".media-curtain")?.remove();
+      });
     };
     video.addEventListener("play", handoff, {once:true});
     video.addEventListener("error", handoff, {once:true});
@@ -138,8 +188,13 @@
   main.querySelectorAll(":scope > article.card.post").forEach(enhance);
   const cards = new MutationObserver(records => {
     if (active && !main.contains(active)) pause();
-    for (const {addedNodes} of records)
+    for (const {addedNodes,removedNodes} of records) {
+      for (const node of removedNodes) {
+        const photo = node.querySelector?.(":scope > img.post-image");
+        if (photo) { near.delete(photo); photos?.unobserve(photo); }
+      }
       for (const node of addedNodes) if (node.matches?.("article.card.post")) enhance(node);
+    }
   });
   cards.observe(main,{childList:true});
   // One metadata observer for all pages, including posts appended later.
@@ -153,6 +208,8 @@
     cards.disconnect();
     metadata.disconnect();
     visibility?.disconnect();
+    photos?.disconnect();
+    near.clear();
     scope.abort();
   }, {once:true});
 })();

@@ -36,9 +36,32 @@ def check(tmp, port):
         photo.evaluate("p=>p.scrollIntoView({block:'center',behavior:'instant'})")
         viewer = page.locator(".post-viewer")
         like_photo = post.locator(".post-actions button[data-like]")
+
+        def double_tap(target, gap_ms=0):
+            # Re-running locator actionability and scrolling between taps can
+            # exceed the gesture deadline, even when aiming at a stationary card.
+            target.tap(trial=True)
+            x, y = target.evaluate("""el => {
+              const r = el.getBoundingClientRect();
+              const x = r.left + r.width / 2, y = r.top + r.height / 2;
+              if (!el.contains(document.elementFromPoint(x,y))) throw new Error("Covered tap target");
+              window.photoHits = [];
+              const hits = window.photoHits;
+              function track(event) {
+                hits.push(event.isTrusted && event.pointerType === "touch" && el.contains(event.target));
+                if (hits.length === 2) document.removeEventListener("pointerdown", track, true);
+              }
+              document.addEventListener("pointerdown", track, true);
+              return [x,y];
+            }""")
+            page.touchscreen.tap(x, y)
+            if gap_ms:
+                page.wait_for_timeout(gap_ms)
+            page.touchscreen.tap(x, y)
+            assert page.evaluate("window.photoHits") == [True, True]
+
         for _ in range(2):
-            photo.tap()
-            photo.tap()
+            double_tap(photo)
             expect(page.locator(".fluid-photo-like").last).to_be_visible()
             expect(like_photo).to_have_attribute("aria-pressed", "true")
             expect(viewer).to_have_count(0)
@@ -70,9 +93,7 @@ def check(tmp, port):
         like_photo.evaluate("b => b.click()")
         expect(like_photo).to_have_attribute("aria-pressed", "false")
         caption = post.locator(".post-body")
-        caption.tap()
-        page.wait_for_timeout(260)
-        caption.tap()
+        double_tap(caption, 260)
         expect(like_photo).to_have_attribute("aria-pressed", "true")
         like_photo.evaluate("b => b.click()")
         expect(like_photo).to_have_attribute("aria-pressed", "false")

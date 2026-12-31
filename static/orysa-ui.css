@@ -489,12 +489,13 @@ main#main:has(nav.home-filters) .tab-meaning:not(:focus-within) {
   body.watch-page:not(.broadcast,.call-page,.solo-page) > nav.bottom-nav:not([hidden]) {
     display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))
   }
-  body.watch-page:has(> nav.bottom-nav) .slide.watch-framed > :is(.post-image,.video-wrap) {
-    height:calc(100% - var(--dock-height))
-  }
   /* Reserve the centre before the deferred Create button mounts on Back. */
   :is(body,body.loft-ready:has(#world-room)):not(.broadcast,.call-page,.solo-page) > nav.bottom-nav.bottom-nav:not([data-guest],[hidden]) {
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 48px repeat(2,minmax(0,1fr))
+  }
+  /* Full-frame Watch uses the entire viewport, including the dock area. */
+  body.watch-page:has(.watch-feed .slide.watch-framed) > nav.bottom-nav {
+    display:none!important
   }
   body > nav.bottom-nav:not([data-guest]):not(:has(.fluid-plus))::before {
     content:"";grid-column:3
