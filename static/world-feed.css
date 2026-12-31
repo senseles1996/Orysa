@@ -32,6 +32,10 @@ body.watch-page .slide .media-curtain {
 body.watch-page .slide .media-curtain > img {
   display:block;width:100%;height:100%;border:0;border-radius:0;object-fit:cover
 }
+body.watch-page .watch-framed .media-curtain {
+  /* Native transport controls are visible even before the decoder is ready. */
+  mask-image:linear-gradient(#000 max(0px,100% - 80px),transparent calc(100% - 40px))
+}
 body.watch-page .watch-framed .media-curtain > img {object-fit:contain}
 body.watch-page .slide .media-curtain.media-revealed {opacity:0}
 body.watch-page .slide[data-buffering] .watch-progress::after {

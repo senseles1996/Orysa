@@ -63,8 +63,7 @@ def check(browser, clip, mode):
         expect(page.locator("#slide-0 .media-curtain img")).to_be_visible()
         page.wait_for_timeout(750)
         assert not videos, videos
-        if mode == "save":
-            assert set(posters) == {"/still/0.svg"}, posters
+        assert set(posters) == {"/still/0.svg"}, posters
         controls.tap()
     elif mode == "retry":
         expect(page.locator(".watch-media-error")).to_be_visible()

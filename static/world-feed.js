@@ -51,7 +51,11 @@
     if (!current || !next || next === current) return;
     // A fast flick only needs a still until we know where it landed.
     const moving = Math.abs(position - index) > .002;
-    if (moving || !constrained()) window.orysaHoldPoster?.(next);
+    // Give a cold start the entire connection. A gesture can promote the
+    // next still immediately, even if the opening clip is stalled.
+    if (moving || (!stillOnly && !current.paused && current.readyState >= 2)) {
+      window.orysaHoldPoster?.(next);
+    }
     if (stillOnly || fast || warm || current.paused || current.readyState < 3 ||
         next.played.length || !next.paused || next.error || next.readyState >= 2 ||
         next.dataset.userPaused || next.dataset.hls || !next.src.startsWith(location.origin + "/")) return;
