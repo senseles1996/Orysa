@@ -54,9 +54,7 @@ body:is(.regional-page,.meet-page) main#main {
 .intent-panel form {padding:0 4px 10px}
 .intent-badge {position:absolute;top:12px;left:12px;color:white;background:#171329cf;border-radius:18px;font-weight:620;padding:7px 12px;font-size:.84rem}
 .meet-page .meet-note {font-size:.86rem;line-height:1.45}
-.meet-page .meet-stage {isolation:isolate;min-height:clamp(265px,calc(100dvh - 418px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),500px)}
 .meet-page .meet-card {background:var(--rt-paper);border:1px solid var(--rt-line);box-shadow:none}
-.meet-page .meet-bio {max-height:4.5em;overflow:auto;overflow-wrap:anywhere}
 .meet-page .meet-gate .btn {width:100%}
 @media(forced-colors:active){.intent input:checked + span {outline:2px solid Highlight}}
 
@@ -85,7 +83,6 @@ body:is(.regional-page,.meet-page) main#main {
 
 .rt-filter button[hidden], .meet-page .meet-actions.no-cards.no-undo,
 .meet-page .meet-actions.no-cards :is(.meet-pass,.meet-like) {display:none}
-.meet-page .meet-stage:has(.meet-empty) {min-height:0}
 .meet-page .meet-stage .meet-empty {position:static;display:grid;gap:12px;align-content:center;padding:32px 18px;min-height:0;margin:0}
 .meet-page .meet-empty p {font-weight:650;font-size:1.1rem;margin:0 0 8px}
 .meet-page .meet-empty .btn {min-height:46px;white-space:normal}

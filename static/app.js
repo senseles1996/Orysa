@@ -278,6 +278,16 @@ function showChatReceipt(box, state) {
   box?.dispatchEvent(new Event("chatrecovered"));
 }
 
+// A poll can observe the new lock before the originating hide request
+// receives its acknowledgement. In either order the content must vanish.
+let hidingOpenChat = false;
+let leavingThread = false;
+function returnToInbox(hidden) {
+  // The same deletion can arrive through the poll and the POST response.
+  if (leavingThread) return;
+  leavingThread = true;
+  location.replace(hidden ? "/messages?hidden=1" : "/messages");
+}
 function lockConversation() {
   if (pageMain && !pageMain.isConnected) return;
   if (!document.querySelector("main.chat-inbox,.conversation,.chat-gallery")) return;
@@ -288,7 +298,9 @@ function lockConversation() {
     // A conversation open in this tab was hidden on another device.
     document.body.hidden = true;
     for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
-    location.reload();
+    // Let the acknowledged hide navigate to the inbox, not back to this
+    // thread's password gate. Other sessions still take the normal lock path.
+    if (!hidingOpenChat && !leavingThread) location.reload();
   }
 }
 
@@ -1646,7 +1658,7 @@ function paintPosterFallback(canvas) {
   ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
   // У картці нижню частину займають імʼя та опис.
   const card = canvas.closest(".person-photo, .hero-person-photo");
-  const compactCard = canvas.matches('.home-filters ~ .hero-people canvas[data-studio-preview="0"]:not([data-picture])');
+  const compactCard = canvas.matches('.search-faces canvas[data-studio-preview="0"]:not([data-picture])');
   const cx = w / 2, cy = h * (card && !compactCard ? 0.28 : 0.5);
   const r = compactCard ? Math.min(w * 0.21, 31 * w / Math.max(canvas.clientWidth, 1))
     : Math.min(w, h) * (card ? 0.23 : 0.33);
@@ -2484,13 +2496,6 @@ function initFeedHome() {
       }
     } else {
       tabs.before(...panels);
-    }
-    const first = document.querySelector("main > article.post, main > .empty-state");
-    const people = document.querySelector("main > .hero-people");
-    if (first) {
-      const extras = [...document.querySelectorAll("main > .h-rail-wrap")];
-      if (people) extras.unshift(people);
-      first.after(...extras);
     }
   }
   add("/live", "Live", "Live", "M9 9a4 4 0 0 0 0 6m6-6a4 4 0 0 1 0 6M6 5a9 9 0 0 0 0 14M18 5a9 9 0 0 1 0 14M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0");
@@ -5065,8 +5070,7 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
     const discovery = document.createElement("div");
     discovery.className = "search-discovery";
     discovery.append(explore);
-    const faces = form.parentElement.querySelector(":scope > .search-faces");
-    if (faces) discovery.append(faces);
+    discovery.append(...form.parentElement.querySelectorAll(":scope > .hero-people, :scope > .h-rail-wrap"));
     if (empty) {
       empty.classList.add("search-no-results");
       const retry = document.createElement("button");
@@ -6691,6 +6695,16 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   poll();
 })();
 
+// A fade-in or an undecoded first frame can produce an entirely black
+// automatic preview. Test a tiny thumbnail, never read back a full frame.
+function blankVideoCover(source) {
+  const sample = document.createElement("canvas");
+  sample.width = sample.height = 8;
+  const context = sample.getContext("2d");
+  context.drawImage(source, 0, 0, 8, 8);
+  return !context.getImageData(0, 0, 8, 8).data.some((channel, i) => i % 4 !== 3 && channel > 18);
+}
+
 // Decode only visible covers. Never seek the actual player: the
 // chosen frame belongs to the original, not the trimmed playback timeline.
 function bindVideoCover(video, at = Number(video.dataset.coverAt)) {
@@ -6726,22 +6740,30 @@ function bindVideoCover(video, at = Number(video.dataset.coverAt)) {
     probe.onerror = finish;
     // A seek can complete before the requested frame is available to canvas.
     // Listen before seeking, including for a paused video with just one frame.
-    let sought = false, presented = false;
+    let sought = false, presented = false, retried = false, target = at;
     const onFrame = (_, metadata) => {
       if (probe !== decoder) return;
       frame = null;
       // The initial frame can still arrive while the seek is in progress.
-      if (decoder.seeking || (metadata.mediaTime === 0 && at > 0.1)) {
+      if (decoder.seeking || (metadata.mediaTime === 0 && target > 0.1)) {
         frame = decoder.requestVideoFrameCallback(onFrame);
         return;
       }
       presented = true;
       if (sought) capture();
     };
+    function seek(time) {
+      sought = presented = false;
+      if (frame != null) decoder.cancelVideoFrameCallback?.(frame);
+      clearTimeout(fallback);
+      cancelAnimationFrame(paint);
+      target = time;
+      frame = decoder.requestVideoFrameCallback?.(onFrame);
+      decoder.currentTime = time;
+    }
     probe.onloadedmetadata = () => {
       if (!(at < probe.duration)) return finish();
-      frame = decoder.requestVideoFrameCallback?.(onFrame);
-      probe.currentTime = at;
+      seek(at);
     };
     probe.onseeked = () => {
       sought = true;
@@ -6757,9 +6779,22 @@ function bindVideoCover(video, at = Number(video.dataset.coverAt)) {
       else fallback = setTimeout(afterPaint, 350);
     };
     function capture() {
-      if (probe !== decoder) return;
+      if (probe !== decoder || decoder.seeking || !sought) return;
+      let retry = false;
       try {
         if (!video.paused || !probe.videoWidth || !probe.videoHeight) return;
+        // Only automatic home-feed covers may move. Keep Studio selections,
+        // the real player's position, and the source's trim boundaries intact.
+        if (!retried && !video.dataset.coverAt && video.closest("article.post") && blankVideoCover(probe)) {
+          const end = Math.min(probe.duration, Number(video.dataset.trimEnd) || Infinity);
+          const next = at + Math.min(1.5, (end - at) / 2);
+          if (next > at + .04) {
+            retried = true;
+            seek(next);
+            retry = true;
+            return;
+          }
+        }
         const canvas = document.createElement("canvas");
         const scale = Math.min(1, 720 / Math.max(probe.videoWidth, probe.videoHeight));
         canvas.width = Math.max(1, Math.round(probe.videoWidth * scale));
@@ -6768,7 +6803,7 @@ function bindVideoCover(video, at = Number(video.dataset.coverAt)) {
         if (Number.isFinite(probe.duration) && probe.duration > 0) video.dataset.coverDuration = String(probe.duration);
         video.poster = canvas.toDataURL("image/jpeg", 0.82);
       } catch { /* Keep the server poster if canvas decoding is unavailable. */ }
-      finally { finish(); }
+      finally { if (!retry) finish(); }
     }
     timer = setTimeout(finish, 8000);
     probe.src = source;
@@ -7787,6 +7822,10 @@ function chatDraftSuffix(node) {
   const t = (ua,en) => uk ? ua : en;
   const viewerPath = () => document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const shapes = {
+    pin: "M8 3h8l-1 7 4 4v1H5v-1l4-4Zm4 12v6",
+    unpin: "M3 3l18 18M9 10l-4 4v1h10M11 3h5l-1 7 4 4M12 15v6",
+    mute: "M4 9v6h4l5 4V5L8 9ZM17 10l5 5m0-5-5 5",
+    unmute: "M4 9v6h4l5 4V5L8 9ZM17 8q4 4 0 8M20 5q6 7 0 14",
     hide: "M3 3l18 18M8 5.4a10.6 10.6 0 0 1 4-.8C18.2 4.6 22 12 22 12a20 20 0 0 1-3.1 4.1M15.9 18.6a10.4 10.4 0 0 1-3.9.8C5.8 19.4 2 12 2 12a20 20 0 0 1 3.1-4.1M10 10a3 3 0 0 0 4 4",
     show: "M2 12S5.6 4.8 12 4.8 22 12 22 12s-3.6 7.2-10 7.2S2 12 2 12Zm13.2 0a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 1 1 6.4 0Z",
     delete: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
@@ -7822,7 +7861,7 @@ function chatDraftSuffix(node) {
   const hiddenPage = new URLSearchParams(location.search).get("hidden") === "1";
   const listPath = hiddenPage ? "/messages?hidden=1" : "/messages";
   let editing = false;
-  function pickAction({name,kind,hidden,through}, confirm) {
+  function pickAction({name,kind,hidden,through,pinned,muted}, confirm) {
     return new Promise(resolve => {
       const dialog = make("dialog","inbox-options" + (confirm ? " inbox-confirm" : ""));
       const title = make("h2","inbox-options-title",confirm ? t("Видалити чат для себе?","Delete chat for me?") : name);
@@ -7849,6 +7888,11 @@ function chatDraftSuffix(node) {
         dialog.append(person,text);
         button("delete",deleteLabel);
       } else {
+        if (kind === "direct" && through > 0) {
+          button(pinned ? "unpin" : "pin", pinned ? t("Відкріпити","Unpin") : t("Закріпити нагорі","Pin to top"));
+          button(muted ? "unmute" : "mute", muted ? t("Увімкнути сповіщення","Unmute messages") :
+            t("Вимкнути сповіщення","Mute messages"));
+        }
         const move = button(hidden ? "show" : "hide", hidden ? showLabel : hideLabel);
         if (!hidden) {
           const hint = make("p","inbox-explanation",hiddenHint);
@@ -7900,23 +7944,34 @@ function chatDraftSuffix(node) {
     if (!Number.isSafeInteger(target) || target < 1 || !["direct","group"].includes(kind)) return false;
     editing = true;
     try {
-      const action = options.action || await pickAction({name,kind,hidden,through},false);
-      if (action !== (hidden ? "show" : "hide") && action !== "delete") return false;
+      const action = options.action || await pickAction(options,false);
+      const preference = kind === "direct" && ["pin","unpin","mute","unmute"].includes(action);
+      if (!preference && action !== (hidden ? "show" : "hide") && action !== "delete") return false;
       const payload = {kind,target,action};
       if (action === "delete") {
         if (kind !== "direct" || !Number.isSafeInteger(through) || through < 1) return false;
         if (await pickAction(options,true) !== "delete") return false;
         payload.through = through;
       }
+      if (fromThread && action === "hide") hidingOpenChat = true;
       const result = await postJson("/messages/inbox/organize",payload,AbortSignal.timeout(10000));
       if (result.ok !== true) throw new Error();
       if (!pageMain?.isConnected) return true;
+      if (preference) {
+        if (!fromThread) {
+          favoriteRevision++;
+          version = null;
+          await refreshLists("preference");
+          rows.find(entry => entry.link.pathname === href)?.more?.focus({preventScroll:true});
+        }
+        return true;
+      }
       if (action === "delete") forgetDraft(href);
       if (fromThread || !form || !main.classList.contains("chat-inbox")) {
         if (action === "hide") {
           try { sessionStorage.setItem(movedKey, String(Date.now())); } catch {}
         }
-        location.replace(action === "delete" && hidden ? "/messages?hidden=1" : "/messages");
+        returnToInbox(action === "delete" && hidden);
       } else {
         removeEntry(href);
         if (action === "hide") movedNotice();
@@ -7925,6 +7980,13 @@ function chatDraftSuffix(node) {
       return true;
     } catch (e) {
       if (!pageMain?.isConnected) return false;
+      if (hidingOpenChat) {
+        hidingOpenChat = false;
+        if (document.body.hidden) {
+          returnToInbox(false);
+          return false;
+        }
+      }
       if (e.status === 409) showToast(t("Є нові повідомлення. Онови чат і підтвердь видалення ще раз.",
         "New messages arrived. Refresh the chat before confirming again."),"error");
       else showToast(t("Зміну не підтверджено. Онови список чатів.","Change not confirmed. Refresh your chats."),"error");
@@ -7935,9 +7997,7 @@ function chatDraftSuffix(node) {
   if (!form) return;
   const input = form.querySelector('input[name="q"]');
   const main = form.parentElement;
-  let helper = main.querySelector('a.dialog[href="/messages/orysa_assistant"] .badge-ai')?.closest("a");
-  let assistant = helper?.closest("section");
-  let direct = main.querySelector("[data-direct-list]") || (hiddenPage ? main.querySelector(":scope > section.people-list") : assistant?.nextElementSibling);
+  let direct = main.querySelector("[data-direct-list]");
   if (!input || !direct?.matches("section.people-list")) return;
   if (new URLSearchParams(location.search).get("q")?.trim()) {
     const reset = document.createElement("a");
@@ -7966,20 +8026,6 @@ function chatDraftSuffix(node) {
         }
         link.prepend(icon);
       }
-    }
-    if (hiddenPage || !helper) return;
-    const thread = direct.querySelector('a[href="/messages/orysa_assistant"]');
-    if (thread) {
-      thread.querySelector(".author-name").append(" ", helper.querySelector(".badge-ai"));
-      assistant.remove();
-    } else {
-      (groups || secrets || direct).after(assistant);
-      assistant.classList.add("inbox-helper");
-      const logo = document.createElement("span");
-      logo.className = "assistant-symbol";
-      logo.setAttribute("aria-hidden", "true");
-      helper.prepend(logo);
-      helper.querySelector(".dialog-preview").textContent = uk ? "Допомога з Orysa" : "Help with Orysa";
     }
   }
   prepareLists();
@@ -8048,6 +8094,7 @@ function chatDraftSuffix(node) {
     if (!star) return;
     const hidden = link.dataset.hidden === "1" || hiddenPage;
     const options = {kind:group?"group":"direct",target:Number(link.dataset.inboxId),hidden,
+      pinned:link.dataset.pinned === "1",muted:link.dataset.muted === "1",
       through:Number(link.dataset.lastId),name:name.trim(),href:link.pathname};
     const control = make("button","inbox-more");
     control.append(symbol("more"));
@@ -8077,6 +8124,13 @@ function chatDraftSuffix(node) {
       gesture = {id:event.pointerId,x:event.clientX,y:event.clientY,timer:setTimeout(open,510)};
       link.classList.add("inbox-hold");
     });
+    // The stories pull claims touchmove, which may stop pointermove delivery.
+    link.addEventListener("touchmove", event => {
+      if (!gesture) return;
+      if (event.touches.length !== 1) return clear();
+      const dy = Math.abs(event.touches[0].clientY - gesture.y);
+      if (dy > 5 && dy > Math.abs(event.touches[0].clientX - gesture.x)) clear();
+    }, {passive:true});
     link.addEventListener("pointermove", event => {
       if (!gesture || event.pointerId !== gesture.id) return;
       const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
@@ -8126,6 +8180,16 @@ function chatDraftSuffix(node) {
       }
       const star = makeStar(link, group, name);
       decoratePreview(link);
+      const meta = link.querySelector(".author-name");
+      for (const [key, shape, label] of [["pinned","pin",t("Закріплено","Pinned")],
+          ["muted","mute",t("Без сповіщень","Muted")]]) {
+        if (link.dataset[key] !== "1" || meta.querySelector("." + shape)) continue;
+        const mark = make("span","chat-flag " + shape);
+        mark.setAttribute("role","img");
+        mark.setAttribute("aria-label",label);
+        mark.append(symbol(shape));
+        meta.append(mark);
+      }
       const more = menuButton(link, star, group, name);
       return {link, group, draft, star, more, unread: !!link.querySelector(".badge:not(.badge-ai)"),
         text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
@@ -8263,10 +8327,7 @@ function chatDraftSuffix(node) {
           next.querySelector('meta[name="csrf-token"]')?.content !== csrfToken() ||
           next.querySelector(account)?.pathname !== document.querySelector(account)?.pathname ||
           document.querySelector("dialog[open]")) return;
-      const nextHelper = next.querySelector('main a.dialog .badge-ai')?.closest("a");
-      const nextAssistant = nextHelper?.closest("section");
-      const nextDirect = next.querySelector("[data-direct-list]") || (hiddenPage ?
-        next.querySelector("main > section.people-list") : nextAssistant?.nextElementSibling);
+      const nextDirect = next.querySelector("[data-direct-list]");
       if (!nextDirect?.matches("section.people-list")) return;
       const nextSecret = next.querySelector("main .secret-list");
       const nextGroups = next.querySelector('main a.dialog[href^="/chats/"]')?.closest("section");
@@ -8276,10 +8337,8 @@ function chatDraftSuffix(node) {
       const path = active?.matches("a.dialog,.sealed-link") && active.pathname;
       const key = active?.dataset.filter;
       main.dispatchEvent(new Event("orysa:leave-empty"));
-      for (const part of [assistant,secrets,groups]) part?.remove();
-      direct.replaceWith(...[nextAssistant,nextDirect,nextSecret,nextGroups].filter(Boolean));
-      helper = nextHelper;
-      assistant = nextAssistant;
+      for (const part of [secrets,groups]) part?.remove();
+      direct.replaceWith(...[nextDirect,nextSecret,nextGroups].filter(Boolean));
       direct = nextDirect;
       prepareLists();
       rows = indexRows();
@@ -8323,19 +8382,20 @@ function chatDraftSuffix(node) {
     }
     const welcome = direct.querySelector(".empty-state");
     if (welcome) welcome.hidden = !!query || mode !== "all" || !!groups || !!secrets;
-    for (const section of [direct, groups, assistant]) {
+    for (const section of [direct, groups]) {
       if (section) section.hidden = !section.querySelector(".dialog:not([hidden]),.empty-state:not([hidden])");
     }
     for (const button of filters.children) {
       button.setAttribute("aria-pressed", String(button.dataset.filter === mode));
     }
     const emptyFolder = hiddenPage && !rows.length;
-    recovery.hidden = found > 0 || emptyFolder;
+    const firstVisit = welcome && !welcome.hidden;
+    recovery.hidden = found > 0 || emptyFolder || firstVisit;
     matchesOutsideFilter = !found && matches > 0;
     people.hidden = hiddenPage || matches > 0;
     if (emptyFolder) {
       status.textContent = t("Прихованих чатів поки немає","No hidden chats yet");
-    } else if (found) {
+    } else if (found || firstVisit) {
       status.textContent = "";
     } else if (matchesOutsideFilter) {
       status.textContent = query
@@ -10469,7 +10529,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         try {
           for (const key of [draftKey, replyKey, uncertainKey]) sessionStorage.removeItem(key);
         } catch {}
-        location.replace("/messages");
+        returnToInbox(false);
         return;
       }
       if ((box.dataset.hidden === "1") !== !!data.hidden) box.dataset.hidden = data.hidden ? "1" : "0";
@@ -11261,6 +11321,28 @@ function prepareFeedCards(root) {
         video.playsInline = true;
         if (!video.poster && !video.dataset.coverAt) {
           bindVideoCover(video, Number(video.dataset.trimStart) || 0.001);
+        } else if (window.IntersectionObserver && !video.dataset.coverAt && video.poster.startsWith(location.origin + "/media/") &&
+                   !navigator.connection?.saveData && !/2g/.test(navigator.connection?.effectiveType || "")) {
+          // Previously generated server posters may still be the black first
+          // frame. Inspect the same image only while the card is on screen.
+          const check = new IntersectionObserver(entries => {
+            if (!entries.at(-1).isIntersecting) return;
+            check.disconnect();
+            if (video.played.length || !video.paused) return;
+            const image = new Image();
+            const recover = () => {
+              if (video.isConnected && !video.played.length && video.paused && image.src === video.poster) {
+                video.removeAttribute("poster");
+                bindVideoCover(video, Number(video.dataset.trimStart) || 0.001);
+              }
+            };
+            image.onerror = recover;
+            image.onload = () => {
+              try { if (blankVideoCover(image)) recover(); } catch { /* Keep a protected poster. */ }
+            };
+            image.src = video.poster;
+          });
+          check.observe(video);
         }
       }
       const group = post.querySelector(".post-meta > .group-chip");
@@ -11685,82 +11767,6 @@ bindPostPhotos(document);
     hint.textContent = (uk ? "Увійдіть, щоб переглянути історії @" : "Sign in to view stories by @") + story[1];
     form.before(hint);
   }
-})();
-
-// Keep the server-rendered media, captions and moderation forms together.
-(() => {
-  const cards = Array.from(document.querySelectorAll("main > article.story-card"));
-  if (!cards.length) return;
-  const manual = navigator.connection?.saveData || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  for (const card of cards) {
-    const video = card.querySelector("video");
-    if (!video) continue;
-    if (manual) {
-      video.autoplay = false;
-      video.pause();
-    }
-    video.addEventListener("play", () => { if (card.inert) video.pause(); });
-  }
-  if (cards.length < 2) return;
-  const rail = document.createElement("div");
-  rail.className = "story-rail";
-  rail.tabIndex = 0;
-  rail.setAttribute("role", "group");
-  const uk = document.documentElement.lang === "uk";
-  rail.setAttribute("aria-label", uk ? "Історії" : "Stories");
-  const controls = document.createElement("div");
-  controls.className = "story-controls";
-  const rtl = document.documentElement.dir === "rtl";
-  const makeButton = (text, label, delta) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = text;
-    button.setAttribute("aria-label", label);
-    button.addEventListener("click", () => go(index + delta));
-    return button;
-  };
-  const prev = makeButton(rtl ? "›" : "‹", uk ? "Попередня історія" : "Previous story", -1);
-  const next = makeButton(rtl ? "‹" : "›", uk ? "Наступна історія" : "Next story", 1);
-  const count = document.createElement("span");
-  count.setAttribute("role", "status");
-  controls.append(prev, count, next);
-  cards[0].before(controls, rail);
-  rail.append(...cards);
-  let index = -1;
-  function update() {
-    const current = Math.min(cards.length - 1, Math.round(Math.abs(rail.scrollLeft) / rail.clientWidth) || 0);
-    if (current === index) return;
-    index = current;
-    cards.forEach((card, i) => {
-      card.inert = index !== i;
-      if (card.inert) card.querySelector("video")?.pause();
-    });
-    count.textContent = (index + 1) + " / " + cards.length;
-    prev.setAttribute("aria-disabled", String(index === 0));
-    next.setAttribute("aria-disabled", String(index === cards.length - 1));
-  }
-  function go(i) {
-    if (i < 0 || i >= cards.length) return;
-    rail.scrollTo({left: (rtl ? -1 : 1) * i * rail.clientWidth,
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
-  }
-  controls.parentElement.addEventListener("keydown", event => {
-    if (![rail, prev, next].includes(event.target) || event.altKey || event.metaKey || event.ctrlKey) return;
-    const step = rtl ? -1 : 1;
-    const targets = {ArrowRight: index + step, ArrowLeft: index - step, Home: 0, End: cards.length - 1};
-    if (!Object.hasOwn(targets, event.key)) return;
-    event.preventDefault();
-    go(targets[event.key]);
-  });
-  rail.addEventListener("scroll", update, {passive: true});
-  function openStory() {
-    const target = cards.findIndex(card => card.id && "#" + card.id === location.hash);
-    if (target >= 0) rail.scrollTo({left: (rtl ? -1 : 1) * target * rail.clientWidth, behavior:"instant"});
-    update();
-  }
-  window.addEventListener("hashchange", openStory);
-  window.addEventListener("resize", update);
-  openStory();
 })();
 
 // Leave server-rendered controls usable if the live room module fails to load.

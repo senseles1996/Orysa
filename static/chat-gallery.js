@@ -196,7 +196,8 @@
       const copy = node("span","gallery-copy");
       const filename = node("strong","",name);
       filename.dir = "auto";
-      copy.append(filename,node("small","",detail.join(" · ")));
+      const caption = kind === "video" ? [clock.format(date),...detail.slice(2)] : detail;
+      copy.append(filename,node("small","",caption.join(" · ")));
       link.append(copy);
       const wrap = node("div","gallery-row");
       wrap.append(link,visibilityButton(link));

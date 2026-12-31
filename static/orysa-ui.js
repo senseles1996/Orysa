@@ -637,42 +637,47 @@
 
 (() => {
   const tabs = document.querySelector("main > nav.home-filters");
-  const bar = document.querySelector("body > nav.bottom-nav");
-  const viewport = window.visualViewport;
-  if (bar && viewport && document.querySelector("main.chat-inbox")) {
-    // iOS can report a different visual viewport after restoring a standalone window.
-    let frame, shift = 0;
-    const align = () => {
-      frame = 0;
-      const gap = viewport.height + viewport.offsetTop - bar.getBoundingClientRect().bottom + shift;
-      const next = viewport.scale === 1 && gap > 1 && gap < 100 ? Math.round(gap) : 0;
-      if (next !== shift) {
-        shift = next;
-        bar.style.setProperty("--inbox-edge", -shift + "px");
-      }
-    };
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(align); };
-    for (const target of [window,viewport]) target.addEventListener("resize",schedule);
-    viewport.addEventListener("scroll",schedule,{passive:true});
-    window.addEventListener("pageshow",schedule);
-    schedule();
-  }
   if (!tabs) return;
   const header = document.querySelector("header.topbar");
-  let last = scrollY;
-  const show = () => {
+  // Measure distance from the turning point, not per-event deltas. A
+  // short reversal or iOS overscroll should not flash the filters back.
+  const narrow = matchMedia("(max-width:760px)");
+  const position = () => Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight));
+  let anchor = position(), hidden = false;
+  const align = () => {
     const bottom = header?.getBoundingClientRect().bottom || 0;
     tabs.style.setProperty("--feed-edge", Math.max(0, bottom) + "px");
-    tabs.classList.add("feed-return");
   };
-  window.addEventListener("scroll", () => {
-    const y = Math.max(0, scrollY);
-    if (Math.abs(y-last) < 12 && y > 0) return;
-    if (y > 100 && y < last) show();
-    else if (!tabs.matches(":focus-within")) tabs.classList.remove("feed-return");
-    last = y;
-  }, {passive:true});
-  tabs.addEventListener("focusin", () => { if (scrollY > 100) show(); });
+  function setHidden(next, y) {
+    hidden = next;
+    anchor = y;
+    tabs.classList.toggle("feed-away", hidden);
+    tabs.classList.toggle("feed-return", !hidden && y > 0);
+    if (!hidden) align();
+  }
+  const reset = () => setHidden(false, position());
+  function scrollFilters() {
+    if (!narrow.matches || !tabs.isConnected) return;
+    const y = position();
+    if (hidden) {
+      anchor = Math.max(anchor, y);
+      if (y <= 8 || anchor - y >= 40) setHidden(false, y);
+    } else {
+      anchor = Math.min(anchor, y);
+      if (y === 0) tabs.classList.remove("feed-return");
+      if (y - anchor >= 48 && !tabs.matches(":has(:focus-visible)")) setHidden(true, y);
+    }
+  }
+  align();
+  window.addEventListener("scroll", scrollFilters, {passive:true});
+  window.addEventListener("resize", align);
+  narrow.addEventListener("change", reset);
+  tabs.addEventListener("focusin", reset);
+  window.addEventListener("orysa:depart", () => {
+    window.removeEventListener("scroll", scrollFilters);
+    window.removeEventListener("resize", align);
+    narrow.removeEventListener("change", reset);
+  }, {once:true});
   tabs.addEventListener("click", event => {
     if (!event.target.closest("a[aria-current=page]") || scrollY < 100 ||
         event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

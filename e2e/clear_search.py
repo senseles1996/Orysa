@@ -41,9 +41,19 @@ def check(port, db):
         faces = page.locator(".search-faces a")
         expect(faces).to_have_count(1)
         expect(faces).to_have_attribute("href", "/profile/lilia")
+        expect(page.locator('.search-discovery .rail-card[href="/groups/lilia-art"]')).to_be_visible()
+        expect(page.locator(".search-style, .collection-preview, .rail-item")).to_have_count(0)
+        expect(page.locator(".search-explore > a")).to_have_count(3)
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width": width, "height": 720})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.locator(".search-explore > a").evaluate_all("""a =>
+                new Set(a.map(el => el.offsetTop)).size === 1 &&
+                a.every(el => el.offsetHeight >= 44 && el.offsetHeight < 60)""")
+        page.goto(url + "/people")
+        expect(page.locator('a.person-photo[href="/profile/followed"]')).to_have_count(0)
+        page.goto(url + "/people?q=followed")
+        expect(page.locator('a.person-photo[href="/profile/followed"]')).to_be_visible()
         # Leaving an empty category for the people directory must retain the
         # exact query and selected category on return, including on mobile.
         page.set_viewport_size({"width": 320, "height": 650})
@@ -67,6 +77,11 @@ def check(port, db):
         expect(faces).to_be_hidden()
         field.press("Enter")
         expect(page.locator("main .feed-tabs")).to_be_visible()
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width": width, "height": 720})
+            assert page.locator("main .feed-tabs a").evaluate_all("""a =>
+                new Set(a.map(el => el.offsetTop)).size === 1 &&
+                a.every(el => el.scrollWidth <= el.clientWidth + 1)""")
         expect(page.locator("main .toc-rail")).to_have_count(0)
         match = page.locator('main .people-list a[href="/profile/lilia"]')
         expect(match).to_be_visible()

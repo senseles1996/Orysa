@@ -82,9 +82,12 @@ class DesignV22Test(unittest.TestCase):
         # Док присутній і активний розділ позначено (пігулка v22).
         self.assertIn('class="bottom-nav"', body)
         self.assertIn('aria-current="page"', body)
-        # Hero-люди v21/v22 угорі стрічки.
-        self.assertIn('class="hero-person"', body)
-        self.assertIn('class="person-overlay"', body)
+        # Великі портрети доступні в пошуку.
+        self.assertNotIn('class="hero-person"', body)
+        status, _, search = viewer.request("GET", "/search")
+        self.assertEqual(status, 200)
+        self.assertIn('class="hero-person"', search)
+        self.assertIn('class="person-overlay"', search)
         # Watch: слайд зі скляним підписом і рейлом (потрібен допис).
         status, _, body = other.post_multipart("/posts", fields={"body": "Відео-пост"},
             file_field="image", filename="video.mp4", file_type="video/mp4",

@@ -66,8 +66,20 @@ def check_scroll_motion(port, browser, user):
         page.wait_for_function("() => scrollY > 1400")
         # Let the prior scroll event dispatch before revealing the controls.
         page.evaluate("() => new Promise(requestAnimationFrame)")
+        filters = page.locator(".home-filters")
+        expect(page.locator(".home-filters.feed-away")).to_have_count(1)
+        for offset in (1492, 1480, 1498, 1468):
+            page.evaluate("""y => {
+                scrollTo({top:y, behavior:'instant'});
+                return new Promise(requestAnimationFrame);
+            }""", offset)
+            expect(page.locator(".home-filters.feed-away")).to_have_count(1)
         page.evaluate("scrollTo({top:800,behavior:'instant'})")
         page.wait_for_function("() => document.querySelector('.home-filters.feed-return')")
+        page.evaluate("scrollTo({top:820,behavior:'instant'})")
+        expect(filters).to_have_css("opacity", "1")
+        assert 44 <= filters.bounding_box()["height"] <= 46
+        assert filters.evaluate("el => el.getBoundingClientRect().top >= document.querySelector('.topbar').getBoundingClientRect().bottom - 1")
         verify_return(page.locator(".home-filters a[aria-current=page]"))
         expect(page).to_have_url(base + "/?feed=following")
         page.close()
@@ -99,7 +111,8 @@ def check(port):
             })"""), width
         page.set_viewport_size({"width": 320, "height": 600})
         trigger.click()
-        expect(sheet.locator("[data-create]")).to_have_count(4)
+        expect(sheet.locator("[data-create]")).to_have_count(3)
+        expect(sheet.locator("[data-create=video]")).to_have_count(0)
         expect(sheet.locator(".create-workshop")).to_have_count(0)
         assert sheet.evaluate("s=>s.scrollWidth <= s.clientWidth + 1")
         page.keyboard.press("Escape")
@@ -114,7 +127,12 @@ def check(port):
         picker.value.set_files(str(Path(__file__).resolve().parents[1] / "static/icon-192.png"))
         expect(page.locator("dialog.story-review")).to_be_visible()
         page.keyboard.press("Escape")
-        choose("video")
+        choose("post")
+        expect(page.locator("details.composer textarea[name=body]")).to_be_visible()
+        expect(page.locator("details.composer [data-record-video]")).to_be_visible()
+        # Full editor remains available in Studio, separate from the unified post.
+        page.goto(base + "/studio")
+        page.locator('main nav a[href="/video-editor"]').first.click()
         expect(page).to_have_url(base + "/video-editor")
         with page.expect_file_chooser() as picker:
             page.locator(".studio-compose .file-btn").click()

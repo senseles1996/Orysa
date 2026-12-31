@@ -105,15 +105,16 @@ def check(port):
             assert delivered.evaluate("e => getComputedStyle(e).whiteSpace") == "pre-wrap"
             expect(field).to_have_value("")
 
-        # Sharing the room must leave both the draft and the camera alone.
+        # The menu no longer offers a room shortcut. Existing cards still work.
         page.goto(direct)
         field.fill("До вечора!")
         page.locator(".chat-more").click()
-        expect(page.locator(".chat-tools .world-invite")).to_have_attribute(
-            "href", "/profile/sky_demo#world-room")
-        assert page.locator(".chat-tools .world-strip").bounding_box()["height"] <= 66
-        assert page.locator(".chat-tools").bounding_box()["height"] <= 336
-        page.locator(".share-world").click()
+        expect(page.locator(".chat-tools .world-invite, .chat-tools .world-strip, .chat-tools .share-world")).to_have_count(0)
+        expect(page.locator('.chat-tools a[href$="#block"]')).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(field).to_have_value("До вечора!")
+        assert user.post_json("/messages/nova_demo", {"share_world": True})[0] == 201
+        page.reload()
         card = page.locator(".conversation .world-invite")
         expect(card).to_have_attribute("href", "/profile/sky_demo#world-room")
         expect(field).to_have_value("До вечора!")

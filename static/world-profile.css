@@ -1713,14 +1713,8 @@ body.loft-ready.world-profile.pm-own:not(.pm-editing,.in-loft) #pm-studio-tab::a
 @media (prefers-reduced-motion:no-preference) {
   .loft-world-portrait:not([hidden]) {animation:loft-portrait-arrive .55s ease-out}
   .loft-idbar a:is(:hover,:focus-visible) .loft-world-portrait {transform:scale(1.06) rotate(-3deg);transition:transform .35s ease}
-  body.loft-ready.world-profile:not(.in-loft) .bottom-nav a[aria-current] {animation:loft-portrait-arrive .25s ease-out}
 }
 @keyframes loft-portrait-arrive {from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:none}}
-@media(max-width:760px) {
-  body.world-profile.loft-ready.pm-own:not(.pm-editing,.in-loft):has(#world-room) > nav.bottom-nav.bottom-nav {
-    background:linear-gradient(110deg,#2a2039d9,#12101dd9);backdrop-filter:blur(20px) saturate(130%);-webkit-backdrop-filter:blur(20px) saturate(130%);
-  }
-}
 /* The photo itself still opens its editor. The plus is exclusively for posting. */
 body.loft-ready.world-profile:not(.in-loft) #world-room .loft-story-frame .profile-picture > svg {display:none}
 body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room.pm-active .loft-hero:has(.pm-set) {

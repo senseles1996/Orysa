@@ -475,21 +475,32 @@ main#main:has(nav.home-filters) .tab-meaning:not(:focus-within) {
     --dock-height:calc(58px + env(safe-area-inset-bottom,0px));
     --nav-clear:calc(var(--dock-height) + 8px)
   }
-  :is(body,body.loft-ready:has(#world-room)):has(> nav.bottom-nav):not(.broadcast,.call-page,.ow-full,.solo-page):not(:has(.watch-framed)) > nav.bottom-nav.bottom-nav {
+  :is(body,body.loft-ready:has(#world-room)):has(> nav.bottom-nav):not(.broadcast,.call-page,.ow-full,.solo-page) > nav.bottom-nav.bottom-nav {
     position:fixed;inset:auto 0 0;transform:none;translate:none;
+    transition:none;animation:none;filter:none;
     box-sizing:border-box;width:100%;max-width:none;margin:0;
     height:var(--dock-height);min-height:0;max-height:none;
     padding:3px max(4px,env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));
     border:0;border-top:1px solid #b8a2df29;border-radius:0;
-    background:#17151ef5;box-shadow:none;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    background:#17151ede;box-shadow:none;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
     align-items:center;gap:0;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)
   }
   body.loft-ready:has(#world-room) nav.bottom-nav a[aria-current]::after {content:none}
-  body.watch-page:not(.broadcast,.call-page,.solo-page):not(:has(.watch-framed)) > nav.bottom-nav:not([hidden]) {
+  body.watch-page:not(.broadcast,.call-page,.solo-page) > nav.bottom-nav:not([hidden]) {
     display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))
   }
-  body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav:has(.fluid-plus) {
-    grid-template-columns:repeat(2,minmax(0,1fr)) 48px repeat(2,minmax(0,1fr))
+  body.watch-page:has(> nav.bottom-nav) .slide.watch-framed > :is(.post-image,.video-wrap) {
+    height:calc(100% - var(--dock-height))
+  }
+  /* Reserve the centre before the deferred Create button mounts on Back. */
+  :is(body,body.loft-ready:has(#world-room)):not(.broadcast,.call-page,.solo-page) > nav.bottom-nav.bottom-nav:not([data-guest],[hidden]) {
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 48px repeat(2,minmax(0,1fr))
+  }
+  body > nav.bottom-nav:not([data-guest]):not(:has(.fluid-plus))::before {
+    content:"";grid-column:3
+  }
+  body > nav.bottom-nav.bottom-nav > a:not(.bn-center) {
+    animation:none;filter:none
   }
   body:has(>nav.bottom-nav):not(.broadcast) > nav.bottom-nav.bottom-nav > a:not(.bn-center) {
     display:flex;flex-direction:column;justify-content:center;align-items:center;
@@ -528,7 +539,7 @@ main#main:has(nav.home-filters) .tab-meaning:not(:focus-within) {
 @media (forced-colors:none) {
   body main#main.container > nav.feed-tabs.home-filters {
     display:grid;grid-template-columns:minmax(44px,1.12fr) 44px minmax(44px,1.28fr) minmax(44px,1.1fr) 44px;
-    gap:1px;padding:3px;margin:3px 0 8px;box-sizing:border-box;
+    gap:1px;padding:0;margin:0 0 4px;box-sizing:border-box;
     border-radius:25px;background:color-mix(in srgb,var(--surface-solid) 94%,#a592cd);
     box-shadow:inset 0 0 0 1px var(--fluid-edge);
   }
@@ -544,11 +555,16 @@ main#main:has(nav.home-filters) .tab-meaning:not(:focus-within) {
   body main#main.container > nav.feed-tabs.home-filters a:is(.chip-watch,[href^='/watch']) span {display:none}
 }
 @media(max-width:760px) {
-  main#main > nav.home-filters.feed-return {
+  main#main > nav.home-filters {
     position:sticky;top:var(--feed-edge,var(--topbar-h));z-index:10;
   }
-  body:has(main#main.chat-inbox) > nav.bottom-nav.bottom-nav.bottom-nav {
-    bottom:var(--inbox-edge,0px);transition:none;animation:none;transform:none;translate:none
+  main#main > nav.home-filters.feed-away {
+    translate:0 -105%;opacity:0;pointer-events:none
+  }
+  @media(prefers-reduced-motion:no-preference) {
+    html:not([data-fluid=off]) main#main > nav.home-filters {
+      transition:translate .2s var(--fluid-ease),opacity .16s ease
+    }
   }
 }
 
@@ -662,7 +678,7 @@ body main#main.chat-inbox.inbox-first .empty-state button.chat-start.btn.btn-pri
 body.direct-chat main#main .chat-sheet .voice-form #voice-record:not([data-recording],[hidden]),
 body.direct-chat main#main .chat-sheet .voice-form button[type=submit]:not([hidden]),
 body.direct-chat dialog.music-invite .music-invite-content .music-send:not([hidden]),
-main#main > .home-filters ~ .following-start .btn-primary:not([hidden]),
+main#main > .home-filters ~ .feed-start .btn-primary:not([hidden]),
 main#main #news-feed .news-play[aria-expanded=false]:not([hidden]),
 main#main > .feed-arrivals .feed-fresh:not([hidden]) {
   min-height:var(--orysa-button-height);min-width:var(--orysa-icon-hit);
@@ -772,7 +788,7 @@ body.direct-chat .chat-sheet .voice-form .btn:focus-visible,
 dialog.inbox-options .inbox-choice:focus-visible,
 main#main.container .home-filters ~ article.post :is(.like-btn,.bookmark-btn,.post-actions > details > summary,.feed-read,.btn-send):focus-visible,
 main#main > .feed-arrivals .feed-fresh:focus-visible,
-main#main > .home-filters ~ .following-start .btn-primary:focus-visible,
+main#main > .home-filters ~ .feed-start .btn-primary:focus-visible,
 main#main #news-feed :is(.news-share,.news-follow,.news-play,.news-modes > button,.news-modes > a):focus-visible {
   outline:var(--orysa-focus-width) solid var(--orysa-action-focus);outline-offset:-2px;
 }
@@ -1332,7 +1348,7 @@ body.loft-ready:not(.in-loft) #world-room .loft-idbar {background:var(--evening-
 body.loft-ready:not(.in-loft) #world-room .loft-story-frame {border-radius:50%;box-shadow:0 0 0 2px #b88afa}
 body.loft-ready #gallery .loft-tile {border-radius:10px;overflow:hidden}
 body.loft-ready .loft-album .loft-filters button[aria-pressed=true]::after {height:3px;background:var(--fluid-orbit)}
-main#main.quiet-feed .home-filters,main#main.chat-inbox .screen-head {background-image:var(--evening-wash)}
+main#main.quiet-feed .home-filters {background-image:var(--evening-wash)}
 main#main.quiet-feed article.post {border-color:var(--evening-line);box-shadow:none}
 main#main.quiet-feed article.post .post-actions [aria-pressed=true] {color:var(--link)}
 main#main.chat-inbox > form.chat-search input[type=search] {background:var(--evening-wash),var(--fluid-tint);border:1px solid var(--evening-line)}
@@ -1541,20 +1557,25 @@ main.find-view .search-heading :is(.local-links,.meet-entry) a {
   color:var(--text);background:var(--fluid-tint);text-decoration:none;font:600 14px/1.2 system-ui
 }
 main.find-view .search-discovery[hidden] {display:none}
-main.find-view .search-discovery .search-explore {margin:10px 0 20px;gap:8px}
+main.find-view .search-discovery .search-explore {margin:6px 0 12px;gap:4px;grid-template-columns:1fr 1fr 1.3fr}
 main.find-view .search-discovery .search-explore > a {
-  min-height:68px;box-sizing:border-box;border-radius:18px;background:var(--fluid-tint);
-  font-size:clamp(12px,3.5vw,14px)
+  min-height:44px;box-sizing:border-box;border-radius:14px;background:var(--fluid-tint);
+  flex-direction:row;gap:5px;font-size:clamp(12px,3.5vw,14px)
 }
 main.find-view .search-discovery .search-explore > a:is(:hover,:focus-visible) {background:var(--surface-2)}
-main.find-view .search-discovery .search-faces h2 {margin:0 0 12px}
+main.find-view .search-discovery .search-explore > a svg {width:18px;height:18px;flex:none}
+@media(max-width:355px){
+  main.find-view .search-discovery .search-explore > a svg {display:none}
+}
 
 /* Let the root scroll normally for history and links, without elastic motion
    carrying either end of the conversation along on touch devices. */
-@media (max-width:760px) {
+@media (max-width:760px), screen and (pointer:coarse) and (max-height:500px) {
   html:has(> body:is(.direct-chat,.group-chat)), body:is(.direct-chat,.group-chat) {
     overscroll-behavior-y:none;
   }
+  body:is(.direct-chat,.group-chat) > .topbar.topbar {display:none}
+  body:is(.direct-chat,.group-chat) main#main.container {min-height:100dvh}
   body:is(.direct-chat,.group-chat) main#main:not(.view-full) > .conversation-head {
     position:sticky; top:var(--chat-visual-top,0px); flex:none;
   }

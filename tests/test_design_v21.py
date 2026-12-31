@@ -1,6 +1,6 @@
 """Дизайн v21 (вимога власника 2026-12-14, glossy purple-neon
-референс): головний екран починається з ВЕЛИКИХ людей — картки 4:5
-(.hero-people угорі стрічки, постер 432×540, кнопка підписки);
+референс): великі картки людей у пошуку — картки 4:5
+(.hero-people у пошуку, постер 432×540, кнопка підписки);
 профіль — кімната My World з вибором портрета власником,
 імʼя/статистика — скляною плашкою (.profile-meta поверх кімнати).
 Видимість людей у hero — та сама _people_visibility, що й на
@@ -54,25 +54,24 @@ class DesignV21Test(unittest.TestCase):
         cls.server.server_close()
         cls.tmp.cleanup()
 
-    def test_feed_starts_with_big_people(self):
+    def test_big_people_are_discoverable_in_search(self):
         viewer = Client(self.port)
         _register(viewer, "v21_viewer")
         other = Client(self.port)
         _register(other, "v21_star")
         status, _, body = viewer.request("GET", "/")
         self.assertEqual(status, 200, body[:200])
+        self.assertNotIn('class="hero-people"', body)
+        self.assertIn('class="card empty-state feed-start"', body)
+        self.assertIn('href="/search"', body)
+        status, _, body = viewer.request("GET", "/search")
+        self.assertEqual(status, 200, body[:200])
         self.assertIn('class="hero-people"', body)
         self.assertIn('class="hero-person"', body)
         self.assertIn("/profile/v21_star", body)
         self.assertIn('width="432" height="540"', body)
-        # Hero — угорі: до історій і до першого допису стрічки.
-        self.assertLess(body.index('class="hero-people"'),
-                        body.index('class="card stories-row"')
-                        if 'class="card stories-row"' in body
-                        else len(body))
-        # Себе у hero немає.
-        hero = body.split('class="hero-people"', 1)[1].split(
-            'class="feed-tabs"', 1)[0]
+        hero = body.split('class="hero-people"', 1)[1].split('</section>', 1)[0]
+        self.assertIn('data-follow="v21_star"', hero)
         self.assertNotIn("/profile/v21_viewer", hero)
 
     def test_profile_room_offers_model_without_exposing_draft(self):

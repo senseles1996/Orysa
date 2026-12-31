@@ -77,11 +77,22 @@ class ScrollRailsTest(unittest.TestCase):
         status, _, body = adult.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn("h-rail", body)
-        self.assertIn("Клуб рейок", body)
-        self.assertNotIn("Таємний клуб", body)
+        self.assertNotIn("Клуб рейок", body)
+        self.assertNotIn("hero-people", body)
+        self.assertNotIn("feed-start", body)
+        self.assertLess(body.index("data-infinite-next"), body.index('class="h-rail-wrap"'))
         self.assertIn("Худі рейки", body)       # маркетплейс дорослому
         self.assertIn("Ефір рейки", body)       # live дорослому
         self.assertIn("data-infinite-next", body)
+
+        status, _, search = adult.request("GET", "/search")
+        self.assertEqual(status, 200)
+        self.assertIn("Клуб рейок", search)
+        self.assertNotIn("Таємний клуб", search)
+        self.assertNotIn("Худі рейки", search)
+        self.assertNotIn("Ефір рейки", search)
+        self.assertNotIn("Клуб рейок", minor.request("GET", "/search")[2])
+        self.assertNotIn("Клуб рейок", adult.request("GET", "/search?q=unrelated")[2])
 
         status, _, body = minor.request("GET", "/")
         self.assertEqual(status, 200)

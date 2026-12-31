@@ -87,6 +87,48 @@
   .group-filters input {max-width:100%;min-width:0}
   main > details.create-community {padding:6px 2px; scroll-margin-top:80px; margin:14px 0}
   main > details.create-community form {margin-top:14px}
+  :is(.create-community,.community-manage) :is(form,label,details,input,select,textarea) {
+    min-width:0; max-width:100%; overflow-wrap:anywhere
+  }
+  .create-community form details[open] {display:grid;gap:10px}
+  :is(.create-community,.community-manage) input[type=file] {width:100%;padding:8px 0}
+  :is(.create-community,.community-manage) input[type=file]::file-selector-button {
+    min-height:44px;border-radius:14px;padding:0 12px;border:1px solid var(--border);
+    background:var(--surface-2);color:var(--text);cursor:pointer
+  }
+  .community-page main#main {max-width:660px;overflow-wrap:anywhere}
+  .community-page .community-intro {padding:0 14px 6px;overflow:hidden;box-shadow:none}
+  .community-page .community-cover {
+    display:block;margin-inline:-14px;width:calc(100% + 28px);max-width:none;
+    height:auto;aspect-ratio:2;object-fit:cover;background:var(--surface-2)
+  }
+  .community-page .community-intro h1 {margin:12px 0 6px;font-size:clamp(1.4rem,6vw,2rem);line-height:1.12}
+  .community-page .community-intro p {margin:6px 0}
+  .community-page .community-intro .profile-actions {margin:6px 0;justify-content:flex-start}
+  .community-page .community-scene {padding:6px 0;gap:8px;background:none;border-radius:0}
+  .community-page .scene-person {flex:0 0 66px;min-width:0;grid-template-columns:minmax(0,1fr)}
+  .community-page .scene-person > span {max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:.82rem}
+  .community-page .scene-person > :is(canvas,img) {height:52px;width:52px;border-radius:50%;object-fit:cover}
+  .community-page main > details.card {padding:4px 14px;box-shadow:none;margin-block:8px}
+  .community-page main > details.card[open] {padding-bottom:12px}
+  :is(.community-page main > details.card,.community-intro,.create-community form) summary {
+    min-height:44px;cursor:pointer;line-height:1.3;font-weight:600;padding-block:11px
+  }
+  .community-page :is(main > details.card,.community-intro) summary {
+    display:flex;align-items:center;gap:8px;list-style:none
+  }
+  .community-page :is(main > details.card,.community-intro) summary::-webkit-details-marker {display:none}
+  .community-page :is(main > details.card,.community-intro) summary::after {
+    content:"";width:8px;height:8px;flex:none;margin-inline:auto 6px;
+    border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)
+  }
+  .community-page :is(main > details.card,.community-intro) details[open] > summary::after,
+  .community-page main > details.card[open] > summary::after {transform:rotate(225deg)}
+  .community-page .community-manage form {margin:8px 0}
+  .community-page .community-manage .community-check {display:flex;flex-direction:row;align-items:center;gap:8px}
+  .community-page .community-check input {width:auto}
+  .community-page .community-roles button {width:100%;white-space:normal}
+  .community-page .community-danger > summary {color:var(--danger)}
   main.clear-detail .activity-list {background:none; border:0; padding:0}
   .clear-detail .activity-filters {
     display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--border); margin-bottom:10px;

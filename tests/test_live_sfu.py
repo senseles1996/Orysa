@@ -167,6 +167,7 @@ class LiveSfuTest(unittest.TestCase):
             "title": "Прямий ефір", "csrf_token": host.csrf()})
         self.assertEqual(status, 303)
         self.assertEqual(headers["location"], ["/live/live_entry"])
+        self.assertEqual(host.post_json("/posts", {"body": "Прямий ефір"})[0], 201)
         _, _, page = host.request("GET", "/")
         self.assertIn('class="rail-card rail-live" href="/live/live_entry"', page)
         _, _, page = host.request("GET", "/live")

@@ -3004,6 +3004,41 @@ class SocialNetworkTest(unittest.TestCase):
             self.assertTrue(all(strings.values()), code)
 
 
+    def test_community_cover_rechecks_access(self):
+        from shutil import which
+        if which("ffmpeg") is None:
+            self.skipTest("ffmpeg required for still-image decoding")
+        owner, _ = self.register("group_cover", "Група")
+        member, _ = self.register("cover_member", "Учасник")
+        guest = Client(self.port)
+        teen = Client(self.port)
+        self.assertEqual(teen.request("POST", "/register", data={
+            "username": "cover_teen", "display_name": "Підліток", "password": "secret-password",
+            "date_of_birth": "2012-01-01", "rules_accepted": "1"})[0], 303)
+        photo = (social_app.STATIC_DIR / "arrival-wide.webp").read_bytes()
+        status, _, body = owner.post_multipart(
+            "/groups", {"name": "Cover"}, "cover", "photo.webp", photo, "image/webp")
+        self.assertEqual(status, 201, body)
+        path = "/groups/cover"
+        page = owner.request("GET", path)[2]
+        url = re.search(r'/groups/cover/cover/[0-9a-f]{32}\.jpg', page).group(0)
+        status, headers, _ = guest.request("GET", url)
+        self.assertEqual(status, 200)
+        self.assertIn("no-store", headers["cache-control"][0])
+        self.assertEqual(teen.request("GET", url)[0], 404)
+        self.assertEqual(member.post_json(path + "/join")[0], 200)
+        self.assertEqual(owner.post_json(path + "/settings", {"privacy": "private"})[0], 200)
+        self.assertEqual(guest.request("GET", url)[0], 404)
+        self.assertEqual(member.request("GET", url)[0], 200)
+        self.assertEqual(member.post_json(path + "/settings", {"remove_cover": "1"})[0], 403)
+        self.assertEqual(owner.post_json("/users/cover_member/block")[0], 200)
+        self.assertEqual(member.request("GET", url)[0], 404)
+        self.assertEqual(owner.post_json(path + "/settings", {"description": "Зміна"})[0], 200)
+        self.assertEqual(guest.request("GET", url)[0], 404)
+        self.assertEqual(owner.request("GET", url)[0], 200)
+        self.assertEqual(owner.post_json(path + "/settings", {"remove_cover": "1"})[0], 200)
+        self.assertEqual(owner.request("GET", url)[0], 404)
+
     def test_community_privacy_roles_rules(self):
         owner, _ = self.register("comm_owner", "Власник")
         member, _ = self.register("comm_member", "Учасник")
@@ -3792,6 +3827,11 @@ class SocialNetworkTest(unittest.TestCase):
             f"/marketplace/editions/{edition_id}/buy")
         self.assertEqual(status, 201, body)
         status, _, body = member.request("GET", "/groups/kyiv-style")
+        self.assertIn('href="/groups/kyiv-style?tab=drops"', body)
+        self.assertNotIn("Київські кросівки", body)
+        self.assertNotIn("/marketplace/editions/", body)
+        status, _, body = member.request("GET", "/groups/kyiv-style?tab=drops")
+        self.assertEqual(status, 200)
         self.assertIn("Дропи спільноти", body)
         self.assertIn("Київські кросівки", body)
 

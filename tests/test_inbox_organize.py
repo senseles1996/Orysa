@@ -49,6 +49,51 @@ class InboxOrganizeTests(unittest.TestCase):
         data = json.loads(self.get("/api/poll"))
         return tuple(data[k] for k in ("unread_messages", "unread_notifications", "unread_total"))
 
+    def test_pin_and_mute_are_personal_and_never_hide_messages(self):
+        self.assertNotIn('/messages/orysa_assistant', self.get("/messages"))
+        self.post(self.reverse, self.b, body="One")
+        self.post(self.reverse, self.c, body="Two")
+        first, second = 'href="/messages/archive1"', 'href="/messages/archive2"'
+        def order():
+            html = self.get("/messages")
+            return html.index(first) < html.index(second)
+        self.assertFalse(order())
+        self.organize("pin")
+        self.organize("pin")
+        self.assertTrue(order())
+        self.assertIn('data-pinned="1"', self.get(self.path))
+        self.assertNotIn('data-pinned="1"', self.get(self.reverse, self.b))
+        self.organize("mute")
+        before = self.counts()
+        self.post(self.reverse, self.b, body="Still delivered")
+        after = self.counts()
+        self.assertEqual(after[0], before[0] + 1)
+        self.assertEqual(after[1], before[1])
+        self.assertIn("Still delivered", self.get("/messages"))
+        self.organize("unmute")
+        self.post(self.reverse, self.b, body="Alert")
+        self.assertEqual(self.counts()[1], before[1] + 1)
+        self.organize("unpin")
+        self.post(self.reverse, self.c, body="Third")
+        self.assertFalse(order())
+
+    def test_preferences_obey_lock_and_clear_with_personal_delete(self):
+        for key in ("pin", "mute"):
+            self.assertEqual(self.a.post_json(self.endpoint, {
+                "kind":"direct", "target":self.ids[1], "action":key})[0], 404)
+            self.assertEqual(self.a.post_json(self.endpoint, {
+                "kind":"group", "target":self.ids[1], "action":key})[0], 400)
+        mid = self.post(self.reverse, self.b, body="Private")["id"]
+        self.organize("pin")
+        self.organize("mute")
+        self.organize("hide")
+        self.assertEqual(self.a.post_json(self.endpoint, {
+            "kind":"direct", "target":self.ids[1], "action":"unpin"})[0], 423)
+        self.unlock()
+        self.organize("delete", through=mid)
+        self.post(self.reverse, self.b, body="New")
+        self.assertIn('data-pinned="0" data-muted="0"', self.get("/messages"))
+
     def test_private_hide_suppresses_alerts_and_preserves_saves(self):
         initial = self.counts()
         mid = self.post(self.reverse, self.b, body="Private bookmark")["id"]

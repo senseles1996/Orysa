@@ -21,6 +21,13 @@ def check(port):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(url + "/")
+        expect(page.locator('.feed-start a[href="/search"]')).to_be_visible()
+        assert page.locator(".feed-start").bounding_box()["height"] < 160
+        expect(page.locator(".feed-end")).to_be_hidden()
+        expect(page.locator("main > .orysa-editions, .hero-people")).to_have_count(0)
+        page.locator(".fluid-plus").tap()
+        page.locator('[data-create="post"]').tap()
+        page.locator(".post-idea > summary").tap()
         tiles = page.locator(".orysa-editions > article")
         expect(tiles).to_have_count(2)
         assert tiles.first.bounding_box()["y"] == tiles.last.bounding_box()["y"]
@@ -32,6 +39,7 @@ def check(port):
                                      file_bytes=(Path(__file__).resolve().parents[1] /
                                                  "static/sofia-0.webp").read_bytes())[0] == 201
         page.goto(url + "/")
+        expect(page.locator(".feed-start, .hero-people")).to_have_count(0)
         post = page.locator("main > article.post").first
         photo = post.locator("img.post-image")
         expect(photo).to_be_visible()

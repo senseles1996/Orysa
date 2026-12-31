@@ -63,7 +63,7 @@
 
   function restoreEmptyState() {
     const empty = main.querySelector(".empty-state");
-    if (!empty || empty.hidden || main.querySelector(".secret-list, .inbox-groups, a.dialog:not([href='/messages/orysa_assistant'])")) return;
+    if (!empty || empty.hidden || main.querySelector(".secret-list, .inbox-groups, a.dialog")) return;
     // On first use move the original trigger into the empty state. This
     // keeps one action for starting a chat and one return-focus target.
     const title = empty.querySelector("p");
@@ -350,6 +350,78 @@
     const profile = row.querySelector('a[href^="/profile/"]');
     return {row, name:normalize(profile.textContent+" @"+profile.pathname.split("/").pop())};
   });
+  const byContact = new Map();
+  const stamp = new Intl.DateTimeFormat(document.documentElement.lang, {
+    day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"
+  });
+  for (const {row} of entries) {
+    const path = row.querySelector('a[href^="/profile/"]').pathname;
+    if (!byContact.has(path)) byContact.set(path, []);
+    byContact.get(path).push(row);
+  }
+  const historySheet = document.createElement("dialog");
+  historySheet.className = "contact-calls";
+  section.append(historySheet);
+  function details(row) {
+    const {at, answered, ended} = row.dataset;
+    const duration = Math.floor((Date.parse(ended) - Date.parse(answered)) / 1000);
+    const date = Date.parse(at);
+    let text = Number.isFinite(date) ? stamp.format(date) : "";
+    if (Number.isFinite(duration) && duration >= 0) {
+      const seconds = String(duration % 60).padStart(2,"0");
+      text += " · " + Math.floor(duration / 60) + ":" + seconds;
+    }
+    return text;
+  }
+  function openContact(rows) {
+    const first = rows[0];
+    const profile = first.querySelector('a[href^="/profile/"]');
+    const title = document.createElement("h2");
+    title.textContent = profile.textContent;
+    historySheet.setAttribute("aria-label", title.textContent);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "×";
+    close.setAttribute("aria-label", uk ? "Закрити" : "Close");
+    close.onclick = () => historySheet.close();
+    title.append(close);
+    const actions = document.createElement("div");
+    actions.className = "call-again";
+    for (const video of [false,true]) {
+      const call = document.createElement("a");
+      call.href = first.querySelector('a[href^="/calls/"]').pathname + (video ? "?mode=video" : "");
+      call.textContent = video ? (uk ? "Відеодзвінок" : "Video call") : (uk ? "Передзвонити" : "Call back");
+      actions.append(call);
+    }
+    const log = document.createElement("ol");
+    for (const row of rows) {
+      const event = document.createElement("li");
+      event.classList.toggle("missed",row.classList.contains("call-missed"));
+      event.textContent = row.querySelector(".muted").textContent;
+      const date = document.createElement("time");
+      date.dateTime = row.dataset.at;
+      date.textContent = details(row);
+      event.append(date);
+      log.append(event);
+    }
+    historySheet.replaceChildren(title,actions,log);
+    historySheet.showModal();
+    historySheet.scrollTop = 0;
+  }
+  for (const rows of byContact.values()) for (const row of rows) {
+    const summary = document.createElement("button");
+    summary.type = "button";
+    summary.className = "call-details";
+    summary.setAttribute("aria-haspopup","dialog");
+    summary.textContent = details(row) + "  ·  " + rows.length + " ›";
+    summary.setAttribute("aria-label",(uk ? "Історія дзвінків" : "Call history") + " · " +
+      row.querySelector('a[href^="/profile/"]').textContent + " · " + summary.textContent);
+    summary.onclick = () => openContact(rows);
+    const outcome = row.querySelector(".muted");
+    outcome.after(summary);
+    summary.prepend(outcome);
+  }
+  window.addEventListener("pagehide", () => historySheet.close());
   const search = document.createElement("input");
   search.type = "search";
   search.autocomplete = "off";
@@ -394,6 +466,8 @@
     const handle=document.createElement("small");
     handle.textContent="@"+profile.pathname.split("/").pop();
     title.append(handle);
+    const face = profile.querySelector(".chat-face");
+    if (face) item.append(face.cloneNode(true));
     item.append(title,...Array.from(row.querySelectorAll("a.chat-icon"),a=>a.cloneNode(true)));
     list.append(item);
     people.set(profile.pathname,{item,name});
@@ -919,6 +993,11 @@ function chatMusicCard(content, link, t) {
     reply:"M10 5 3 11l7 6v-4c6 0 9 1 11 6 0-8-4-10-11-10Z",
     copy:"M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM16 5V3H3v13h1",
     save:"M6 3h12v18l-6-4-6 4Z",
+    profile:"M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0",
+    phone:"M7 3H4Q2 3 3 7a19 19 0 0 0 14 14q4 1 4-1v-4l-5-2-2 2a16 16 0 0 1-6-6l2-2Z",
+    video:"M3 6h12v12H3zM15 10l6-4v12l-6-4",
+    mute:"M4 9v6h4l5 4V5L8 9ZM17 10l5 5m0-5-5 5",
+    sound:"M4 9v6h4l5 4V5L8 9ZM17 8q4 4 0 8M20 5q6 7 0 14",
     pin:"M8 3h8l-1 7 4 4v1H5v-1l4-4Zm4 12v6",
     edit:"m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1ZM14 6l4 4",
     forward:"m14 5 7 6-7 6v-4c-6 0-9 1-11 6 0-8 4-10 11-10Z",
@@ -1055,7 +1134,28 @@ function chatMusicCard(content, link, t) {
     shortcuts.append(...tools.querySelectorAll(":scope > .dm-item"));
     const block = tools.querySelector('a[href$="#block"]');
     if (block) block.prepend(icon("block"));
-    search.before(shortcuts);
+    const contact = element("div","dm-contact-actions");
+    const header = document.querySelector(".conversation-head");
+    for (const [selector, glyph, label] of [
+      [".author-name","profile",t("Профіль","Profile")],
+      [".chat-call","phone",t("Дзвінок","Voice")],
+      [".chat-video","video",t("Відео","Video")]
+    ]) {
+      const target = header?.querySelector(selector);
+      if (!target) continue;
+      const option = makeButton(label,glyph);
+      // Follow the same live availability and access checks as the header.
+      const sync = () => { option.disabled = !target.hasAttribute("href") || target.getAttribute("aria-disabled") === "true"; };
+      sync();
+      new MutationObserver(sync).observe(target,{attributes:true,attributeFilter:["href","aria-disabled"]});
+      option.onclick = () => {
+        if (!target.isConnected || !target.hasAttribute("href")) return;
+        tools.close();
+        target.click();
+      };
+      contact.append(option);
+    }
+    search.before(contact, shortcuts);
     const params = new URLSearchParams(location.search);
     if (box.dataset.inboxId && window.orysaChatActions && !box.dataset.around &&
         !params.get("before") && !params.get("q") && params.get("saved") !== "1" &&
@@ -1065,12 +1165,35 @@ function chatMusicCard(content, link, t) {
       const remove = makeButton(t("Видалити для себе","Delete for me"),"delete");
       const hint = element("small","chat-manage-hint",
         t("Вхід за паролем Orysa або ключем доступу.","Unlock with your Orysa password or a passkey."));
-      row.append(move,remove,hint);
+      const pin = makeButton("");
+      const mute = makeButton("");
+      row.append(pin,mute,move,remove,hint);
+      for (const [control, key] of [[pin,"pinned"],[mute,"muted"]]) {
+        control.onclick = async () => {
+          if (control.disabled) return;
+          control.disabled = true;
+          const enabled = box.dataset[key] !== "1";
+          try {
+            const ok = await window.orysaChatActions({kind:"direct", target:Number(box.dataset.inboxId),
+              action:control.dataset.action, fromThread:true});
+            if (ok && box.isConnected) {
+              box.dataset[key] = enabled ? "1" : "0";
+              sync();
+            }
+          } finally { control.disabled = false; }
+        };
+      }
       tools.insertBefore(row,block);
       const back = document.querySelector(".conversation-head .chat-back");
       function sync() {
         const hidden = box.dataset.hidden === "1";
         row.hidden = Number(box.dataset.lastId) <= 0;
+        const pinned = box.dataset.pinned === "1", muted = box.dataset.muted === "1";
+        pin.dataset.action = pinned ? "unpin" : "pin";
+        mute.dataset.action = muted ? "unmute" : "mute";
+        pin.replaceChildren(icon("pin"), pinned ? t("Відкріпити","Unpin") : t("Закріпити","Pin to top"));
+        mute.replaceChildren(icon(muted ? "sound" : "mute"),
+          muted ? t("Увімкнути сповіщення","Unmute messages") : t("Без сповіщень","Mute messages"));
         move.dataset.action = hidden ? "show" : "hide";
         move.replaceChildren(icon(move.dataset.action), hidden ? t("Повернути","Restore") : t("Приховати","Hide chat"));
         hint.hidden = hidden;

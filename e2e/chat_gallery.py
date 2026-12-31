@@ -198,6 +198,11 @@ def test_video_gallery(port):
         rows = page.locator(".gallery-item.is-circle")
         expect(rows).to_have_count(2)
         expect(rows.first).to_contain_text("0:08")
+        assert rows.evaluate_all("""items => {
+          const [first,second] = items.map(el => el.getBoundingClientRect());
+          return first.width >= 90 && first.right <= second.left &&
+            Math.abs(first.top - second.top) < 2 && Math.abs(first.height-first.width) < 2;
+        }""")
         rows.first.tap()
         viewer = page.locator("dialog.gallery-circle")
         video = viewer.locator("video")
