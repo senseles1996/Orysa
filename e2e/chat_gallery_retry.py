@@ -81,9 +81,24 @@ def check(port):
             else:
                 route.continue_()
 
+        # One unrelated image in the conversation may still be loading.
+        # The gallery must be usable before the document's load event.
+        slow = []
+        page.route("**/static/slow-gallery-test.png", lambda route: slow.append(route))
+        page.add_init_script("""if (location.search.includes('gallery=1')) {
+            document.addEventListener("DOMContentLoaded", () => {
+                const img = new Image();
+                img.hidden = true;
+                img.src = '/static/slow-gallery-test.png';
+                document.body.append(img);
+            });
+        }""")
         page.route("**/messages/retry_sender/media?kind=photos*", transient)
         page.locator(".history-back").tap()
         expect(status).to_contain_text("Не вдалося")
+        assert slow and page.evaluate("document.readyState") != "complete"
+        slow.pop().fulfill(content_type="image/png", body=PHOTO)
+        page.unroute("**/static/slow-gallery-test.png")
         expect(rows).to_have_count(0)
         expect(more).to_have_text("Повторити")
         more.tap()

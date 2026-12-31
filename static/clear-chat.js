@@ -2582,6 +2582,14 @@ function chatMusicCard(content, link, t) {
       first.timer = setTimeout(clearTap,420);
     } else clearTap();
     const start = press = {...info,id:event.pointerId,x:event.clientX,y:event.clientY,at:performance.now()};
+    // Mobile browsers may target a nearby game button even when the finger
+    // landed in the gutter. Treat it as cancelled, including the later click
+    // whose coordinates may have been adjusted to the button by the browser.
+    if (info.game && event.pointerType === "touch" &&
+        document.elementFromPoint(start.x,start.y)?.closest(".bubble") !== info.game.closest(".bubble")) {
+      start.moved = true;
+      return clearTap();
+    }
     start.timer = setTimeout(() => hold(start),430);
   },true);
   document.addEventListener("pointermove", event => {

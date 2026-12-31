@@ -16,7 +16,10 @@
     const tools = el("div", "live-tools");
     let room = null, busy = false, micOn = false;
 
-    const control = button("live-camera", start, () => (room ? finish() : begin()));
+    const control = button("live-camera", start, () => {
+      ctx.cancelWatching?.();
+      room ? finish() : begin();
+    });
     control.setAttribute("aria-pressed", "false");
     const sound = button("live-sound", "", async () => {
       if (!room) return;
@@ -121,6 +124,7 @@
     setStop(finish);
     window.addEventListener("pagehide", finish);
     ui(false);
+    if ((publishing ? ctx.startFromPreview : ctx.watchOnEntry) && !document.hidden) await begin();
   }
   window.orysaLiveSfu = {setup};
 })();

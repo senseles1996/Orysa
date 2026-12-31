@@ -1413,7 +1413,19 @@ dialog.live-device-check[open] {
 .live-device-check > div {padding:16px 20px calc(20px + env(safe-area-inset-bottom))}
 .live-device-check h2 {font-size:1.28rem;margin:0}
 .live-device-check meter,.live-device-check button {display:block;width:100%;margin-top:14px}
-.live-device-check button {min-height:48px}
+.live-device-check button {min-height:46px;margin-top:8px}
+.live-device-check meter[hidden] {display:none}
+.live-device-check .live-mic-check {margin-top:4px;font-weight:500;background:transparent;border:1px solid #ffffff36}
+.live-device-check .live-mic-check[aria-pressed=true] {color:#92ffcf}
+.live-device-check small {display:block;margin-top:10px;color:#e3e2ee;font:500 .82rem/1.35 system-ui}
+.live-device-check .live-preview-start {background:#c9bcff;color:#1e1545;border-radius:24px}
+.live-device-check .btn-secondary {background:#272735;color:#f6f6fc}
+.live-device-check [role=status] {margin:4px 0;font-size:.9rem}
+@media (orientation:landscape) and (max-height:510px) {
+  dialog.live-device-check[open] {width:100vw;grid-template-columns:minmax(0,1fr) minmax(260px,1fr);grid-template-rows:minmax(0,1fr)}
+  .live-device-check > div {overflow:auto;padding-block:10px}
+  .live-device-check video {min-width:0}
+}
 
 /* Keep the finger target and neighbouring messages fixed as feedback fades. */
 @media (prefers-reduced-motion:no-preference) {
@@ -1605,3 +1617,10 @@ main#main.chat-inbox .screen-head h1 { -webkit-user-select:none; user-select:non
     background:transparent; box-shadow:none;
   }
 }
+/* The picture accepts vertical room swipes, the chat keeps its own scroll. */
+body.broadcast .live-room[data-live-viewer] {touch-action:pan-x pinch-zoom}
+
+body.broadcast .live-room canvas[data-live-cover="1"] {object-fit:contain;pointer-events:auto}
+body.broadcast .live-room:has(.live-video:not([hidden])) canvas[data-live-cover="1"] {display:none}
+.broadcast-sheet .live-watch-swipes {display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 14px;font-size:.88rem;line-height:1.4}
+.broadcast-sheet .live-watch-swipes input {flex:0 0 22px;width:22px;height:22px;margin:0}

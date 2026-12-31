@@ -89,13 +89,18 @@ body.direct-chat .message-form :is(.chat-audio,.chat-circle-trigger) {
 body.direct-chat .message-form :is(.chat-audio,.chat-circle-trigger) > * {pointer-events:none}
 body.direct-chat dialog[data-holding] {touch-action:none;-webkit-user-select:none;user-select:none}
 body.direct-chat dialog[data-holding] .hold-instruction,
-body.direct-chat dialog[data-holding] .hold-guide {display:block;text-align:center;line-height:1.35;font-size:.92rem;padding:6px 4px}
-body.direct-chat dialog[data-holding] .hold-guide {white-space:pre;font-size:.86rem;opacity:.86}
-body.direct-chat dialog[data-holding] .hold-instruction {
-  border-radius:18px;margin:6px 0 3px;padding-block:10px;color:#241532;background:var(--fluid-orbit)
+body.direct-chat dialog[data-holding] .hold-guide {
+  display:block;text-align:center;line-height:1.35;font-size:.85rem;padding:3px 4px
 }
-body.direct-chat dialog[data-holding] .hold-instruction[data-mode=cancel] {background:#b21f44;color:white}
-body.direct-chat dialog[data-holding] .hold-instruction[data-mode=lock] {background:#21635c;color:white}
+body.direct-chat dialog[data-holding] .hold-guide {white-space:pre-wrap;font-size:.8rem;opacity:.86}
+body.direct-chat dialog[data-holding] .hold-instruction {
+  margin:4px 0 0;font-weight:580;border:0;box-shadow:none;color:inherit;background:transparent
+}
+body.direct-chat dialog[data-holding] .hold-instruction:is([data-mode=cancel],[data-mode=lock]) {
+  border-radius:14px;justify-self:center;width:fit-content;max-width:100%;margin-inline:auto;
+  padding-inline:10px;background:#b21f44;color:white
+}
+body.direct-chat dialog[data-holding] .hold-instruction[data-mode=lock] {background:#21635c}
 body.direct-chat dialog.note-studio[data-holding] :is(footer,small) {display:none}
 body.direct-chat dialog.chat-sheet[data-holding] .voice-form :is(.voice-discard,.btn-voice) {display:none}
 body.direct-chat dialog.chat-sheet[data-holding] .voice-clock {margin:auto}

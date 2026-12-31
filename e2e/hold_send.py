@@ -29,6 +29,8 @@ def check(port):
         page.evaluate("""() => {
             const dev = navigator.mediaDevices, get = dev.getUserMedia.bind(dev);
             window.streams = [];
+            window.pulses = [];
+            Object.defineProperty(navigator,"vibrate",{value:ms => pulses.push(ms)});
             const timer = window.setTimeout;
             window.setTimeout = (fn,ms,...rest) => {
                 if (ms === window.testLimit) window.hitLimit = fn;
@@ -46,7 +48,7 @@ def check(port):
             pts = [] if x is None else [{"x":x,"y":y}]
             touch.send("Input.dispatchTouchEvent",{"type":"touch"+kind,"touchPoints":pts})
         def begin(selector):
-            bounds = page.locator(selector).bounding_box()
+            bounds = page.locator(selector).first.bounding_box()
             x,y = bounds["x"]+bounds["width"]/2, bounds["y"]+bounds["height"]/2
             point("Start",x,y)
             return x,y
@@ -54,10 +56,11 @@ def check(port):
             page.wait_for_function("() => streams.length && streams.every(s => s.getTracks().every(t => t.readyState === 'ended'))")
         mic,video = ".message-form .chat-audio","#circle-record"
         # A second tap on the timestamp of a short message is still a heart.
-        stamp = page.locator(".bubble .chat-options summary").first
-        stamp.tap()
-        page.wait_for_timeout(270)
-        stamp.tap()
+        x,y = begin(".bubble .chat-options summary")
+        point("End")
+        page.wait_for_timeout(100)
+        point("Start",x,y)
+        point("End")
         expect(page.locator(".reaction-chip")).to_have_text("❤️ 1")
         expect(page.locator("dialog[open]")).to_have_count(0)
         for selector, live, endpoint, sent in [
@@ -74,9 +77,13 @@ def check(port):
             expect(page.locator("dialog[open]")).to_have_count(0)
             for gesture in ("left","cancel","lock","interrupted","timeout","offline","send"):
                 page.evaluate("ms => {window.testLimit = ms; window.hitLimit = null}", 60000 if selector == video else 120000)
+                page.evaluate("pulses.length = 0")
                 x,y = begin(selector)
                 expect(page.locator(live)).to_have_count(1)
                 expect(page.locator(".hold-instruction")).to_contain_text("надіслати")
+                hint = page.locator(".hold-instruction")
+                assert hint.bounding_box()["height"] <= 30
+                assert hint.evaluate("h=>getComputedStyle(h).backgroundColor") == "rgba(0, 0, 0, 0)"
                 page.wait_for_timeout(1000)
                 assert len(writes) == before
                 if gesture == "left":
@@ -107,6 +114,8 @@ def check(port):
                     page.keyboard.press("Escape")
                 elif gesture == "lock":
                     point("Move",x,y-110)
+                    expect(hint).to_have_attribute("data-mode","lock")
+                    assert not page.evaluate("pulses.length")
                     point("End")
                     expect(page.locator("[data-holding]")).to_have_count(0)
                     expect(page.locator(live)).to_be_visible()
@@ -120,6 +129,7 @@ def check(port):
                 released()
                 expect(page.locator("dialog[open]")).to_have_count(0)
                 assert len(writes) == before, writes
+                assert page.evaluate("pulses") == ([9] if gesture in ("lock","send") else []), gesture
         gid = json.loads(a.post_json("/chats", {"title":"Друзі","usernames":"gesture_b"})[2])["id"]
         assert b.post_json(f"/chats/{gid}/messages",{"body":"Гарного дня"})[0] == 201
         page.goto(base+f"/chats/{gid}")

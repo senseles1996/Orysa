@@ -2831,6 +2831,20 @@ const initAvatarCanvas = (canvas) => {
   try {
     const cfg = JSON.parse(canvas.getAttribute("data-avatar-3d"));
     if (canvas.dataset.avatarHero) {
+      // A live video should not compete with a 3D renderer during connection.
+      // Use the authorized portrait first. A canvas with a 2D context cannot
+      // be reused for WebGL, so replace it only when 3D is requested.
+      if (canvas.dataset.liveCover === "1") {
+        paintIdentity(canvas);
+        canvas.addEventListener("orysa:live-avatar", () => {
+          const model = canvas.cloneNode(false);
+          model.removeAttribute("data-live-cover");
+          model.classList.remove("poster-ready");
+          canvas.replaceWith(model);
+          initHeroAvatar(model, cfg);
+        }, {once:true});
+        return;
+      }
       if (canvas.dataset.avatarEditor) {
         editorConfig = { ...cfg };
         // До готовності 3D зміни лише накопичуються в editorConfig;
@@ -9019,6 +9033,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       if ((!replayed && response.status !== 201) || result.ok !== true ||
           !Number.isSafeInteger(result.id) || result.id <= 0) throw new Error(T.chatUnconfirmed);
       if (selected === file.files[0]) {
+        chatPulse();
         file.value = "";
         audio.dialog.close();
       }
@@ -9029,6 +9044,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
         const path = voice.getAttribute("action").replace(/\/voice$/, "");
         stopChecking = watchChatReceipt(path, "voice", voiceId, notice, result => {
           if (selected !== file.files[0] || !audio.dialog.open) return;
+          if (result.state === "sent") chatPulse();
           file.value = "";
           audio.dialog.close();
           showChatReceipt(box, result.state);
@@ -10258,7 +10274,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       answerRow(row);
     }
   });
-  function addQuote(row, id, replyId, batch, part, remoteExcerpt, author) {
+  function addQuote(row, id, replyId, batch, part, remoteExcerpt, author, originalMine) {
     const target = sentQuotes.get(id) ?? replyId;
     sentQuotes.delete(id);
     if (!Number.isSafeInteger(target) || target >= id || row.querySelector(".bubble-quote")) return;
@@ -10266,6 +10282,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const label = part || excerpt(original) || remoteExcerpt;
     if (!label) return;
     const card = quoteCard(target,author || quotedAuthor(original),label);
+    const mine = originalMine ?? original?.classList.contains("mine");
+    if (!group && typeof mine === "boolean") card.dataset.quoteSide = mine ? "self" : "peer";
     linkQuote(card.lastElementChild, original, label);
     row.querySelector(".bubble").prepend(card);
   }
@@ -10440,7 +10458,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     if (m.forwarded) bubble.append(forwardCaption(m));
     bubble.append(p, time, answer);
     row.append(bubble);
-    addQuote(row, m.id, m.reply_to_id, batch, m.quote_text, m.original, m.original_author);
+    addQuote(row, m.id, m.reply_to_id, batch, m.quote_text, m.original, m.original_author, m.original_mine);
     return row;
   }
   function forwardCaption(m) {

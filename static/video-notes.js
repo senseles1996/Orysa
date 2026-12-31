@@ -656,6 +656,7 @@
     });
   };
   function delivered(id) {
+    chatPulse();
     sheet.close();
     chat.dispatchEvent(new CustomEvent("chatattachment",{detail:id}));
   }
@@ -729,11 +730,10 @@
     if (session.video && mode === "send" && performance.now()-session.started < 1000) mode = "short";
     if (session.mode === mode) return;
     session.mode = mode;
-    if (mode === "lock" || mode === "cancel") chatPulse();
     const label = session.hint;
     label.dataset.mode = mode;
     label.textContent = mode === "cancel" ? t("Відпустіть, щоб скасувати", "Release to cancel") :
-      mode === "lock" ? t("Відпустіть для запису без рук", "Release to record hands-free") :
+      mode === "lock" ? t("Відпустіть для фіксації", "Release to record hands-free") :
       mode === "short" ? t("Потримайте ще мить", "Keep holding a moment") :
       mode === "waiting" ? startHint : t("Відпустіть, щоб надіслати", "Release to send");
   }
@@ -868,7 +868,7 @@
       stopTracking(session);
       return;
     }
-    if (mode === "lock") { stopTracking(session); return; }
+    if (mode === "lock") { stopTracking(session); chatPulse(); return; }
     if (!session.started || performance.now() - session.started < (session.video ? 1000 : 420)) {
       abortPress();
       showToast(t("Потримайте кнопку трохи довше", "Hold a little longer"));

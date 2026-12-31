@@ -10782,7 +10782,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             discover = ("Знайти людей і спільноти" if lang == "uk" else
                         "Find people and communities" if lang == "en" else self._p("Пошук"))
             cards = [f'<section class="card empty-state feed-start">'
-                     f'<p class="empty-title">{title}</p>'
+                     f'<h2 class="empty-title">{title}</h2>'
                      f'<a class="btn btn-primary" href="/search">{discover}</a></section>']
         tabs = self._feed_tabs(feed_mode, lang, adult=viewer["age_band"]=="18+") if viewer is not None else ""
         if viewer and page == 1 and not before_id and mode in ("latest", "following"):
@@ -19612,8 +19612,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                            else esc(quoted["attach_label"] or "Вкладення")
                            if quoted["attach_name"]
                            else esc(message["quote_text"] or chat_preview(quoted["body"])[:120]))
-                author = (viewer if quoted["sender_id"] == uid else partner)["display_name"]
-                quote_html = (f'<div class="quote-preview"><strong class="quote-author" dir="auto">{esc(author)}</strong>'
+                side = "self" if quoted["sender_id"] == uid else "peer"
+                author = (viewer if side == "self" else partner)["display_name"]
+                quote_html = (f'<div class="quote-preview" data-quote-side="{side}">'
+                              f'<strong class="quote-author" dir="auto">{esc(author)}</strong>'
                               f'<blockquote class="bubble-quote" data-reply-to="{quoted["id"]}">'
                               f'{excerpt}</blockquote></div>')
             react_html = (
@@ -19803,6 +19805,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         {f'<p class="older-link"><a class="btn btn-secondary" href="?{older_prefix}before={rows[0]["id"]}">Раніші повідомлення</a></p>' if has_older else ''}
         {f'<p class="newest-link"><a class="btn btn-secondary" href="?saved=1">Найновіші повідомлення ↓</a></p>' if before_id is not None and saved_only else ''}
         {f'<p class="newest-link"><a class="btn btn-secondary" href="/messages/{quote(partner["username"])}">Найновіші повідомлення ↓</a></p>' if before_id is not None and not saved_only else ''}
+        <template id="dm-self-face">{self._chat_face(viewer, dm_portraits)}</template>
         <section class="conversation" aria-live="polite"
                  data-secret="{int(can_wait and viewer["age_band"] == partner["age_band"] == "18+" and "session_last_seen" in viewer.keys())}"
                  data-around="{around or ''}" data-earlier="{earlier or ''}" data-later="{later or ''}"
@@ -20694,7 +20697,8 @@ class SocialHandler(BaseHTTPRequestHandler):
              "my_reaction": r["my_reaction"] or "",
              "reactions": r["reactions"].split(",") if r["reactions"] else [],
              "reply_to_id": r["reply_to_id"], "quote_text": r["quote_text"], "world": bool(r["world_share"]),
-             **({"original_author": (viewer if r["original_sender"] == viewer["id"] else partner)["display_name"]}
+             **({"original_mine": r["original_sender"] == viewer["id"],
+                 "original_author": (viewer if r["original_sender"] == viewer["id"] else partner)["display_name"]}
                 if r["reply_to_id"] else {}),
              **forwards.get(r["id"], {}),
              "original": (r["original_file"] or ("Голосове повідомлення" if r["original_voice"]
@@ -21094,7 +21098,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 row = None
             reply_to = row["id"] if row else None
             if row:
-                original_author = (user if row["sender_id"] == user["id"] else partner)["display_name"]
+                original_mine = row["sender_id"] == user["id"]
+                original_author = (user if original_mine else partner)["display_name"]
             fragment = quoted_part(data, row)
         silent = data.get("silent") is True
         on_visit = data.get("send_at") == "online"
@@ -21164,6 +21169,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                      "created_at": created}
                 if original_author:
                     result["message"]["original_author"] = original_author
+                    result["message"]["original_mine"] = original_mine
                 if forwarded[1] is not None:
                     forward = {"id":message_id, "forwarded_author_id":forwarded[0], "forwarded_label":forwarded[1]}
                     result["message"].update(self._forward_captions(conn, user, [forward])[message_id])
@@ -26836,23 +26842,24 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p>{"Вести прямі ефіри можна з 18 років." if uk else "You must be 18 or older to go live."}</p>
         </section>"""
         elif my_live is None:
-            if viewer["is_private"] and not self._livekit_config():
+            video_mode = "sfu" if self._livekit_config() else ("" if viewer["is_private"] else "direct")
+            if not video_mode:
                 hint = ("У приватному профілі доступні аватар і чат. Для відео потрібен публічний профіль."
                         if uk else "Private profiles can use an avatar and chat. Video requires a public profile.")
             else:
-                hint = ("Ефір почнеться з аватаром. Камеру й мікрофон можна ввімкнути окремо в кімнаті."
-                        if uk else "You’ll go live with your avatar. Turn on the camera and mic separately in the room.")
+                hint = ("Перевірте кадр до виходу в ефір. Мікрофон вмикається окремо."
+                        if uk else "Preview your shot before going live. Turn on the microphone separately.")
             controls = f"""
         <section class="card live-setup" id="new-live" tabindex="-1" aria-labelledby="live-setup-title">
           {panel_header}
-          <form method="post" action="/live/start" class="form" aria-describedby="live-hint">
+          <form method="post" action="/live/start" class="form" data-camera-mode="{video_mode}" aria-describedby="live-hint">
             <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
             <label>{"Назва ефіру" if uk else "Stream title"}
               <input type="text" name="title" maxlength="80"
                      placeholder="{"Показую новий образ" if uk else "Showing my new look"}">
             </label>
             <p class="muted" id="live-hint">{hint}</p>
-            <button type="submit" class="btn btn-primary">{icon('bolt')} {self._p('У ефір')}</button>
+            <button type="submit" class="btn btn-primary">{icon('bolt')} {"Ефір без камери" if uk else "Go live without camera"}</button>
           </form>
         </section>"""
         else:
@@ -26930,6 +26937,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (host["id"],)).fetchone()
             chat = []
             if live is not None:
+                self._picture_urls(conn, viewer["id"] if viewer else 0, [host["username"]])
                 chat = conn.execute(
                     """
                     SELECT c.*, u.username, u.display_name, pic.revision,
@@ -26990,8 +26998,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         {'<p class="ai-label">' + icon("sparkles") + ' Ефір ШІ-персонажа, не реальної людини. ' + esc(host["ai_disclosure"]) + '</p>' if host["is_ai"] else ""}
         <section class="card live-room" data-firebird="{int(live_gifts.has_firebird())}" data-live-viewer="{esc(viewer['username']) if viewer else ''}" data-live-public="{int(not host['is_private'])}" data-live-session="{live['id']}"{' data-sfu="1"' if self._livekit_config() and not host["is_ai"] else ""}>
           <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
-                  data-avatar-3d="{config_json}" data-avatar-hero="1"
-                  role="img" aria-label="3D-аватар ведучого {esc(host["display_name"])}"></canvas>
+                  {self._picture_attrs(host["username"])} data-initials="{esc(initials(host["display_name"], host["username"]))}"
+                  data-avatar-3d="{config_json}" data-avatar-hero="1" data-live-cover="{int(not host["is_ai"])}"
+                  role="img" aria-label="{esc(host["display_name"])}"></canvas>
           <p class="muted">Ведучий: <a href="/profile/{quote(host["username"])}">
              {esc(host["display_name"])}</a> · з {esc(format_datetime(live["started_at"]))}</p>
         </section>

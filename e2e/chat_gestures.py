@@ -53,6 +53,14 @@ def check(port):
             x,y = rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
             point("Start",x,y)
             return x,y
+        def double_tap(node):
+            # Resolve the target once. Repeating Playwright's actionability
+            # checks between taps can let the single-tap timer fire on CI.
+            x, y = start(node)
+            point("End")
+            page.wait_for_timeout(90)
+            point("Start", x, y)
+            point("End")
         sheet = page.locator(".dm-sheet[open]")
         def hold(node, reveal=True):
             start(node, reveal)
@@ -113,9 +121,11 @@ def check(port):
             row = node.locator("xpath=ancestor::div[contains(@class,'bubble-row')]")
             chip = row.locator(".reaction-chip")
             before = len(posts)
-            node.tap()
-            page.wait_for_timeout(240)
-            node.tap()
+            double_tap(node)
+            # Initials are decorative and must not change the emoji/count.
+            avatar = chip.locator(".chat-face[data-side=self]")
+            expect(avatar).to_be_visible()
+            assert avatar.evaluate('a => a.dataset.initials && getComputedStyle(a, "::before").content.includes(a.dataset.initials)')
             expect(chip).to_have_text("❤️ 1")
             page.wait_for_timeout(410)
             assert len(posts) == before + 1
@@ -133,8 +143,7 @@ def check(port):
         playback = page.locator(".note-disc .note-playback")
         playback.tap()
         expect(video).to_have_js_property("paused",False)
-        playback.tap()
-        playback.tap()
+        double_tap(playback)
         expect(page.locator(".reaction-chip")).to_have_text("❤️ 1")
         page.wait_for_timeout(420)
         expect(video).to_have_js_property("paused",False)
