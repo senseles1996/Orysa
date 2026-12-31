@@ -11134,22 +11134,43 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   var h1 = main.querySelector("h1");
   if (h1 && h1.parentNode === main) h1.after(nav);
   else main.prepend(nav);
-  if (!("IntersectionObserver" in window)) return;
-  var spy = new IntersectionObserver(function (entries) {
-    entries.forEach(function (e) {
-      if (!e.isIntersecting) return;
-      var idx = heads.indexOf(e.target);
-      links.forEach(function (a, i) {
-        a.classList.toggle("selected", i === idx);
-        if (i === idx) a.setAttribute("aria-current", "true");
-        else a.removeAttribute("aria-current");
-      });
-      var active = links[idx];
-      if (active) nav.scrollTo({ left: active.offsetLeft - 24,
-        behavior: "smooth" });
+  // A narrow observer band can skip a heading on a fling or anchor jump.
+  // Track the last heading above the sticky rail, including on first paint.
+  var current = -1, pending = false;
+  function syncSection() {
+    pending = false;
+    if (!nav.isConnected) return;
+    var edge = nav.getBoundingClientRect().bottom + 24, idx = 0;
+    for (var n = 1; n < heads.length; n++) {
+      if (heads[n].getBoundingClientRect().top > edge) break;
+      idx = n;
+    }
+    if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+      idx = heads.length - 1;
+    }
+    if (current === idx) return;
+    current = idx;
+    links.forEach(function (a, i) {
+      a.classList.toggle("selected", i === idx);
+      if (i === idx) a.setAttribute("aria-current", "true");
+      else a.removeAttribute("aria-current");
     });
-  }, { rootMargin: "-30% 0px -60% 0px" });
-  heads.forEach(function (h) { spy.observe(h); });
+    var active = links[idx], rect = active.getBoundingClientRect(), rail = nav.getBoundingClientRect();
+    var dx = rect.left < rail.left ? rect.left - rail.left - 8
+      : rect.right > rail.right ? rect.right - rail.right + 8 : 0;
+    if (dx) nav.scrollBy({left:dx, behavior:window.orysaCueTime?.(160) ? "smooth" : "instant"});
+  }
+  function scheduleSync() {
+    if (!pending) {
+      pending = true;
+      requestAnimationFrame(syncSection);
+    }
+  }
+  syncSection();
+  window.addEventListener("scroll", scheduleSync, {passive:true});
+  window.addEventListener("resize", scheduleSync);
+  window.addEventListener("pageshow", scheduleSync);
+  document.fonts?.ready.then(scheduleSync);
 })();
 
 /* Жива кімната: світанковий пил-частинки у My World/гардеробі.

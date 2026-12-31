@@ -267,7 +267,14 @@ body.watch-page .slide:not(.watch-framed,.thread-host) .watch-seek[data-preview]
 @media (max-width:408px) {
   .watch-page .watch-live span,.watch-page .watch-live::before {display:none}
   .watch-page .watch-live svg {display:block;width:23px;height:23px;color:#ff86a2}
-  body.watch-page .watch-tabs:has([href$="mode=following"]) a.chip {font-size:clamp(.75rem,3.69vw,.9rem);padding:0}
+  /* The generic scrollable tab row adds up to 18px per label. Reserve both
+     edge actions and let the four signed-in labels share the remaining room. */
+  body.watch-page #main nav.watch-tabs:has([href$="mode=following"]) {
+    gap:1px;justify-content:space-between;
+  }
+  body.watch-page #main nav.watch-tabs:has([href$="mode=following"]) > a.chip {
+    flex:0 0 auto;min-width:44px;padding-inline:2px;font-size:clamp(.75rem,3.69vw,.9rem);
+  }
 }
 @media (max-width:349px) {
   body.watch-page .watch-tabs {inset-inline:1px;gap:0;padding:0}

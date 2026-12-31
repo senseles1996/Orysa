@@ -8,6 +8,41 @@
 """
 
 TEXT_EN: dict[str, str] = {
+    "Фото на бал не впливає. Симпатія видима лише за взаємності.":
+        "Your photo doesn’t affect your score. Likes are only visible when you both like each other.",
+    "JPEG, PNG або WebP до 5 МБ. Фото обрізається до пропорцій 2:1.":
+        "JPEG, PNG or WebP up to 5 MB. The photo will be cropped to a 2:1 aspect ratio.",
+    "Дописи учасників залишаться у стрічці. Цю дію неможливо скасувати.":
+        "Members’ posts will stay in the feed. This action can’t be undone.",
+    "За перші 24 години —": "In the first 24 hours —",
+    "серед тих, хто зареєструвався щонайменше добу тому.": "of users who signed up at least 24 hours ago.",
+    "У дві або більше різних діб першого тижня з тією самою людиною —":
+        "With the same person on at least two days in the first week —",
+    "серед усіх, для кого минуло 7 діб.": "of users who signed up at least seven days ago.",
+    ("Беремо реєстрації за останні 30 днів. Доби відлічуємо від моменту реєстрації. "
+     "За кожну таку добу обидва учасники мають надіслати хоча б одне повідомлення одне одному. "
+     "Кожну людину рахуємо один раз у кожному показнику."):
+        ("We include users who signed up in the last 30 days. Each day is a 24-hour period starting at signup. "
+         "For a day to count, both people must send each other at least one message. "
+         "We count each person once per metric."),
+    ("Лише особисті чати між дорослими, без адміністраторів і ШІ. "
+     "Враховуємо збережені повідомлення, включно із запрошеннями. "
+     "Зміст не читаємо. Для кожного показника потрібно щонайменше 5 користувачів."):
+        ("We count only private chats between adults, excluding admins and AI. "
+         "We count stored messages, including invitations, without reading their contents. "
+         "Each metric requires at least five users."),
+    "Перегляди:": "Views:",
+    "Вподобання:": "Likes:",
+    "Коментарі:": "Comments:",
+    "Підписники:": "Followers:",
+    "Дописи:": "Posts:",
+    "Залученість:": "Engagement:",
+    ("Нові перегляди рахуємо раз на добу для кожного читача й допису. "
+     "Потрібна секунда видимості щонайменше половини картки або половини екрана для довгих дописів. "
+     "Власні перегляди не враховуємо. Дані надходять від повнолітніх користувачів з увімкненою персоналізацією."):
+        ("We count one view per reader per post each day. At least half the post must be visible for one second. "
+         "Long posts must fill at least half the screen for one second. Your own views don’t count. "
+         "Only adults with personalization enabled contribute to these figures."),
     "Для перегляду 3D увімкніть JavaScript.": "Enable JavaScript to see 3D.",
     "Місо": "Miso",
     "Місо зараз спить — зазирни пізніше.": "Miso is sleeping — drop by later.",

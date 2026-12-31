@@ -31,7 +31,17 @@ def check(port, output=None):
                        else route.abort())
             page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()] +
                                      [{"name": "orysa_theme", "value": theme, "url": base}])
-            assert page.goto(base + "/profile/" + username).ok
+            # Leave the avatar request pending. The account menu, 3D button
+            # and Saved tab must be usable before the collection is ready.
+            delayed = []
+            page.route("**/api/personal-avatar", lambda route: delayed.append(route), times=1)
+            with page.expect_request("**/api/personal-avatar"):
+                assert page.goto(base + "/profile/" + username, wait_until="domcontentloaded").ok
+            expect(page.locator("#pm-studio-tab")).to_be_visible()
+            expect(page.locator(".loft-menu [data-edit-profile]")).to_have_count(1)
+            expect(page.locator(".profile-edit > summary")).to_be_hidden()
+            expect(page.locator('.loft-filters a[href="/saved"]')).to_be_visible()
+            delayed[0].continue_()
             expect(page.locator("html")).to_have_attribute("data-theme", theme)
             expect(page.locator(".loft-story-add")).to_be_visible()
             page.evaluate("document.fonts.ready")

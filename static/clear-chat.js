@@ -523,7 +523,7 @@
   // not the searched contact or any call details. Fresh visits remain unfiltered.
   section.addEventListener("click", event => {
     if (!viewer || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (!event.target.closest(".personal-call a")) return;
+    if (!event.target.closest(".personal-call a, .recent-sheet a, .contact-calls .call-again a")) return;
     try {
       const missed = buttons[1]?.getAttribute("aria-pressed") === "true";
       history.replaceState({...history.state, orysaCalls:{viewer,missed,y:search.value.trim() ? null : scrollY}}, "");

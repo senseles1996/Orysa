@@ -12,12 +12,12 @@
     if (!referrer) return null;
     try { return {url: new URL(referrer)}; } catch { return null; }
   }
-  function returnTo(event, link, match) {
+  function returnTo(event, link, match, samePath = false) {
     if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey ||
         event.shiftKey || event.metaKey || link.target || link.hasAttribute("download")) return;
     const previous = previousDestination();
     if (!previous || previous.url.origin !== location.origin ||
-        previous.url.pathname === location.pathname || !match(previous.url, !!previous.nav)) return;
+        (!samePath && previous.url.pathname === location.pathname) || !match(previous.url, !!previous.nav)) return;
     if (!previous.nav) {
       // Let the native link (or the portable radio router) handle navigation.
       // This is deliberately not history.back(): the referrer need not be the
@@ -63,6 +63,14 @@
   // A secondary screen always has a safe fixed destination. Use browser Back
   // only for the matching entry so a filtered list keeps its scroll position.
   const back = document.querySelector("a.section-back");
+  // Topics and their parent list share /threads. Only restore a list entry,
+  // never another topic, a moderation action, or an arbitrary return URL.
+  const listBack = main.querySelector("a.rt-back, a.help-return");
+  listBack?.addEventListener("click", event => {
+    const topic = path === "/threads" && new URLSearchParams(location.search).has("topic");
+    returnTo(event, listBack, from => from.pathname === listBack.pathname &&
+      (!topic || [...from.searchParams.keys()].every(key => ["region", "sort", "before"].includes(key))), topic);
+  });
   // Keep the label of the destination on the single return control.
   const library=main.querySelector(".studio-library");
   if (library && back?.pathname==="/studio" && back.getClientRects().length) {
@@ -168,6 +176,9 @@
         "/marketplace":["/shop","/search"],
         "/shop":["/marketplace","/search"],
         "/settings":["/notifications","/profile"],
+        "/rules":["/trust"],
+        "/pricing":["/trust","/wallet","/shop"],
+        "/trust":["/rules","/pricing"],
         "/notifications":["/settings","/"]
       };
       const prior=/^\/profile\/[a-zA-Z0-9_]+$/.test(previous.pathname)?"/profile":previous.pathname;

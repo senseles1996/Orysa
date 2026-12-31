@@ -6,6 +6,17 @@
 """
 
 LABELS_EN: dict[str, str] = {
+    "Допис": "Post",
+    "Створити допис": "Create post",
+    "Фото обкладинки": "Cover photo",
+    "Прибрати обкладинку": "Remove cover photo",
+    "Приватна (вступ за схваленням)": "Private (approval required)",
+    "Додаткові налаштування": "Additional settings",
+    "Учасники та ролі": "Members and roles",
+    "Взаємне листування": "Two-way conversations",
+    "Маркетплейс": "Marketplace",
+    "Android / iPhone / комп'ютер": "Android / iPhone / computer",
+    "Вставте текст або залиште порожнім — додамо базові субтитри": "Paste your text or leave this blank for basic captions",
     "Обери 3D-аватар": "Pick your 3D avatar",
     "Ірис · фіолетова сорочка": "Iris · purple shirt",
     "Океан · синя футболка": "Ocean · blue T-shirt",

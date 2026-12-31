@@ -88,8 +88,20 @@ def check(port):
         expect(rows).to_have_count(1)
         expect(rows).to_contain_text("вхідний · Відео · пропущено")
         expect(filters.last).to_have_attribute("aria-pressed", "true")
+        # A chat opened via the recent contacts sheet must return to the
+        # same filter, just like a direct row link.
+        page.locator(".recent-launch").click()
+        sheet.locator('a[href="/messages/lilia_demo"]').click()
+        page.wait_for_url(base + "/messages/lilia_demo")
+        page.go_back()
+        expect(filters.last).to_have_attribute("aria-pressed", "true")
+        expect(rows).to_have_count(1)
         filters.first.click()
         expect(rows).to_have_count(3)
+        page.set_viewport_size({"width": 320, "height": 568})
+        assert rows.locator(".call-details .muted").evaluate_all("""labels =>
+            labels.length === 3 && labels.every(el => el.scrollWidth <= el.clientWidth + 1 &&
+              el.scrollHeight <= el.clientHeight + 1)"""), "Call outcomes must remain readable"
         filters.first.focus()
         page.keyboard.press("ArrowRight")
         expect(filters.last).to_be_focused()

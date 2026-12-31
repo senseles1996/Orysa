@@ -592,3 +592,20 @@ main.container:has(.home-links a[href="/people"]) .empty-state p:has(> a:only-ch
   #main nav.mobile-tab-row.feed-tabs:not(.watch-tabs) > a.chip {padding-inline:13px}
   body.watch-page nav.mobile-tab-row.watch-tabs > a.chip[href*="mode=latest"] {padding-inline:9px}
 }
+
+/* Keep the active contents link readable in every theme. */
+/* The root already reserves 5.5rem plus the safe area for anchor scrolls. */
+main.container .toc-anchor {scroll-margin-top:44px}
+main.container .toc-rail .chip {min-height:44px;display:inline-flex;align-items:center}
+main.container .toc-rail .chip.selected {
+  background:var(--text);color:var(--bg);border-color:transparent;box-shadow:none;
+}
+main .city-options {display:grid;gap:16px}
+main .city-options :is(h2,p,form) {margin:0}
+main .city-options .form + .form {padding-top:16px;border-top:1px solid var(--border)}
+main .city-options .form .btn {
+  min-height:44px;border-radius:var(--orysa-button-radius);box-shadow:none;
+}
+main .city-options .form .btn-primary {background:var(--fluid-orbit);color:var(--orysa-on-orbit);border-color:transparent}
+main .city-options .form input {min-height:44px;font-size:1rem}
+[dir=rtl] .rt-back svg {transform:scaleX(-1)}

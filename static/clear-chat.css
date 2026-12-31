@@ -2326,8 +2326,28 @@ main.calls-log .personal-call .call-details {
 }
 main.calls-log .personal-history .personal-call:not([hidden]) {padding:4px 6px;gap:4px}
 main.calls-log .personal-call .call-details .muted {
-  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-size:.78rem;font-weight:500;line-height:1.55
+  display:block;white-space:normal;overflow-wrap:anywhere;text-wrap:pretty;
+  font-size:.8rem;font-weight:500;line-height:1.4
+}
+/* Keep all three call details legible, including the outcome at narrow widths. */
+@media (max-width:760px) {
+  main.calls-log > h1 {
+    margin:4px 0 12px;padding:0;background:none;color:var(--text);
+    font-size:clamp(1.45rem,6vw,1.75rem);line-height:1.15;
+  }
+  main.calls-log > h1 > svg {display:none}
+  main.calls-log .recent-launch {background:var(--fluid-orbit);color:var(--orysa-on-orbit)}
+  main.calls-log .personal-history .call-search {margin-block:0 2px}
+  main.calls-log .personal-history .call-history {gap:0}
+  main.calls-log .personal-history .personal-call:not([hidden]) {
+    padding:4px 0 6px;background:transparent;border-radius:0;
+  }
+  main.calls-log .personal-call > span a {font-size:1rem;line-height:1.25;position:relative}
+  main.calls-log .personal-call.call-missed > span a::before {
+    position:absolute;inset-inline-start:28px;top:calc(50% + 8px);z-index:1;
+    width:9px;height:9px;box-shadow:0 0 0 2px var(--bg)
+  }
+  main.calls-log .personal-call .call-details {line-height:1.5}
 }
 main.calls-log .personal-call .call-details:focus-visible {outline:2px solid var(--focus)}
 main.calls-log .contact-calls .call-again {display:flex;gap:6px}

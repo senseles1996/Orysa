@@ -58,6 +58,18 @@ def check(port):
                                   for k, v in {**user.cookies, "lang": "uk"}.items()])
         page.goto(base + "/watch?mode=following")
         expect(actions).to_have_text(["Знайти людей"])
+        # The extra signed-in tab must not push Live beyond the clipped row.
+        for width in (320, 350, 375, 390, 430):
+            page.set_viewport_size({"width": width, "height": 640})
+            tabs = page.locator(".watch-tabs")
+            assert tabs.evaluate("""nav => {
+                const box = nav.getBoundingClientRect();
+                return nav.scrollWidth <= nav.clientWidth + 1 && [...nav.querySelectorAll("a")].every(a => {
+                    const r = a.getBoundingClientRect();
+                    return r.width >= 44 && r.height >= 44 && r.left >= box.left - 1 &&
+                        r.right <= box.right + 1 && a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+                });
+            }"""), width
         page.locator('.watch-tabs a[href="/watch?mode=foryou"]').click()
         page.wait_for_url(base + "/watch?mode=foryou")
         expect(page.locator("[data-studio-film] video").first).to_be_visible()

@@ -68,6 +68,15 @@ def run(port):
         expect(eq.locator('[data-eq="classic"]')).to_have_attribute("aria-pressed","true")
         assert page.evaluate("localStorage.getItem('orysa:eq:/profile/radio_owner')")=="classic"
         heart=sheet.locator('.radio-star[data-id="hitua"]')
+        # Read the full station name before starting an external stream.
+        expect(heart).to_be_enabled()
+        for width in (320, 375, 390):
+            page.set_viewport_size({"width": width, "height": 660})
+            assert sheet.locator('.radio-pick[data-station="hitua"] strong').evaluate(
+                "e => e.clientWidth >= e.scrollWidth - 1 && e.clientHeight >= e.scrollHeight - 1"), width
+            assert sheet.locator('.radio-tab').evaluate_all(
+                "tabs => tabs.every(t => t.getBoundingClientRect().height >= 44)"), width
+        page.set_viewport_size({"width": 320, "height": 660})
         heart.tap()
         expect(heart).to_have_attribute("aria-pressed","true")
         assert not requests and not now.called

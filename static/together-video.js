@@ -354,6 +354,8 @@
       if (!active || !frame.isConnected) return;
       const video = frame.contentDocument?.querySelector("video");
       if (!video) return handlers.onStatus("error");
+      video.setAttribute("aria-label", frame.title);
+      frame.contentDocument.documentElement.lang = document.documentElement.lang === "uk" ? "uk" : "en";
       engine = local(mount, {src:info.src}, ms, handlers, video);
       if (playing) engine.play(ms + performance.now() - sampled);
     }, {once:true});

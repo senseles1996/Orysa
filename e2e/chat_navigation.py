@@ -32,9 +32,10 @@ def test_navigation(browser, port, database, width):
     draft = page.locator("#reply-box")
     expect(divider).to_contain_text("· 100")
     expect(count).to_have_text("131")
-    expect(divider).to_be_in_viewport()
+    # Ordinary opens start at the latest message. The first unread batch
+    # is still reachable via the return control tested immediately below.
+    expect(page.get_by_text("Листівка 231", exact=True)).to_be_in_viewport(ratio=.99)
     expect(link).to_be_in_viewport()
-    page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
     expect(page.locator(".unread-top")).to_be_in_viewport()
     page.locator(".unread-top").click()
     expect(divider).to_be_in_viewport()

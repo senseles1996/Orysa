@@ -134,7 +134,9 @@ class AssistantTest(OwnerTasksServer):
         self.assertIn("Налаштування", json.loads(body)["reply"])
         with social_app.connect(self.db_path) as conn:
             count = conn.execute(
-                "SELECT COUNT(*) AS c FROM messages").fetchone()["c"]
+                "SELECT COUNT(*) AS c FROM messages m JOIN users u "
+                "ON u.id IN (m.sender_id, m.recipient_id) "
+                "WHERE u.username = 'asker_adult'").fetchone()["c"]
         self.assertEqual(count, 2)  # питання + відповідь
 
     def test_assistant_minor_gets_reference_only(self):
@@ -164,17 +166,21 @@ class AssistantTest(OwnerTasksServer):
         status, _body = post("/messages/fake_ai", {"body": "привіт"})
         self.assertEqual(status, 403)
 
-    def test_messages_page_pins_assistant(self):
-        req, _post = self._client("list_user")
+    def test_assistant_appears_after_first_message_without_auto_pin(self):
+        req, post = self._client("list_user")
+        path = f"/messages/{social_app.ASSISTANT_USERNAME}"
         status, body = req("GET", "/messages")
         self.assertEqual(status, 200)
-        self.assertIn(f'href="/messages/{social_app.ASSISTANT_USERNAME}"',
-                      body)
-        status, body = req(
-            "GET", f"/messages/{social_app.ASSISTANT_USERNAME}")
+        self.assertNotIn(f'href="{path}"', body)
+        status, body = req("GET", path)
         self.assertEqual(status, 200)
         self.assertIn("не реальна людина", body)
         self.assertIn("assistant-chips", body)
+        self.assertEqual(post(path, {"body": "Як змінити нік?"})[0], 201)
+        status, body = req("GET", "/messages")
+        self.assertEqual(status, 200)
+        self.assertEqual(body.count(f'href="{path}"'), 1)
+        self.assertRegex(body, rf'<a\b[^>]*href="{re.escape(path)}"[^>]*data-pinned="0"')
 
 
 class SimplificationTest(OwnerTasksServer):
@@ -189,7 +195,9 @@ class SimplificationTest(OwnerTasksServer):
         self.assertNotIn('#world-items', tabs.group(0))
         more = re.search(r'<nav class="more-grid".*?</nav>', body, re.S)
         self.assertIsNotNone(more)
-        self.assertEqual(more.group(0).count("<a href="), 6)
+        self.assertCountEqual(re.findall(r'<a\b[^>]*\bhref="([^"]+)"', more.group(0)), [
+            "#wardrobe", "/studio", "/play", "/model", "/settings",
+            "/settings#privacy", "/saved", "/missions", "/wallet"])
         # Редагування профілю сховане в компактні деталі.
         self.assertIn('<details class="card more-details">', body)
 
