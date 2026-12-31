@@ -12,8 +12,16 @@ function card(id, kind = "post") {
 function page(initial, token = "csrf") {
   const events = {}, requests = [], watched = new Map(), timers = new Map();
   let now = 0, serial = 0, mutate, resize;
-  const on = (name, fn) => { events[name] = fn; };
-  const root = {querySelectorAll:selector=>initial.filter(c=>c.isConnected && c.matches(selector))};
+  const on = (name, fn, {signal} = {}) => {
+    events[name] = fn;
+    signal?.addEventListener("abort", () => { if (events[name] === fn) delete events[name]; });
+  };
+  const attributes = new Map();
+  const root = {
+    hasAttribute:name=>attributes.has(name),
+    setAttribute:(name,value)=>attributes.set(name,value),
+    querySelectorAll:selector=>initial.filter(c=>c.isConnected && c.matches(selector))
+  };
   const document = {visibilityState:"visible", addEventListener:on,
     querySelector:q=>q==="main" ? root : q==='meta[name="csrf-token"]' ? {content:token} : null};
   class IntersectionObserver {
@@ -32,10 +40,11 @@ function page(initial, token = "csrf") {
     constructor(fn) { resize = fn; }
     observe() {}
     unobserve() {}
+    disconnect() { resize = null; }
   }
   const window = {innerHeight:600, addEventListener:on, IntersectionObserver, ResizeObserver};
-  vm.runInNewContext(source, {
-    window, document, IntersectionObserver, MutationObserver, ResizeObserver,
+  const mount = () => vm.runInNewContext(source, {
+    window, document, AbortController, IntersectionObserver, MutationObserver, ResizeObserver,
     setTimeout(fn, delay) { timers.set(++serial, {time:now+delay, fn}); return serial; },
     clearTimeout(id) { timers.delete(id); },
     fetch(path, options) {
@@ -48,8 +57,9 @@ function page(initial, token = "csrf") {
       return Promise.resolve({ok:true});
     }
   });
+  mount();
   return {
-    watched, requests, events,
+    watched, requests, events, mount,
     tick(ms) {
       const end = now + ms;
       while (true) {
@@ -122,6 +132,21 @@ function page(initial, token = "csrf") {
   p.show(a,.3,800); p.tick(1500); assert.equal(p.requests.length,0);
   p.show(a,.375,800); p.tick(1000); p.visibility("hidden");
   assert.deepEqual(p.requests,[[{id:5,receipt:a.dataset.feedView}]]);
+}
+{
+  const a = card(8), b = card(9);
+  const p = page([a,b]);
+  p.show(a,1); p.tick(800);
+  const observer = p.watched.get(a);
+  p.mount();
+  assert.equal(p.watched.get(a),observer);
+  p.show(b,1); p.tick(200);
+  p.events["orysa:depart"]();
+  assert.equal(p.watched.size,0);
+  assert.equal(p.events.visibilitychange,undefined);
+  assert.equal(p.events.pageshow,undefined);
+  p.tick(2000);
+  assert.deepEqual(p.requests,[[{id:8,receipt:a.dataset.feedView}]]);
 }
 {
   const cards = Array.from({length:103},(_,i)=>card(i+1));

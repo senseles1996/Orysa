@@ -148,12 +148,23 @@ def run(port):
         expect(video).to_have_attribute("src", f"/attach/{receipt['id']}")
         expect(video).to_have_js_property("paused", True)
         play = disc.locator(".note-playback")
+        rate = disc.locator(".note-rate")
+        compact = disc.bounding_box()["width"]
+        assert compact < reader.viewport_size["width"] / 2
+        expect(rate).to_be_hidden()
         play.tap()
         played(video)
+        expect(rate).to_be_visible()
+        assert disc.bounding_box()["width"] > .8 * reader.viewport_size["width"]
         assert video.evaluate("v=>v.videoWidth===v.videoHeight && v.duration>1")
         play.tap()
         expect(video).to_have_js_property("paused", True)
-        # Long press a delivered video. Blur the header, never the source video.
+        expect(rate).to_be_hidden()
+        assert disc.bounding_box()["width"] == compact
+        # Reopen the player. Long press pauses without collapsing it, so the
+        # controls remain available when the actions dialog is dismissed.
+        play.tap()
+        played(video)
         play.scroll_into_view_if_needed()
         rect = play.bounding_box()
         touch = reader.context.new_cdp_session(reader)
@@ -175,7 +186,8 @@ def run(port):
         reader.keyboard.press("Escape")
         expect(menu).to_be_hidden()
         expect(head).to_have_css("filter", "none")
-        disc.locator(".note-rate").tap()
+        expect(video).to_have_js_property("paused", True)
+        rate.tap()
         assert video.evaluate("v=>v.playbackRate===1.25")
         before = video.evaluate("v=>v.muted")
         disc.locator(".note-sound").tap()
@@ -191,6 +203,7 @@ def run(port):
         expect(video).to_have_js_property("paused", True)
         expect(video).to_have_js_property("loop", False)
         expect(video).to_have_attribute("data-starts", "1")
+        expect(rate).to_be_hidden()
         expect(disc.locator(".note-playback")).to_have_count(1)
         reader.reload()
         expect(reader.locator("video.chat-circle-video")).to_have_count(1)

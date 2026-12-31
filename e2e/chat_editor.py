@@ -145,6 +145,9 @@ def check(port):
         # Проміжної сторінки немає: відеодзвінок стартує одразу при
         # завантаженні й сам запитує камеру/мікрофон.
         expect(page.locator("#call-hangup")).to_be_visible()
+        # Cancel is available during POST /calls. Media capture only starts
+        # when the server has confirmed the new call.
+        page.wait_for_function("window.captureCalls > 0")
         assert page.evaluate("window.captureCalls") == 1
         page.goto(direct)
         expect(field).to_have_value("До вечора!")

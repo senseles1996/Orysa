@@ -60,6 +60,30 @@ def check(port, db):
         expect(target).to_have_attribute("aria-pressed", "true")
         expect(page.locator(".wc-save")).to_be_disabled()
         expect(page.locator(".wc-shop")).to_have_attribute("href","/shop?piece=hoodie")
+        # An account without a personal rig sees the same named combinations.
+        # This is a layout preview, with no public avatar write or bundle charge.
+        if not page.locator("#wc-tabs").is_visible():
+            page.locator(".wc-inventory").click()
+        page.locator('#wc-tabs [data-slot="atelier"]').click()
+        rack = page.locator('.wc-rack[data-mode="atelier"] button')
+        expect(rack).to_have_count(3)
+        for i, (top, bottom, shoes) in enumerate((("jacket", "cargo", "boots"),
+                                                 ("shirt", "trousers", "shoes"),
+                                                 ("blazer", "trousers", "platform"))):
+            rack.nth(i).click()
+            expect(page.locator(".wc-layout [data-item]")).to_have_count(3)
+            assert page.locator(".wc-layout [data-item]").evaluate_all(
+                "nodes => nodes.map(n => n.dataset.item)") == [top, bottom, shoes]
+            expect(page.locator(".wc-buy:visible, .wc-save:visible")).to_have_count(0)
+        page.locator(".wc-shop").click()
+        expect(page.locator('[data-collection="atelier"]')).to_have_attribute("aria-pressed","true")
+        cards = page.locator(".item-card:visible")
+        expect(cards).to_have_count(3)
+        assert set(cards.evaluate_all("cards => cards.map(c => c.dataset.piece)")) == {"blazer", "trousers", "platform"}
+        page.locator(".shop-query").fill("")
+        expect(cards).to_have_count(8)
+        page.locator('[data-collection="ss27"]').click()
+        expect(page.locator('[data-piece="blazer"]')).to_be_visible()
         with social_app.connect(db) as conn:
             conn.execute("INSERT OR REPLACE INTO wallets(user_id,balance) "
                          "SELECT id, 500 FROM users WHERE username='shop_demo'")

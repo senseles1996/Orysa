@@ -7386,9 +7386,6 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   function transition(e) {
     const vt = e.viewTransition;
     if (!vt) return;
-    // A quick second navigation can cancel the first snapshot before it is
-    // ready, including on pages without a matching shared element.
-    vt.ready?.catch(() => {});
     document.documentElement.dataset.moved = "1";
     // A snapshot of the collapsed form can obscure the focused editor.
     const destination = e.type === "pageswap" ? e.activation?.entry?.url : location.href;

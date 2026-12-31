@@ -297,10 +297,21 @@
   list.before(feedback);
   let stations=[], stale=false, request=null;
   function filter(){
-    if(!stations.length)return;
     const term=query.value.toLocaleLowerCase().trim();
     list.replaceChildren();
     const seen=new Set();
+    // Search the player catalog immediately, even while the public directory
+    // is offline. External results can only refer to a known player ID.
+    if(term || !retry.hidden){
+      for(const station of air.keys){
+        const channel=channels[station];
+        if(region.value!=="world" && channel.country!==region.value)continue;
+        if(![channel.name,channel.genre].join(" ").toLocaleLowerCase().includes(term))continue;
+        seen.add(station);
+        library.directoryRow(list,channel,station);
+      }
+    }
+    if(!stations.length)return;
     for(const s of stations){
       const station=typeof s.station==="string"&&air.isLive(s.station)?s.station:null;
       if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(s.id) ||
@@ -318,8 +329,8 @@
     const pending=request=new AbortController();
     const timer=setTimeout(()=>pending.abort(),16000);
     stations=[];
-    list.replaceChildren();
     retry.hidden=true;
+    filter();
     notice.textContent=t("Шукаємо станції…","Finding stations…");
     try{
       const response=await fetch("/api/radio?region="+encodeURIComponent(region.value),
@@ -333,9 +344,10 @@
       filter();
     }catch{
       if(request!==pending)return;
-      notice.textContent=t("Каталог тимчасово недоступний. Повернися до музики або спробуй ще раз.",
-        "Directory unavailable. Go back to music or try again.");
+      notice.textContent=t("Зовнішній каталог недоступний. Пошук працює серед станцій Orysa.",
+        "Directory unavailable. You can still search Orysa stations.");
       retry.hidden=false;
+      filter();
     }finally{clearTimeout(timer);}
   }
   function cancel(){

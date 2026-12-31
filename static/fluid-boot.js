@@ -4,6 +4,12 @@ try {
     document.documentElement.dataset.fluid = mode;
 } catch (e) {}
 
+// The browser may reveal or replace the document before deferred app.js
+// runs. A cancelled snapshot rejects ready even without a shared element.
+for (const event of ["pagereveal", "pageswap"]) {
+  window.addEventListener?.(event, e => e.viewTransition?.ready?.catch(() => {}));
+}
+
 // Install before page scripts and before portable radio wraps page timers.
 // A navigation must not silently cancel the deadline of an in-flight request.
 (() => {

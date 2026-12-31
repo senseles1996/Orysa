@@ -14,11 +14,12 @@ class FittingTests(unittest.TestCase):
         rows = [[field, key, label, True] for field in runway.SLOTS
                 for key, label in app.AVATAR_OPTIONS[field]]
         data = dict(items=rows, colors=app.GARMENT_COLORS,
-                    looks=[runway.outfit(i) for i in range(len(runway.LOOKS))])
+                    looks=[runway.outfit(i) for i in range(len(runway.LOOKS))],
+                    atelier=[look["fit"] for look in app.ATELIER_LOOKS])
         subprocess.run(["node", "--input-type=module", "-e", r"""
             import assert from 'node:assert/strict';
             import fs from 'node:fs';
-            const {items,colors,looks}=JSON.parse(fs.readFileSync(0,'utf8'));
+            const {items,colors,looks,atelier}=JSON.parse(fs.readFileSync(0,'utf8'));
             const uri='data:text/javascript;base64,'+fs.readFileSync('static/personal-fit.js').toString('base64');
             const {costume,selection,canFit,tryOn,cleanFit}=await import(uri);
             const dyes={top:'top_color',bottoms:'bottom_color',shoes:'shoe_color'};
@@ -38,10 +39,13 @@ class FittingTests(unittest.TestCase):
               assert.deepEqual(costume(pair,1),{look:2,fit:spec});
               assert.equal(costume(pair,1,[[field,key,'',false]]),2);
             }
-            for(const outfit of looks) {
+            for(const outfit of [...looks,...atelier]) {
               const trio=selection({...outfit,scene:'loft'},'looks');
               assert.deepEqual(trio,outfit);
               const both=tryOn(first,1,trio,items);
+                const missingTop=items.filter(([slot,id])=>slot!=='top'||id!==trio.top);
+                assert.equal(costume(both,1,missingTop).fit.top,undefined);
+                assert.deepEqual(costume(both,1),{look:2,fit:trio});
               const next=tryOn(both,1,{top:'orysa_loop',top_color:'#ffffff'},items);
               assert.deepEqual(next.partnerFit,{...trio,top:'orysa_loop',top_color:'#ffffff'});
               assert.deepEqual(costume(both,0,items),{look:1,fit:first.fit});

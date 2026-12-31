@@ -1080,6 +1080,25 @@ ITEM_RARITY: dict[str, dict[str, str]] = {
     "car": {"city_car": "rare", "sport_car": "epic",
             "retro_car": "legendary", "hypercar": "mythic"},
 }
+# Both surfaces use the same catalogue. Only inventory flags and the active
+# outfit are account-specific. These three presets are combinations of
+# existing pieces, never extra entitlements or discounted runway bundles.
+WARDROBE_CATALOG = {
+    field: tuple((key, label, ITEM_RARITY[field][key]) for key, label in AVATAR_OPTIONS[field])
+    for field in ITEM_FIELDS
+}
+ATELIER_LOOKS = (
+    {"name": "Graphite", "uk": "Графіт",
+     "fit": dict(top="jacket", top_color="#30323e", bottoms="cargo", bottom_color="#171925",
+                 shoes="boots", shoe_color="#dbdce1")},
+    {"name": "Sage", "uk": "Шавлія",
+     "fit": dict(top="shirt", top_color="#849d88", bottoms="trousers", bottom_color="#e7d9c2",
+                 shoes="shoes", shoe_color="#674738")},
+    {"name": "Cherry", "uk": "Вишня",
+     "fit": dict(top="blazer", top_color="#8d2343", bottoms="trousers", bottom_color="#242133",
+                 shoes="platform", shoe_color="#f9eadb")},
+)
+
 # Archived scene IDs can remain in old inventory and editions. Keep ownership
 # and receipts intact, but exclude them before pagination or a new purchase.
 # Only static catalog keys (never request values) are part of these SQL clauses.
@@ -14276,11 +14295,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "colors": GARMENT_COLORS,
                     "balance": coin_balance(conn, viewer["id"]),
                     "canPurchase": viewer["age_band"] == "18+" and not viewer["is_ai"],
-                    "prices": {value: SHOP_PRICES.get(tier, 0) for key in ITEM_FIELDS
-                               for value, tier in ITEM_RARITY[key].items()},
+                    "prices": {value: SHOP_PRICES.get(tier, 0) for rows in WARDROBE_CATALOG.values()
+                               for value, _, tier in rows},
+                    "atelier": ATELIER_LOOKS,
                     "lookNames": [look[0] for look in runway.LOOKS],
                     "items": [[key, value, label, (key, value) in inventory]
-                              for key in ITEM_FIELDS for value, label in AVATAR_OPTIONS[key]],
+                              for key, rows in WARDROBE_CATALOG.items() for value, label, _ in rows],
                     "looks": [runway.outfit(i) for i in range(len(runway.LOOKS))],
                     "models": {**{k: {"src": "/static/models/" + filename, "color": color,
                                    "rim": rim, "accent": BASIC_3D_FINISH[k][0], "finish": BASIC_3D_FINISH[k][1]}
@@ -25990,11 +26010,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         for rarity in ("rare", "epic", "legendary", "common"):
             price = SHOP_PRICES.get(rarity, 0)
             cards = []
-            for field in ITEM_FIELDS:
-                for value, item_rarity in ITEM_RARITY[field].items():
+            for field, rows in WARDROBE_CATALOG.items():
+                for value, label, item_rarity in rows:
                     if item_rarity != rarity or value in ("none", "bald"):
                         continue
-                    label = dict(AVATAR_OPTIONS[field])[value]
+                    atelier = " ".join(f'{look["name"]} {look["uk"]}' for look in ATELIER_LOOKS
+                                       if look["fit"].get(field) == value)
                     have = (field, value) in owned
                     if have:
                         action = (f'<span class="owned-tag">{icon("check")} '
@@ -26025,7 +26046,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     cards.append(f"""
                     <div class="item-card rarity-border-{rarity}" data-piece="{esc(value)}" data-slot="{esc(field)}" data-look="{look}"
                          data-price="{price}" data-owned="{int(have)}" data-worn="{int(wearing.get(field) == value)}"
-                         data-looks="{','.join(map(str, styles))}" data-colors="{colors}">
+                         data-looks="{','.join(map(str, styles))}" data-colors="{colors}" data-atelier="{esc(atelier)}">
                       <div class="item-stage stage-v{sum((field + value).encode()) % 4}" aria-hidden="true">
                         {icon(field_icon, "icon item-icon")}
                         <span class="rarity-tag rarity-{rarity}">{esc(RARITY_LABELS[rarity])}</span>

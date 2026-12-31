@@ -625,7 +625,7 @@ main .local-links a {display:inline-flex;align-items:center;justify-content:cent
 main .local-links a:first-child {background:color-mix(in srgb,var(--surface-solid) 85%,#ac88e8)}
 
 /* Shared text actions. Compact toolbars, games and call controls keep their geometry. */
-:is(main#main,#profile-publish) :is(.auth-card,.settings-group,.studio-ready,.composer-actions,.meet-gate,.meet-match,.intent-panel,.rt-compose,.rt-filter,.empty-state) :is(.btn-primary,.btn-secondary,.rt-compose button,.rt-filter button,.intent-panel .btn,.meet-next):not([hidden],.btn-danger) {
+:is(main#main,#profile-publish) :is(.auth-card,.settings-group,.studio-ready,.live-setup,.composer-actions,.meet-gate,.meet-match,.intent-panel,.rt-compose,.rt-filter,.empty-state) :is(.btn-primary,.btn-secondary,.rt-compose button,.rt-filter button,.intent-panel .btn,.meet-next):not([hidden],.btn-danger) {
   display:inline-flex;align-items:center;justify-content:center;gap:var(--orysa-button-gap);
   min-height:var(--orysa-button-height);min-width:var(--orysa-icon-hit);max-width:100%;
   border:0;border-radius:var(--orysa-button-radius);box-shadow:none;text-shadow:none;
@@ -634,7 +634,7 @@ main .local-links a:first-child {background:color-mix(in srgb,var(--surface-soli
   white-space:normal;overflow-wrap:anywhere;cursor:pointer;touch-action:manipulation;
   color:var(--orysa-action-text);background:var(--orysa-action-surface);
 }
-:is(main#main,#profile-publish) :is(.auth-card,.settings-group,.studio-ready,.composer-actions,.meet-gate,.meet-match,.intent-panel,.rt-compose,.empty-state) :is(.btn-primary,.rt-compose button,.intent-panel .btn):not([hidden],.btn-danger) {
+:is(main#main,#profile-publish) :is(.auth-card,.settings-group,.studio-ready,.live-setup,.composer-actions,.meet-gate,.meet-match,.intent-panel,.rt-compose,.empty-state) :is(.btn-primary,.rt-compose button,.intent-panel .btn):not([hidden],.btn-danger) {
   background:var(--fluid-orbit);color:var(--orysa-on-orbit)
 }
 main#main :is(.meet-match,.intent-panel) .btn {width:100%}
@@ -1483,6 +1483,12 @@ main#main .composer-form.post-has-video .attachment-preview,
   body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room .loft-idbar {
     background: none;
     gap: 13px;
+  }
+  /* Keep the 44px create target clear of the photo center on a 68px portrait. */
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room .loft-story-frame .loft-story-add {
+    right: auto;
+    inset-inline-end: -6px;
+    bottom: -3px;
   }
   body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room .loft-hero .profile-meta .loft-idcopy h1 {
     font-size: clamp(1.14rem, 5.1vw, 1.45rem);

@@ -11,21 +11,9 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
   const labels=t(['Оригінал','Стріт','Денім','Спорт'],['Original','Street','Denim','Sport']);
   const detail=t(['Оригінальний одяг','Вітрівка','Світлий верх','Спортивний топ'],
                  ['Original outfit','Windbreaker','Light top','Sport top']);
-  // Atelier outfits use only pieces the wearer already owns. Save the
-  // resolved fit, never a catalogue index that could change with inventory.
+  // The shared Atelier rack lives alongside other catalogue collections.
+  // Saved custom fits, including older Atelier combinations, keep exact IDs.
   const presets=[0,1,2,3];
-  const owned=(slot,options)=>options.find(id=>items.some(([s,k,,ok])=>s===slot&&k===id&&ok===true));
-  function atelier(name,topOptions,bottomOptions,shoeOptions,tones) {
-    const top=owned('top',topOptions),bottoms=owned('bottoms',bottomOptions),shoes=owned('shoes',shoeOptions);
-    if(!top||!bottoms||!shoes)return;
-    const [top_color,bottom_color,shoe_color]=tones;
-    presets.push({look:1,fit:{top,top_color,bottoms,bottom_color,shoes,shoe_color}});
-    labels.push(name);
-    detail.push('Andrii Atelier · '+name);
-  }
-  atelier(t('Графіт','Graphite'),['jacket','hoodie','tshirt'],['cargo','jeans'],['boots','sneakers'],['#30323e','#171925','#dbdce1']);
-  atelier(t('Шавлія','Sage'),['shirt','sweater','tshirt'],['trousers','jeans'],['shoes','sneakers'],['#849d88','#e7d9c2','#674738']);
-  atelier(t('Вишня','Cherry'),['blazer','hoodie','tshirt'],['trousers','jeans'],['platform','sneakers'],['#8d2343','#242133','#f9eadb']);
   let current=shelf.active;
   const ids=current.partner?[current.id,current.partner]:[current.id];
   const names=ids.map(id=>shelf.items.find(item=>item.id===id)?.name||'');

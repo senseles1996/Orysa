@@ -6,6 +6,32 @@ function draftKey(){
   return profile&&"orysa.oc:"+profile+":"+location.pathname+location.search;
 }
 
+// Only update the draft once the browser has accepted the file. A failed
+// transfer should leave the editor open and the previous filter in place.
+function attachVideo(input,file,filter=null){
+  const form=input.form;
+  if(!input.isConnected||!form)return false;
+  try{
+    const transfer=new DataTransfer();
+    transfer.items.add(file);
+    input.files=transfer.files;
+    if(input.files[0]?.size!==file.size)return false;
+    let grade=form.querySelector('input[name="video_filter"]');
+    if(filter===null)grade?.remove();
+    else{
+      if(!grade){
+        grade=document.createElement("input");
+        grade.type="hidden";
+        grade.name="video_filter";
+        form.append(grade);
+      }
+      grade.value=filter;
+    }
+    input.dispatchEvent(new CustomEvent("change",{bubbles:true,detail:{orysaVideoReady:true,edited:true}}));
+    return true;
+  }catch{return false}
+}
+
 // The original file picker lives outside the post form. Only a verified copy can be attached.
 export function editVideo(input, uk, workerUrl) {
   const t = (a,b) => uk ? a : b;
@@ -150,6 +176,8 @@ export function editVideo(input, uk, workerUrl) {
   end.placeholder=t("До кінця","To end");
   const format=make("select");
   format.setAttribute("aria-label",t("Формат","Format"));
+  const keep=new Option(t("Оригінал без стиснення","Original without compression"),"original");
+  format.add(keep);
   format.add(new Option("MP4 · H.264","mp4"));
   format.add(new Option("WebM · VP9","webm"));
   const times=make("div");
@@ -222,8 +250,24 @@ export function editVideo(input, uk, workerUrl) {
   function reset(){
     if(result) show(original);
     result=null;
-    run.textContent=t("Стиснути","Compress");
+    updateFormat();
     status.textContent="";
+  }
+  function updateFormat(){
+    if(!encode)return;
+    // The filter is already applied by the post player. Preserve the bytes of
+    // a compatible clip unless the user trims it or requests another format.
+    const uncut=original && !video.error && start.value==="0" &&
+      (!Number.isFinite(video.duration) || video.duration<=maxSeconds) &&
+      (!end.value || +end.value===Math.floor(video.duration*1000)/1000);
+    keep.disabled=!uncut||needsExport(original);
+    if(keep.disabled && format.value==="original"){
+      format.value=original?.type==="video/webm"?"webm":"mp4";
+    }
+    run.textContent=format.value==="original"?t("Готово · прикріпити","Done · attach"):t("Стиснути","Compress");
+    // Wait until the browser recognizes a video track before passing through
+    // an original. Conversion can still try files without native playback.
+    run.disabled=format.value==="original" && !video.readyState;
   }
   function choose(f){
     if(!f)return;
@@ -238,18 +282,26 @@ export function editVideo(input, uk, workerUrl) {
     const saved=f===input.files[0]?input.form?.querySelector('[name="video_filter"]')?.value:null;
     filterButtons[Math.max(0,FILTERS.findIndex(([id])=>id===saved))].click();
     start.value="0"; end.value="";
+    format.value="original";
+    updateFormat();
     status.textContent=size(f)+t(" МіБ"," MiB");
     show(f);
   }
   video.onloadedmetadata=()=>{
-    if(!result && !end.value && Number.isFinite(video.duration)){
+    if(result || worker)return;
+    if(!end.value && Number.isFinite(video.duration)){
       if(video.duration>maxSeconds){
         status.textContent=t("Вибери фрагмент до 180 с. Оригінал не зміниться.","Select a clip up to 180 s. The original will not change.");
       }else end.value=Math.floor(video.duration*1000)/1000;
     }
+    if(!video.videoWidth)format.value="mp4";
+    updateFormat();
   };
   video.onerror=()=>{
-    if(url && video.src===url)status.textContent=t("Попередній перегляд недоступний. Спробуй MP4 у форматі H.264.","Preview unavailable. Try an H.264 MP4.");
+    if(url && video.src===url){
+      if(!result && !worker)updateFormat();
+      status.textContent=t("Попередній перегляд недоступний. Спробуй MP4 у форматі H.264.","Preview unavailable. Try an H.264 MP4.");
+    }
   };
   file.onchange=()=>{choose(file.files[0]);file.value="";};
   for(const el of [start,end,format])el.oninput=reset;
@@ -265,28 +317,10 @@ export function editVideo(input, uk, workerUrl) {
       if(timeline)launchTool(run,null,()=>timelineStudio(input,original,t,close));
       return;
     }
-    if(!encode&&original)result=original;
+    if(original && (!encode || (format.value==="original" && !keep.disabled)))result=original;
     if(result){
-      try{
-        const dt=new DataTransfer();
-        dt.items.add(result);
-        input.files=dt.files;
-        if(input.files[0]?.size!==result.size)throw Error();
-
-        const form = input.form;
-        if (form) {
-          let hidden = form.querySelector('input[name="video_filter"]');
-          if (!hidden) {
-            hidden = document.createElement("input");
-            hidden.type = "hidden";
-            hidden.name = "video_filter";
-            form.append(hidden);
-          }
-          hidden.value = filterId;
-        }
-        input.dispatchEvent(new CustomEvent("change",{bubbles:true,detail:{orysaVideoReady:true,edited:true}}));
-        close();
-      }catch{status.textContent=t("Не вдалося прикріпити відео","Could not attach video")}
+      if(attachVideo(input,result,filterId))close();
+      else status.textContent=t("Не вдалося прикріпити відео","Could not attach video");
       return;
     }
     if(!original)return;
@@ -615,9 +649,9 @@ function timelineStudio(input, source, t, finish, core=null) {
           if(!d.open)return;
           unlock();
           if(discard||!f.size||f.size>25*1048576){msg.textContent=t("Експорт перервано або файл завеликий","Export interrupted or file too large");return}
-          const dt=new DataTransfer();dt.items.add(f);input.files=dt.files;
-          input.form.querySelector('[name="video_filter"]')?.remove();
-          input.dispatchEvent(new CustomEvent("change",{bubbles:true,detail:{orysaVideoReady:true,edited:true}}));
+          if(!attachVideo(input,f)){
+            msg.textContent=t("Не вдалося прикріпити відео","Could not attach video");return;
+          }
           d.close();finish();
         };
       }
@@ -704,11 +738,18 @@ function openClassic(input,source,id,t,finish,remember){
       hint.textContent=t("Понад 25 МБ. Зменште якість або тривалість.","Over 25 MB. Lower quality or shorten the video.");
     }else if(data?.type==="oc-export"){
       const file=data.file;
-      if(!(file instanceof File)||!["video/mp4","video/webm"].includes(file.type)||!file.size||file.size>25*1048576)return;
-      const dt=new DataTransfer();dt.items.add(file);
-      input.files=dt.files;
-      input.form.querySelector('[name="video_filter"]')?.remove();
-      input.dispatchEvent(new CustomEvent("change",{bubbles:true,detail:{orysaVideoReady:true,edited:true}}));
+      const type=file instanceof File && file.type.split(";")[0].trim();
+      if(!["video/mp4","video/webm"].includes(type)||!file.size||file.size>25*1048576){
+        status.hidden=false;
+        hint.textContent=t("Експортуйте непорожнє відео MP4 або WebM до 25 МіБ.","Export a nonempty MP4 or WebM up to 25 MiB.");
+        return;
+      }
+      const output=file.type===type ? file : new File([file],file.name,{type});
+      if(!attachVideo(input,output)){
+        status.hidden=false;
+        hint.textContent=t("Не вдалося прикріпити відео. Повторіть експорт.","Could not attach the video. Try exporting again.");
+        return;
+      }
       leave();finish();
     }
   };

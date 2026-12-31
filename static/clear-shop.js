@@ -185,13 +185,14 @@
   collections.setAttribute("role","group");
   collections.setAttribute("aria-label",label("Колекції","Collections"));
   const collectionsById=new Map([
-    ["",label("Усі","All")],["orysa","Orysa"],["sofia","Sofia"],["ss27","SS27"]
+    ["",label("Усі","All")],["orysa","Orysa"],["sofia","Sofia"],["ss27","SS27"],["atelier","Atelier"]
   ]);
   if(!guest)collectionsById.set("owned",label("Мої","Mine"));
   for(const [key,name] of collectionsById) {
     const tab=make("button","",name);
     tab.type="button";
     tab.dataset.collection=key;
+    if(key==="atelier")tab.setAttribute("aria-label","Andrii Atelier");
     if(key==="owned")tab.setAttribute("aria-label",label("Мої речі","My items"));
     tab.onclick=()=>{
       if(collection===key&&!target)return;
@@ -256,6 +257,7 @@
     if(!guest && !canBuy) text=label("Покупки й «Мої 3D» доступні для особистих акаунтів від 18 років.",
       "Purchases and My 3D require a personal account aged 18 or over.");
     if(guest && text.includes(mine.textContent)) text+=" "+label("Потрібен вхід в особистий акаунт 18+.","Sign in with an 18+ personal account.");
+    if(collection==="atelier")text="Andrii Atelier · "+text;
     if(scope.textContent===text)return;
     const parts=text.split(mine.textContent);
     if(parts.length===2 && (canBuy||guest))scope.replaceChildren(parts[0],mine,parts[1]);
@@ -304,7 +306,9 @@
       const cost = Number(card.dataset.price ?? (price || buy)?.textContent.trim());
       const looks = (card.dataset.looks || card.dataset.look || "").split(",").filter(n=>/^[1-6]$/.test(n));
       const collection = piece.startsWith("sofia_") ? "sofia" : piece.startsWith("orysa_") ? "orysa" : looks.length ? "ss27" : "";
+      const atelier=card.dataset.atelier;
       const terms = [original,name,piece,...(description||[]),collection];
+      if(atelier)terms.push("Andrii Atelier",atelier);
       const entry={card,owned,collection,terms:terms.join(" ").toLocaleLowerCase(),looks,go};
       catalogue.push(entry);
       const tag=card.querySelector(".owned-tag");
@@ -407,7 +411,8 @@
     }
     for(const entry of catalogue) {
       const {card}=entry;
-      const matches=collection==="owned" ? entry.owned : !collection || entry.collection===collection;
+      const matches=collection==="owned" ? entry.owned : collection==="atelier" ?
+        !!card.dataset.atelier : !collection || entry.collection===collection;
       const inCategory=choose.value==="fit3d" ? entry.fits : !choose.value || card.dataset.slot===choose.value;
       card.hidden=target ? card.dataset.piece!==target : !matches || !inCategory || !entry.terms.includes(text);
       if(!card.hidden) {

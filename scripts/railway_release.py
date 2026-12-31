@@ -76,6 +76,10 @@ CLIENT_FILES = (
     "clear-search.css", "clear-search.js", "clear-chat.css", "clear-chat.js",
     "clear-studio.css", "clear-studio.js", "clear-settings.css", "clear-settings.js",
     "clear-shop.css", "clear-shop.js", "orysa-ui.css", "orysa-ui.js", "fluid-boot.js", "fluid-motion.js", "sealed.css", "sealed.js",
+    "chat-resolve.css", "chat-resolve.js", "chat-stickers.css", "chat-stickers.js",
+    "feed-video.css", "feed-video.js", "feed-views.js", "story-studio.js", "story-viewer.css", "story-viewer.js",
+    "live-directory.js", "live-gifts.css", "live-gifts.js", "live-guests.css", "live-guests.js", "live-room.js", "live-sfu.js",
+    "local-video-worker.js", "local-video.js", "phone-video.js", "meet.css", "personal-closet.js", "regional.css",
 )
 
 

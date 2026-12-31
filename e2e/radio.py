@@ -123,6 +123,11 @@ def run(port):
         expect(results.locator(".radio-row")).to_have_count(0)
         query.fill("rock")
         expect(results.locator(".radio-row")).to_have_count(1)
+        query.fill("Хіт FM")
+        expect(results.locator('.radio-star[data-id="hitua"]')).to_have_count(1)
+        query.fill("Radio Black")
+        expect(results.locator('.radio-star[data-id="black"]')).to_be_visible()
+        assert len(requests)==before
         directory.assert_called_once_with("UA")
         for station in ("hitua","midnight"):
             query.fill("")
@@ -140,6 +145,14 @@ def run(port):
         directory.return_value = {"stations":[],"stale":True}
         page.locator(".radio-country").select_option("PL")
         expect(page.locator(".radio-retry")).to_be_visible()
+        expect(results.locator(".radio-row")).to_have_count(0)
+        page.locator(".radio-country").select_option("UA")
+        expect(page.locator(".radio-retry")).to_be_visible()
+        query.fill("Українські хіти")
+        fallback=results.locator('.radio-star[data-id="hitua"]')
+        expect(fallback).to_have_attribute("aria-pressed","true")
+        fallback.locator("..").locator(".radio-row").tap()
+        expect(page.locator(".radio-audio")).to_have_attribute("src",STATIONS["hitua"]["stream"])
         expect(mini).to_have_attribute("data-state","playing")
         close.tap()
         page.set_viewport_size({"width":390, "height":740})
