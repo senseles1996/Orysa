@@ -618,12 +618,17 @@
       });
       resize.observe(chat);
     }
-    const ticker=setInterval(tick,300);
+    let ticker;
     function update(d){
       winner(d);
       current=d;board.hidden=!d||(!d.round&&!d.host);fans.hidden=!d?.round;
-      if(!d)return;
+      clearInterval(ticker);
+      if(!d){pick.hidden=true;return}
       until=performance.now()+d.left;tick();
+      if (d.left > 0) ticker=setInterval(()=>{
+        tick();
+        if (performance.now()>=until) clearInterval(ticker);
+      },300);
       const [a,b]=d.scores;
       bar.hidden=!d.round;
       bar.style.setProperty("--ratio",(a+b?Math.max(8,Math.min(92,100*a/(a+b))):50)+"%");
@@ -969,6 +974,7 @@
       }
     }
     function pause() {
+      clearInterval(ticker);
       arrivals.replaceChildren();clearTimeout(arrivalTimer);
       clearTimeout(timer);
       request?.abort();
@@ -998,7 +1004,11 @@
       closed = true;clearInterval(ticker);update(null);
       pause();
       const section = document.querySelector(".live-free-gifts");
-      if (section) section.textContent = t("Ефір більше недоступний.", "This live is no longer available.");
+      if(section){
+        section.closest("dialog")?.dispatchEvent(new Event("orysa:reset-free"));
+        document.querySelector(".gift-shelf .live-free-list")?.remove();
+        section.textContent=t("Ефір більше недоступний.","This live is no longer available.");
+      }
     }
     document.addEventListener("visibilitychange", () => document.hidden ? pause() : schedule(0));
     window.addEventListener("offline", pause);
