@@ -100,7 +100,7 @@ _TAB_MODULES = {
 }
 _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "sports-core", "chat-arena", "chat-tower",
                 "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
-                "chat-sky", "chat-catapult", "chat-boards", "chat-moments")
+                "chat-sky", "chat-catapult", "chat-resolve", "chat-stickers", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
                    (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends", "duo-feed",
                     "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
@@ -6493,6 +6493,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _dispatch(self, method: str) -> None:
         # HTTP/1.1 may carry a different session, cookie or language next time.
+        self._direct_player = False
         self._feed_views = {}
         self._viewer_id = None
         self._lang_memo = None
@@ -6573,6 +6574,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             return
         if self._chat_guard(method, path):
             return
+        if method == "GET" and path == "/watch/direct-player":
+            # The room client attaches a direct URL only after a local gesture.
+            # No external URL is sent to this endpoint, fetched or proxied here.
+            self._direct_player = True
+            return self._send_bytes(
+                b'<!doctype html><meta charset="utf-8"><title>Orysa</title>'
+                b'<style>body{margin:0;background:black}video{display:block;width:100%;height:100dvh;object-fit:contain}</style>'
+                b'<video playsinline preload="none"></video>', "text/html; charset=utf-8")
         if method in ("GET","HEAD") and (m := re.fullmatch(r"/live/([0-9]{1,18})/firebird", path)):
             return live_gifts.stream_firebird(self, int(m[1]), connect)
         if method in ("GET", "POST") and (m := re.fullmatch(r"/live/([0-9]{1,18})/guests", path)):
@@ -7462,8 +7471,9 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _security_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
         cut_page = urlparse(self.path).path.rstrip("/") == "/opencut"
-        self.send_header("X-Frame-Options", "SAMEORIGIN" if cut_page else "DENY")
-        self.send_header("Referrer-Policy", "same-origin")
+        player = getattr(self, "_direct_player", False)
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if cut_page or player else "DENY")
+        self.send_header("Referrer-Policy", "no-referrer" if player else "same-origin")
         self.send_header("Permissions-Policy",
             "camera=(self), microphone=(self), geolocation=()")
         page = urlparse(self.path).path.rstrip("/")
@@ -7475,6 +7485,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             self.send_header(
                 "Strict-Transport-Security",
                 "max-age=31536000; includeSubDomains")
+        if player:
+            self.send_header("Content-Security-Policy",
+                "default-src 'none'; media-src https:; style-src 'unsafe-inline'; "
+                "frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+            return
         if cut_page:
             self.send_header("Content-Security-Policy",
                 "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
@@ -7501,6 +7516,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             frames = "https://www.youtube-nocookie.com"
         if page == "/video-editor":
             frames = "'self'"
+        elif view or direct or (getattr(self, "_radio_page", False) and (not page or page.startswith("/profile/"))):
+            # Portable views may mount a direct chat or the OpenCut composer.
+            frames = "'self'" if frames == "'none'" else frames + " 'self'"
         thumbs = " https://i.ytimg.com" if getattr(self, "_channel_thumbs", False) else ""
         if view:
             self.send_header("X-Orysa-View", static_version())
@@ -11911,12 +11929,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                          + tab_link("things", "Речі й бренди")
                          + tab_link("style", "Стиль") + "</nav>")
         content = f"""
-        <h1>{self._p('Пошук')}</h1>
+        <div class="screen-head search-heading">
+          <h1>{self._p('Пошук')}</h1>
+          {regional.links(lang == "uk", False) if viewer and not query_text else ""}
+        </div>
         <form method="get" action="/search" class="search-form" role="search">
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}"
                  maxlength="{LIMITS["search"]}" list="search-suggestions"
                  data-search-suggest
-                 placeholder="Люди, спільноти, дописи, теги, речі…"
+                 placeholder="Ім’я, спільнота, тег…"
                  aria-label="Пошук">
           <datalist id="search-suggestions"></datalist>
           <button type="submit" class="btn btn-primary">{self._p('Знайти')}</button>
@@ -11925,9 +11946,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a href="/people">{self._p('Люди')}</a>
           <a href="/trending">{self._p('Тренди')}</a>
           <a href="/groups">{self._p('Спільноти')}</a>
-          <a href="/shop/runway">{self._p('Магазин')}</a>
         </nav></noscript>
-        {regional.links(lang == "uk", viewer["age_band"] == "18+") if viewer and not query_text else ""}
         {tabs_html}
         {''.join(sections)}"""
         self._send_html(self._page("Пошук", content, viewer))
@@ -12206,14 +12225,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                   AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
                       (b.blocker_id = ? AND b.blocked_id = u.id)
                       OR (b.blocker_id = u.id AND b.blocked_id = ?))
-                  AND (? <> '' OR u.id <> ?)
+                  AND (? <> '' OR (u.id <> ? AND NOT EXISTS(
+                      SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.following_id = u.id)))
                   AND {vis_sql}
                 ORDER BY (u.created_at >= date('now', '-7 days')) DESC,
                          follower_count DESC, u.id DESC
                 LIMIT 100
                 """,
                 (viewer_id, query_text, like, like, viewer_id, viewer_id,
-                 query_text, viewer_id, *vis_params),
+                 query_text, viewer_id, viewer_id, *vis_params),
             ).fetchall()
             self._picture_urls(conn, viewer_id, [p["username"] for p in people])
             portraits = self._public_portraits(conn, people)
@@ -12259,10 +12279,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
             '<p>Нікого не знайдено за цим запитом.</p></section>')
         content = f"""
-        <div class="screen-head"><h1>{self._p('Люди')}</h1></div>
-        <p class="muted screen-sub">{self._p('Люди та їхні образи — знайомтеся.')}</p>
-        {('<p class="meet-entry"><a href="/meet">' + self._p('Знайомства') + '</a></p>')
-         if viewer is not None and viewer["age_band"] == "18+" else ""}
+        <div class="screen-head search-heading">
+          <h1>{self._p('Люди')}</h1>
+          {('<p class="meet-entry"><a href="/meet">' + self._p('Знайомства') + '</a></p>')
+           if viewer is not None and viewer["age_band"] == "18+" else ""}
+        </div>
         <form method="get" action="/people" class="search-form" role="search">
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}" maxlength="{LIMITS["search"]}"
                  placeholder="Імʼя або @username" aria-label="Пошук людей">

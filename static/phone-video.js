@@ -6,7 +6,9 @@
   const t = (ua, en) => uk ? ua : en;
   const size = file => (file.size / MiB).toFixed(1);
   const needsConversion = file => /\.mov$/i.test(file.name) || file.type === "video/quicktime";
+  const isVideo = file => /\.(mov|mp4|webm)$/i.test(file.name) || /^video\/(mp4|webm|quicktime)$/i.test(file.type);
   const supported = !!(window.Worker && window.DataTransfer && window.VideoEncoder && window.VideoDecoder);
+  const timeline = !!(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream);
   const workerUrl = new URL("local-video-worker.js", document.currentScript.src);
   workerUrl.search = new URL(document.currentScript.src).search;
 
@@ -14,7 +16,7 @@
     const form = input.form;
     const box = form.querySelector(".attachment-preview");
     if (!box) continue;
-    if (supported) {
+    if (supported || (timeline && window.DataTransfer && window.HTMLDialogElement)) {
       input.accept += ",video/quicktime,.mov";
       input.dataset.localMov = "1";
     }
@@ -61,20 +63,34 @@
     function prepare(event) {
       stop();
       const file = input.files[0];
-      if (!file?.size || event.detail?.orysaVideoReady || !/\.(mov|mp4|webm)$/i.test(file.name)) return;
+      if (!file?.size || event.detail?.orysaVideoReady) return;
+      if (!isVideo(file)) {
+        if (file.type.startsWith("video/")) {
+          const unsupported = t("Обери MP4, MOV або WebM.", "Choose MP4, MOV or WebM.");
+          input.setCustomValidity(unsupported);
+          note(unsupported);
+        }
+        return;
+      }
       const required = needsConversion(file) || file.size > limit;
       if (!required && (file.size < 4 * MiB || !supported)) return;
       const retry = t("Обери коротший MP4 або WebM до 25 МіБ.", "Choose a shorter MP4 or WebM up to 25 MiB.");
       const unchanged = t("Залишено оригінал.", "Original retained.");
       const invalid = message => {
         input.setCustomValidity(message);
-        note(message);
+        if (file.size <= 1e9 && edit && (supported || timeline)) {
+          note(message, t("Відкрити монтаж", "Open editor"), () => edit.click());
+        } else note(message);
       };
       // app.js has already rendered its preview or the server-size warning.
       const hint = box.querySelector("small");
       if (hint && required) hint.textContent = "";
-      if (!supported || file.size > 1e9) {
-        invalid(t("Локальна обробка недоступна. ", "Local processing unavailable. ") + retry);
+      if (file.size > 1e9) {
+        invalid(t("Обери відео до 1 ГБ.", "Choose a video up to 1 GB."));
+        return;
+      }
+      if (!supported) {
+        invalid(t("Автоматичне стиснення недоступне. ", "Automatic compression unavailable. ") + retry);
         return;
       }
 
@@ -98,11 +114,12 @@
       note(pending, t("Скасувати", "Cancel"), active.cancel);
       try {
         const worker = active.worker = new Worker(workerUrl, {type: "module"});
-        active.timer = setTimeout(() => fallback(failed), 300000);
+        active.timer = setTimeout(() => fallback(failed), 600000);
         worker.onmessageerror = worker.onerror = () => fallback(failed);
         worker.onmessage = ({data}) => {
           if (!current()) return;
-          if (data.error) return fallback(uk ? data.error : failed);
+          if (data.error) return fallback(uk ? data.error :
+            data.error.includes("180") ? "Select up to 180 seconds in the editor." : failed);
           if (data.keep && !required) return fallback(t("Відео вже оптимізоване.", "Already optimized."));
           if ("progress" in data) {
             status.textContent = pending + " " + Math.round(data.progress * 100) + "%";
@@ -139,7 +156,7 @@
     // app.js rebuilds the preview and resets validity on back/forward restoration.
     window.addEventListener("pageshow", event => {
       const file = input.files[0];
-      if (event.persisted && file && needsConversion(file)) {
+      if (event.persisted && file && isVideo(file) && (needsConversion(file) || file.size > limit)) {
         input.setCustomValidity(status.textContent || t("Потрібна конвертація відео.", "Convert this video before posting."));
       }
     });

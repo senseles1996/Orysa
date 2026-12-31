@@ -1,7 +1,16 @@
+const maxSeconds = 180;
+const isVideo = file => /\.(mov|mp4|webm)$/i.test(file.name) || /^video\/(mp4|webm|quicktime)$/i.test(file.type);
+const needsExport = file => file.size > 25 * 1048576 || /\.mov$/i.test(file.name) || file.type === "video/quicktime";
+function draftKey(){
+  const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  return profile&&"orysa.oc:"+profile+":"+location.pathname+location.search;
+}
+
 // The original file picker lives outside the post form. Only a verified copy can be attached.
 export function editVideo(input, uk, workerUrl) {
   const t = (a,b) => uk ? a : b;
   const encode = !!(window.Worker && window.VideoEncoder && window.VideoDecoder);
+  const timeline = !!(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream);
   const dialog = document.createElement("dialog");
   dialog.className = "story-review";
   dialog.dataset.testid = "video-editor";
@@ -66,11 +75,10 @@ export function editVideo(input, uk, workerUrl) {
       toolLoading=false;
     }
   }
-  if(location.pathname==="/video-editor"){
+  if(location.pathname==="/video-editor" || input.form?.matches(".composer-form")){
     const full=button(t("Повний монтаж в OpenCut","Full OpenCut editor"));
     full.classList.add("oc-full");
-    const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
-    const key=profile&&"orysa.oc:"+profile+":"+location.search;
+    const key=draftKey();
     let last="";
     try{if(key)last=sessionStorage.getItem(key)||""}catch{}
     const resume=button(t("Продовжити монтаж","Resume editing"));
@@ -86,7 +94,7 @@ export function editVideo(input, uk, workerUrl) {
     full.onclick=()=>launch(full,"");
     resume.onclick=()=>launch(resume,last);
   }
-  if(window.MediaRecorder && window.AudioContext && HTMLCanvasElement.prototype.captureStream){
+  if(timeline){
     const pro=button(t("Рух і субтитри","Motion & captions"));
     pro.classList.add("oc-pro");
     pro.onclick=()=>launchTool(pro,()=>{
@@ -131,7 +139,7 @@ export function editVideo(input, uk, workerUrl) {
   });
   filters.hidden=true;
   video.playsInline=video.controls=true;
-  const info=make("small",t("Локально · до 1 ГБ · фрагмент до 60 с · результат до 25 МіБ","On device · up to 1 GB · 60 s clip · 25 MiB output"));
+  const info=make("small",t("Локально · до 1 ГБ · фрагмент до 180 с · результат до 25 МіБ","On device · up to 1 GB · 180 s clip · 25 MiB output"));
   const time=label=>{
     const el=make("input","",make("label",label));
     el.type="number"; el.min="0"; el.step="any"; el.inputMode="decimal";
@@ -180,9 +188,12 @@ export function editVideo(input, uk, workerUrl) {
     run.hidden=!ready;
     pick.textContent=ready?t("Замінити відео","Change video"):t("Вибрати відео","Choose video");
     if(!encode){
-      file.accept="video/mp4,video/webm";
-      info.textContent=t("MP4 або WebM до 25 МіБ. Доступні фільтри без обрізання та стиснення.","MP4 or WebM up to 25 MiB. Filters only. Trimming and compression unavailable.");
-      run.textContent=t("Готово · прикріпити","Done · attach");
+      if(!timeline)file.accept="video/mp4,video/webm";
+      const convert = ready && needsExport(original);
+      info.textContent=convert ? t("Скоротіть відео до 180 с і експортуйте до 25 МіБ.","Trim to 180 s and export up to 25 MiB.") :
+        t("MP4 або WebM до 25 МіБ. Доступні фільтри.","MP4 or WebM up to 25 MiB. Filters available.");
+      run.textContent=convert?t("Обрізати й експортувати","Trim and export"):t("Готово · прикріпити","Done · attach");
+      filters.hidden=!ready||convert;
     }
   }
   layout(false);
@@ -217,10 +228,10 @@ export function editVideo(input, uk, workerUrl) {
   function choose(f){
     if(!f)return;
     reset(); release(); original=null; run.disabled=true;layout(false);
-    if(!f.size || f.size>1e9 || !/\.(mov|webm|mp4)$/i.test(f.name)){
+    if(!f.size || f.size>1e9 || !isVideo(f)){
       status.textContent=t("Обери MP4, MOV або WebM до 1 ГБ","Choose MP4, MOV or WebM up to 1 GB");return;
     }
-    if(!encode && (f.size>25*1048576 || /\.mov$/i.test(f.name))){
+    if(!encode && !timeline && needsExport(f)){
       status.textContent=t("Виберіть MP4 або WebM до 25 МіБ","Select MP4 or WebM up to 25 MiB");return;
     }
     original=f; run.disabled=false;layout(true);
@@ -231,10 +242,16 @@ export function editVideo(input, uk, workerUrl) {
     show(f);
   }
   video.onloadedmetadata=()=>{
-    if(!result && !end.value && Number.isFinite(video.duration))
-      end.value=Math.floor(Math.min(60,video.duration)*1000)/1000;
+    if(!result && !end.value && Number.isFinite(video.duration)){
+      if(video.duration>maxSeconds){
+        status.textContent=t("Вибери фрагмент до 180 с. Оригінал не зміниться.","Select a clip up to 180 s. The original will not change.");
+      }else end.value=Math.floor(video.duration*1000)/1000;
+    }
   };
-  file.onchange=()=>choose(file.files[0]);
+  video.onerror=()=>{
+    if(url && video.src===url)status.textContent=t("Попередній перегляд недоступний. Спробуй MP4 у форматі H.264.","Preview unavailable. Try an H.264 MP4.");
+  };
+  file.onchange=()=>{choose(file.files[0]);file.value="";};
   for(const el of [start,end,format])el.oninput=reset;
   start.onchange=()=>{if(video.readyState)video.currentTime=+start.value};
   const close=()=>dialog.close();
@@ -244,6 +261,10 @@ export function editVideo(input, uk, workerUrl) {
   };
   window.addEventListener("pagehide",close);
   run.onclick=()=>{
+    if(!encode && original && needsExport(original)){
+      if(timeline)launchTool(run,null,()=>timelineStudio(input,original,t,close));
+      return;
+    }
     if(!encode&&original)result=original;
     if(result){
       try{
@@ -270,8 +291,8 @@ export function editVideo(input, uk, workerUrl) {
     }
     if(!original)return;
     if((Number.isFinite(video.duration)&&+start.value>=video.duration) || !start.value || !start.checkValidity() || !end.checkValidity() ||
-      (end.value && (+end.value<=+start.value || +end.value-start.value>60))){
-      status.textContent=t("Перевір межі фрагмента до 60 с","Check clip range (up to 60 s)");return;
+      (end.value && +end.value<=+start.value) || (end.value ? +end.value : video.duration)-start.value>maxSeconds){
+      status.textContent=t("Перевір межі фрагмента до 180 с","Check clip range (up to 180 s)");return;
     }
     video.pause();
     const fmt=format.value;
@@ -281,11 +302,12 @@ export function editVideo(input, uk, workerUrl) {
       for(const el of [pick,start,end,format,run,preview, ...filterButtons])el.disabled=true;
       status.textContent=t("Підготовка…","Preparing…");
       worker=new Worker(workerUrl,{type:"module"});
-      timer=setTimeout(()=>fail(retry),300000);
-      worker.onerror=()=>fail(retry);
+      timer=setTimeout(()=>fail(retry),600000);
+      worker.onmessageerror=worker.onerror=()=>fail(retry);
       worker.onmessage=({data:d})=>{
         if(d.error)return fail(uk?d.error:retry);
         if("progress" in d){status.textContent=Math.round(d.progress*100)+"%";return}
+        if(!d.blob?.size || d.blob.size>25*1048576 || d.blob.type!=="video/"+fmt || !d.metrics)return fail(retry);
         stop();
         result=new File([d.blob],"orysa."+fmt,{type:d.blob.type});
         show(result);
@@ -298,7 +320,7 @@ export function editVideo(input, uk, workerUrl) {
   run.disabled=true;
   document.body.append(dialog);
   dialog.showModal();
-  if(input.files[0] && /\.(mov|mp4|webm)$/i.test(input.files[0].name))choose(input.files[0]);
+  if(input.files[0] && isVideo(input.files[0]))choose(input.files[0]);
 }
 
 function timelineStudio(input, source, t, finish, core=null) {
@@ -511,7 +533,8 @@ function timelineStudio(input, source, t, finish, core=null) {
     canvas.height=2*Math.max(1,Math.round(640*Math.min(1,1/ratio)));
     scrub.min=c.start;scrub.max=c.end;
     if(reset)seek(c.start);else draw();
-    msg.textContent=total()>60?t("Скоротіть монтаж до 60 с","Trim project to 60s"):canvas.width+" × "+canvas.height+"  ·  "+t("На пристрої","On device");
+    save.disabled=total()>maxSeconds;
+    msg.textContent=total()>maxSeconds?t("Скоротіть монтаж до 180 с","Trim project to 180s"):canvas.width+" × "+canvas.height+"  ·  "+t("На пристрої","On device");
   }
   async function load(files){
     if(busy||playing)return;
@@ -561,7 +584,7 @@ function timelineStudio(input, source, t, finish, core=null) {
   }
   async function run(exporting){
     if(busy||playing||rec||!current())return;
-    if(exporting&&total()>60)return;
+    if(exporting&&total()>maxSeconds)return;
     const token=++epoch;playing=true;discard=false;
     save.disabled=undo.disabled=add.disabled=scrub.disabled=true;
     tabs.inert=tracks.inert=tools.inert=true;play.textContent="■";
@@ -581,7 +604,8 @@ function timelineStudio(input, source, t, finish, core=null) {
         if(!mimeType)throw Error();
         out=canvas.captureStream(30);
         out.addTrack(mix.stream.getAudioTracks()[0].clone());
-        rec=new MediaRecorder(out,{mimeType,videoBitsPerSecond:2600000,audioBitsPerSecond:128000});
+        const bitrate=Math.min(2600000,Math.floor(22*1048576*8/total())-160000);
+        rec=new MediaRecorder(out,{mimeType,videoBitsPerSecond:bitrate,audioBitsPerSecond:128000});
         const chunks=[];
         rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
         rec.onerror=()=>stop();
@@ -642,8 +666,7 @@ function timelineStudio(input, source, t, finish, core=null) {
 }
 
 export function startClassic(input,uk,finish,draft=null,refresh=()=>{}){
-  const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
-  const key=profile&&"orysa.oc:"+profile+":"+location.search;
+  const key=draftKey();
   openClassic(input,draft?null:input.files[0],draft,(a,b)=>uk?a:b,finish,id=>{
     try{if(key)sessionStorage.setItem(key,id)}catch{}
     refresh();

@@ -211,9 +211,8 @@
     } else location.assign('/live#new-live');
   }
   const actions=[
-    ['post',t('Допис','Post'),t('Текст, фото, опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',compose],
+    ['post',t('Допис','Post'),t('Текст, фото, відео й монтаж','Text, photos, video & editing'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',compose],
     ['story',t('Історія','Story'),t('Фото чи відео на 24 години','Photo or video for 24 hours'),'M12 3a9 9 0 1 1-9 9M4 7l.2-.3M7 4l.3-.2M8 12h8m-4-4v8',story],
-    ['video',t('Створити відео','Create video'),t('Камера й монтаж','Record, edit and publish'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>location.assign('/video-editor')],
     ['live',t('Прямий ефір','Live'),t('Налаштувати трансляцію','Set up a broadcast'),'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8m-2-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',live],
   ];
   const formats=document.createElement('div');

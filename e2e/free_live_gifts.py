@@ -52,6 +52,8 @@ def check(port, db):
         f.locator(".broadcast-gift").tap()
         expect(f.locator(".live-free-gift:visible")).to_have_count(4)
         expect(f.locator(".gift-tile")).to_have_count(60)
+        expect(f.locator(".gift-shelf .film-art")).to_have_count(9)
+        assert not f.evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('/firebird'))")
         a.locator(".broadcast-gift").tap()
         for page, amount, heading, activity in (
             (f, 0, "Як заробити OC", "Операцій ще немає"),
@@ -85,6 +87,9 @@ def check(port, db):
             })""")
         f.set_viewport_size({"width":390, "height":844})
         f.locator('.live-free-gift[data-kind="comet"]').tap()
+        expect(f.locator(".free-submit")).to_be_in_viewport()
+        assert not posts, posts
+        f.locator(".free-submit").tap()
         expect(f.locator(".broadcast-sheet[open]")).to_have_count(0)
         for page, name, motion in ((f, "Ви", True), (h, "Тарас", True), (a, "Тарас", False)):
             for _ in range(80):

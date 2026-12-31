@@ -1428,3 +1428,159 @@ dialog.fluid-thread:not([open]) {display:none!important}
  html:not([data-fluid=off]) dialog.profile-wardrobe[open] .wc-stage {animation:orysa-fitting var(--fluid-sheet,350ms) var(--fluid-ease)}
  @keyframes orysa-fitting {from{opacity:.52}to{opacity:1}}
 }
+
+/* Large originals stay on the device while the uploadable copy is prepared. */
+main#main .composer-form.post-has-video .attachment-preview,
+#profile-publish .composer-form.post-has-video .attachment-preview {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-width:0;
+  padding:10px; background:var(--fluid-tint); border-radius:20px;
+}
+.composer-form.post-has-video .attachment-preview video.composer-preview {
+  display:block; width:100%; max-height:min(40svh,410px); object-fit:contain;
+  border-radius:14px; background:#100e19;
+}
+.composer-form .attachment-preview > div > span {min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.composer-form [data-testid=video-compression] {display:block;font-size:.87rem;line-height:1.4;overflow-wrap:anywhere}
+.composer-form .inline-video-edit:not([hidden]), .composer-form [data-testid=video-compression-action] {
+  min-height:44px; border-radius:14px; font-weight:600;
+}
+.composer-form .inline-video-edit[hidden] {display:none!important}
+
+/* Compact mobile profile. The studio, room and media reader retain their controls. */
+@media (max-width: 600px) and (orientation: portrait) {
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) {
+    --portrait-size: clamp(68px, 19vw, 86px);
+    --cover-size: max(calc(156px + env(safe-area-inset-top)), min(21svh, 216px));
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room .loft-idbar {
+    background: none;
+    gap: 13px;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room .loft-hero .profile-meta .loft-idcopy h1 {
+    font-size: clamp(1.14rem, 5.1vw, 1.45rem);
+    text-wrap: balance;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room .loft-idcopy .muted {
+    color: #e0dbe9;
+    font-size: .85rem;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room .loft-hero .profile-meta .profile-bio {
+    margin-top: 6px;
+    font-size: .9rem;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room.profile-head .loft-idbar .loft-actions a[href="#world-room"] {
+    flex-direction: column;
+    padding: 0 2px;
+    min-width: 60px;
+    max-width: 84px;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 18px;
+    font-size: .75rem;
+    line-height: 1.25;
+    font-weight: 620;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room.profile-head .loft-idbar .loft-actions a[href="#world-room"] > :is(.loft-world-portrait, svg):not([hidden]) {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    clip-path: none;
+    scale: 1;
+    border: 1.5px solid #e4bafa;
+    background: radial-gradient(ellipse at bottom, #b48cee, #40314d);
+    object-position: center 4%;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room .loft-idbar .loft-actions a[href="#world-room"] > svg {
+    padding: 10px;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room.profile-head > .profile-stats {
+    padding: 0 7px;
+    gap: 0;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room.profile-head .profile-stats > :is(a,span) {
+    flex-flow: row wrap;
+    align-content: center;
+    gap: 1px 4px;
+    font-size: clamp(.71rem, 3.2vw, .84rem);
+    line-height: 1.25;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #world-room.profile-head .profile-stats strong {
+    font-size: 1rem;
+    font-weight: 690;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #gallery .loft-filters {
+    margin: 0;
+    border-top: 1px solid #ffffff10;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #gallery .loft-filters > :is(a,button) {
+    min-height: 44px;
+    color: #bfbccb;
+    background: none;
+    font-size: clamp(.71rem, 3.25vw, .84rem);
+    gap: 5px;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #gallery .loft-filters button[aria-pressed=true] {
+    color: #f1dfff;
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #gallery .loft-filters button[aria-pressed=true]::after {
+    inset: auto 18% 0;
+    background: linear-gradient(90deg,#ad99ff,#faaacb);
+  }
+  body.world-profile.loft-ready:not(.in-loft,.pm-editing) #gallery .loft-grid .loft-tile {
+    border-radius: 3px;
+  }
+}
+
+/* Discovery has one row of shortcuts, with contextual actions in the title. */
+main.find-view .search-heading {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 12px}
+main.find-view .search-heading :is(.local-links,.meet-entry) {margin:0;margin-inline-start:auto}
+main.find-view .search-heading :is(.local-links,.meet-entry) a {
+  display:inline-flex;align-items:center;min-height:44px;padding-inline:14px;border-radius:18px;
+  color:var(--text);background:var(--fluid-tint);text-decoration:none;font:600 14px/1.2 system-ui
+}
+main.find-view .search-discovery[hidden] {display:none}
+main.find-view .search-discovery .search-explore {margin:10px 0 20px;gap:8px}
+main.find-view .search-discovery .search-explore > a {
+  min-height:68px;box-sizing:border-box;border-radius:18px;background:var(--fluid-tint);
+  font-size:clamp(12px,3.5vw,14px)
+}
+main.find-view .search-discovery .search-explore > a:is(:hover,:focus-visible) {background:var(--surface-2)}
+main.find-view .search-discovery .search-faces h2 {margin:0 0 12px}
+
+/* Let the root scroll normally for history and links, without elastic motion
+   carrying either end of the conversation along on touch devices. */
+@media (max-width:760px) {
+  html:has(> body:is(.direct-chat,.group-chat)), body:is(.direct-chat,.group-chat) {
+    overscroll-behavior-y:none;
+  }
+  body:is(.direct-chat,.group-chat) main#main:not(.view-full) > .conversation-head {
+    position:sticky; top:var(--chat-visual-top,0px); flex:none;
+  }
+  body:is(.direct-chat,.group-chat) main#main:not(.view-full) > .message-form {
+    position:sticky; flex:none; bottom:var(--compose-gap,max(8px,env(safe-area-inset-bottom),var(--chat-inset,0px)));
+  }
+}
+body.direct-chat main#main .conversation .bubble:has(> p .note-disc) {
+  width:fit-content; max-width:100%;
+}
+body.direct-chat main#main .conversation span.note-disc {
+  width:min(43vw,174px); scale:1;
+}
+body.direct-chat main#main .conversation span.note-disc.note-active {
+  width:min(86vw,380px,max(210px,calc(100dvh - var(--chat-inset,0px) - 194px)));
+}
+body.direct-chat main#main .conversation :is(.ob-head,.ob-open,.duel-card,.four-card) {
+  -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
+}
+main#main.chat-inbox .screen-head h1,
+body:is(.direct-chat,.group-chat) main#main .conversation-head .chat-more {
+  -webkit-tap-highlight-color:transparent;
+}
+main#main.chat-inbox .screen-head h1 { -webkit-user-select:none; user-select:none }
+@media (hover:none) {
+  body:is(.direct-chat,.group-chat) main#main .conversation-head .chat-more:not(:active,:focus-visible,[aria-expanded=true]) {
+    background:transparent; box-shadow:none;
+  }
+}

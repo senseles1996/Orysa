@@ -118,8 +118,6 @@
   const field = composer.querySelector("#reply-box");
   const presence = document.querySelector(".chat-presence");
   const handle = presence.textContent;
-  const tools = document.querySelector(".chat-tools");
-  const path = composer.getAttribute("action");
   const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   let expiry;
   function setOnline(online) {
@@ -148,56 +146,6 @@
     enter.className = "world-enter";
     enter.textContent = text("Зайти", "Visit");
     link.replaceChildren(photo, title, enter);
-  }
-
-  if (profile && tools) {
-    const preview = document.createElement("a");
-    preview.href = profile + "#world-room";
-    roomCard(preview);
-    const share = document.createElement("button");
-    share.type = "button";
-    share.className = "btn share-world";
-    share.setAttribute("aria-label",text("Надіслати мій світ", "Send my world"));
-    const notice = document.createElement("span");
-    notice.setAttribute("role", "status");
-    let uncertain = false, shareId;
-    function syncShare() {
-      share.disabled = !navigator.onLine || share.hasAttribute("aria-busy");
-      share.textContent = share.hasAttribute("aria-busy") ? text("Надсилання…", "Sending…") :
-        text("Надіслати", "Send");
-    }
-    share.addEventListener("click", async () => {
-      if (share.disabled) return;
-      if (uncertain && !await confirmSheet(T.chatResend, T.itemRetry)) return;
-      const controller = new AbortController();
-      const deadline = setTimeout(() => controller.abort(), 15000);
-      share.setAttribute("aria-busy", "true");
-      syncShare();
-      notice.textContent = "";
-      try {
-        if (!uncertain) shareId = newMessageId();
-        const result = await postJson(path, {share_world: true, client_message_id: shareId}, controller.signal);
-        if (!result.ok || !Number.isSafeInteger(result.id)) throw new Error();
-        uncertain = false;
-        tools.close();
-        box.dispatchEvent(new CustomEvent("chatattachment", {detail: result.id}));
-      } catch (error) {
-        if (!error?.rejected) uncertain = true;
-        notice.textContent = uncertain ? T.chatUnconfirmed : error.message;
-      } finally {
-        clearTimeout(deadline);
-        share.removeAttribute("aria-busy");
-        syncShare();
-      }
-    });
-    window.addEventListener("online", syncShare);
-    window.addEventListener("offline", syncShare);
-    syncShare();
-    const strip = document.createElement("div");
-    strip.className = "world-strip";
-    preview.querySelector(".world-enter").remove();
-    strip.append(preview, share, notice);
-    tools.querySelector(".chat-search").after(strip);
   }
 
   // Keep preload=none. A voice file is requested only after pressing Play.
@@ -1460,6 +1408,7 @@ function chatMusicCard(content, link, t) {
         quick ? {emoji,active:true} : {emoji});
       if (!result.ok) throw new Error();
       if (!row.isConnected) return;
+      chatPulse();
       if (!group) paintReactions(row, result.reactions, result.my_reaction);
       row.querySelector(".dm-sheet[open]")?.close();
       if (quick && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -2143,7 +2092,7 @@ function chatMusicCard(content, link, t) {
       button.onclick = () => run(async () => {
         const from=button.getBoundingClientRect();
         const adding=button.getAttribute("aria-pressed")!=="true";
-        if (group) await change("react",{emoji});
+        if (group) { await change("react",{emoji}); chatPulse(); }
         else await react(row, emoji);
         const duration=window.orysaCueTime?.(320) ?? (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 320);
         if (!adding || !row.isConnected || !duration) return;
@@ -2439,8 +2388,17 @@ function chatMusicCard(content, link, t) {
   let first, press, handled;
   function surface(target) {
     const bubble = target.closest(".bubble");
-    if (!bubble || !box.contains(bubble) || target.closest("dialog,.ob-panel")) return;
+    if (!bubble || !box.contains(bubble) || target.closest("dialog")) return;
     const row = bubble.closest(".bubble-row");
+    // Reserve board play surfaces and destructive controls for the game.
+    // Card headers and launchers share the normal long-press menu, but
+    // their ordinary tap must reach the game's own handler exactly once.
+    const game = target.closest(".duel-card,.four-card,.ob-panel");
+    if (game) {
+      if (target.closest(".ob-stop,.ob-note,.ob-again") ||
+          (target.closest(".ob-body") && !target.closest(".ob-open"))) return;
+      return {row,game};
+    }
     const media = target.closest("img.chat-photo,.note-disc .note-playback") ||
       target.closest("a.chat-photo-link")?.querySelector("img.chat-photo");
     if (!media && target.closest("a,button,form,dialog,select,audio,video,input,img,.voice-note,.note-controls")) return;
@@ -2528,7 +2486,7 @@ function chatMusicCard(content, link, t) {
       }
       return clearTap();
     }
-    if (event.pointerType === "mouse") return;
+    if (start.game || event.pointerType === "mouse") return;
     handled = start;
     tap(start,event);
   },true);
@@ -2554,7 +2512,7 @@ function chatMusicCard(content, link, t) {
       return;
     }
     const info = surface(event.target);
-    if (!info) return;
+    if (!info || info.game) return;
     const pointer = event.detail > 0 || event.pointerType || event.clientX || event.clientY;
     if (info.media && !pointer) return;
     event.preventDefault();

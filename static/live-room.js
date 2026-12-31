@@ -810,7 +810,15 @@
   toolbar.append(info, budget);
   const empty = el("p", "gift-info");
   empty.setAttribute("role", "status");
-  gifts.append(tabs, toolbar, empty, grid, confirm);
+  const shelf = el("div", "gift-shelf");
+  shelf.append(grid);
+  gifts.classList.add("gift-picker");
+  gifts.append(tabs, toolbar, empty, shelf, confirm);
+  gifts.addEventListener("orysa:free-selected", () => {
+    selected = null;
+    confirm.hidden = true;
+    for (const tile of grid.querySelectorAll('[aria-pressed="true"]')) tile.setAttribute("aria-pressed","false");
+  });
   budget.addEventListener("change", () => {
     const cap = budget.value === "balance" ? balance : Number(budget.value);
     let count = 0;
@@ -824,9 +832,9 @@
       }
     }
     empty.textContent = count ? "" : tr("За цю суму подарунків немає", "No gifts in this price range");
-    grid.scrollTop = 0;
+    shelf.scrollTop = 0;
   });
-  const animateTab = button("", tr("Анімації", "Animations"), () => load(false));
+  const animateTab = button("", tr("Подарунки", "Gifts"), () => load(false));
   const wardrobeTab = button("", tr("Гардероб", "Wardrobe"), () => load(true));
   tabs.append(animateTab, wardrobeTab);
   const open = button("broadcast-icon broadcast-gift", "", () => {
@@ -860,7 +868,8 @@
   }
   function addChoice(item) {
     const tile = button("gift-tile", "", () => {
-      if (sending) return;
+      if (sending || gifts.dataset.freeSending) return;
+      gifts.dispatchEvent(new Event("orysa:reset-free"));
       selected = item;
       for (const other of grid.children) other.setAttribute("aria-pressed", String(other === tile));
       summary.textContent = item.value
@@ -884,7 +893,10 @@
     grid.append(tile);
   }
   async function load(wardrobe) {
-    if (sending) return;
+    if (sending || gifts.dataset.freeSending) return;
+    gifts.dataset.catalog = wardrobe ? "wardrobe" : "gifts";
+    gifts.dispatchEvent(new Event("orysa:reset-free"));
+    shelf.scrollTop = 0;
     loading?.abort();
     const request = loading = new AbortController();
     selected = null;
@@ -936,7 +948,8 @@
     }
   }
   async function deliver() {
-    if (!selected || sending) return;
+    if (!selected || sending || gifts.dataset.freeSending) return;
+    gifts.dataset.paidSending = "1";
     const item = selected;
     sending = budget.disabled = send.disabled = animateTab.disabled = wardrobeTab.disabled = true;
     try {
@@ -950,6 +963,7 @@
       if (gifts.open) info.textContent = error.message;
       else notify(error.message);
     } finally {
+      delete gifts.dataset.paidSending;
       sending = budget.disabled = send.disabled = animateTab.disabled = wardrobeTab.disabled = false;
     }
   }

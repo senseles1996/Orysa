@@ -166,6 +166,7 @@ def stream_firebird(handler, live, connect):
 KINDS = ("bloom", "comet", "heart", "wave", *FILMS)
 COOLDOWN = 4000
 WINDOW = 15000
+CINEMA_RECOVERY_WINDOW = 60000
 KEEP = 3600000
 
 
@@ -264,9 +265,13 @@ def _board(conn,live,uid,host):
 
 
 def read(handler, live, connect):
-    value = handler.query.get("after", ["0"])[0]
-    if not re.fullmatch(r"[0-9]{1,18}", value) or live > 2**63 - 1:
+    cursor = handler.query.get("after", ["0"])
+    since = handler.query.get("since_ms")
+    if (len(cursor) != 1 or not re.fullmatch(r"[0-9]{1,18}", cursor[0])
+            or (since is not None and (len(since) != 1 or not re.fullmatch(r"[1-9][0-9]{0,15}", since[0])))
+            or live > 2**63 - 1):
         return _unavailable(handler)
+    after = int(cursor[0])
     conn = connect(handler.db_path)
     try:
         user = handler.current_user(conn)
@@ -277,10 +282,18 @@ def read(handler, live, connect):
         host = _host(conn, live, uid, stamp)
         if not host:
             return _unavailable(handler)
+        # The first successful poll supplies the room's time anchor, even if
+        # there were no gifts yet. Keep that anchor while draining pages.
+        # The hint can only extend the cinema window, never the access rules.
+        server_ms = _clock()
+        recent = server_ms - WINDOW
+        earliest = recent
+        if since is not None:
+            earliest = min(recent, max(server_ms - CINEMA_RECOVERY_WINDOW, int(since[0])))
+        joining = after == 0 and since is None
+        order = "DESC" if joining else "ASC"
         # If a person has blocked either party the event vanishes. Don't
         # reveal a private sender's name to people who cannot see that profile.
-        joining = int(value) == 0
-        order = "DESC" if joining else "ASC"
         rows = conn.execute(f"""
             SELECT e.id, e.kind, e.sender_id,
                 CASE WHEN u.is_private = 0 OR u.id = ? OR EXISTS (
@@ -288,6 +301,7 @@ def read(handler, live, connect):
                     THEN u.display_name ELSE '' END AS name
             FROM live_gift_events e JOIN users u ON u.id = e.sender_id
             WHERE e.live_id = ? AND e.id > ? AND e.sent_ms >= ?
+              AND (e.sent_ms >= ? OR e.kind IN ({FILM_SLOTS}))
               AND u.age_band = '18+' AND u.is_ai = 0
               AND (u.banned_until IS NULL OR u.banned_until <= ?)
               AND (u.restricted_until IS NULL OR u.restricted_until <= ?)
@@ -295,7 +309,7 @@ def read(handler, live, connect):
                   WHERE (blocker_id IN (?, ?) AND blocked_id = u.id)
                      OR (blocker_id = u.id AND blocked_id IN (?, ?)))
             ORDER BY e.id {order} LIMIT 6""",
-            (uid, uid, live, int(value), _clock() - WINDOW, stamp, stamp,
+            (uid, uid, live, after, earliest, recent, *FILMS, stamp, stamp,
              uid, host["id"], uid, host["id"])).fetchall()
         if joining:
             rows.reverse()
@@ -324,7 +338,12 @@ def read(handler, live, connect):
                    **_cinema_identity(conn, row["sender_id"], row["kind"], row["name"])} for row in rows]
     finally:
         conn.close()
-    return handler._send_json({"viewer": user["username"], "events": events, "films": [k for k in PRIVATE_STORIES if _film(k)], "entrances": entries, "battle": board,"ruby":ruby,"hall":hall,"total":total,"thresholds":LEVELS if hall is not None else None})
+    return handler._send_json({
+        "viewer": user["username"], "events": events, "server_ms": server_ms,
+        "firebird": has_firebird(), "films": [k for k in PRIVATE_STORIES if _film(k)],
+        "entrances": entries, "battle": board, "ruby": ruby, "hall": hall,
+        "total": total, "thresholds": LEVELS if hall is not None else None,
+    })
 
 
 def _cinema_identity(conn, uid, kind, name):

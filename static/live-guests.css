@@ -1,4 +1,18 @@
 .guest-open { position:relative; }
+.guest-open:has(.guest-battle-label:not([hidden])) {
+  align-content:center;gap:1px;border-radius:15px;
+  background:linear-gradient(125deg,#84365eeb,#423577eb);border:1px solid #f7e5ff42;
+}
+.guest-open:has(.guest-battle-label:not([hidden])) svg {width:18px;height:18px}
+.guest-battle-label {font:700 11px/1.15 system-ui}
+.guest-battle:not([hidden]) {
+  display:grid;gap:6px;margin-top:8px;padding:13px 15px;
+  border-radius:16px;background:linear-gradient(120deg,#43243e,#242046 60%,#143955);color:#fff;
+  line-height:1.4;text-align:start;overflow-wrap:anywhere;
+}
+.guest-battle strong {font-size:15px;color:#ffdaee}
+.guest-battle-next {margin:0;font-size:14px;color:inherit}
+.guest-battle small {font-size:13px;color:#dedaf0}
 .guest-tip {
   position:absolute; inset:-1px -2px auto auto; min-width:18px; height:18px;
   padding:0 4px; border-radius:12px; background:#ffbfda; color:#321443;
@@ -130,6 +144,17 @@ body.broadcast #broadcast-chat .live-chat-item strong{font-size:14px}
 body.broadcast .live-room .duel-fans {pointer-events:none}
 
 body.broadcast main:not(:has(.live-video:not([hidden])):has(.guest-tile:not([hidden]) .guest-screen:not([hidden]))) > .duel-board {display:none!important}
+/* Don't offer a start while the two devices are still negotiating. */
+body.broadcast main:has(.guest-waiting:not([hidden])) > .duel-board:has(.duel-bar[hidden]) {display:none!important}
+/* Only the visible chip should launch a round, not an invisible full-width strip. */
+body.broadcast main > .duel-board:has(.duel-bar[hidden]) {
+ width:min(152px,48vw)!important;left:50%!important;right:auto!important;transform:translateX(-50%)!important;
+ top:calc(60px + env(safe-area-inset-top))!important;height:44px!important;
+}
+body.broadcast main > .duel-board:has(.duel-bar[hidden]) .round-time {
+ top:4px!important;min-width:100%;box-sizing:border-box;
+ background:linear-gradient(115deg,#9b265b,#473079 56%,#125b82)!important;
+}
 body.broadcast main > .duel-board:disabled {pointer-events:none!important}
 body.broadcast main > .ruby-tap {pointer-events:auto!important;z-index:9}
 body.broadcast main > .ruby-tap .live-charm {pointer-events:none}

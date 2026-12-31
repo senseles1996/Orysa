@@ -12,6 +12,7 @@ import chat_sky
 import chat_penalty
 import chat_pool
 import chat_rally
+import chat_resolve
 import chat_tower
 
 SCHEMA = """
@@ -35,7 +36,10 @@ TTL = 86400
 NAMES = {"sketch": "Домалюй", "puzzle": "Пазл", "fleet": "Морський бій", "durak": "Дурень", "deberts": "Деберц",
          "race": "Мініперегони", "detective": "Детектив", "pool": "Більярд", "hockey": "Аерохокей",
          "tennis": "Настільний теніс", "tower": "Вежа маяка", "penalty": "Пенальті", "sky": "Хмарна варта"}
-RULES = {"sketch": chat_sketch, "fleet": chat_fleet, "durak": chat_cards, "deberts": chat_cards,
+# The solo practice engine uses NAMES. Decisions always require a real peer.
+PAIR_NAMES = {**NAMES, **chat_resolve.NAMES}
+RULES = {**dict.fromkeys(chat_resolve.NAMES, chat_resolve),
+         "sketch": chat_sketch, "fleet": chat_fleet, "durak": chat_cards, "deberts": chat_cards,
          "race": chat_adventures, "detective": chat_adventures, "pool": chat_pool, "hockey": chat_rally,
          "tennis": chat_rally, "tower": chat_tower, "penalty": chat_penalty, "sky": chat_sky}
 
@@ -152,7 +156,7 @@ def change(conn, uid, pid, floor, data):
     created = False
     if action == "invite":
         game, options = data.get("game"), data.get("options", {})
-        if not isinstance(game, str) or game not in NAMES or not isinstance(options, dict):
+        if not isinstance(game, str) or game not in PAIR_NAMES or not isinstance(options, dict):
             raise ValueError
         existing = conn.execute("""SELECT message_id,expires FROM chat_boards
             WHERE low_id=? AND high_id=? AND game=? AND status='active'""", (*pair, game)).fetchone()
@@ -170,7 +174,7 @@ def change(conn, uid, pid, floor, data):
                 state = chat_tower.dual()
             stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
             mid = conn.execute("INSERT INTO messages(sender_id, recipient_id, body, created_at) VALUES(?,?,?,?)",
-                               (uid, pid, NAMES[game] + " · Гра в чаті", stamp)).lastrowid
+                               (uid, pid, PAIR_NAMES[game] + " · Гра в чаті", stamp)).lastrowid
             conn.execute("""INSERT INTO chat_boards(message_id,low_id,high_id,game,data,photo_id,expires)
                             VALUES(?,?,?,?,?,?,?)""", (mid, *pair, game, json.dumps(state), photo, now + TTL))
             created = True
@@ -187,7 +191,7 @@ def change(conn, uid, pid, floor, data):
     game, state, status = row["game"], json.loads(row["data"]), "closed"
     player = int(uid != row["sender_id"])
     # Two private choices in the same round may cross on the wire.
-    simultaneous = (game in ("race", "detective", "penalty", "sky") and action == "move" and
+    simultaneous = (game in ("race", "detective", "penalty", "sky", *chat_resolve.NAMES) and action == "move" and
                     revision + 1 == row["revision"] and state["picks"][player] is None and
                     state["picks"][1-player] is not None)
     if (game == "puzzle" and action == "move" and len(state["tiles"]) >= 30

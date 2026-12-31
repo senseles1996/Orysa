@@ -498,3 +498,13 @@ body.direct-chat dialog.chat-tools .pair-actions .pair-watch[data-source=youtube
 body.direct-chat dialog.chat-tools .pair-actions > button[hidden]{display:none}
 body.direct-chat dialog.chat-tools .pair-actions:has(.pair-watch[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
 .together-hub .pair-media:has([data-activity=radio][hidden]) .pair-current {grid-column:1/-1}
+.together-hub [data-activity=link] {background:radial-gradient(ellipse at 20% 0,#258a88,transparent 82%),#124458}
+.together-hub [data-activity=resolve] {background:radial-gradient(ellipse at 50% -10%,#ad653d,transparent 85%),#522f57}
+.together-hub [data-activity=resolve] .pair-art svg {width:35px;height:35px;color:#ffe6a8}
+.together-hub [data-activity=link] .pair-art svg {width:27px;height:27px;color:#cefff2}
+.together-hub .pair-media:has([data-activity=link]:not([hidden])) [data-activity=radio] {grid-column:1/-1}
+.together-hub .pair-source {overflow-wrap:anywhere;color:var(--text);font-weight:600}
+.together-hub .pair-preview-frame {width:100%;aspect-ratio:16/9;border-radius:16px;background:#0b0b10;overflow:hidden}
+.together-direct {display:block;border:0;width:100%;height:100%;min-width:0}
+.pair-album[data-track=link] {background:linear-gradient(135deg,#86f2e5,#a9b6ff)}
+.pair-album[data-track=link]::after {content:"";position:absolute;inset:30% 27% 30% 38%;background:#13294e;clip-path:polygon(0 0,100% 50%,0 100%)}

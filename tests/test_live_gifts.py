@@ -36,6 +36,67 @@ class LiveGiftTest(unittest.TestCase):
         code, _, body = user.request("GET", self.path + suffix, headers={"Accept":"application/json"})
         return code, json.loads(body)
 
+    def test_cinema_recovery_after_empty_first_poll(self):
+        start = 1700000000000
+        with (patch.object(live_gifts, "_clock", return_value=start) as now,
+              patch.object(live_gifts, "has_firebird", return_value=True)):
+            first = self.read(self.audience, "?after=0")[1]
+            self.assertEqual(first["server_ms"], start)
+            self.assertIs(first["firebird"], True)
+            self.assertEqual(first["events"], [])
+            since = "&since_ms=" + str(first["server_ms"])
+            now.return_value = start + 1000
+            self.assertEqual(self.fan.post_json(self.path, dict(self.data, kind="firebird"))[0], 201)
+            now.return_value = start + 6000
+            self.assertEqual(self.fan.post_json(self.path, dict(self.data, nonce="older_reaction"))[0], 201)
+            now.return_value = start + 31000
+            self.assertEqual(self.fan.post_json(self.path, dict(self.data, nonce="newer_reaction"))[0], 201)
+            # A fresh join sees only the last 15 seconds. A returning viewer
+            # can also catch the missed film, but not the expired reaction.
+            fresh = self.read(self.host, "?after=0")[1]["events"]
+            self.assertEqual([e["kind"] for e in fresh], ["wave"])
+            recovered = self.read(self.audience, "?after=0" + since)[1]["events"]
+            self.assertEqual([e["kind"] for e in recovered], ["firebird", "wave"])
+            cursor = str(recovered[0]["id"])
+            self.assertEqual(self.read(self.audience, "?after=" + cursor + since)[1]["events"], fresh)
+            # Joining after that film was sent must not bring it back on poll two.
+            later = "?after=0&since_ms=" + str(start + 2000)
+            self.assertEqual(self.read(self.audience, later)[1]["events"], fresh)
+            now.return_value = start + 61000
+            self.assertEqual(len(self.read(self.host, "?after=0" + since)[1]["events"]), 1)
+            self.audience.post_json("/users/anastasia/block")
+            self.assertEqual(self.read(self.audience, "?after=0" + since)[1]["events"], [])
+            now.return_value += 1
+            self.assertEqual(self.read(self.host, "?after=0&since_ms=1")[1]["events"], [])
+
+    def test_cinema_recovery_paginates_from_zero_in_order(self):
+        start = 1700000000000
+        with (patch.object(live_gifts, "_clock", return_value=start) as now,
+              patch.object(live_gifts, "has_firebird", return_value=True)):
+            first = self.read(self.host)[1]
+            since = "&since_ms=" + str(first["server_ms"])
+            self.assertEqual(self.fan.post_json(self.path, dict(self.data, kind="firebird"))[0], 201)
+            for i in range(3):
+                now.return_value = start + 20000 + i * 4500
+                for sender in (self.fan, self.audience):
+                    data = dict(self.data, nonce=f"room_reaction_{i}")
+                    self.assertEqual(sender.post_json(self.path, data)[0], 201)
+            page = self.read(self.host, "?after=0" + since)[1]["events"]
+            self.assertEqual(len(page), 6)
+            self.assertEqual(page[0]["kind"], "firebird")
+            tail = self.read(self.host, "?after=" + str(page[-1]["id"]) + since)[1]["events"]
+            self.assertEqual(len(tail), 1)
+            ids = [e["id"] for e in page + tail]
+            self.assertEqual(ids, sorted(set(ids)))
+            self.assertEqual(self.read(self.host)[1]["events"], page[1:] + tail)
+
+    def test_cinema_recovery_rejects_invalid_parameters(self):
+        for query in ("since_ms=-1", "since_ms=0", "since_ms=abc", "since_ms=1.2",
+                      "since_ms=10000000000000000", "since_ms=1&since_ms=2",
+                      "after=-1", "after=1&after=2"):
+            with self.subTest(query=query):
+                self.assertEqual(self.read(self.host, "?" + query)[0], 404)
+
     def test_cinema_availability_and_room_cooldown(self):
         first = {"kind":"firebird", "nonce":"firebird_test_0001"}
         second = {"kind":"firebird", "nonce":"firebird_test_0002"}

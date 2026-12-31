@@ -24,7 +24,7 @@ def check(port, tmp):
     assert source.stat().st_size > 4 * 1024**2
     subprocess.run(ffmpeg + ["-stream_loop", "4", "-i", str(source), "-c", "copy", str(mov)], check=True)
     assert mov.stat().st_size > 25 * 1024**2
-    subprocess.run(ffmpeg + ["-f", "lavfi", "-i", "color=black:size=144x256:rate=3:duration=61",
+    subprocess.run(ffmpeg + ["-f", "lavfi", "-i", "color=black:size=144x256:rate=3:duration=181",
                               "-c:v", "libx264", "-threads", "1", str(long)], check=True)
 
     with sync_playwright() as pw:
@@ -45,10 +45,10 @@ def check(port, tmp):
         expect(upload).to_have_attribute("data-local-mov", "1")
         draft = form.locator("textarea[name=body]")
         page.locator(".fluid-plus").click()
-        page.locator('#fluid-create [data-create="video"]').click()
-        expect(page).to_have_url(base + "/video-editor")
+        expect(page.locator("#fluid-create [data-create]")).to_have_count(3)
+        page.locator('#fluid-create [data-create="post"]').click()
         with page.expect_file_chooser() as picker:
-            page.locator(".studio-compose .file-btn").click()
+            form.locator(".file-btn").click()
         picker.value.set_files(source)
         draft.fill("Готово до публікації")
         expect(status).to_contain_text("540 × 960", timeout=60000)
@@ -60,9 +60,10 @@ def check(port, tmp):
         assert len(workers) == 1, "Restoring an original should not re-encode it"
 
         upload.set_input_files(long)
-        expect(status).to_contain_text("60", timeout=15000)
+        expect(status).to_contain_text("180", timeout=15000)
         assert upload.evaluate("f => !f.checkValidity() && f.files[0].name === 'long.mov'")
         upload.set_input_files(mov)
+        expect(form.locator(".attachment-preview video")).to_be_visible()
         expect(status).to_contain_text("540 × 960", timeout=60000)
         assert upload.evaluate(r"f => f.checkValidity() && /^video\/(mp4|webm)$/.test(f.files[0].type)")
         assert len(workers) == 3
@@ -129,7 +130,7 @@ def check(port, tmp):
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
         assert not form.evaluate("f => f.checkValidity()")
         upload.set_input_files({"name": "new.png", "mimeType": "image/png",
-                                "buffer": (Path(__file__).resolve().parents[1] / "static/icon-192.png").read_bytes()})
+                                "buffer": page.screenshot()})
         page.evaluate("""() => window.lastCompression.onmessage({data: {
           blob: new Blob(['stale'], {type:'video/mp4'}), metrics: {width: 10, height: 20}}})""")
         assert upload.evaluate("f => f.files[0].name === 'new.png' && f.checkValidity()")

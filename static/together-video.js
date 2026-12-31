@@ -254,8 +254,8 @@
 
   // The session clock measures viewing time from the beginning of the cut.
   // Only local gestures go back to the room. Ignore our own corrections.
-  function local(mount, info, initial, handlers) {
-    const video = document.createElement("video");
+  function local(mount, info, initial, handlers, existing = null) {
+    const video = existing || document.createElement("video");
     const start = info.trimStart || 0, speed = info.speed || 1;
     let pending = initial, active = true, playing = false, seeking = null, ended = false;
     const time = () => Math.max(0, (video.currentTime - start) * 1000 / speed);
@@ -312,7 +312,7 @@
     video.onended = finish;
     video.onerror = () => { if (active) handlers.onStatus("error"); };
     video.src = info.src;
-    mount.replaceChildren(video);
+    if (!existing) mount.replaceChildren(video);
     return {
       seek,
       play(ms) {
@@ -338,5 +338,48 @@
     };
   }
 
-  window.OrysaVideo = Object.freeze({create, local});
+  // No provider document, script or URL parameter. Only the fixed local
+  // frame can load off-site media, and only after a local opt-in.
+  function direct(mount, info, initial, handlers) {
+    const frame = document.createElement("iframe");
+    frame.className = "together-direct";
+    frame.title = document.documentElement.lang === "uk" ? "Відео за посиланням" : "Linked video";
+    frame.referrerPolicy = "no-referrer";
+    frame.allow = "autoplay; picture-in-picture; fullscreen";
+    frame.allowFullscreen = true;
+    let active = true, engine = null, playing = false, ms = initial, sampled = performance.now();
+    const timeout = setTimeout(() => { if (active && !engine) handlers.onStatus("error"); }, 12000);
+    frame.addEventListener("load", () => {
+      clearTimeout(timeout);
+      if (!active || !frame.isConnected) return;
+      const video = frame.contentDocument?.querySelector("video");
+      if (!video) return handlers.onStatus("error");
+      engine = local(mount, {src:info.src}, ms, handlers, video);
+      if (playing) engine.play(ms + performance.now() - sampled);
+    }, {once:true});
+    frame.src = "/watch/direct-player";
+    mount.replaceChildren(frame);
+    function apply(action, position) {
+      if (!active) return;
+      if (engine) return engine[action](position);
+      // Preserve the newest clock update if the frame is still loading.
+      if (action === "play" || action === "pause") playing = action === "play";
+      ms = position;
+      sampled = performance.now();
+    }
+    return {
+      play: pos => apply("play", pos),
+      pause: pos => apply("pause", pos),
+      seek: pos => apply("seek", pos),
+      sync: pos => apply("sync", pos),
+      destroy() {
+        active = false;
+        clearTimeout(timeout);
+        engine?.destroy();
+        frame.remove();
+      }
+    };
+  }
+
+  window.OrysaVideo = Object.freeze({create, local, direct});
 })();

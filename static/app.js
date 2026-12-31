@@ -202,6 +202,12 @@ function chatExcerpt(node) {
     .replace(/(\*\*|__|\+\+|~~|\x60|>>)([\s\S]+?)\1/g, "$2");
 }
 
+function chatPulse() {
+  if (navigator.vibrate && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    try { navigator.vibrate(9); } catch {}
+  }
+}
+
 function newMessageId() {
   // getRandomValues also works on non-HTTPS development origins.
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -305,6 +311,7 @@ async function postJson(url, body, signal) {
     // Only a structured refusal is evidence that a write was rejected.
     // A proxy timeout, network failure or 5xx may follow a committed write.
     error.status = response.status;
+    if (response.status === 429) error.retryAfter = Number(response.headers.get("Retry-After") || data?.retryAfter);
     error.rejected = isWriteRefusal(response, data);
     throw error;
   }
@@ -907,7 +914,7 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
       resume.className="btn studio-resume";
       resume.textContent=uk?"Продовжити попередній монтаж":"Resume last edit";
       const profile=document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
-      const draftKey=profile&&"orysa.oc:"+profile+":"+location.search;
+      const draftKey=profile&&"orysa.oc:"+profile+":"+location.pathname+location.search;
       const refresh=()=>{
         resume.hidden=true;
         try{resume.hidden=!draftKey||!sessionStorage.getItem(draftKey)}catch{}
@@ -927,7 +934,10 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
           },restore?sessionStorage.getItem(draftKey):null,refresh);
         },()=>{note.textContent=uk?"Не вдалося відкрити монтаж. Спробуйте ще раз.":"Cannot load the editor. Try again."});
       };
-    } else picker.after(edit);
+    } else {
+      edit.classList.add("inline-video-edit");
+      picker.after(edit);
+    }
     edit.addEventListener("click", () => launchEditor(edit,({editVideo})=>{
       editVideo(input, uk, versioned("/static/local-video-worker.js"));
     },()=>{
@@ -976,19 +986,23 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     box.hidden = !file;
     feedback.textContent = "";
     name.textContent = file?.name || "";
-    const video = !!file && (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name));
+    const video = !!file && (file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name));
     if (alt) alt.hidden = alt.disabled = video || !file;
-    if (profilePost) {
-      const edit=form.querySelector('[data-testid="video-edit"]');
-      if(edit) edit.hidden=!video;
-      form.classList.toggle("post-has-video",video);
+    const inlineEdit = form.querySelector(".inline-video-edit");
+    if (inlineEdit) {
+      inlineEdit.hidden = profilePost ? !video : !!file && !video;
+      inlineEdit.textContent = document.documentElement.lang === "uk"
+        ? (video ? "Монтаж" : "Монтаж відео") : (video ? "Edit" : "Edit video");
     }
+    form.classList.toggle("post-has-video",video);
     if (!file) return;
     const limit = video ? 25 : 5;
     if (file.size > limit * 1024 * 1024 || !file.size) {
       feedback.textContent = !file.size ? T.emptyFile : (video ? T.largeVideo : T.largeImage);
       input.setCustomValidity(feedback.textContent);
-      return;
+      // Large originals stay local. Let the user see and trim the clip while
+      // phone-video.js prepares an uploadable copy in the background.
+      if (!video || !file.size || file.size > 1e9) return;
     }
     if (isWebM(file)) feedback.textContent = webmNotice();
     preview = document.createElement(video ? "video" : "img");
@@ -4937,7 +4951,7 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
     if (form.previousElementSibling?.matches("h1")) form.previousElementSibling.textContent = title;
     form.querySelector("button[type=submit]").textContent = uk ? "Знайти" : "Find";
     input.setAttribute("aria-label", title);
-    input.placeholder = uk ? "Ім’я, тег, річ…" : "Name, tag, item…";
+    input.placeholder = uk ? "Ім’я, спільнота, тег…" : "Name, community, tag…";
     const tabs = styleTab?.parentElement;
     if (tabs) {
       tabs.setAttribute("aria-label", uk ? "Типи результатів" : "Result types");
@@ -5036,21 +5050,6 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
     const explore = document.createElement("nav");
     explore.className = "search-explore";
     explore.setAttribute("aria-label", uk ? "Розділи пошуку" : "Explore");
-    const style = document.createElement("details");
-    style.className = "search-style";
-    const heading = document.createElement("summary");
-    heading.textContent = uk ? "Стиль і покупки" : "Style and shopping";
-    const choices = document.createElement("div");
-    choices.className = "search-pieces";
-    for (const key of ["hoodie", "shirt", "jeans", "sneakers"]) {
-      const piece = exactPiece(key);
-      const link = document.createElement("a");
-      link.href = styleURL(piece);
-      link.textContent = piece[lang];
-      addGarmentPicture(link, key);
-      choices.append(link);
-    }
-    style.append(heading, choices);
     for (const [path, label, icon] of [
       ["/people", uk ? "Люди" : "People", "M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 20a6 6 0 1 1 12 0M18 6q5 3 0 6m1 2q3 1 3 5M6 6q-5 3 0 6m-1 2q-3 1-3 5"],
       ["/trending", uk ? "Тренди" : "Trending", "M3 17l6-6 4 4 8-9m-6 0h6v6"],
@@ -5062,16 +5061,12 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       link.append(label);
       explore.append(link);
     }
-    for (const [path, label] of [["/marketplace", uk ? "Маркет" : "Marketplace"],
-                                 ["/shop", uk ? "Магазин" : "Shop"]]) {
-      const link = document.createElement("a");
-      link.href = path;
-      link.textContent = label;
-      style.append(link);
-    }
-    const local = form.parentElement.querySelector(":scope > .local-links");
-    if (local) explore.append(local);
-    explore.append(style);
+    // Group the shortcuts and suggestions so they disappear together while typing.
+    const discovery = document.createElement("div");
+    discovery.className = "search-discovery";
+    discovery.append(explore);
+    const faces = form.parentElement.querySelector(":scope > .search-faces");
+    if (faces) discovery.append(faces);
     if (empty) {
       empty.classList.add("search-no-results");
       const retry = document.createElement("button");
@@ -5080,10 +5075,10 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       retry.addEventListener("click", () => { input.focus(); input.select(); });
       empty.append(retry);
     }
-    (empty || noStyles?.closest(".style-results") || list).after(explore);
+    (empty || noStyles?.closest(".style-results") || list).after(discovery);
     function syncExplore() {
       const query = input.value.trim();
-      explore.hidden = !!query && (query !== initialQuery || !list.hidden);
+      discovery.hidden = !!query && (query !== initialQuery || !list.hidden);
       if (empty) empty.hidden = query !== initialQuery || !list.hidden;
     }
     input.addEventListener("input", syncExplore);
@@ -9413,6 +9408,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     function positionComposer() {
       const editing = form.contains(document.activeElement) && viewport.scale === 1;
       const inset = editing ? Math.ceil(Math.max(0, innerHeight - viewport.height - viewport.offsetTop)) : 0;
+      const top = editing ? Math.max(0, Math.round(viewport.offsetTop)) : 0;
+      main.style.setProperty("--chat-visual-top", top + "px");
       if (inset === previousInset) return;
       const follow = inset > previousInset && nearLatest();
       previousInset = inset;
@@ -9936,7 +9933,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     if (detail?.deleted) rememberIncoming([]);
   });
   function showLatest(instant = false) {
-    const row = box.querySelector(".bubble-row:last-of-type");
+    const rows = box.querySelectorAll(":scope > .bubble-row"); const row = rows[rows.length - 1];
     if (!row) return;
     // The sticky composer can grow with a quote or delivery notice.
     const inset = parseFloat(getComputedStyle(form).bottom) || 0;
@@ -9969,7 +9966,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     else if (!unseen.size && jump.hidden && box.getBoundingClientRect().bottom > innerHeight + 180) offerLatest();
   }
   window.addEventListener("scroll", syncJump, {passive: true});
-  // Restoring a chat at the very first unread message may cause no scroll event.
+  // Restoring a conversation may cause no scroll event.
   window.addEventListener("pageshow", () => requestAnimationFrame(syncJump));
   setupChatSendButton(send);
   const sendLabel = send.getAttribute("aria-label");
@@ -10212,14 +10209,28 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     linkQuote(card.lastElementChild, original, label);
     row.querySelector(".bubble").prepend(card);
   }
-  if (live && !location.hash && !params.get("reply") &&
-      performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
-    const divider = box.querySelector("#unread-divider");
-    if (divider) divider.scrollIntoView({block: "center", behavior: "instant"});
-    else if (uncertain) window.addEventListener("pageshow", () => {
-      requestAnimationFrame(() => showLatest(true));
-    }, {once:true});
-    else if (box.getBoundingClientRect().bottom > innerHeight) showLatest(true);
+  // On a normal open the last row is the starting point. Game cards, media
+  // and fonts can change its position after this script has run. Never pull
+  // someone back to the bottom once they start reading or follow a link.
+  if (!filtered && !location.hash && !params.has("reply") && !params.has("around") &&
+      !params.has("unread") && !history.state?.chatGallery && !box.dataset.deferredRead) {
+    const stop = new AbortController();
+    const options = {capture:true, passive:true, signal:stop.signal};
+    const settle = () => {
+      if (!box.isConnected || location.hash || document.querySelector("dialog[open]")) return;
+      showLatest(true);
+    };
+    const layout = window.ResizeObserver && new ResizeObserver(settle);
+    const release = () => { layout?.disconnect(); stop.abort(); };
+    for (const type of ["pointerdown","touchstart","wheel","keydown","hashchange","pagehide"])
+      window.addEventListener(type, release, options);
+    window.addEventListener("pageshow", () => {
+      requestAnimationFrame(() => { if (!stop.signal.aborted) settle(); });
+    }, options);
+    layout?.observe(box);
+    layout?.observe(form);
+    setTimeout(release, 4500);
+    settle();
   }
 
   box.addEventListener("messagechange", event => {
@@ -11919,7 +11930,7 @@ function worldIcon(name) {
 // Shared by the deferred page scripts and the on-demand 3D tools.
 Object.assign(window, {
   T, csrfToken, postJson, isWriteRefusal, showToast, confirmSheet, offsetInView,
-  newMessageId, chatExcerpt, lockConversation, watchChatReceipt, showChatReceipt,
+  newMessageId, chatExcerpt, chatPulse, lockConversation, watchChatReceipt, showChatReceipt,
   bindVideoCover, bindStoryDraft, worldIcon, revealCoat, orysaNativeShell,
   assetV, versioned, loadAvatarChunks, M, Geometry, hexRgb, shade, buildAvatar,
   avatarToGltf, makeAvatarPoster, paintIdentity, initPosters, initAvatarCanvas,

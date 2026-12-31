@@ -4,7 +4,10 @@
   "use strict";
   const root = document.querySelector("main");
   const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
-  if (!root || !csrf || !window.IntersectionObserver) return;
+  if (!root || !csrf || !window.IntersectionObserver || root.hasAttribute("data-views-ready")) return;
+  root.setAttribute("data-views-ready","");
+  const scope = new AbortController();
+  const {signal} = scope;
 
   const selector = ".post[data-feed-view],.slide[data-feed-view]";
   const cards = new Map(), seen = new Set(), batch = [];
@@ -90,7 +93,7 @@
   });
   window.addEventListener("resize", () => {
     for (const [card, state] of cards) if (state.height) threshold(card, state, state.height);
-  });
+  }, {signal});
   function add(card) {
     if (!observer || !card.isConnected || cards.has(card)) return;
     const id = Number(/^(?:post|slide)-([1-9]\d*)$/.exec(card.id)?.[1]);
@@ -122,10 +125,16 @@
       mutations.observe(root, {childList:true, subtree:true});
     }
   }
-  document.addEventListener("visibilitychange", sync);
-  window.addEventListener("pagehide", () => { away = true; sync(); });
+  document.addEventListener("visibilitychange", sync, {signal});
+  window.addEventListener("pagehide", () => { away = true; sync(); }, {signal});
   window.addEventListener("pageshow", event => {
     if (event.persisted) { away = false; sync(); }
-  });
+  }, {signal});
+  window.addEventListener("orysa:depart", () => {
+    away = true;
+    sync();
+    sizes?.disconnect();
+    scope.abort();
+  }, {once:true});
   sync();
 })();
