@@ -382,7 +382,10 @@ class DesignV12DiscoverTest(unittest.TestCase):
         app = (ROOT / "app.py").read_text(encoding="utf-8")
         js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
         # Власна картка у Discover безглузда; пошук себе лишається.
-        self.assertIn("(? <> '' OR u.id <> ?)", app)
+        # Discover now hides followed users as well, but an explicit search
+        # still permits both them and the viewer.
+        self.assertIn("(? <> '' OR (u.id <> ? AND NOT EXISTS(", app)
+        self.assertIn("WHERE f.follower_id = ? AND f.following_id = u.id", app)
         self.assertIn('placeholder="Імʼя або @username"', app)
         # Live/Discover картка: кешоване обличчя одразу, не літера.
         self.assertIn('posterCacheGet(posterSig(job.cfg, "face"))', js)

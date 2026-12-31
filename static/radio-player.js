@@ -5,7 +5,10 @@
   const stations=JSON.parse(document.querySelector('meta[name="orysa-stations"]').content);
   const keys=Object.keys(stations);
   const isLive=id=>Object.hasOwn(stations,id);
-  const step=(id,direction)=>keys[(keys.indexOf(id)+direction+keys.length)%keys.length];
+  const step=(id,direction)=>{
+    const shared=keys.filter(k=>!stations[k].personal);
+    return shared[(shared.indexOf(id)+direction+shared.length)%shared.length];
+  };
   const colors={
     dusk:{color:"#ffae71",accent:"#ff8bc3"},
     bloom:{color:"#ff8dbf",accent:"#ffc178"},
@@ -375,17 +378,18 @@
   // Read a parallel tap, leaving the audible path and its gain untouched.
   function followBass(ctx,source){
     const motion=matchMedia("(prefers-reduced-motion: reduce)");
-    let analyser,frame,previous=0,level=0,average=0,target;
+    let analyser,frame=0,previous=0,level=0,average=0,target;
     function reset(){
       target?.style.removeProperty("--beat");
       target=null;
       level=0;average=0;pulse=0;hasSpectrum=false;levels.fill(0);
     }
     function sample(now){
+      frame=0;
+      if(document.hidden || motion.matches || ctx.state!=="running"){reset();return;}
       frame=requestAnimationFrame(sample);
       if(now-previous<32)return;
       previous=now;
-      if(document.hidden || motion.matches || ctx.state!=="running"){reset();return;}
       const sky=document.querySelector(".radio-sky:not([hidden])");
       if(target!==sky){reset();target=sky;}
       if(!target)return;
@@ -425,9 +429,20 @@
       const end=Math.min(full.length,Math.floor(15000/hz));
       edges=Array.from({length:levels.length+1},(_,i)=>Math.floor(end*(i/levels.length)**1.5));
       source.connect(analyser);
-      frame=requestAnimationFrame(sample);
     }catch{return ()=>{};}
+    function refresh(){
+      if(document.hidden||motion.matches||ctx.state!=="running"){
+        cancelAnimationFrame(frame);frame=0;reset();
+      }else if(!frame)frame=requestAnimationFrame(sample);
+    }
+    document.addEventListener("visibilitychange",refresh);
+    motion.addEventListener?.("change",refresh);
+    ctx.addEventListener("statechange",refresh);
+    refresh();
     return ()=>{
+      document.removeEventListener("visibilitychange",refresh);
+      motion.removeEventListener?.("change",refresh);
+      ctx.removeEventListener("statechange",refresh);
       cancelAnimationFrame(frame);
       reset();
       try{source.disconnect(analyser);}catch{}

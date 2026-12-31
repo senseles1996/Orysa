@@ -578,6 +578,8 @@ LABELS_EN: dict[str, str] = {
     "Сторінки стрічки": "Feed pages",
     "Типи результатів": "Result types",
     "Імʼя або @username": "Name or @username",
+    "Ім’я, спільнота, тег…": "Name, community, tag…",
+    "Рівень дарувальника": "Gifter level",
     "Світанок у місті": "Dawn in the city",
     "Штучний інтелект, не реальна людина": "Artificial intelligence, not a real person",
     'Нік (username)': 'Nickname (username)',

@@ -2,7 +2,7 @@
    Статика — stale-while-revalidate (оновлення доїжджають),
    сторінки — network-first з офлайн-заглушкою.
    Приватні дані (повідомлення, налаштування) свідомо не кешуємо. */
-const CACHE = "orysa-shell-v6";
+const CACHE = "orysa-shell-v7";
 const SHELL = [
   "/static/styles.css",
   "/static/app.js",
@@ -76,7 +76,9 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || url.origin !== self.location.origin) {
     return;
   }
-  if (url.pathname.startsWith("/static/models/") ||
+  if (event.request.headers.has("Range") ||
+      /\.(?:mp4|webm|mp3|wav|m4a|ogg|usdz|glb)$/i.test(url.pathname) ||
+      url.pathname.startsWith("/static/models/") ||
       url.pathname === "/static/avatar3d.js") {
     return;
   }
@@ -90,7 +92,7 @@ self.addEventListener("fetch", (event) => {
       event.respondWith(
         caches.match(event.request).then((cached) => cached ||
           fetch(event.request).then((response) => {
-            if (response.ok) {
+            if (response.status === 200) {
               const copy = response.clone();
               caches.open(CACHE).then((cache) => cache.keys()
                 .then((keys) => Promise.all(keys
@@ -110,7 +112,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.match(url.pathname).then((cached) => {
         const network = fetch(event.request).then((response) => {
-          if (response.ok) {
+          if (response.status === 200) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(url.pathname, copy));
           }

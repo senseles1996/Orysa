@@ -11,6 +11,7 @@
   --gradient-strong: var(--accent-strong);
   --gradient-dawn: var(--gradient);
   --r-s: 12px; --r-m: 16px; --r-l: 24px; --r-pill: 999px;
+  --orysa-button-radius: 16px; --orysa-icon-hit: 44px;
   --radius: var(--r-l); --shadow: 0 8px 32px rgba(10,6,20,.28);
     --rarity-common: #A79FB3; --rarity-rare: #5FD4B8;
   --rarity-epic: #B07CFF; --rarity-legendary: #FFC24D;
@@ -928,7 +929,12 @@ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){display:flex;
 }
 .incoming-call [role=status]:empty { display:none; }
 @media (prefers-reduced-motion:no-preference) {
-  .incoming-call { animation:ring-in .24s ease-out; }
+  .incoming-call { animation:ring-in .28s cubic-bezier(.2,.75,.24,1); }
+  .incoming-call .incoming-icon { animation:incoming-breathe 2.8s ease-in-out infinite; }
+  @keyframes incoming-breathe {
+    0%,100% { transform:scale(1); box-shadow:0 0 0 0 #9659ff00; }
+    44% { transform:scale(1.06); box-shadow:0 0 0 7px #9659ff32; }
+  }
   @keyframes ring-in { from { opacity:0; transform:translateY(-12px); } }
 }
 
@@ -8187,3 +8193,8 @@ dialog[data-testid="video-editor"] > .btn.cut-preview{grid-column:1/-1;max-width
   @keyframes orysa-heartbeat{0%,52%,100%{transform:scale(1)}14%{transform:scale(1.25)}28%{transform:scale(.94)}39%{transform:scale(1.11)}}
 }
 @media(prefers-reduced-motion:reduce){.live-floater.pulse-live{animation:none}}
+
+/* Comment video replies must use stylesheet rules: inline styles are blocked by CSP. */
+.comment-reply-video{display:block;width:100%;max-width:360px;max-height:55vh;border-radius:16px;background:#111}
+.video-reply-card{max-width:560px;margin:auto;overflow-wrap:anywhere}
+.video-reply-quote{margin:0 0 1rem;padding:.75rem;border-inline-start:3px solid currentColor}

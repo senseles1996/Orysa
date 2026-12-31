@@ -30,9 +30,9 @@ body:has(.ui-dialog[open]) {overflow:hidden;}
   --fluid-ease:cubic-bezier(.2,.76,.22,1);
   --fluid-spring:cubic-bezier(.18,.94,.28,1.08);
   /* Figma Orysa · FZqEtZg0u4rpHlHHD4Amu4 */
-  --orysa-button-height:48px;--orysa-button-radius:16px;--orysa-button-pad:18px;
+  --orysa-button-height:48px;--orysa-button-pad:18px;
   --orysa-button-gap:8px;--orysa-focus-width:2px;--orysa-gutter:16px;--orysa-sheet-radius:24px;
-  --orysa-icon-size:21px;--orysa-icon-hit:44px;--orysa-icon-radius:22px;
+  --orysa-icon-size:21px;--orysa-icon-radius:22px;
   --orysa-on-orbit:#261632;--orysa-lavender:#ab98ff;--orysa-lilac:#dfadfa;--orysa-blush:#ffb9bf;
   --fluid-orbit:linear-gradient(144.14477deg,var(--orysa-lavender) 10%,var(--orysa-lilac) 54.167%,var(--orysa-blush) 91.667%);
   /* Figma action palette. Keep the existing immersive scene/canvas palette separate. */

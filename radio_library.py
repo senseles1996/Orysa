@@ -17,6 +17,7 @@ import radio_stations
 MAX_MIXES = 12
 MAX_SUGGESTIONS = 8
 MAX_APPROVED = 16
+MAX_PRIVATE = 24
 MAX_URL = 192  # Each approved source adds one path to the media-src header.
 _THEMES = (
     ("#b492ff", "#58dbc9"), ("#ff89ae", "#ffcf74"),
@@ -25,6 +26,16 @@ _THEMES = (
 
 # Unique slots enforce the per-account limits even for concurrent inserts.
 SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS radio_private (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND {MAX_PRIVATE}),
+    PRIMARY KEY(user_id, id),
+    UNIQUE(user_id, slot),
+    UNIQUE(user_id, url)
+);
 CREATE TABLE IF NOT EXISTS radio_bookmarks (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     station_uuid TEXT NOT NULL,
@@ -130,6 +141,53 @@ def approved(conn):
     return result
 
 
+def private_catalog(conn, uid):
+    result = {}
+    for station_id, name, url, slot in conn.execute(
+            "SELECT id,name,url,slot FROM radio_private WHERE user_id=? ORDER BY slot", (uid,)):
+        try:
+            if (not re.fullmatch(r"personal_[a-f0-9]{32}", station_id)
+                    or _url(url) != url or not 1 <= slot <= MAX_PRIVATE):
+                continue
+            _check_publication(name, url, {})
+        except (ValueError, TypeError):
+            continue
+        color, accent = _THEMES[(slot - 1) % len(_THEMES)]
+        result[station_id] = dict(name=name, stream=url, color=color, accent=accent,
+                                  genre="Особисте радіо", community=True, personal=True)
+    return result
+
+
+def catalog_for(conn, uid):
+    return radio_stations.STATIONS | approved(conn) | private_catalog(conn, uid)
+
+
+def add_directory(conn, uid, uuid, candidate):
+    """Persist only an eligible directory result held in the server's metadata cache."""
+    if not isinstance(uuid, str) or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", uuid):
+        raise ValueError
+    if not candidate:
+        raise ValueError
+    station_id = "personal_" + uuid.replace("-", "")
+    current = private_catalog(conn, uid)
+    if station_id in current:
+        change(conn, uid, {"action":"favorite", "station":station_id, "value":True})
+        return station_id
+    name, url = _name(candidate["name"][:36]), _url(candidate["url"])
+    for key, station in catalog_for(conn, uid).items():
+        if station["stream"].rstrip("/") == url.rstrip("/"):
+            change(conn, uid, {"action":"favorite", "station":key, "value":True})
+            return key
+    _check_publication(name, url, {})
+    slot = _slot(conn.execute("SELECT slot FROM radio_private WHERE user_id=?", (uid,)), MAX_PRIVATE)
+    conn.execute("INSERT INTO radio_private(user_id,id,name,url,slot) VALUES(?,?,?,?,?)",
+                 (uid, station_id, name, url, slot))
+    conn.execute("INSERT INTO radio_favorites(user_id,station,added_ns) VALUES(?,?,?)",
+                 (uid, station_id, time.time_ns()))
+    conn.execute("DELETE FROM radio_bookmarks WHERE user_id=? AND station_uuid=?", (uid, uuid))
+    return station_id
+
+
 def lookup(conn, station_id):
     if not isinstance(station_id, str):
         return None
@@ -168,7 +226,7 @@ def withdraw_approved(conn, station_id):
 
 def read(conn, uid):
     # Retiring a station must immediately remove it from all playable lists.
-    catalog = radio_stations.STATIONS | approved(conn)
+    catalog = catalog_for(conn, uid)
     favorites = [row[0] for row in conn.execute(
         "SELECT station FROM radio_favorites WHERE user_id=? ORDER BY added_ns DESC,station",
         (uid,)) if row[0] in catalog]
@@ -240,7 +298,7 @@ def _url(value):
 def _save(conn, uid, data):
     name = _name(data.get("name"))
     items = data.get("stations")
-    catalog = radio_stations.STATIONS | approved(conn)
+    catalog = catalog_for(conn, uid)
     if (not isinstance(items, list) or not 1 <= len(items) <= len(catalog)
             or any(not isinstance(s, str) or s not in catalog for s in items)
             or len(set(items)) != len(items)):
@@ -280,13 +338,15 @@ def change(conn, uid, data):
             conn.execute("DELETE FROM radio_bookmarks WHERE user_id=? AND station_uuid=?", (uid, station))
     elif action == "favorite":
         station = data.get("station")
-        if type(data.get("value")) is not bool or lookup(conn, station) is None:
+        if type(data.get("value")) is not bool or not isinstance(station, str) or station not in catalog_for(conn, uid):
             raise ValueError
         if data["value"]:
             conn.execute("""INSERT INTO radio_favorites(user_id,station,added_ns)
                 VALUES(?,?,?) ON CONFLICT(user_id,station) DO NOTHING""", (uid, station, time.time_ns()))
         else:
             conn.execute("DELETE FROM radio_favorites WHERE user_id=? AND station=?", (uid, station))
+            if station.startswith("personal_"):
+                conn.execute("DELETE FROM radio_private WHERE user_id=? AND id=?", (uid, station))
     elif action == "save":
         _save(conn, uid, data)
     elif action in ("delete", "withdraw"):

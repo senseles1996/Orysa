@@ -270,6 +270,37 @@ def run(port, db_path):
         assert demo not in refresh()
         expect(custom).to_have_count(0)
         assert streams[4:] == [key] and now.call_count == lookups
+        # Public directory supplies metadata only; the server grants this
+        # selected source to this account and the reload applies its CSP.
+        uuid = "01234567-89ab-cdef-0123-456789abcdef"
+        key = "personal_" + uuid.replace("-", "")
+        direct = "https://station.example.org/private.mp3"
+        stations[direct] = key
+        with patch("radio_directory.directory",return_value={"stations":[
+                {"id":uuid,"name":"Тестова хвиля","tags":"pop","playable":True}],"stale":False}), \
+             patch("radio_directory.private_candidate",return_value={"name":"Тестова хвиля","url":direct}):
+            sheet.locator(".radio-browse").tap()
+            result = sheet.get_by_role("button",name="Тестова хвиля · Зберегти й слухати")
+            expect(result).to_be_visible()
+            with page.expect_navigation():
+                result.tap()
+            expect(sheet).to_be_visible()
+            expect(sheet.locator('.radio-tab[data-tab="favorites"]')).to_have_attribute("aria-pressed","true")
+            expect(sheet.locator(f'.radio-pick[data-station="{key}"]')).to_be_visible()
+            page.wait_for_function("""() => {
+                const a=document.querySelector('.radio-audio');
+                return (a && !a.paused && a.currentTime>0.1) ||
+                    document.querySelector('.radio-toggle')?.getAttribute('aria-pressed')==='false';
+            }""")
+            if sheet.locator(".radio-toggle").get_attribute("aria-pressed")=="false":
+                sheet.locator(".radio-toggle").tap()
+            playing(page)
+            expect(page.locator(".radio-audio")).to_have_attribute("src",direct)
+            reviewer.goto(base + "/")
+            reviewer.locator(".radio-launch").tap()
+            tab(private,"favorites")
+            expect(private.locator(f'.radio-pick[data-station="{key}"]')).to_have_count(0)
+            print("Personal directory stream saved and playable; second account isolated",flush=True)
         upstream.assert_not_called()
         assert not errors, errors
         browser.close()

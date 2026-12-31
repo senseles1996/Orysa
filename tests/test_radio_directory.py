@@ -32,6 +32,20 @@ class RadioTests(unittest.TestCase):
             self.assertNotIn("station", item)
         self.http.assert_not_called()
 
+    def test_direct_https_audio_candidates_never_return_raw_urls(self):
+        for url, eligible in (("https://station.example.org/live.mp3", True),
+                              ("https://localhost/live.mp3", False),
+                              ("https://127.0.0.1/live.mp3", False),
+                              ("https://station.example.org/live.mp3?token=x", False),
+                              ("https://orysa-production.up.railway.app/health", False)):
+            with self.subTest(url=url):
+                candidates = {}
+                item, = radio._stations([dict(STATION,codec="MP3",url_resolved=url)], "UA", candidates)
+                self.assertEqual(item.get("playable",False), eligible)
+                self.assertEqual(bool(candidates),eligible)
+                self.assertNotIn(url,repr(item))
+        self.http.assert_not_called()
+
     def test_only_supported_regions_can_trigger_search(self):
         for region in (None, [], "ua", "PL&tag=music", "all", "US ", ""):
             with self.subTest(region=region), self.assertRaises(ValueError):

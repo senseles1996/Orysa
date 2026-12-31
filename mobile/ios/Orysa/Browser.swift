@@ -2,6 +2,14 @@ import AVFoundation
 import UIKit
 import WebKit
 
+private final class CallBridge: NSObject, WKScriptMessageHandler {
+    weak var browser: Browser?
+    init(_ browser: Browser) { self.browser = browser; super.init() }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        browser?.callState(message)
+    }
+}
+
 final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let routes = Routes(host: Bundle.main.object(forInfoDictionaryKey: "OrysaHost") as! String)
     private let ink = UIColor(red: 0.071, green: 0.063, blue: 0.102, alpha: 1)
@@ -12,6 +20,48 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var retryURL: URL?
     private var progressObserver: NSKeyValueObservation?
     private var activeNavigation: WKNavigation?
+    private var callActive = false
+    private var audioConfigured = false
+    private var interruptionObserver: NSObjectProtocol?
+    private var resumeObserver: NSObjectProtocol?
+
+    fileprivate func callState(_ message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, routes.trusted(web.url),
+              web.url?.path.hasPrefix("/calls/") == true,
+              message.frameInfo.securityOrigin.host == routes.host,
+              message.frameInfo.securityOrigin.protocol == "https",
+              [0, 443].contains(message.frameInfo.securityOrigin.port),
+              let state = message.body as? String else { return }
+        if state == "ended" { releaseCall() }
+        else if state == "connected", !callActive,
+                AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
+            callActive = true
+            let audio = AVAudioSession.sharedInstance()
+            do {
+                try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
+                try audio.setActive(true)
+                audioConfigured = true
+            } catch { /* WebKit can still own the active media session. */ }
+        }
+    }
+
+    private func releaseCall() {
+        callActive = false
+        if audioConfigured {
+            audioConfigured = false
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    private func resumeCall() {
+        guard callActive, routes.trusted(web.url) else { return }
+        web.evaluateJavaScript("window.dispatchEvent(new Event('orysa:native-resume'))")
+    }
+
+    deinit {
+        if let resumeObserver { NotificationCenter.default.removeObserver(resumeObserver) }
+        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
+    }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
@@ -23,6 +73,22 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(radioGlow, name: "orysaRadio")
+        config.userContentController.add(CallBridge(self), name: "orysaCall")
+        resumeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
+            object: nil, queue: .main) { [weak self] _ in self?.resumeCall() }
+        interruptionObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification,
+            object: nil, queue: .main) { [weak self] note in
+            guard let self, self.callActive, self.routes.trusted(self.web.url),
+                  let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            if type == .ended, self.audioConfigured,
+               let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt,
+               AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
+                try? AVAudioSession.sharedInstance().setActive(true)
+            }
+            let interrupted = type == .began ? "true" : "false"
+            self.web.evaluateJavaScript("window.dispatchEvent(new CustomEvent('orysa:native-interruption',{detail:\(interrupted)}))")
+        }
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -88,6 +154,7 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     func open(shortcut: String?) {
         loadViewIfNeeded()
+        if callActive { resumeCall(); return }
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["ORYSA_CHECK_LOGIN"] == "1" {
             load(routes.launch("messages"))
@@ -128,6 +195,7 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         radioGlow.stop()
+        releaseCall()
         activeNavigation = navigation
         webView.isHidden = false
         recovery.isHidden = true
@@ -164,6 +232,7 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private func recover(_ navigation: WKNavigation?, _ error: Error) {
         guard navigation === activeNavigation, (error as NSError).code != NSURLErrorCancelled else { return }
         radioGlow.stop()
+        releaseCall()
         progress.isHidden = true
         web.isHidden = true
         recovery.isHidden = false
