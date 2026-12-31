@@ -2921,6 +2921,13 @@ def _miso_character_axes(row, stamp):
             return quality["gzip"] > 0
         return quality.get("*", 0) > 0
 
+    @staticmethod
+    def _gzip_eligible(content_type: str, size: int) -> bool:
+        return size > 512 and content_type.split(";")[0] in (
+            "text/html", "text/css", "application/json", "application/wasm",
+            "application/javascript", "text/javascript",
+            "model/gltf-binary", "image/svg+xml")
+
     def _send_bytes(self, body: bytes, content_type: str, status: int = 200,
                     extra_headers: list[tuple[str, str]] | None = None,
                     gzip_key: str | None = None) -> None:
@@ -2933,14 +2940,11 @@ def _miso_character_axes(row, stamp):
                 and not any(k.lower() == "cache-control"
                             for k, _ in headers)):
             headers.append(("Cache-Control", "private, no-store"))
-        if (len(body) > 512
-                and self._accepts_gzip()
-                and content_type.split(";")[0] in (
-                    "text/html", "text/css", "application/json",
-                    "application/javascript", "text/javascript",
-                    "model/gltf-binary", "image/svg+xml")
-                and not any(k.lower() == "content-encoding"
-                            for k, _ in headers)):
+        negotiate = (self._gzip_eligible(content_type, len(body))
+                     and not any(k.lower() == "content-encoding" for k, _ in headers))
+        if negotiate:
+            headers.append(("Vary", "Accept-Encoding"))
+        if negotiate and self._accepts_gzip():
             # Великі тіла (бандл аватара, CSS) стискаємо один раз:
             # gzip на кожен запит — чистий CPU без користі.
             if len(body) > 10240:
@@ -2950,7 +2954,18 @@ def _miso_character_axes(row, stamp):
                 with self._static_lock:
                     packed = self._gzip_cache.get(key)
                 if packed is None:
-                    packed = gzip.compress(body, compresslevel=6)
+                    # Use the build artifact for large camera modules, keyed
+                    # by the source ETag so a changed module cannot reuse it.
+                    wasm = content_type == "application/wasm"
+                    if wasm and gzip_key and len(body) > 1024 * 1024:
+                        path = BASE_DIR / ".asset-gzip" / (gzip_key.strip('"') + ".gz")
+                        try:
+                            packed = path.read_bytes()
+                        except FileNotFoundError:
+                            pass  # Development checkout without build artifacts.
+                    if packed is None:
+                        packed = gzip.compress(body, compresslevel=4 if wasm else 6,
+                                               mtime=0)
                     with self._static_lock:
                         # Витісняємо лише найстаріший запис (порядок
                         # вставлення dict), а не весь кеш: clear() на
@@ -2961,9 +2976,8 @@ def _miso_character_axes(row, stamp):
                         self._gzip_cache[key] = packed
                 body = packed
             else:
-                body = gzip.compress(body, compresslevel=6)
+                body = gzip.compress(body, compresslevel=6, mtime=0)
             headers.append(("Content-Encoding", "gzip"))
-            headers.append(("Vary", "Accept-Encoding"))
             # ETag стисненого варіанта відрізняється від identity.
             headers = [(k, v[:-1] + '-gz"' if k == "ETag"
                         and v.startswith('"') and v.endswith('"') else v)
@@ -4727,7 +4741,7 @@ def _miso_character_axes(row, stamp):
         values = values or {}
         lang = self._language()
         t = lambda key: self._t(key, lang)  # noqa: E731
-        error_html = f'<p class="alert" role="alert" id="form-error" tabindex="-1">{esc(error)}</p>' if error else ""
+        error_html = f'<p class="alert" role="alert" id="form-error" tabindex="-1">{self._p(error)}</p>' if error else ""
         starter = ""
         if mode == "register":
             title = i18n.translate("sign_up_title", lang)
@@ -4808,7 +4822,7 @@ def _miso_character_axes(row, stamp):
             </div>""" if mode == "login" else ""}
             <button type="submit" class="btn btn-primary btn-block" data-testid="auth-submit">{submit}</button>
           </form>
-          {f"""<button type="button" id="passkey-login" data-testid="passkey-login"
+          {f"""<button type="button" id="passkey-login" data-testid="passkey-login" hidden
               class="btn btn-secondary btn-block">Увійти з ключем доступу</button>
           <p id="passkey-status" class="muted" role="status"></p>
           <script src="/static/passkeys.js?v={static_version()}" defer></script>""" if mode == "login" else ""}
@@ -6751,10 +6765,18 @@ def _miso_character_axes(row, stamp):
         else:
             cache_control = ("public, max-age=3600, "
                              "stale-while-revalidate=86400")
-        # Клієнт міг зберегти ETag gzip-варіанта (-gz): обидва валідні.
-        if self.headers.get("If-None-Match") in (etag, etag[:-1] + '-gz"'):
+        varies = self._gzip_eligible(content_type, len(data))
+        zipped_tag = etag[:-1] + '-gz"'
+        selected = zipped_tag if varies and self._accepts_gzip() else etag
+        validator = self.headers.get("If-None-Match")
+        # Older static clients revalidate either encoding interchangeably.
+        # WASM has separate representations from the first compressed release.
+        if validator == selected or (varies and target.suffix != ".wasm"
+                                     and validator in (etag, zipped_tag)):
             self.send_response(HTTPStatus.NOT_MODIFIED)
-            self.send_header("ETag", etag)
+            self.send_header("ETag", selected)
+            if varies:
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Cache-Control", cache_control)
             self._security_headers()
             self.end_headers()

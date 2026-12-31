@@ -1,5 +1,7 @@
 # Working on Orysa
 
+Follow the [Orysa product cycle](docs/ORYSA_PRODUCT_PROMPTS.md) for product work. Use the relevant journeys for focused fixes. For a full audit, report coverage and evidence for each journey. Keep release authority scoped to the current request.
+
 Use [gstack](https://github.com/garrytan/gstack) for engineering reviews and mobile web checks. It is a development-only Git submodule. The gitlink pins the release. Update it in a reviewed change and rerun setup after changing the pin or moving the checkout.
 
 - Check `tools/gstack status`. On a fresh checkout with Git, Bash and Bun 1.4.2 or newer, run `tools/gstack setup` once. This fetches the pinned source and builds the local Codex skills. If setup is unavailable, continue with the relevant Orysa checks and report the gap.

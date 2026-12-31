@@ -1,5 +1,7 @@
 """Продуктивність етап 2: прагми SQLite, кеш статики, ETag/304."""
 
+import gzip
+import hashlib
 import http.client
 import os
 import sys
@@ -7,6 +9,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("PBKDF2_ITERATIONS", "1000")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -121,6 +124,55 @@ class GzipKeyTest(unittest.TestCase):
 
 
 class GzipNegotiationTest(PerfTest):
+    def test_wasm_transfer_and_variant_revalidation(self):
+        # Tracked module is available even without decoding the vision models.
+        path = "/static/tfjs-backend-wasm.wasm"
+        status, plain, data = self.get(path, {"Accept-Encoding": "gzip;q=0"})
+        self.assertEqual(status, 200)
+        self.assertEqual(data[:4], b"\0asm")
+        self.assertNotIn("content-encoding", plain)
+        status, zipped, payload = self.get(path, {"Accept-Encoding": "gzip"})
+        self.assertEqual(status, 200)
+        self.assertEqual(zipped["content-type"], "application/wasm")
+        self.assertEqual(zipped.get("content-encoding"), "gzip")
+        self.assertLess(len(payload), len(data))
+        self.assertEqual(gzip.decompress(payload), data)
+        self.assertNotEqual(plain["etag"], zipped["etag"])
+        for encoding, selected, other in (("gzip", zipped, plain),
+                                           ("identity", plain, zipped)):
+            self.assertEqual(selected["vary"], "Accept-Encoding")
+            status, headers, body = self.get(path, {
+                "Accept-Encoding": encoding, "If-None-Match": selected["etag"]})
+            self.assertEqual((status, body), (304, b""))
+            self.assertEqual(headers["etag"], selected["etag"])
+            self.assertEqual(headers["vary"], "Accept-Encoding")
+            status, headers, body = self.get(path, {
+                "Accept-Encoding": encoding, "If-None-Match": other["etag"]})
+            self.assertEqual((status, headers["etag"]), (200, selected["etag"]))
+            self.assertEqual(body, payload if encoding == "gzip" else data)
+
+    def test_large_wasm_prefers_matching_build_artifact(self):
+        # A synthetic file keeps the test independent of decoded camera assets.
+        root = Path(self.tmp.name)
+        (root / ".asset-gzip").mkdir()
+        module = root / "test.wasm"
+        data = b"\0asm" + b"A" * (1024 * 1024)
+        module.write_bytes(data)
+        tag = hashlib.sha256(data).hexdigest()[:32]
+        built = gzip.compress(data, compresslevel=4, mtime=0)
+        (root / ".asset-gzip" / (tag + ".gz")).write_bytes(built)
+        accept = {"Accept-Encoding": "gzip"}
+        with patch.object(social_app, "BASE_DIR", root), patch.object(social_app, "STATIC_DIR", root):
+            with patch.object(social_app.gzip, "compress", side_effect=AssertionError("cold CPU")):
+                status, headers, body = self.get("/static/test.wasm", accept)
+                self.assertEqual((status, headers.get("content-encoding"), body), (200, "gzip", built))
+            # A replacement must never return the prior encoding.
+            module.write_bytes(data + b"B")
+            status, updated, body = self.get("/static/test.wasm", accept)
+            self.assertEqual(status, 200)
+            self.assertNotEqual(updated["etag"], headers["etag"])
+            self.assertEqual(gzip.decompress(body), data + b"B")
+
     def test_gzip_q_zero_is_refusal(self):
         # Аудит: "gzip;q=0" раніше все одно отримував gzip.
         _, hdrs, _ = self.get("/static/styles.css",

@@ -15,6 +15,7 @@ __pycache__/
 backups/
 
 # Генеровано scripts/decode_assets.py з assets-b64/
+/.asset-gzip/
 static/icon-*.png
 static/item-*.png
 static/wardrobe-garments.png

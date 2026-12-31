@@ -6,10 +6,12 @@
 (() => {
   const T = document.documentElement.lang === "uk" ? {
     error: "Помилка. Спробуйте ще раз.",
+    loginPending: "Очікуємо на ключ доступу…",
     loginCancelled: "Вхід скасовано.",
     createCancelled: "Створення скасовано.",
   } : {
     error: "Something went wrong. Please try again.",
+    loginPending: "Waiting for your passkey…",
     loginCancelled: "Sign-in cancelled.",
     createCancelled: "Creation cancelled.",
   };
@@ -38,10 +40,13 @@
   };
 
   const loginBtn = document.getElementById("passkey-login");
-  if (loginBtn) {
-    if (!supported) { loginBtn.hidden = true; }
-    else loginBtn.addEventListener("click", async () => {
-      const status = document.getElementById("passkey-status");
+  if (loginBtn && supported && typeof navigator.credentials.get === "function") {
+    const status = document.getElementById("passkey-status");
+    loginBtn.addEventListener("click", async () => {
+      if (loginBtn.disabled) return;
+      loginBtn.disabled = true;
+      loginBtn.setAttribute("aria-busy", "true");
+      if (status) status.textContent = T.loginPending;
       try {
         const options = await post("/login/passkey/options");
         const cred = await navigator.credentials.get({ publicKey: {
@@ -56,12 +61,18 @@
           signature: bufToB64url(cred.response.signature),
         });
         const loginForm = document.querySelector('.auth-card form[action^="/login#"]');
+        if (status) status.textContent = "";
         window.location.href = loginForm ? "/" + new URL(loginForm.action).hash : "/";
       } catch (e) {
-        if (status) status.textContent =
-          e.name === "NotAllowedError" ? T.loginCancelled : e.message;
+        const cancelled = e.name === "NotAllowedError" || e.name === "AbortError";
+        if (status) status.textContent = cancelled ? T.loginCancelled :
+          e.name === "Error" && e.message ? e.message : T.error;
+      } finally {
+        loginBtn.disabled = false;
+        loginBtn.removeAttribute("aria-busy");
       }
     });
+    loginBtn.hidden = false;
   }
 
   const addBtn = document.getElementById("passkey-add");
