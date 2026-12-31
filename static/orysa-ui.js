@@ -288,7 +288,7 @@
     if(video)reveal(video);
   }
   const drafts=new Map();
-  let activeThread;
+  let activeThread, returningThread;
   if(/^#comment-\d+$/.test(location.hash)){
     const reply=document.querySelector('.thread-card '+location.hash+' .reply-box');
     if(reply){reply.open=true;reply.scrollIntoView({block:'center'});}
@@ -306,19 +306,29 @@
     const id=match[1];
     const panel=document.createElement('dialog');
     panel.className='fluid-thread';
-    let realign;
+    let restoreThread;
     if(host.matches('article.post[id]')){
       panel.dataset.threadPost=host.id;
-      const top=host.getBoundingClientRect().top;
+      // The browser can scroll the focused link again after dialog.close().
+      // A quick second tap on that post must not record the shifted position.
       const openingWidth=innerWidth;
+      const previous=returningThread;
+      const top=previous?.host===host && previous.width===openingWidth
+        ? previous.top : host.getBoundingClientRect().top;
+      previous?.release();
       const guard=new AbortController();
-      const release=()=>guard.abort();
+      let expiry;
+      const release=()=>{
+        if(returningThread?.panel===panel)returningThread=undefined;
+        clearTimeout(expiry);
+        guard.abort();
+      };
       // A rotation reflows the card and invalidates the saved pixel offset,
       // even if the phone rotates back before the close event is delivered.
       window.addEventListener('resize',()=>{
         if(innerWidth!==openingWidth)release();
       },{signal:guard.signal});
-      realign=()=>{
+      const realign=()=>{
         if(guard.signal.aborted||innerWidth!==openingWidth)return;
         if(!host.isConnected||panel.open||document.querySelector('dialog[open]'))return;
         const delta=host.getBoundingClientRect().top-top;
@@ -327,20 +337,29 @@
       panel.dataset.threadOffset=String(top);
       // A native close can move focus before queued onclose cleanup runs.
       // Anchor the card independently, including rapid close and reopen.
-      panel.addEventListener('close',()=>{
+      restoreThread=()=>{
         if(guard.signal.aborted||activeThread && activeThread.panel!==panel)return release();
-        for(const type of ['pointerdown','wheel','touchstart','keydown','pagehide'])
+        if(returningThread?.panel===panel)return;
+        returningThread={panel,host,top,width:openingWidth,release};
+        expiry=setTimeout(release,1000);
+        // A tap on the same link can reuse the anchor. Actual scrolling,
+        // rotation or interacting elsewhere always ends restoration.
+        for(const type of ['wheel','touchmove','keydown','pagehide'])
           window.addEventListener(type,release,{capture:true,passive:true,signal:guard.signal});
+        window.addEventListener('pointerdown',e=>{
+          if(!link.contains(e.target))release();
+        },{capture:true,passive:true,signal:guard.signal});
         let frames=0;
         function restore(){
           if(guard.signal.aborted)return;
           if(!host.isConnected || document.querySelector('dialog[open]'))return release();
           realign();
           if(++frames<5)requestAnimationFrame(restore);
-          else release();
         }
         restore();
-      },{once:true});
+      };
+      panel.addEventListener('close',restoreThread,{once:true});
+      if(previous)realign();
     }
     panel.setAttribute('aria-labelledby','thread-title');
     panel.innerHTML='<header><button type="button" class="thread-grip" aria-label="'+
@@ -378,7 +397,7 @@
     // scroll restoration to a queued onclose, which may follow a new tap.
     const close=()=>{
       panel.close();
-      realign?.();
+      restoreThread?.();
     };
     panel.querySelector('.thread-exit').onclick=close;
     grip.onpointerdown=e=>{

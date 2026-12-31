@@ -93,8 +93,6 @@ def check(port, database):
           window.finishPreviousThread = () => { close.call(old); delete window.finishPreviousThread; };
         }""")
         page.locator(".fluid-thread[open] .thread-exit").tap()
-        print("Reopened",page.evaluate("""id=>[scrollY,document.getElementById(id)?.getBoundingClientRect().top,
-                ...Array.from(document.querySelectorAll('.fluid-thread'),d=>[d.open,d.dataset.threadOffset])]""", later),flush=True)
         restored(later)
         # A failed modal fetch offers the standalone page. Its explicit link
         # should preserve both the selected filter and the loaded page, even
@@ -113,6 +111,34 @@ def check(port, database):
         assert reading["post"] == later and reading["page"] == 2, reading
         page.locator('main .thread-card + p > a[href="/"]').tap()
         restored(later)
+        # Reproduce a late focus scroll between closing and reopening, even
+        # when Chromium happens to restore the link without moving the page.
+        comment.tap()
+        expect(page.locator(".fluid-thread[open] .thread-entry")).to_be_visible()
+        def reopen_after_shift(user_scroll):
+            before, shifted, saved = comment.evaluate("""(link,userScroll)=>{
+              const post=link.closest('article.post');
+              const top=()=>post.getBoundingClientRect().top;
+              const before=top();
+              document.querySelector('.fluid-thread[open] .thread-exit').click();
+              if(userScroll)link.dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-155}));
+              scrollBy({top:-155,behavior:'instant'});
+              const shifted=top();
+              link.click();
+              const panel=document.querySelector('.fluid-thread[open]');
+              return [before,shifted,Number(panel.dataset.threadOffset)];
+            }""", user_scroll)
+            assert abs(shifted - before - 155) < 2, (before, shifted)
+            assert abs(saved - (shifted if user_scroll else before)) < 2, (before, shifted, saved)
+            expect(page.locator(".fluid-thread[open] .thread-entry")).to_be_visible()
+            return saved
+
+        reopen_after_shift(False)
+        expected = reopen_after_shift(True)
+        page.locator(".fluid-thread[open] .thread-exit").tap()
+        expect(page.locator(".fluid-thread")).to_have_count(0)
+        page.wait_for_function("""([id,top])=>Math.abs(
+            document.getElementById(id).getBoundingClientRect().top-top)<4""",arg=[later,expected])
         page.goto(base+"/")
         page.wait_for_function("()=>scrollY===0")
         assert not errors, errors
