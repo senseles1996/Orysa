@@ -4561,6 +4561,8 @@ if (!orysaNativeShell && "serviceWorker" in navigator) {
 })();
 
 // Голосові повідомлення: запис через MediaRecorder
+// Bind the envelope to this File only. A picked file or new take can't inherit it.
+const voiceWaves = new WeakMap();
 (function () {
   var button = document.getElementById("voice-record");
   if (!button || !navigator.mediaDevices || !window.MediaRecorder) return;
@@ -4575,11 +4577,107 @@ if (!orysaNativeShell && "serviceWorker" in navigator) {
     if (micIcon) button.prepend(micIcon);
   }
   showRecordButton();
-  var voiceClock, voiceTick;
+  function watchVoiceLevels(stream, ready) {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) return;
+    let context, source, timer, meter;
+    function dispose() {
+      clearInterval(timer);
+      meter?.remove();
+      try { source?.disconnect(); } catch {}
+      try { context?.close().catch(() => {}); } catch {}
+    }
+    try {
+      const start = performance.now();
+      context = new Context();
+      source = context.createMediaStreamSource(stream);
+      const analyser = context.createAnalyser();
+      // Overlap consecutive windows so short UI stalls don't leave gaps.
+      analyser.fftSize = 2 ** Math.ceil(Math.log2(context.sampleRate * .08));
+      source.connect(analyser); // No destination, so no mic feedback.
+      if (context.state === "suspended") context.resume().catch(() => {});
+      const data = new Float32Array(analyser.fftSize);
+      const windowMs = data.length * 1000 / context.sampleRate;
+      // 10ms cells, bounded to the recorder limit. Store level + 1 to
+      // distinguish measured silence from gaps caused by a suspended tab.
+      const levels = new Uint8Array(12000);
+      const elapsed = () => Math.min(levels.length, (performance.now() - start) / 10);
+      function peak(from, to, unknown) {
+        let value = 0;
+        for (let i = Math.max(0, Math.floor(from)); i < Math.ceil(to); i++) {
+          value = Math.max(value, levels[i] ? levels[i] - 1 : unknown);
+        }
+        return value;
+      }
+      meter = document.createElement("canvas");
+      meter.className = "voice-mic-meter";
+      meter.width = 576;
+      meter.height = 84;
+      meter.setAttribute("aria-hidden", "true");
+      const pen = meter.getContext("2d");
+      if (pen) {
+        const gradient = pen.createLinearGradient(0, 0, meter.width, 0);
+        gradient.addColorStop(0, "#9377fa");
+        gradient.addColorStop(1, "#ff7ca9");
+        pen.strokeStyle = gradient;
+        pen.lineWidth = 7;
+        pen.lineCap = "round";
+      }
+      const redraw = matchMedia("(prefers-reduced-motion: reduce)").matches ? 25 : 8;
+      let lastDraw = -redraw, lastTime = 0, coverage = 0;
+      let runningSince = context.currentTime;
+      context.onstatechange = () => { runningSince = context.currentTime; };
+      function sample() {
+        const now = elapsed();
+        if (context.state !== "running" || context.currentTime <= lastTime) return;
+        lastTime = context.currentTime;
+        analyser.getFloatTimeDomainData(data);
+        let energy = 0;
+        for (let i = 0; i < data.length; i++) energy += data[i] * data[i];
+        const db = 10 * Math.log10(energy / data.length);
+        const level = db < -48 ? 0 : Math.min(15, 1 + Math.floor((db + 48) / 3));
+        const sampledMs = Math.min(windowMs, (lastTime - runningSince) * 1000);
+        const from = Math.max(0, Math.ceil(now - sampledMs / 10));
+        for (let i = from; i < Math.floor(now); i++) {
+          if (!levels[i]) coverage++;
+          levels[i] = Math.max(levels[i], level + 1);
+        }
+        if (!pen || now - lastDraw < redraw) return;
+        lastDraw = now;
+        if (!meter.isConnected) form.querySelector(".voice-progress")?.before(meter);
+        pen.clearRect(0, 0, meter.width, meter.height);
+        pen.beginPath();
+        for (let i = 0; i < 48; i++) {
+          const end = now - (47 - i) * 8;
+          const height = 1 + 2.3 * peak(end - 8, end, 0);
+          pen.moveTo(6 + i * 12, 42 - height);
+          pen.lineTo(6 + i * 12, 42 + height);
+        }
+        pen.stroke();
+      }
+      timer = setInterval(() => {
+        try { sample(); } catch { dispose(); }
+      }, 25);
+      return () => {
+        const count = elapsed();
+        dispose();
+        // Unknown audio must never be sped up as a known pause.
+        if (!count || coverage < count * .6) return;
+        let wave = "";
+        for (let i = 0; i < 48; i++) {
+          wave += peak(i * count / 48, (i + 1) * count / 48, 1).toString(16);
+        }
+        ready(wave);
+      };
+    } catch { dispose(); } // Analysis is optional, keep the recorder running.
+  }
+  var voiceClock, voiceTick, stopMeter;
   function recordingTime(active) {
     clearInterval(voiceTick);
     button.toggleAttribute("data-recording",active);
     if (!active) {
+      stopMeter?.();
+      stopMeter = null;
       if (voiceClock) voiceClock.hidden = true;
       return;
     }
@@ -4653,7 +4751,7 @@ if (!orysaNativeShell && "serviceWorker" in navigator) {
       }
       starting = false;
       chunks = [];
-      var rec;
+      var rec, wave;
       try { rec = new MediaRecorder(stream); }
       catch (error) { stream.getTracks().forEach(function (track) { track.stop(); }); throw error; }
       recorder = rec;
@@ -4691,6 +4789,7 @@ if (!orysaNativeShell && "serviceWorker" in navigator) {
         var transfer = new DataTransfer();
         transfer.items.add(file);
         fileInput.files = transfer.files;
+        if (wave) voiceWaves.set(fileInput.files[0], wave);
         if (secondsInput) {
           secondsInput.value = String(Math.round(((stoppedAt || Date.now()) - startedAt) / 1000));
         }
@@ -4714,6 +4813,7 @@ if (!orysaNativeShell && "serviceWorker" in navigator) {
       }, 120000);
       button.textContent = T.voiceStop;
       recordingTime(true);
+      stopMeter = watchVoiceLevels(stream, value => { wave = value; });
     }).catch(function () {
       if (mine !== attempt) return;
       resetRecording();
@@ -9021,8 +9121,9 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   function syncVoiceSend() {
     voiceControls();
     const offline = navigator.onLine === false;
-    submit.disabled = busy || offline || !file.files.length;
-    record.disabled = closeVoice.disabled = busy;
+    submit.disabled = audio.trigger.disabled || busy || offline || !file.files.length;
+    record.disabled = audio.trigger.disabled || busy;
+    closeVoice.disabled = busy;
     submit.textContent = busy ? (uk ? "Надсилання…" : "Sending…") :
       uncertain ? (uk ? "Повторити" : "Retry") : sendLabel;
     let message = failure;
@@ -9055,15 +9156,19 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       player.pause();
       const body = new FormData(voice);
       body.set("client_message_id", voiceId);
+      const wave = voiceWaves.get(selected);
+      if (wave) body.set("voice_wave", wave);
       // Cancel a pending microphone grant before uploading the current preview.
       voice.dispatchEvent(new Event("cancelrecording"));
       deadline = setTimeout(cancel, 60000);
       window.addEventListener("offline", cancel);
+      box.addEventListener("chatdenied", cancel);
       const response = await fetch(voice.action, {
         method: "POST", credentials: "same-origin", redirect: "error",
         headers: {Accept: "application/json"}, body, signal: request.signal
       });
       const result = await response.json();
+      if (audio.trigger.disabled) return;
       if (isWriteRefusal(response, result) && !uncertain) {
         if (selected === file.files[0]) {
           failure = result.error;
@@ -9094,6 +9199,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       }
     } finally {
       window.removeEventListener("offline", cancel);
+      box.removeEventListener("chatdenied", cancel);
       clearTimeout(deadline);
       busy = false;
       syncVoiceSend();
@@ -9119,11 +9225,21 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   file.addEventListener("change", showAudio);
   file.addEventListener("recordstart", showAudio);
   file.addEventListener("recordready", showAudio);
-  audio.dialog.addEventListener("close", () => {
+  function clearVoice() {
     voice.dispatchEvent(new Event("cancelrecording"));
+    player.pause();
     voice.reset();
     showAudio();
+  }
+  audio.dialog.addEventListener("close", () => {
+    if (!audio.trigger.disabled) clearVoice();
   });
+  box.addEventListener("chatdenied", () => {
+    // Cancel synchronously. Permission can resolve before the queued close event.
+    audio.trigger.disabled = file.disabled = true;
+    clearVoice();
+    audio.dialog.close();
+  }, {once:true});
 })();
 
 // Keep the local file and its receipt together until confirmed or discarded.
@@ -9916,15 +10032,21 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     } catch {}
   }
   const replyKey = draftKey + "reply";
+  // Only a timestamp inserted by the voice controls belongs to the
+  // reply. A matching string typed by the user stays part of the draft.
+  let voicePrefix = "";
   function saveReply() {
     if (!account) return;
     try {
       if (input.value.trim() && reply.value && messageRow(Number(reply.value))) {
         sessionStorage.setItem(replyKey, reply.value);
         sessionStorage.setItem(replyKey + ":part", fragment);
+        if (voicePrefix) sessionStorage.setItem(replyKey + ":cue", voicePrefix);
+        else sessionStorage.removeItem(replyKey + ":cue");
       } else {
         sessionStorage.removeItem(replyKey);
         sessionStorage.removeItem(replyKey + ":part");
+        sessionStorage.removeItem(replyKey + ":cue");
       }
     } catch {}
   }
@@ -9985,6 +10107,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   document.addEventListener("visibilitychange", () => { if (document.hidden) stopTyping(); });
   input.addEventListener("input", () => {
     draftRevision++;
+    if (voicePrefix && !input.value.startsWith(voicePrefix)) voicePrefix = "";
     if (status.dataset.refused) {
       delete status.dataset.refused;
       status.textContent = reachable ? "" : offline;
@@ -10216,11 +10339,24 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const original = messageRow(Number(block.dataset.replyTo));
     linkQuote(block, original, block.textContent);
   }
-  function selectReply(id, focus = true, part = "") {
+  function selectReply(id, focus = true, part = "", prefix = "") {
     if (box.dataset.reader === "1" && id) return;
+    if (!focus && id && String(id) === reply.value) prefix = voicePrefix;
+    const previous = input.value.startsWith(voicePrefix) ? voicePrefix : "";
+    if (prefix && input.maxLength >= 0 && input.value.length - previous.length + prefix.length > input.maxLength) {
+      showToast(document.documentElement.lang === "uk" ?
+        "Скоротіть повідомлення, щоб додати час" : "Shorten the message to add a timestamp");
+      return;
+    }
     replyRevision++;
     fragment = part;
     reply.value = id;
+    voicePrefix = prefix;
+    if (prefix !== previous) {
+      input.setRangeText(prefix, 0, previous.length, "preserve");
+      if (input.selectionStart < prefix.length) input.setSelectionRange(prefix.length, prefix.length);
+      input.dispatchEvent(new Event("input", {bubbles:true}));
+    }
     deliveryLabel();
     // Viewing a search or older page alone must not discard the live draft.
     if (focus || !filtered || id) saveReply();
@@ -10247,11 +10383,21 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         selected = String(Number(saved));
         const part = sessionStorage.getItem(replyKey + ":part");
         if (part && chatExcerpt(messageRow(Number(saved)).querySelector(".bubble > p")).includes(part)) fragment = part;
+        const cue = sessionStorage.getItem(replyKey + ":cue");
+        if (!group && /^\[\d+:[0-5]\d\] $/.test(cue) && input.value.startsWith(cue) &&
+            messageRow(Number(saved)).querySelector("audio:not([data-music])")) voicePrefix = cue;
       }
     } catch {}
   }
-  selectReply(selected, false, fragment);
+  selectReply(selected, false, fragment, voicePrefix);
   box.addEventListener("chatquote", ({detail}) => selectReply(detail.id, true, detail.part));
+  if (!group) box.addEventListener("voicereply", ({detail}) => {
+    const {id, seconds} = detail;
+    if (input.disabled || input.readOnly || !Number.isSafeInteger(seconds) || seconds <= 0 ||
+        !messageRow(id)?.querySelector(".voice-note .note-play:enabled")) return;
+    const stamp = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+    selectReply(String(id), true, "", "[" + stamp + "] ");
+  });
   cancel.addEventListener("click", () => selectReply(""));
   function answerRow(row) {
     const follow = nearLatest();
@@ -10477,6 +10623,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       audio.dataset.seconds = String(m.seconds || 0);
       audio.src = "/voice/" + m.id;
       if (m.music) audio.dataset.music = m.music;
+      else if (typeof m.wave === "string" && /^[0-9a-f]{48}$/.test(m.wave)) audio.dataset.wave = m.wave;
       audio.setAttribute("aria-label", m.music || T.voiceNote);
       p.append(audio);
     } else if (m.world && account) {

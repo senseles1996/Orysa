@@ -480,6 +480,11 @@ def inspect_audio(payload: bytes) -> str | None:
     return None
 
 
+def _voice_wave(value: str | None) -> str | None:
+    """Optional display hint, one 4-bit peak per bin. Never part of the retry key."""
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{48}", value) else None
+
+
 def inspect_document(payload: bytes, extension: str) -> str | None:
     """Документ/файл вкладення за сигнатурою, а не за словом клієнта.
 
@@ -816,16 +821,13 @@ def parse_multipart(raw: bytes, boundary: str) -> tuple[dict, dict]:
     files: dict[str, tuple[str, str, bytes]] = {}
     delimiter = b"--" + boundary.encode("utf-8", errors="ignore")
     for part in raw.split(delimiter):
+        # The closing "--" is a separate part. Preserve dashes in field and file payloads.
         if part in (b"", b"--", b"--\r\n", b"\r\n"):
             continue
         if part.startswith(b"\r\n"):
             part = part[2:]
         if part.endswith(b"\r\n"):
             part = part[:-2]
-        if part.endswith(b"--"):
-            part = part[:-2]
-            if part.endswith(b"\r\n"):
-                part = part[:-2]
         header_blob, separator, payload = part.partition(b"\r\n\r\n")
         if not separator:
             continue
@@ -1969,6 +1971,7 @@ CREATE TABLE IF NOT EXISTS messages (
     body TEXT NOT NULL DEFAULT '',
     voice_name TEXT,
     voice_seconds INTEGER NOT NULL DEFAULT 0,
+    voice_wave TEXT,
     attach_name TEXT,
     attach_kind TEXT,
     attach_label TEXT,
@@ -3606,7 +3609,7 @@ def init_db(db_path: str) -> None:
         message_columns = {row["name"] for row in conn.execute(
             "PRAGMA table_info(messages)")}
         for table, additions in {
-            "messages": {"quote_text": "TEXT", "forwarded_label": "TEXT",
+            "messages": {"voice_wave": "TEXT", "quote_text": "TEXT", "forwarded_label": "TEXT",
                          "forwarded_author_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL"},
             "scheduled_dms": {"quote_text": "TEXT"},
             "chat_groups": {"revision": "INTEGER NOT NULL DEFAULT 0", "kind": "TEXT NOT NULL DEFAULT 'group'"},
@@ -19615,6 +19618,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 seconds = int(message["voice_seconds"] or 0)
                 music = (f' data-music="{esc(message["attach_label"])}"'
                          if message["attach_kind"] == "music" else "")
+                wave = None if music else _voice_wave(message["voice_wave"])
+                wave_attr = f' data-wave="{esc(wave)}"' if wave else ""
                 label = (f'aria-label="{esc(message["attach_label"])}"' if music
                          else 'aria-label="Голосове повідомлення"')
                 voice_html = (
@@ -19622,7 +19627,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     # тягнути метадані кожного голосового при відкритті
                     # чату — тривалість і так надрукована поруч сервером.
                     f'<p><audio controls preload="none" data-seconds="{seconds}"'
-                    f' {label}{music}'
+                    f' {label}{music}{wave_attr}'
                     f' src="/voice/{message["id"]}"></audio>'
                     f' <span class="muted">{seconds // 60}:{seconds % 60:02d}'
                     f'</span></p>')
@@ -20007,6 +20012,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn.close()
                 return self._error("Спробуйте ще раз трохи пізніше.", HTTPStatus.SERVICE_UNAVAILABLE)
             seconds = max(1, round(duration / 1000))
+        wave = None if title else _voice_wave(data.get("voice_wave"))
         scope = f"voice:{partner['id']}"
         if "client_message_id" in data:
             fingerprint = f"{seconds}:{hashlib.sha256(upload[2]).hexdigest()}"
@@ -20027,9 +20033,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             with conn:
                 cursor = conn.execute(
                     "INSERT INTO messages (sender_id, recipient_id, body,"
-                    " voice_name, voice_seconds, attach_kind, attach_label, created_at)"
-                    " VALUES (?, ?, '', ?, ?, ?, ?, ?)",
-                    (user["id"], partner["id"], voice_name, seconds,
+                    " voice_name, voice_seconds, voice_wave, attach_kind, attach_label, created_at)"
+                    " VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)",
+                    (user["id"], partner["id"], voice_name, seconds, wave,
                      "music" if title else None, title, now_iso()))
                 self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
                 conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
@@ -20648,7 +20654,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             # Оригінал може бути старшим за курсор, але лише з цієї розмови.
             rows = conn.execute(
                 """
-                SELECT m.id, m.sender_id, m.body, m.voice_name, m.voice_seconds, m.world_share,
+                SELECT m.id, m.sender_id, m.body, m.voice_name, m.voice_seconds, m.voice_wave, m.world_share,
                        m.attach_name, m.attach_kind, m.attach_label, m.attach_size,
                        m.created_at, m.edited_at, m.pinned, q.id AS reply_to_id, q.sender_id AS original_sender,
                        m.forwarded_author_id, m.forwarded_label,
@@ -20748,6 +20754,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                           else chat_preview(r["original_body"] or "")[:120])) if r["reply_to_id"] else None,
              "music": r["attach_label"] if r["attach_kind"] == "music" else None,
              "seconds": int(r["voice_seconds"] or 0),
+             **({"wave": wave} if r["voice_name"] and r["attach_kind"] != "music"
+                and (wave := _voice_wave(r["voice_wave"])) else {}),
              "attach": ({"kind": r["attach_kind"],
                          "label": r["attach_label"] or "Файл",
                          "size": int(r["attach_size"] or 0)}
