@@ -11,10 +11,13 @@ self.onmessage = async ({data: {file, fmt, start, end, rate, auto = false, webm 
   const t = performance.now();
   let input, verify;
   try {
-    check(file.size > 0 && file.size <= 1e9 && /\.(mp4|webm|mov)$/i.test(file.name), "Файл або розмір не підтримується.");
+    check(file.size > 0 && file.size <= 1e9 &&
+      (/\.(mp4|webm|mov)$/i.test(file.name) || /^video\/(mp4|webm|quicktime)$/i.test(file.type)),
+      "Файл або розмір не підтримується.");
     check(["webm", "mp4"].includes(fmt) && [0, 800000, 1600000, 3200000].includes(rate), "Профіль");
     input = open(file);
-    const tracks = await input.getTracks();
+    // QuickTime can carry timed metadata. Never discard another picture or sound track.
+    const tracks = (await input.getTracks()).filter(track => track.isAudioTrack() || track.isVideoTrack());
     const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
     check(v && tracks.length === (a ? 2 : 1), "Потрібне одне відео і максимум одна аудіодоріжка.");
     const rotation = await v.getRotation();
@@ -27,12 +30,14 @@ self.onmessage = async ({data: {file, fmt, start, end, rate, auto = false, webm 
     end ??= duration;
     if (end > duration && end - duration <= 0.08) end = duration;
     check(Number.isFinite(duration) && start >= 0 && end > start && end <= duration + .001 &&
-      end - start <= 60, "Вибери у монтажі фрагмент до 60 с.");
+      end - start <= 180, "Вибери у монтажі фрагмент до 180 с.");
 
-    const scale = Math.min(1, (rate === 0 ? 1920 : rate === 800000 ? 854 : 1280) / Math.max(w, h));
+    const budget = Math.floor(23 * MiB * 8 / (end - start)) - 256000;
+    // Long clips share the same upload budget. Reduce pixel count before encoding.
+    const edge = budget < 1200000 ? 854 : budget < 2800000 ? 1280 : 1920;
+    const scale = Math.min(1, Math.min(edge, rate === 0 ? 1920 : rate === 800000 ? 854 : 1280) / Math.max(w, h));
     const width = 2 * Math.round(w * scale / 2), height = 2 * Math.round(h * scale / 2);
     const peak = Math.min(6000000, Math.max(650000, Math.round(width * height * 3)));
-    const budget = Math.floor(23 * MiB * 8 / (end - start)) - 256000;
     const canKeep = file.size <= limit && !/\.mov$/i.test(file.name) && file.type !== "video/quicktime";
     // Do not degrade an efficient original. Leave room for audio and container overhead.
     if (auto && canKeep && file.size * 8 / duration <= Math.min(peak, budget) * 1.1) {
@@ -60,7 +65,7 @@ self.onmessage = async ({data: {file, fmt, start, end, rate, auto = false, webm 
     target.on("write", ({end}) => check(end <= limit, "Експорт понад 25 МіБ."));
     const output = new Output({target, format: new formats[fmt]()});
     const job = await Conversion.init({
-      input, output, trim: {start, end},
+      input, output, tracks: "primary", trim: {start, end},
       copy: {boundaryPolicy: "shrink", boundaryTolerance: .05, shiftTolerance: 0},
       tags: {creationTime: null},
       video: {codec, width, height, allowRotationMetadata: false, fit: "contain", bitrate: rate, forceTranscode: true},

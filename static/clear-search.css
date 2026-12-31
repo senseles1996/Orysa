@@ -47,35 +47,44 @@ main.find-view > .screen-head { justify-content: flex-start; gap: 4px; }
 .find-view .search-style > a { min-height: 46px; color: var(--link); font-size: .9rem; }
 .find-view .search-pieces { background: var(--surface); padding-block: 10px; margin-block-end: 6px; }
 .find-view .search-pieces a { font-size: .77rem; }
-.find-view .search-faces h2, main.find-view > h2, main.find-view > section > h2 {
+main.find-view > h2, main.find-view > section > h2 {
   margin: 0 0 12px; font-size: 1.1rem; font-weight: 680; letter-spacing: -.015em;
 }
-.find-view .search-faces > div { display: grid; gap: 9px; grid-template-columns: repeat(3,minmax(0,1fr)); }
-.search-faces a { color: var(--text); display: block; min-width: 0; text-decoration: none; }
-.search-faces a bdi, .search-faces a small {
-  display: block; font-size: .875rem; font-weight: 600; margin-top: 7px;
-  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+.find-view .search-discovery :is(.hero-people,.h-rail-wrap) { min-width: 0; margin: 0 0 14px; }
+.find-view .search-discovery :is(.hero-people-head,.h-rail-head) {
+  display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin: 0;
 }
-.search-faces a small { margin-top: 2px; font-size: .8rem; font-weight: 400; color: var(--muted); }
-.search-faces .hero-person-photo {
-  width: 100%; min-height: 0; border: 0; box-shadow: none; border-radius: 16px; aspect-ratio: .88; background: var(--surface);
+.find-view .search-discovery :is(.hero-people-head,.h-rail-head) h2 {
+  margin: 0; color: var(--text); font-size: 1.1rem; letter-spacing: -.015em; background: none;
 }
-.search-faces .hero-person-photo::before, .search-faces .hero-person-photo::after { display: none; }
-.search-faces .hero-person-photo canvas { object-position: center top; transform: none; }
-.find-view.find-editing > :is(.search-faces,.feed-tabs,.card:not(.search-no-results),.style-results,article.post,h2) { display: none; }
+.find-view .search-discovery :is(.hero-people-head,.h-rail-head) a {
+  display: grid; place-items: center; min-height: 44px; min-width: 44px;
+}
+.find-view .search-discovery :is(.search-faces,.h-rail) {
+  display: flex; gap: 10px; padding: 0 0 6px; scroll-snap-type: inline proximity; mask-image: none;
+}
+.find-view .search-faces .hero-person, .find-view .search-discovery .rail-card {
+  flex: 0 0 min(205px, (100% - 10px) / 2); scroll-snap-align: start;
+  border: 0; box-shadow: none; border-radius: 18px; background: var(--surface-solid);
+}
+.find-view .search-faces .hero-person-photo { --portrait-height: clamp(125px, 40vw, 182px); }
+.find-view .search-faces .hero-person .hero-person-photo canvas.poster-ready {
+  transform: none; object-position: center;
+}
+.find-view .search-faces .hero-person .btn {
+  min-height: 44px; border: 0; box-shadow: none; border-radius: 14px; white-space: normal;
+}
+main#main.find-view.find-editing > :is(.feed-tabs,.card:not(.search-no-results),.style-results,article.post,h2) { display: none; }
 .find-view > .find-reset:not([hidden]) { display: flex; align-items: center; min-height: 44px; }
-main.find-view > .feed-tabs {
-  padding: 0; gap: 3px; margin: 0 0 20px; border: 0; border-bottom: 1px solid var(--border);
-  box-shadow: none; border-radius: 0; background: transparent;
+main#main.find-view > nav.feed-tabs {
+  display: flex; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start;
+  padding: 0; gap: 3px; margin: 0 0 14px; border: 0; box-shadow: none; background: transparent;
 }
-main.find-view > .feed-tabs .chip {
-  min-height: 44px; padding: 0 10px; border: 0; border-radius: 0; background: none;
-  color: var(--muted); box-shadow: none; font-size: .89rem; scroll-margin-inline: 10px;
+main#main.find-view > nav.feed-tabs a.chip {
+  flex: none; min-height: 44px; min-width: max-content; padding: 0 10px; border: 0;
+  color: var(--muted); box-shadow: none; font-size: .875rem; scroll-margin-inline: 10px;
 }
-main.find-view > .feed-tabs .chip[aria-current] { color: var(--text); }
-main.find-view > .feed-tabs .chip[aria-current]::after {
-  background: var(--link); box-shadow: none; bottom: 0;
-}
+main#main.find-view > nav.feed-tabs a.chip[aria-current] { color: var(--text); background: var(--fluid-tint); }
 main.find-view > section.card:not(.post), main.find-view > .style-results {
   border: none; padding: 0; border-radius: 0; background: none; box-shadow: none;
   margin: 0 0 26px; min-width: 0;
@@ -141,3 +150,11 @@ main.find-view.find-editing > section.card.empty:has(.find-everywhere) {display:
 
 .find-view .search-explore .local-links {grid-column:1/-1;display:flex;margin:4px 0 0;gap:8px}
 .find-view .local-links a {flex:1;min-width:0;font-weight:600}
+
+/* Keep the end of a short results page reachable above an overlay keyboard.
+   On a short landscape viewport let the header scroll out with the title. */
+main.find-view::after {content:"";display:block;height:var(--find-covered,0px)}
+body:has(> main.find-view.find-short) > header.topbar {position:relative;top:auto}
+main.find-view > .search-matches:not([hidden]) {
+  max-height:min(46dvh,26rem,var(--find-room,100dvh));
+}

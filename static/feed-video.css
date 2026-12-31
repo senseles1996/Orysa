@@ -9,6 +9,10 @@ main .home-filters ~ article.card.post > .feed-clip > video.post-video {
   aspect-ratio:auto 16 / 9;max-height:min(62svh,680px);object-fit:contain;background:transparent
 }
 main .home-filters ~ article.card.post > .feed-clip.clip-preview > video.post-video {object-fit:cover}
+/* Some mobile decoders paint black before the still is ready. Let the
+   existing clip gradient show through until the poster or playback takes over. */
+main .home-filters ~ article.card.post > .feed-clip.clip-preview > video.post-video:not([poster]),
+main .home-filters ~ article.card.post > .feed-clip.clip-preview > video.post-video[poster=""] {opacity:0}
 .feed-clip .clip-ambience {
   position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;
   transform:scale(1.12);filter:blur(18px);opacity:.58

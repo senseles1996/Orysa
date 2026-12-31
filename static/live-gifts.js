@@ -12,7 +12,8 @@
     heart:[t("Серце", "Heart"), "M16 28 C-8 14 7 -3 16 9 C25 -3 40 14 16 28Z"],
     wave:[t("Хвиля", "Wave"), "M2 22 Q8 24 12 14 Q17 1 29 11 Q21 8 21 16 Q23 21 30 17 Q27 26 18 26 Q10 26 2 22Z M3 17 Q8 16 9 11 Q12 6 17 5 Q12 8 11 13 Q10 19 3 17Z"]
   };
-  if(stage.dataset.firebird==="1"){
+  // Availability can change after a viewer has joined. Always recognise incoming films.
+  {
     kinds.firebird=[t("Жар-птиця","Firebird"),"M16 7 19 14 31 3 28 14 21 21 24 26 17 23 16 31 15 23 8 26 11 21 4 14 1 3 13 14Z"];
   }
   const cinema={firebird:15,wolf:10,dragon:11,panther:9,whale:12,lion:9,orca:15,irbis:15,stag:15};
@@ -31,6 +32,92 @@
     if (text) node.textContent = text;
     return node;
   }
+  // Each miniature owns its paint server, including when two sheets coexist.
+  function filmArt(kind) {
+    const node=(tag,attrs,parent)=>{
+      const part=document.createElementNS("http://www.w3.org/2000/svg",tag);
+      for(const [key,value] of Object.entries(attrs))part.setAttribute(key,value);
+      parent?.append(part);
+      return part;
+    };
+    const svg=node("svg",{viewBox:"0 0 64 64",width:48,height:48,"aria-hidden":"true",focusable:"false",class:"film-art"});
+    const id="orysa-film-"+crypto.getRandomValues(new Uint32Array(2)).join("-");
+    const gem=(light,body,shadow)=>{
+      const ramp=node("linearGradient",{id,x1:"25%",y1:"0%",x2:"69%",y2:"100%"},node("defs",{},svg));
+      [light,body,shadow].forEach((color,i)=>node("stop",{offset:i/2,"stop-color":color},ramp));
+      return "url(#"+id+")";
+    };
+    const path=(fill,d,pair=false)=>{
+      node("path",{fill,d},svg);
+      if(pair)node("path",{fill,d,transform:"translate(64 0) scale(-1 1)"},svg);
+    };
+    const white="#fffdf1",ink="#151128";
+    const star=(x,y,color=white)=>node("path",{fill:color,transform:"translate("+x+" "+y+")",d:"M0-5 1.4-1.3 5 0 1.4 1.3 0 5-1.4 1.3-5 0-1.4-1.3Z"},svg);
+    if(kind==="firebird"){
+      path(gem("#fffaa1","#ff7936","#de135f"),"M33 38 21 58 24 44 15 49 23 36 7 34 17 30 3 21 14 22 2 5 25 19 33 31Z",true);
+      path("#ffcd34","M3 6 24 23 30 34 16 25Z M9 33 25 33 18 36Z",true);
+      path("#ff4552","M4 21 26 30 14 28Z M15 49 26 34 29 37Z",true);
+      path("#ffdd4f","M24 29 32 19 28 8 35 13 43 14 35 19 40 29 32 62Z");
+      path(white,"M28 8 37 15 33 17Z M27 28 32 31 37 28 32 44Z");
+      path("#ff7538","M32 44 38 33 32 62Z");
+      star(46,6);
+    }else if(kind==="stag"){
+      path("#ffca70","M28 34 21 25 9 22 2 12 12 19 10 5 16 20 22 21 19 3 25 13 25 22 32 30Z",true);
+      path(white,"M3 13 16 21 10 21Z M20 4 25 14 23 15Z",true);
+      path(gem("#fffbb9","#f9a346","#a44a38"),"M32 24 43 30 61 26 53 37 45 38 39 56 32 62 25 56 19 38 11 37 3 26 21 30Z");
+      path("#87322d","M8 29 22 33 18 36Z M20 37 28 39 27 45Z",true);
+      path(ink,"M20 37 27 39 26 42 23 41Z M27 53 32 54 37 53 32 59Z");
+      path(ink,"M44 37 37 39 38 42 41 41Z");
+      path(white,"M27 30 32 26 37 30 32 48Z");
+      star(32,16,"#ffea8a");
+    }else if(kind==="whale"){
+      path(gem("#88fbff","#349bf9","#5442dc"),"M2 31Q5 18 22 19C39 19 42 36 51 32Q45 20 49 15L55 23Q58 16 63 15L59 30Q54 48 31 50Q5 51 2 31Z");
+      path("#b0eeff","M3 34Q19 44 43 37L58 32Q46 55 17 48Z");
+      path("#6374e6","M3 34 16 40 29 38 20 48Z M42 37 54 31 50 23Z");
+      path("#54dfff","M5 26 19 20 33 24 15 25Z M24 37 41 42 46 57 34 53Z");
+      path("#3361b6","M24 37 36 47 46 57 35 54Z");
+      path(ink,"M13 30 17 29 19 32 16 35 13 34Z");
+      path(white,"M15 30H17V32H15Z M20 17Q16 5 8 9Q16 1 20 17 M22 17Q24 1 33 7Q26 7 22 17");
+      star(39,13);
+    }else if(kind==="orca"){
+      path(gem("#9affed","#16daca","#3166db"),"M2 39Q17 56 40 44L57 32 51 45 62 41Q37 70 8 52L17 51Z");
+      path("#b4faff","M4 41 21 51 11 50Z M26 52 46 47 39 52Z");
+      path("#182245","M5 33Q9 19 30 17L39 4 39 19Q51 22 54 34L63 29 60 38 52 40 48 46 44 40Q36 33 32 36L35 47 23 40Q10 41 5 33Z");
+      path(white,"M5 33 16 35 27 30 37 32 44 28 51 36 38 34 30 36 23 40Q11 41 5 33 M15 27Q23 20 28 23Q22 30 15 27");
+      path("#97fff6","M6 29Q12 19 30 17L38 6 32 20 19 22Z M46 23 55 34 61 31 54 37Z");
+      path("#13203b","M22 35 30 33 35 47 27 42Z");
+      star(9,16);
+    }else if(kind==="dragon"){
+      path(gem("#ffb189","#ff3350","#8a0d54"),"M8 60 16 45 4 49 14 34 2 36 15 23 5 14 23 16 26 3 36 17 46 15 42 23 60 34 54 42 39 38 28 41 42 44 53 45 45 51 29 48 23 59Z");
+      path("#ffce67","M16 21 3 5 32 20Z M25 14 28 2 33 16Z M13 32 3 35 16 24Z M17 44 6 48 18 35Z");
+      path("#b00c49","M16 21 31 20 25 25Z M23 35 34 37 18 47 12 60Z M37 30 42 24 58 35Z");
+      path(ink,"M25 23 39 25 34 31Z M50 33 56 35 53 37Z");
+      path(white,"M29 25 37 26 34 28Z M44 39 49 40 46 44Z");
+      path("#ff8e28","M52 45 60 50 62 60 55 55 48 54Z");
+      star(54,14,"#ffe589");
+    }else if(["wolf","lion","irbis","panther"].includes(kind)){
+      const wolf=kind==="wolf",lion=kind==="lion",snow=kind==="irbis";
+      if(lion){
+        path(gem("#ffef8f","#ff962a","#bc3315"),"M32 1 47 8 57 7 55 16 63 28 57 44 59 51 47 51 32 63 17 51 5 51 7 44 1 28 9 16 7 7 17 8Z");
+        path("#ba4122","M3 28 18 16 11 37 18 51Z M19 42 32 61 22 56Z",true);
+        path("#ffda56","M7 10 23 12 15 19Z M2 28 10 18 9 30Z",true);
+      }
+      const fur=wolf?gem("#d5ffff","#53cbff","#4341b3"):lion?"#ffbf43":snow?gem("#fffaff","#c3c5ff","#7d6bcd"):gem("#cf96ff","#5336a1","#120e38");
+      path(fur,wolf?"M32 14 43 16 59 3 55 31 61 41 46 50 32 61 18 50 3 41 9 31 5 3 21 16Z":lion?"M32 9 41 15 51 15 48 28 51 37 40 51 32 55 24 51 13 37 16 28 13 15 23 15Z":"M32 12 44 15Q62 1 58 25L54 30 58 39 43 51 39 57 25 57 21 51 6 39 10 30 6 25Q2 1 20 15Z");
+      const dark=wolf?"#23519e":lion?"#b14c12":snow?"#46426b":"#201447";
+      path(dark,wolf?"M9 10 20 19 13 24Z M8 40 22 29 15 45Z":lion?"M16 17 22 18 18 24Z M16 29 23 36 19 43Z":"M10 14 19 19 12 25Z M8 39 18 31 15 42Z",true);
+      path(wolf?"#ecffff":lion?"#ffe288":snow?"#fff":"#8463dd","M15 28 23 18 29 37 21 33Z M32 15 26 18 32 36Z",true);
+      if(snow)path(dark,"M25 16 29 17 28 22 24 20Z M17 23 20 21 21 25 18 26Z M12 35 16 35 15 39 12 38Z M17 42 20 41 21 45 18 45Z",true);
+      path(ink,"M15 27 27 31 28 36 21 35Z",true);
+      path(wolf?"#9affff":lion?"#fff9c3":snow?"#7cfaff":"#70ffcf","M19 30 26 32 26 34 22 33Z",true);
+      path(wolf||lion||snow?white:"#514383","M30 34 20 44 26 51 32 54 38 51 44 44 34 34Z");
+      path(lion?"#612522":ink,"M25 40 32 39 39 40 33 46 38 49 32 48 26 49 31 46Z");
+      path(snow?"#ff98b8":"#a69bef","M28 41 36 41 32 43Z");
+      if(!lion)star(47,6,wolf?"#bffcff":"#ffe9fd");
+    }
+    return svg;
+  }
+
   function art(kind) {
     const node = make("span", "live-charm");
     node.dataset.kind = kind;
@@ -531,12 +618,17 @@
       });
       resize.observe(chat);
     }
-    const ticker=setInterval(tick,300);
+    let ticker;
     function update(d){
       winner(d);
       current=d;board.hidden=!d||(!d.round&&!d.host);fans.hidden=!d?.round;
-      if(!d)return;
+      clearInterval(ticker);
+      if(!d){pick.hidden=true;return}
       until=performance.now()+d.left;tick();
+      if (d.left > 0) ticker=setInterval(()=>{
+        tick();
+        if (performance.now()>=until) clearInterval(ticker);
+      },300);
       const [a,b]=d.scores;
       bar.hidden=!d.round;
       bar.style.setProperty("--ratio",(a+b?Math.max(8,Math.min(92,100*a/(a+b))):50)+"%");
@@ -577,7 +669,10 @@
     like.type="button";like.setAttribute("aria-label",t("Прихильність","Like"));like.append(art("heart"));
     let lastTap=-1500,lastRuby=0;
     like.onclick=()=>{if(performance.now()-lastTap>1250){lastTap=performance.now();rubies();postJson(endpoint,{kind:"ruby"},new AbortController().signal).catch(()=>{})}};stage.parentElement.append(like);
-    let highest = 0, received = 0, hide, timer, request, gone = false, closed = false;
+    let highest = 0, since = 0, hide, timer, request, gone = false, closed = false;
+    const pendingPosts = new Set();
+    const interrupted = new Map();
+    let playingGift = null, replayUntil = 0, revalidate = false;
     let backoff = 0;
     const cadence = navigator.connection?.saveData ? 4800 : 2200;
     const active = () => !closed && !gone && !document.hidden && navigator.onLine !== false;
@@ -681,7 +776,7 @@
     function stopFilm(){
       if(!film)return;
       clearCues?.();clearCues=null;
-      film.onended=film.onerror=film.ontimeupdate=film.onplaying=null;
+      film.onended=film.onerror=film.ontimeupdate=film.onplaying=film.onpause=film.onloadedmetadata=null;
       film.pause();
       film.removeAttribute("src");
       film.load();
@@ -692,6 +787,7 @@
     function finishEffect(){
       clearTimeout(hide);
       hide=null;
+      playingGift=null;
       stopFilm();
       toast.replaceChildren();
       display();
@@ -727,39 +823,70 @@
         crest.append(make("i","cinema-crown"));
         effect.firstElementChild.replaceWith(crest);
       }
-      player.addEventListener("playing",()=>player.classList.add("on-air"),{once:true});
+      // A film can take longer to buffer than its running time. Only expire
+      // stalled playback. A retry replaces the element so stale events from
+      // a failed network request cannot complete the next gift.
+      let lastTime = gift.position || 0;
+      function arm() {
+        clearTimeout(hide);
+        hide=setTimeout(recover,25000);
+      }
+      function recover(){
+        if(film!==player)return;
+        clearTimeout(hide);
+        stopFilm();
+        if(!gift.retried){
+          gift.retried=true;
+          gift.position=lastTime;
+          hide=setTimeout(()=>{
+            hide=null;
+            if(active() && playingGift===gift) display(gift);
+          },650);
+          return;
+        }
+        toast.replaceChildren(effect);
+        effect.classList.add("story-still");
+        hide=setTimeout(finishEffect,2400);
+      }
+      player.onloadedmetadata=()=>{
+        if(gift.position && gift.position<player.duration)player.currentTime=gift.position;
+      };
       player.ontimeupdate=()=>{
-        if(!Number.isFinite(player.duration)||!player.duration)return;
+        if(film!==player || !Number.isFinite(player.duration)||!player.duration)return;
+        if(player.currentTime>lastTime){
+          lastTime=gift.position=player.currentTime;
+          arm();
+        }
         time.textContent=String(Math.min(Math.round(player.duration),Math.ceil(player.duration-player.currentTime)));
         effect.style.setProperty("--elapsed",(100*player.currentTime/player.duration)+"%");
       };
-      player.onplaying=()=>{
-        if(player!==film)return;
-        clearTimeout(hide);
-        hide=setTimeout(finishEffect,Math.max(0,(player.duration||duration)-player.currentTime)*1000+5000);
-      };
+      player.onplaying=()=>player.classList.add("on-air");
+      // If autoplay with sound is refused, preserve the live video and
+      // continue this gift silently. Never force an unmute after play().
+      function mutedPlay(){
+        if(film!==player || player.ended || !active())return;
+        player.muted=true;
+        player.play().catch(recover);
+      }
+      player.onpause=()=>{if(!player.muted)mutedPlay()};
       toast.replaceChildren(player,effect,sparks,skip);
       player.onended=finishEffect;
-      player.onerror=()=>{
-        if(film!==player)return;
-        stopFilm();
-        skip.remove();sparks.remove();
-        effect.classList.add("story-still");
-        clearTimeout(hide);
-        hide=setTimeout(finishEffect,2400);
-      };
+      player.onerror=recover;
+      player.preload="auto";
+      player.muted=sound.getAttribute("aria-pressed")!=="true";
       player.src=filmURL(kind);
-      hide=setTimeout(finishEffect,19000);
-      player.play().then(()=>{
-        if(film===player)player.muted=sound.getAttribute("aria-pressed")!=="true";
-      }).catch(()=>{if(film===player)player.onerror()});
+      arm();
+      player.play().catch(e=>{
+        if(e.name==="NotAllowedError" && !player.muted)mutedPlay();
+        else recover();
+      });
     }
     new MutationObserver(()=>{
       if(film)film.muted=sound.getAttribute("aria-pressed")!=="true";
     }).observe(sound,{attributes:true,attributeFilter:["aria-pressed"]});
-    function display() {
-      if (!active() || !batch.length) return;
-      const gift = batch.shift();
+    function display(retry) {
+      if (!active() || revalidate || hide || (!retry && !batch.length)) return;
+      const gift = playingGift = retry || batch.shift();
       const label = gift.mine ? t("Ви", "You") : gift.name || t("Глядач", "Viewer");
       const effect = make("div", "live-applause-pill");
       const symbol = art(gift.kind);
@@ -779,11 +906,16 @@
       hide=setTimeout(finishEffect,6100);
     }
     function enqueue(gift) {
-      if (!active() || !Object.hasOwn(kinds, gift.kind)) return;
-      if (gift.mine) batch.unshift(gift);
-      else batch.push(gift);
-      if (batch.length > 3) batch.splice(1, 1);
-      if (!hide) display();
+      if (closed || !Object.hasOwn(kinds, gift.kind)) return;
+      if(cinema[gift.kind] || gift.mine){
+        // Free reactions must never evict a film, even during a burst.
+        const at=batch.findIndex(item=>!cinema[item.kind]);
+        batch.splice(at<0?batch.length:at,0,gift);
+      }else if(active()){
+        batch.push(gift);
+      }
+      if(batch.length>4)batch.pop();
+      display();
     }
     function schedule(delay) {
       clearTimeout(timer);
@@ -792,9 +924,10 @@
     async function poll() {
       if (!active() || request) return;
       const controller = request = new AbortController();
+      let drain = false;
       const limit = setTimeout(() => controller.abort(), 6000);
       try {
-        const response = await fetch(endpoint + "?after=" + highest, {
+        const response = await fetch(endpoint + "?after=" + highest + (since ? "&since_ms="+since : ""), {
           cache:"no-store", signal:controller.signal, redirect:"error", headers:{Accept:"application/json"}
         });
         if (request !== controller || !active()) return;
@@ -804,34 +937,65 @@
         if (request !== controller || !active()) return;
         if (data.viewer !== stage.dataset.liveViewer) return finish();
         backoff = 0;
+        if(!since && Number.isSafeInteger(data.server_ms))since=data.server_ms;
+        revalidate=false;
+        drain=data.events.length===6;
         update(data.battle);
-        for(const card of document.querySelectorAll(".story-feature[data-story]:not([data-story=firebird])")){
-          const available=data.films?.includes(card.dataset.story)===true;
-          if(card.hidden===available)card.hidden=!available;
+        for(const card of document.querySelectorAll(".live-free-gift[data-story]")){
+          const available=card.dataset.story==="firebird"
+            ? data.firebird ?? (stage.dataset.firebird==="1")
+            : data.films?.includes(card.dataset.story)===true;
+          if (card.hidden === available) card.hidden = !available;
+          if (!available && card.getAttribute("aria-pressed")==="true")
+            card.closest("dialog").dispatchEvent(new Event("orysa:reset-free"));
         }
         greet(data.entrances);
         if(data.ruby>lastRuby){lastRuby=data.ruby;rubies()}
         for (const gift of data.events) {
           if (gift.id <= highest) continue;
           highest = gift.id;
-          if (gift.mine && gift.id <= received) continue;
-          if (gift.mine) received = gift.id;
+          if (interrupted.has(gift.id)) {
+            gift.position=interrupted.get(gift.id);
+            interrupted.delete(gift.id);
+          } else if (gift.id<=replayUntil || pendingPosts.has(gift.id))continue;
           enqueue(gift);
         }
+        if(!drain || highest>=replayUntil){
+          replayUntil=0;
+          interrupted.clear();
+        }
+        for(const id of pendingPosts)if(id<=highest)pendingPosts.delete(id);
+        display();
       } catch {
         if (request === controller) backoff = Math.min(30000, (backoff || cadence) * 2);
       } finally {
         clearTimeout(limit);
-        if (request === controller) { request = null; schedule(backoff || cadence); }
+        if (request === controller) { request = null; schedule(backoff || (drain ? 100 : cadence)); }
       }
     }
     function pause() {
+      clearInterval(ticker);
       arrivals.replaceChildren();clearTimeout(arrivalTimer);
       clearTimeout(timer);
       request?.abort();
       request = null;
       clearTimeout(hide);
       hide = null;
+      // Ask the server to re-authorize interrupted films (viewer, room,
+      // blocks and private names) instead of playing cached sender data.
+      revalidate=true;
+      if(!closed){
+        for(const gift of [playingGift,...batch]){
+          if(!gift || !cinema[gift.kind] || !gift.id)continue;
+          replayUntil=Math.max(replayUntil,highest);
+          interrupted.set(gift.id,gift.position||0);
+          highest=Math.min(highest,gift.id-1);
+        }
+      }else{
+        pendingPosts.clear();
+        interrupted.clear();
+      }
+      playingGift=null;
       stopFilm();
       batch.length = 0;
       toast.replaceChildren();
@@ -840,7 +1004,11 @@
       closed = true;clearInterval(ticker);update(null);
       pause();
       const section = document.querySelector(".live-free-gifts");
-      if (section) section.textContent = t("Ефір більше недоступний.", "This live is no longer available.");
+      if(section){
+        section.closest("dialog")?.dispatchEvent(new Event("orysa:reset-free"));
+        document.querySelector(".gift-shelf .live-free-list")?.remove();
+        section.textContent=t("Ефір більше недоступний.","This live is no longer available.");
+      }
     }
     document.addEventListener("visibilitychange", () => document.hidden ? pause() : schedule(0));
     window.addEventListener("offline", pause);
@@ -853,122 +1021,120 @@
     const tabs = document.querySelector(".broadcast-sheet .gift-tabs");
     if (!tabs) return; // Host receives animations without a send control.
     const dialog = tabs.closest("dialog");
-    const tray = make("section", "live-free-gifts");
-    const title = make("div","live-free-label");
-    title.append(make("strong","",t("Безкоштовно", "Free")),
-                 make("span","",t("Видно всім в ефірі", "Visible to the room")));
-    const choices = make("div", "live-free-list");
-    const status = make("div","live-free-status");
-    status.setAttribute("role", "status");
-    tray.append(title,pick, choices, status);
-    tabs.before(tray);
+    const shelf=dialog.querySelector(".gift-shelf");
+    if (!shelf) return;
+    const tray=make("section","live-free-gifts");
+    const choices=make("div","live-free-list");
+    shelf.prepend(choices);
+    const status=make("div","live-free-status");
+    status.setAttribute("role","status");
+    const footer=make("div","free-review");
+    const title=make("strong","free-choice-name");
     const walletButton=action("wallet-open",t("Гаманець","Wallet"),openWallet);
-    title.lastChild.replaceWith(walletButton);
-    const target=make("small","catalog-target",t("Каталог · лише для ведучого","Catalog · host only"));
-    tabs.before(target);
-    dialog.addEventListener("close",()=>teams[0].click());
-    // Render a single frame per icon on first open, with no idle animation.
-    const icons=new MutationObserver(()=>{
-      if(!dialog.open)return;
-      icons.disconnect();
-      for(const node of choices.querySelectorAll(".live-charm"))jewel(node,node.dataset.kind,true);
+    const header=dialog.querySelector(".sheet-head");
+    header.lastElementChild.before(walletButton);
+    const preview=action("film-preview",t("Перегляд","Preview"),()=>{
+      if (!chosen || !cinema[chosen.dataset.kind]) return;
+      const kind=chosen.dataset.kind;
+      const box=panel(kinds[kind][0],"story-dialog");
+      const player=make("video","story-sample");
+      player.controls=true;
+      player.playsInline=true;
+      player.muted=true;
+      box.append(player);
+      box.onclose=()=>{player.pause();player.removeAttribute("src");player.load();box.remove()};
+      box.showModal();
+      player.src=filmURL(kind);
+      player.play().catch(()=>{});
     });
-    icons.observe(dialog,{attributes:true,attributeFilter:["open"]});
-    let busy = false, cooldown;
-    function lock(value) {
-      busy = value;
-      for (const item of tray.querySelectorAll(".live-free-gift")) item.disabled = value;
+    const sendGift=action("free-submit",t("Надіслати","Send"),sendChoice);
+    footer.append(title,preview,sendGift);
+    footer.hidden=true;
+    tray.append(footer,status);
+    dialog.append(tray);
+    shelf.before(pick);
+    let chosen=null, sending=false, lockedUntil=0, filmUntil=0, cooldown;
+    function reset(){
+      if (chosen) chosen.setAttribute("aria-pressed","false");
+      chosen=null;
+      footer.hidden=true;
+      clearTimeout(cooldown);
+      status.textContent="";
     }
-    for (const kind of Object.keys(kinds)) {
-      const button = make("button", "live-free-gift");
-      button.type = "button";
-      button.dataset.kind = kind;
-      const label = kinds[kind][0];
-      button.setAttribute("aria-label", t("Надіслати безкоштовно · ", "Send for free · ") + label);
-      button.append(art(kind), make("span","",label));
-      button.onclick = async () => {
-        if (busy || closed || !dialog.open || dialog.querySelector(".gift-review:not([hidden])")) return;
-        lock(true);
-        status.textContent = t("Надсилаємо…", "Sending…");
-        let wait = 0;
-        const controller = new AbortController();
-        const deadline = setTimeout(() => controller.abort(), 8500);
-        try {
-          const nonce = crypto.randomUUID();
-          const result = await postJson(endpoint, {kind, nonce, side, round:current?.round}, controller.signal);
-          if (closed) return;
-          if (!result.ok) throw Error();
-          if (dialog.open && !dialog.querySelector(".gift-review:not([hidden])")) dialog.close();
-          if (result.id > received) {
-            received = result.id;
-            enqueue({kind, mine:true, name:result.name, level:result.level});
-          }
-          wait = 4000;
-          status.textContent = t("Подарунок надіслано", "Gift sent");
-        } catch (err) {
-          if ([401, 404].includes(err.status)) return finish();
-          if (err.status === 429) wait = 4000;
-          status.textContent = wait ? t("Зачекай перед наступним подарунком.", "Please wait before sending again.") :
-            t("Не вдалося надіслати. Спробуй ще раз.", "Could not send. Please try again.");
-        } finally {
-          clearTimeout(deadline);
-          clearTimeout(cooldown);
-          if (wait) cooldown = setTimeout(() => { lock(false); status.textContent = ""; }, wait);
-          else lock(false);
+    dialog.addEventListener("orysa:reset-free",reset);
+    dialog.addEventListener("close",()=>{reset();teams[0].click()});
+    function refresh(){
+      clearTimeout(cooldown);
+      if (!chosen) return;
+      const until=cinema[chosen.dataset.kind]?Math.max(filmUntil,lockedUntil):lockedUntil;
+      const seconds=Math.ceil((until-Date.now())/1000);
+      sendGift.disabled=sending || seconds>0;
+      sendGift.textContent=sending?t("Надсилаємо…","Sending…"):seconds>0
+        ?t("Через "+seconds+" с","In "+seconds+" s"):t("Надіслати","Send");
+      if(seconds>0 && !sending) cooldown=setTimeout(refresh,Math.min(1000,until-Date.now()+5));
+    }
+    async function sendChoice(){
+      if (!chosen || chosen.hidden || sending || closed || !dialog.open ||
+          dialog.dataset.paidSending || dialog.dataset.catalog==="wardrobe" || sendGift.disabled) return;
+      const kind=chosen.dataset.kind;
+      const isFilm=!!cinema[kind];
+      sending=true;
+      dialog.dataset.freeSending="1";
+      refresh();
+      const controller=new AbortController();
+      const deadline=setTimeout(()=>controller.abort(),8500);
+      try {
+        const nonce=crypto.randomUUID();
+        const result=await postJson(endpoint,{kind,nonce,side,round:current?.round},controller.signal);
+        if (closed) return;
+        if (!result.ok) throw Error();
+        lockedUntil=Date.now()+4000;
+        if(isFilm) filmUntil=Date.now()+30000;
+        if(dialog.open)dialog.close();
+        if(active() && !revalidate && result.id>highest && !pendingPosts.has(result.id)){
+          pendingPosts.add(result.id);
+          enqueue({id:result.id,kind,mine:true,name:result.name,level:result.level});
         }
-      };
-      if(cinema[kind]){
-        button.replaceChildren(make("span","",t("Надіслати","Send")));
-        const preview=action("story-preview",t("Перегляд","Preview"),()=>{
-          const box=panel(label,"story-dialog");
-          const player=make("video","story-sample");
-          player.src=filmURL(kind);
-          player.controls=true;
-          player.playsInline=true;
-          player.muted=true;
-          box.append(player);
-          box.onclose=()=>{player.pause();player.removeAttribute("src");player.load();box.remove()};
-          box.showModal();
-          player.play().catch(()=>{});
-        });
-        const feature=make("div","story-feature");
-        feature.dataset.story=kind;
-        feature.hidden=kind!=="firebird";
-        const headline=make("div","story-heading");
-        headline.append(make("small","",t("КІНОПОДАРУНОК  ·  "+cinema[kind]+" С","CINEMA GIFT  ·  "+cinema[kind]+" S")),make("strong","",label));
-        feature.append(headline,preview,button);
-        // Only decode a cover when the viewer opens gifts. Keep it in memory.
-        let source;
-        function releaseCover(){
-          if(!source)return;
-          source.onloadedmetadata=source.onseeked=source.onerror=null;
-          source.removeAttribute("src");source.load();source=null;
+      }catch(err){
+        if ([401,404].includes(err.status)) return finish();
+        if (err.status===429) {
+          const until=Date.now()+1000*Math.min(60,Math.max(1,Number(err.retryAfter)||4));
+          if(isFilm)filmUntil=until;
+          else lockedUntil=until;
+        } else if (dialog.open) {
+          status.textContent=t("Не вдалося надіслати. Спробуй ще раз.","Could not send. Please try again.");
         }
-        const coverWatcher=new IntersectionObserver(([entry])=>{
-          if(!entry.isIntersecting)return releaseCover();
-          if(feature.hidden||!dialog.open||closed)return releaseCover();
-          if(source||navigator.connection?.saveData)return;
-          const clip=source=make("video","");
-          clip.muted=true;clip.playsInline=true;clip.preload="auto";
-          clip.onerror=releaseCover;
-          clip.onloadedmetadata=()=>{
-            if(Number.isFinite(clip.duration))headline.firstChild.textContent=t("КІНОПОДАРУНОК  ·  "+Math.round(clip.duration)+" С","CINEMA GIFT  ·  "+Math.round(clip.duration)+" S");
-            const pos=({orca:.62,irbis:.62,stag:.62,dragon:.90,panther:.80,whale:.40,lion:.62})[kind]||.65;
-            clip.currentTime=Math.min(9.5,clip.duration*pos)};
-          clip.onseeked=()=>{
-            if(!clip.videoWidth||!clip.videoHeight)return releaseCover();
-            const canvas=make("canvas","story-cover");
-            canvas.width=clip.videoWidth;canvas.height=clip.videoHeight;
-            canvas.setAttribute("aria-hidden","true");
-            canvas.getContext("2d").drawImage(clip,0,0);
-            feature.prepend(canvas);coverWatcher.disconnect();releaseCover();
-          };
-          clip.src=filmURL(kind);
-        },{root:dialog,rootMargin:"60px"});
-        coverWatcher.observe(feature);
-        dialog.addEventListener("close",releaseCover);
-        choices.after(feature);
-      }else choices.append(button);
+      }finally{
+        clearTimeout(deadline);
+        sending=false;
+        delete dialog.dataset.freeSending;
+        refresh();
+      }
+    }
+    for(const kind of Object.keys(kinds)){
+      const label=kinds[kind][0], duration=cinema[kind];
+      const tile=action("live-free-gift","",()=>{
+        if(sending || closed || tile.hidden || dialog.dataset.paidSending)return;
+        dialog.dispatchEvent(new Event("orysa:free-selected"));
+        reset();
+        chosen=tile;
+        tile.setAttribute("aria-pressed","true");
+        title.textContent=label+(duration?" · "+duration+t(" с"," s"):"");
+        preview.hidden=!duration;
+        footer.hidden=false;
+        refresh();
+        tile.scrollIntoView({block:"nearest"});
+      });
+      tile.dataset.kind=kind;
+      tile.setAttribute("aria-pressed","false");
+      tile.setAttribute("aria-label",label+t(" · Безкоштовно"," · Free"));
+      if(duration){
+        tile.dataset.story=kind;
+        tile.hidden=kind!=="firebird"||stage.dataset.firebird!=="1";
+        tile.append(filmArt(kind));
+      }else tile.append(art(kind));
+      tile.append(make("span","gift-label",label),make("small","",t("Безкоштовно","Free")));
+      choices.append(tile);
     }
   }
 })();

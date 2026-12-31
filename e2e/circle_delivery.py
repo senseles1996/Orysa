@@ -148,12 +148,33 @@ def run(port):
         expect(video).to_have_attribute("src", f"/attach/{receipt['id']}")
         expect(video).to_have_js_property("paused", True)
         play = disc.locator(".note-playback")
+        rate = disc.locator(".note-rate")
+        # The incoming bubble can still be animating when the video arrives.
+        # Check the rendered compact width on both sides of playback, allowing
+        # a single CSS pixel for fractional viewport units and device scaling.
+        def expect_compact():
+            reader.wait_for_function("""() => {
+                const disc = document.querySelector('.note-disc:not(.note-active)');
+                return !!disc && Math.abs(disc.getBoundingClientRect().width -
+                    Math.min(innerWidth * .43, 174)) < 1;
+            }""", timeout=5000)
+            assert disc.bounding_box()["width"] < reader.viewport_size["width"] / 2
+
+        expect_compact()
+        expect(rate).to_be_hidden()
         play.tap()
         played(video)
+        expect(rate).to_be_visible()
+        assert disc.bounding_box()["width"] > .8 * reader.viewport_size["width"]
         assert video.evaluate("v=>v.videoWidth===v.videoHeight && v.duration>1")
         play.tap()
         expect(video).to_have_js_property("paused", True)
-        # Long press a delivered video. Blur the header, never the source video.
+        expect(rate).to_be_hidden()
+        expect_compact()
+        # Reopen the player. Long press pauses without collapsing it, so the
+        # controls remain available when the actions dialog is dismissed.
+        play.tap()
+        played(video)
         play.scroll_into_view_if_needed()
         rect = play.bounding_box()
         touch = reader.context.new_cdp_session(reader)
@@ -175,7 +196,8 @@ def run(port):
         reader.keyboard.press("Escape")
         expect(menu).to_be_hidden()
         expect(head).to_have_css("filter", "none")
-        disc.locator(".note-rate").tap()
+        expect(video).to_have_js_property("paused", True)
+        rate.tap()
         assert video.evaluate("v=>v.playbackRate===1.25")
         before = video.evaluate("v=>v.muted")
         disc.locator(".note-sound").tap()
@@ -191,6 +213,8 @@ def run(port):
         expect(video).to_have_js_property("paused", True)
         expect(video).to_have_js_property("loop", False)
         expect(video).to_have_attribute("data-starts", "1")
+        expect(rate).to_be_hidden()
+        expect_compact()
         expect(disc.locator(".note-playback")).to_have_count(1)
         reader.reload()
         expect(reader.locator("video.chat-circle-video")).to_have_count(1)

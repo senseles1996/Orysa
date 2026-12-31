@@ -26,6 +26,7 @@ def check(port):
             install_peer(page, False)
             page.context.add_cookies([{"name": k, "value": v, "url":url} for k,v in user.cookies.items()])
             page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("crash", lambda _: errors.append("live room crashed"))
             page.add_init_script("""Object.defineProperty(navigator,'connection',{value:{saveData:true}});
               window.tracks = [];
               const media = navigator.mediaDevices, get = media.getUserMedia.bind(media);
@@ -45,7 +46,17 @@ def check(port):
 
         def frames(page):
             video = page.locator(".live-video")
-            expect(video).to_be_visible(timeout=18000)
+            try:
+                expect(video).to_be_visible(timeout=18000)
+            except AssertionError as error:
+                # Preserve the failure and distinguish a missing route from
+                # decoder/autoplay issues without printing SDP or addresses.
+                state = page.evaluate("""() => allPeers.map(pc => ({
+                    connection:pc.connectionState, gathering:pc.iceGatheringState,
+                    candidates:[pc.localDescription,pc.remoteDescription].map(
+                        desc => desc ? (desc.sdp.match(/^a=candidate:/gm) || []).length : null)
+                }))""")
+                raise AssertionError(f"Live frames missing. Peer states {state}, errors {errors}") from error
             expect(page.locator(".live-room .avatar-3d")).to_be_hidden()
             assert video.evaluate("""v => new Promise(resolve => {
               setTimeout(() => resolve(false), 4000);

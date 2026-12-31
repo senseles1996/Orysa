@@ -9,20 +9,40 @@
   const uk = document.documentElement.lang === 'uk';
   const t = (a,b) => uk ? a : b;
   head.after(shelf);
+  const create = strip.querySelector('.moment-create');
+  create.setAttribute('aria-label', t('Додати історію', 'Add story'));
+  create.querySelector('span').textContent = t('Додати', 'Add');
   let expanded = false, start, progress = 0;
+  // Start the visible circles near the stack. Measure once per gesture, never
+  // in touchmove, including when a horizontal swipe has scrolled the strip.
+  function preparePull() {
+    const box = toggle.getBoundingClientRect();
+    const left = strip.getBoundingClientRect().left - strip.scrollLeft;
+    const origin = box.left + box.width / 2;
+    const width = strip.clientWidth;
+    for (const item of strip.children) {
+      const x = item.offsetLeft - strip.scrollLeft;
+      if (x < -item.offsetWidth || x > width) continue;
+      const distance = origin - (left + item.offsetLeft + item.offsetWidth/2);
+      item.style.setProperty('--gather', Math.round(distance * .83) + 'px');
+    }
+  }
   function paint(p) {
     progress = Math.min(1, Math.max(0, p));
     shelf.style.setProperty('--pull',progress);
     toggle.style.setProperty('--pull',progress);
   }
   function settle(open) {
+    const newlyOpened = open && !expanded;
     expanded = open;
     shelf.classList.remove('dragging');
+    toggle.classList.remove('dragging');
     shelf.inert = !open;
     toggle.setAttribute('aria-expanded',String(open));
     paint(open ? 1 : 0);
+    if (newlyOpened && document.documentElement.dataset.fluid !== 'off') window.chatPulse?.();
   }
-  toggle.onclick = () => settle(!expanded);
+  toggle.onclick = () => { preparePull(); settle(!expanded); };
   main.addEventListener('touchstart', e => {
     cancel();
     if (e.touches.length !== 1 || window.scrollY > 1 ||
@@ -42,20 +62,27 @@
         return;
       }
       start.active = true;
+      start.height = strip.offsetHeight || 98;
+      preparePull();
       shelf.classList.add('dragging');
+      toggle.classList.add('dragging');
     }
     if (e.cancelable) e.preventDefault();
-    paint(Number(expanded)+dy/95);
+    paint(Number(expanded)+dy/start.height);
   },{passive:false});
   function cancel() {
     if (start?.active) settle(expanded);
     start = null;
   }
   main.addEventListener('touchcancel',cancel);
-  main.addEventListener('touchend',() => {
-    if (start?.active) settle(progress > (expanded ? .61 : .39));
+  main.addEventListener('touchend',e => {
+    if (start?.active) {
+      // A drag starting on the stack, an author or a chat is never a tap.
+      if (e.cancelable) e.preventDefault();
+      settle(progress > (expanded ? .61 : .39));
+    }
     start = null;
-  });
+  },{passive:false});
   window.addEventListener('scroll',() => {
     if (expanded && !start && scrollY>10) settle(false);
   },{passive:true});
@@ -412,7 +439,7 @@
       if (token===generation) note.value=t('Немає доступу до камери. Вибери файл із галереї.','Camera unavailable. Choose from gallery.');
     }
   }
-  strip.querySelector('button').onclick=()=>{
+  create.onclick=()=>{
     modal.showModal();
     style(0);
     openLens();

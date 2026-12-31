@@ -89,7 +89,10 @@ class DesignV26Test(unittest.TestCase):
         status, _, body = viewer.request("GET", "/")
         self.assertEqual(status, 200, body[:200])
         # Герої, рейка історій і док, які v26 перефарбовує, на місці.
-        self.assertIn('class="hero-person"', body)
+        self.assertNotIn('class="hero-person"', body)
+        status, _, search = viewer.request("GET", "/search")
+        self.assertEqual(status, 200)
+        self.assertIn('class="hero-person"', search)
         self.assertIn('class="bottom-nav"', body)
         self.assertIn('aria-current="page"', body)
         # Discover: картки людей, які v26 перефарбовує, віддаються.

@@ -38,10 +38,14 @@ def check(port):
         page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/posts") else None)
         for path in ("/", "/groups/fashion"):
             page.goto(url+path)
+            form = page.locator(".composer-form")
             if path == "/":
                 page.locator(".fluid-plus").click()
                 page.locator('#fluid-create [data-create="post"]').click()
-            form = page.locator(".composer-form")
+            else:
+                page.locator("details.composer > summary").click()
+                expect(form.locator("[name=group_slug]")).to_have_value("fashion")
+            expect(form.locator("[name=body]")).to_be_visible()
             form.locator("[name=body]").fill("Тест")
             launch = form.locator(".composer-camera")
             launch.click()

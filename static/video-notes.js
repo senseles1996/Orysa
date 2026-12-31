@@ -256,6 +256,16 @@
     video.addEventListener("play", () => {
       if(video.paused||playbackDenied)return;
       wrap.classList.add("note-active");
+      const reveal = () => {
+        if (video.paused || !wrap.isConnected || document.hidden) return;
+        const bounds = wrap.getBoundingClientRect();
+        const top = (header?.getBoundingClientRect().bottom || 0) + 6;
+        const bottom = (composer?.getBoundingClientRect().top || innerHeight) - 24;
+        if (bounds.bottom > top && bounds.top < bottom && bounds.bottom > bottom) {
+          window.scrollBy({top:Math.min(bounds.bottom-bottom,bounds.top-top),behavior:"instant"});
+        }
+      };
+      requestAnimationFrame(reveal);
       if(active && active!==video) {
         active.parentElement?.classList.remove("note-active");
         releaseFloat(active);
@@ -278,7 +288,11 @@
     });
     action.onclick = () => {
       if (playbackDenied || document.hidden || !video.isConnected) return;
-      if (!video.paused && !failed) return video.pause();
+      if (!video.paused && !failed) {
+        video.pause();
+        wrap.classList.remove("note-active");
+        return;
+      }
       if (video.ended && !failed) video.currentTime = 0;
       pauseAll(video);
       if (failed || video.error) {
@@ -332,7 +346,8 @@
   badge.className = "attach-ic";
   badge.innerHTML = glyph;
   trigger.prepend(badge);
-  menu.querySelector(".attach-options").prepend(trigger);
+  // A menu entry is the fallback only if the composer has no camera button.
+  if (!composer?.contains(shortcut)) menu.querySelector(".attach-options").prepend(trigger);
   const sheet = document.createElement("dialog");
   sheet.className = "note-studio";
   sheet.setAttribute("aria-label", title);
@@ -641,6 +656,7 @@
     });
   };
   function delivered(id) {
+    chatPulse();
     sheet.close();
     chat.dispatchEvent(new CustomEvent("chatattachment",{detail:id}));
   }
@@ -717,7 +733,7 @@
     const label = session.hint;
     label.dataset.mode = mode;
     label.textContent = mode === "cancel" ? t("Відпустіть, щоб скасувати", "Release to cancel") :
-      mode === "lock" ? t("Відпустіть для запису без рук", "Release to record hands-free") :
+      mode === "lock" ? t("Відпустіть для фіксації", "Release to record hands-free") :
       mode === "short" ? t("Потримайте ще мить", "Keep holding a moment") :
       mode === "waiting" ? startHint : t("Відпустіть, щоб надіслати", "Release to send");
   }
@@ -852,7 +868,7 @@
       stopTracking(session);
       return;
     }
-    if (mode === "lock") { stopTracking(session); return; }
+    if (mode === "lock") { stopTracking(session); chatPulse(); return; }
     if (!session.started || performance.now() - session.started < (session.video ? 1000 : 420)) {
       abortPress();
       showToast(t("Потримайте кнопку трохи довше", "Hold a little longer"));

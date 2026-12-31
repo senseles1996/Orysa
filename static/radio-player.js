@@ -97,10 +97,14 @@
   let frameId=0,phase=0,prev=0,pulse=0,from=[],to=[],shown=[],start=0,velocity=1;
   const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
   const lightStyles=new Set(["silk","aurora","infinity","spectrum","wings"]);
-  const styles=["classic","thread","dots","bars",...lightStyles];
+  const styles=["classic","thread","dots",...lightStyles];
   const styleKey="orysa:eq:"+document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   let style="classic";
-  try{const value=localStorage.getItem(styleKey);if(styles.includes(value))style=value;}catch{}
+  try{
+    const value=localStorage.getItem(styleKey);
+    if(styles.includes(value))style=value;
+    else if(value==="bars")localStorage.setItem(styleKey,style);
+  }catch{}
   sky.dataset.eq=style;
   function equalizer(value){
     if(styles.includes(value)&&style!==value){
@@ -275,16 +279,13 @@
           const u=i/(n-1),x=w/2+side*(8+width*u);
           const v=Math.sin(phase*3+u*7+side*.5)*(1-.58*u);
           if(style==="thread")ink.lineTo(x,cy+v*amp);
-          else if(style==="dots"){
+          else{
             ink.moveTo(x+1.5,cy+v*amp);
             ink.arc(x,cy+v*amp,1.4-.48*u,0,Math.PI*2);
-          }else{
-            const height=1+Math.abs(v)*amp;
-            ink.moveTo(x,cy-height);ink.lineTo(x,cy+height);
           }
         }
         ink.fillStyle=ink.strokeStyle=color(side<0?0:2,.94);
-        ink.lineCap="round";ink.lineWidth=style==="bars"?2.2:1.6;
+        ink.lineCap="round";ink.lineWidth=1.6;
         if(style==="dots")ink.fill();else ink.stroke();
       }
       ink.restore();

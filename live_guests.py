@@ -38,6 +38,16 @@ CREATE TRIGGER IF NOT EXISTS live_guest_end AFTER UPDATE OF ended_at ON live_ses
 BEGIN
     DELETE FROM live_guest_seats WHERE live_id=NEW.id;
 END;
+-- Revoke only this host's outstanding invitations, stage lease and listener links.
+-- Unbanning must not reactivate a previously consented camera or peer connection.
+CREATE TRIGGER IF NOT EXISTS live_guest_ban AFTER INSERT ON live_bans
+BEGIN
+    DELETE FROM live_guest_links WHERE audience=NEW.user_id AND ticket IN (
+        SELECT s.ticket FROM live_guest_seats s JOIN live_sessions l ON l.id=s.live_id
+        WHERE l.host_id=NEW.host_id AND l.ended_at IS NULL);
+    DELETE FROM live_guest_seats WHERE user_id=NEW.user_id AND live_id IN (
+        SELECT id FROM live_sessions WHERE host_id=NEW.host_id AND ended_at IS NULL);
+END;
 """
 
 
@@ -72,7 +82,7 @@ def _exchange(h, conn, live, user, data):
     if not _eligible(h, host) or host["is_private"] or not _eligible(h, user):
         raise Unavailable(403)
     owner = host["id"] == uid
-    if not owner and h._block_between(conn, host["id"], uid):
+    if not owner and (h._block_between(conn, host["id"], uid) or h._live_banned(conn, host["id"], uid)):
         raise Unavailable(403)
     if action:
         conn.execute("DELETE FROM live_guest_seats WHERE expires<=?", (now,))
@@ -84,7 +94,8 @@ def _exchange(h, conn, live, user, data):
     requests, me, seat = [], None, None
     for row in rows:
         if (not _eligible(h, row) or row["is_private"]
-                or h._block_between(conn, host["id"], row["id"])):
+                or h._block_between(conn, host["id"], row["id"])
+                or h._live_banned(conn, host["id"], row["id"])):
             if action:
                 conn.execute("DELETE FROM live_guest_seats WHERE ticket=?", (row["ticket"],))
             continue
@@ -159,7 +170,8 @@ def _exchange(h, conn, live, user, data):
         valid = []
         for link in links:
             if (not _eligible(h, link) or h._block_between(conn, uid, link["id"])
-                    or h._block_between(conn, host["id"], link["id"])):
+                    or h._block_between(conn, host["id"], link["id"])
+                    or h._live_banned(conn, host["id"], link["id"])):
                 conn.execute("DELETE FROM live_guest_links WHERE ticket=? AND peer=?", (ticket, link["peer"]))
             else:
                 valid.append(link)

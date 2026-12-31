@@ -9,6 +9,13 @@ CREATE TABLE IF NOT EXISTS dm_inbox (
     CHECK(user_id<>peer_id),
     PRIMARY KEY(user_id, peer_id)
 );
+CREATE TABLE IF NOT EXISTS dm_preferences (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    peer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    choice TEXT NOT NULL CHECK(choice IN ('pin','mute')),
+    CHECK(user_id<>peer_id),
+    PRIMARY KEY(user_id, peer_id, choice)
+);
 CREATE TABLE IF NOT EXISTS hidden_groups (
     user_id INTEGER NOT NULL,
     chat_id INTEGER NOT NULL,
@@ -120,6 +127,13 @@ def organize(conn, uid, target, kind, action, through):
         return 200  # A lost acknowledgement must not delete a new message.
     if last <= floor:
         return 404
+    if action in ("pin", "unpin", "mute", "unmute"):
+        choice = action.removeprefix("un")
+        sql = ("INSERT OR IGNORE INTO dm_preferences(user_id,peer_id,choice) VALUES (?,?,?)"
+               if action == choice else
+               "DELETE FROM dm_preferences WHERE user_id=? AND peer_id=? AND choice=?")
+        conn.execute(sql, (uid, target, choice))
+        return 200
     if action != "delete":
         conn.execute("""INSERT INTO dm_inbox(user_id,peer_id,hidden) VALUES (?,?,?)
             ON CONFLICT(user_id,peer_id) DO UPDATE SET hidden=excluded.hidden""",
@@ -134,6 +148,7 @@ def organize(conn, uid, target, kind, action, through):
         conn.execute(f"DELETE FROM {table} WHERE user_id=? AND message_id IN ("
                      f"SELECT id FROM messages WHERE id<=? AND {PAIR})",
                      (uid, last, uid, target, target, uid))
+    conn.execute("DELETE FROM dm_preferences WHERE user_id=? AND peer_id=?", (uid, target))
     conn.execute("DELETE FROM inbox_favorites WHERE user_id=? AND peer_id=?", (uid, target))
     conn.execute("DELETE FROM notifications WHERE user_id=? AND actor_id=? AND kind='message' AND message_id<=?",
                  (uid, target, last))

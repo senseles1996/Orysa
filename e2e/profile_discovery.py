@@ -53,6 +53,8 @@ def check(port):
             page.goto(base + "/?feed=" + mode)
             expect(page.locator("#news-feed, .edition-news")).to_have_count(0)
             expect(page.locator('[src*="miso-"],[poster*="miso-"]')).to_have_count(0)
+            expect(page.locator('.feed-start a[href="/search"]')).to_be_visible()
+            expect(page.locator("main > .hero-people, main > .h-rail-wrap, main > .orysa-editions")).to_have_count(0)
             if mode == "following":
                 expect(page.locator(".orysa-editions")).to_have_count(0)
             else:
@@ -110,6 +112,8 @@ def check(port):
         page.wait_for_function("""before => Math.abs(
             document.querySelectorAll('#news-feed article a')[6].getBoundingClientRect().y - before
         ) < 3""", arg=before)
+        page.evaluate("scrollBy({top:-90,behavior:'instant'})")
+        expect(page.locator(".home-filters")).to_have_css("opacity", "1")
         page.locator('.home-filters a[href="/?feed=following"]').tap()
         expect(page.locator("#news-feed")).to_have_count(0)
         # A cold visit should fill automatically, including for signed-out visitors.

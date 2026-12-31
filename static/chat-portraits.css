@@ -110,3 +110,14 @@ body .chat-portrait-card .portrait-stage .chat-face {
   body .chat-face {outline:1px solid CanvasText;outline-offset:-1px}
   .chat-portrait-card .portrait-profile {border:1px solid ButtonText}
 }
+
+/* Keep the name and the reaction count as text even when photos fail. */
+body.direct-chat .conversation .quote-author .chat-face {
+  --chat-face-size:22px;float:inline-start;margin-inline-end:6px;pointer-events:none;
+}
+body.direct-chat .conversation .quote-preview .quote-author {line-height:22px}
+body.direct-chat .conversation .reaction-chip .chat-face {
+  --chat-face-size:19px;margin-inline-start:5px;pointer-events:none;
+  box-shadow:0 0 0 1px #ffffff80;
+}
+body.direct-chat .conversation .reaction-chip .chat-face + .chat-face {margin-inline-start:-5px}

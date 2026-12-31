@@ -62,8 +62,6 @@ body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden
 .radio-row .radio-art {display:block;width:43px;height:43px;flex:none;border-radius:14px;background:
   radial-gradient(circle at 54% 59%,#ffe3a4 0 19%,transparent 20%),
   linear-gradient(150deg,transparent 66%,#51326f 67%),linear-gradient(35deg,#31254c 35%,transparent 36%),linear-gradient(#7252be,#ffac86)}
-.radio-row[data-sound=bloom] .radio-art {background:repeating-radial-gradient(ellipse at 0 100%,#dc5589 0 8%,#ffbd98 9% 14%,#8b377a 15% 22%)}
-.radio-row[data-sound=tide] .radio-art {background:radial-gradient(ellipse 85% 57% at 32% 96%,#173f97 49%,transparent 50%),radial-gradient(ellipse 115% 80% at 78% 100%,#0b80a0 59%,transparent 60%),linear-gradient(#6574dd,#66f5ed)}
 .radio-row .radio-action {display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:50%;background:var(--fluid-tint)}
 .radio-row[aria-pressed=true] .radio-action {background:var(--fluid-orbit);color:#241731}
 .radio-action svg {height:17px;width:17px}
@@ -83,6 +81,7 @@ body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden
 .radio-sheet .radio-retry {margin-top:14px;width:100%}
 .radio-results {margin-top:6px}
 .radio-results svg {color:var(--muted);width:17px}
+.radio-sheet .radio-results .radio-row small {white-space:normal;overflow-wrap:anywhere}
 .radio-sheet :focus-visible,.radio-mini :focus-visible {outline:2px solid var(--link);outline-offset:2px}
 @media(min-width:680px){.radio-sheet {margin:auto}}
 @media(max-width:359px) {
@@ -499,8 +498,6 @@ body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch button {
   min-width:0;padding-inline:clamp(2px,calc(11vw - 33px),14px);
   font-size:clamp(11px,3.43vw,14px);overflow:hidden;text-overflow:ellipsis;display:block
 }
-.radio-moods {display:flex;gap:6px;margin-block:8px}
-.radio-moods button {flex:1;min-width:0;min-height:44px;background:#9c8cca22;border-radius:16px;color:inherit}
 
 /* Compact overlays never reserve space or intercept page gestures. */
 body .radio-sky.wave-live[data-eq]:not([data-eq=classic]):not([hidden]) {
@@ -545,6 +542,19 @@ body:has(.radio-sky[data-eq]:not([data-eq=classic])) .topbar .radio-mini[data-st
 }
 body:has(.radio-sky[data-eq]:not([data-eq=classic])) .topbar .radio-mini[data-state=playing]::after {content:none}
 .radio-sheet .radio-star[aria-pressed=true] svg {stroke:currentColor}
+.radio-sheet .radio-tab {gap:4px}
+.radio-tab-count {font:600 11px/1 system-ui;opacity:.8;font-variant-numeric:tabular-nums}
+.radio-station-row:has(.radio-hide-station) {grid-template-columns:minmax(0,1fr) 44px 44px}
+.radio-sheet .radio-hide-station {color:var(--muted)}
+.radio-sheet .radio-hide-station:disabled {opacity:.35}
+.radio-sheet .radio-star.radio-unfavorite svg {fill:none;color:var(--muted);width:19px;height:19px}
+.radio-hidden summary {cursor:pointer;padding:13px 8px;font:600 14px/1.35 system-ui;color:var(--muted)}
+.radio-sheet .radio-restore-station {width:100%;justify-content:space-between;padding:8px;gap:8px;text-align:start}
+.radio-restore-station span {color:var(--link);font-size:13px}
+@media(max-width:365px){
+  .radio-sheet .radio-tab {font-size:12px;gap:3px}
+  .radio-station-row .radio-play-symbol {display:none}
+}
 @media(forced-colors:active){
   .radio-sheet .radio-eq button[aria-pressed=true] {outline:2px solid Highlight}
 }

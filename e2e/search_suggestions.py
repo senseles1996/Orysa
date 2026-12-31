@@ -36,9 +36,8 @@ def check_search(port):
         field = page.locator("[data-search-suggest]")
         matches = page.locator(".search-matches")
         explore = page.locator(".search-explore")
-        pieces = explore.locator(".search-pieces a")
-        expect(pieces).to_have_count(4)
-        expect(pieces.first).to_be_hidden()
+        expect(page.locator(".search-style, .search-pieces, .collection-preview")).to_have_count(0)
+        expect(explore.locator("a")).to_have_count(3)
         expect(explore.locator("a").first).to_have_attribute("href", "/people")
         for w, h in ((320, 568), (390, 844), (768, 960)):
             page.set_viewport_size({"width": w, "height": h})
@@ -51,13 +50,6 @@ def check_search(port):
             with page.expect_navigation() as response:
                 explore.locator(f'a[href="{path}"]').tap()
             assert response.value.ok and page.url == url + path
-            page.go_back()
-        for i, key in enumerate(("hoodie", "shirt", "jeans", "sneakers")):
-            if not pieces.first.is_visible():
-                explore.locator("summary").tap()
-            pieces.nth(i).tap()
-            page.wait_for_url(url + f"/search?q={key}&tab=style&piece={key}")
-            expect(page.locator('.feed-tabs [aria-current]')).to_have_text("Стиль")
             page.go_back()
         page.set_viewport_size({"width": 320, "height": 640})
         page.goto(url + "/search?q=unknown-query-654")

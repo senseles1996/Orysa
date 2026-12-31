@@ -39,7 +39,7 @@ def run(port):
         def snap(name):
             p.wait_for_timeout(480)
             Path("review").mkdir(exist_ok=True)
-            p.screenshot(path=f"review/{name}.png")
+            p.screenshot(path=f"review/{name}.png", timeout=30000)
 
         def swipe(x,y,dx,dy):
             for i in range(11):
@@ -49,19 +49,36 @@ def run(port):
             cdp.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
             p.wait_for_timeout(350)
 
-        p.goto(base + "/messages")
+        p.add_init_script("window.pulses=[];navigator.vibrate=ms=>pulses.push(ms)")
+        p.goto(base + "/messages", wait_until="domcontentloaded", timeout=30000)
         snap("Stack")
         print(errors,p.locator(".screen-head").inner_text())
         expect(p.locator('#moments a')).to_have_count(7)
         expect(p.locator('#moments a[href="/stories/artem"]')).to_have_count(0)
+        dock = p.locator("nav.bottom-nav")
+        before = dock.bounding_box()
+        swipe(110,94,0,28)
+        expect(p.locator(".moment-stack")).to_have_attribute("aria-expanded","false")
+        assert p.evaluate("pulses.length") == 0
         swipe(164,361,0,132)
         snap("Stories")
         expect(p.locator(".moment-stack")).to_have_attribute("aria-expanded","true")
+        assert p.evaluate("pulses.length") == 1
+        assert dock.bounding_box() == before
+        expect(p.locator("dialog.inbox-options[open]")).to_have_count(0)
         y = p.locator('.moments-strip').bounding_box()['y']+40
         swipe(300,y,-211,0)
         assert p.locator('.moments-strip').evaluate("e=>e.scrollLeft")>0
         swipe(121,410,0,-134)
         expect(p.locator(".moment-stack")).to_have_attribute("aria-expanded","false")
+        assert dock.bounding_box() == before
+        p.emulate_media(reduced_motion="reduce")
+        p.locator(".moment-stack").tap()
+        expect(p.locator("#moments")).to_have_js_property("inert", False)
+        assert p.evaluate("pulses.length") == 1
+        p.locator(".moment-create").press("Escape")
+        expect(p.locator(".moment-stack")).to_be_focused()
+        p.emulate_media(reduced_motion="no-preference")
         for w in [320,430,390]:
             p.set_viewport_size({"width":w,"height":844})
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")

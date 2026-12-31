@@ -112,3 +112,72 @@
  @keyframes orysa-preview-arrival {0%{opacity:0;transform:translateY(8px) scale(.65)} 45%{opacity:1;transform:translateY(-3px) scale(1.1)} 100%{transform:none}}
  @keyframes orysa-preview-ring {0%,15%{opacity:0;transform:scale(.5)} 35%{opacity:.8} 100%{opacity:0;transform:scale(1.8)}}
 }
+
+/* The only scrolling region in the picker is the shared four-column shelf. */
+body.broadcast dialog.broadcast-sheet.gift-picker[open] {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  gap:4px 6px;overflow:hidden;max-height:min(80dvh,100dvh - var(--live-keyboard,0px));
+  padding:8px 12px calc(10px + env(safe-area-inset-bottom));
+}
+body.broadcast dialog.broadcast-sheet.gift-picker::before {display:none}
+.gift-picker > :not(.gift-tabs,.gift-tools) {grid-column:1/-1}
+.gift-picker .sheet-head {display:flex;align-items:center;gap:6px}
+.gift-picker .sheet-head h2 {flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.gift-picker .wallet-open {padding-inline:10px;font-size:12px}
+.gift-picker .gift-tabs {margin:0;gap:2px}
+.gift-picker .gift-tabs button {padding:0 4px;font-size:12px}
+.gift-picker .gift-tools {justify-content:flex-end;gap:4px}
+.gift-picker .gift-tools .gift-info {font-size:12px;margin:0}
+.gift-picker .gift-tools select.gift-budget {font-size:12px;padding:2px;max-width:94px}
+.gift-picker .gift-shelf {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-content:start;
+  grid-auto-rows:100px;gap:4px;overflow:auto;overscroll-behavior:contain;
+  min-height:0;height:min(308px,42dvh);scrollbar-width:thin;padding:1px;
+}
+.gift-picker .gift-shelf > :is(.gift-grid,.live-free-list) {display:contents}
+.gift-picker[data-catalog=wardrobe] .live-free-list,
+.gift-picker[data-catalog=wardrobe] .duel-pick {display:none}
+body.broadcast .gift-picker .gift-shelf :is(.gift-tile,.live-free-gift):not([hidden]) {
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:49px 27px 15px;
+  place-items:center;gap:0;min-width:0;width:100%;padding:3px 1px;
+  background:#ffffff06;border:1px solid transparent;border-radius:14px;
+  color:white;text-align:center;font:550 11.5px/1.12 system-ui;box-sizing:border-box;overflow:hidden;
+}
+body.broadcast .gift-picker .gift-shelf [hidden] {display:none}
+body.broadcast .gift-picker .gift-shelf :is(.gift-tile,.live-free-gift)[aria-pressed=true] {
+  border-color:#ff9eba;background:#dc487c2a;box-shadow:none;outline:none
+}
+body.broadcast .gift-picker .gift-shelf :is(.gift-label,.gift-tile>span:not(.gift-symbol,.garment-photo)){
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;max-width:100%;overflow:hidden;
+  overflow-wrap:anywhere;letter-spacing:-.15px
+}
+body.broadcast .gift-picker .gift-shelf .live-charm {width:44px;height:44px}
+.gift-picker .gift-shelf .film-art {width:48px;height:48px}
+body.broadcast .gift-picker .gift-shelf .gift-symbol {font-size:37px}
+body.broadcast .gift-picker .gift-shelf .garment-photo {width:46px;height:46px;object-fit:contain}
+body.broadcast .gift-picker .gift-shelf small {color:#ffde97;font:600 11px/1 system-ui}
+body.broadcast .gift-picker .gift-shelf .live-free-gift small {font-size:10px;color:#dfb7fd}
+.gift-picker .live-free-gifts {margin:0;padding:0;border:none}
+.gift-picker .live-free-gifts:has(.free-review[hidden]):has(.live-free-status:empty) {display:none}
+.gift-picker .free-review:not([hidden]) {display:flex;align-items:center;gap:6px;padding-top:5px}
+.gift-picker .free-choice-name {flex:1;min-width:0;font-size:12px;overflow-wrap:anywhere}
+.gift-picker .free-review button {
+  min-height:44px;padding:0 11px;font:650 13px system-ui;border:0;border-radius:22px;background:#ffffff12;color:white
+}
+.gift-picker .free-review button.free-submit {background:#ec3a70;color:#fff}
+.gift-picker .free-review button:disabled {opacity:.65}
+.gift-picker .gift-review .gift-overview {margin:2px 0}
+.gift-picker .gift-review .gift-sample {width:48px;height:48px;font-size:30px}
+.gift-picker .gift-review p {margin:2px 0;font-size:12px}
+.gift-picker .gift-review .gift-replay {min-height:28px}
+@media (max-width:410px) {
+  .gift-picker .gift-tools .gift-info {font-size:10px;max-width:54px}
+  .gift-picker .gift-tools select.gift-budget {max-width:82px}
+}
+@media (max-height:650px) {
+  .gift-picker:has(.gift-review:not([hidden])) .gift-shelf {height:21dvh}
+}
+@media (max-height:470px) {
+  body.broadcast dialog.broadcast-sheet.gift-picker[open]{max-height:94dvh;overflow:auto}
+  .gift-picker .gift-shelf {height:105px}
+}

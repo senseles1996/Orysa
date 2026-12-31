@@ -29,6 +29,7 @@ def check_editions(port):
     edition(title, 75)
     edition("Вечірня колекція", 125)
     edition("Синє небо", 55)
+    assert owner.post_json("/posts", {"body": "Моя колекція"})[0] == 201
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
         page = browser.new_page(locale="uk-UA", viewport={"width":320, "height":640},

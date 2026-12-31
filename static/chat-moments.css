@@ -99,3 +99,42 @@
   0% {opacity:.32}
   100% {opacity:1}
 }
+
+body.direct-chat .chat-tools .moments-settings {
+  padding:0 12px; background:var(--fluid-tint); border-radius:15px;
+  color:var(--dm-ink); font:600 .9rem/1.25 system-ui;
+}
+.moments-settings summary {cursor:pointer;line-height:44px}
+.moments-settings summary::marker {color:var(--dm-accent)}
+.moments-settings label {
+  display:flex; align-items:center; justify-content:space-between;
+  flex-wrap:wrap; gap:4px; color:var(--dm-muted); padding-bottom:5px;
+}
+.moments-settings select {
+  width:auto; max-width:100%; min-height:44px; margin:0;
+  color:var(--dm-ink); background-color:var(--dm-base); border-radius:12px;
+  font:500 1rem/1.25 system-ui;
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .moments-ready .bubble:has(> .moment-word) {overflow:visible}
+  .moments-ready .moment-word {
+    top:50%; left:calc(100% + 4px); width:36px; height:36px;
+    translate:0 -50%; direction:ltr; animation:word-pop 2.15s ease-in-out both;
+  }
+  .moment-word.from-right {left:auto;right:calc(100% + 4px)}
+  .moment-word::before {
+    display:grid; place-items:center; content:attr(data-emoji); font:28px/36px system-ui;
+    filter:drop-shadow(0 2px 3px #12122430);
+  }
+  .moment-word[data-badge]::after {
+    content:attr(data-badge); position:absolute; bottom:0; right:-1px;
+    min-width:17px; border-radius:9px; color:#261633; text-align:center;
+    font:800 11px/17px system-ui; background:linear-gradient(130deg,#ffe7b2,#ffa4e2);
+  }
+  @keyframes word-pop {
+    0%,100% {opacity:0;transform:scale(.45) rotate(-12deg)}
+    18% {opacity:1;transform:scale(1.06) rotate(9deg)}
+    36%,78% {opacity:1;transform:scale(1) rotate(-5deg)}
+    52% {transform:translateY(-3px) rotate(6deg)}
+  }
+}

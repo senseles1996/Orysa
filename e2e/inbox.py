@@ -33,9 +33,9 @@ def check(port):
         visible = page.locator("a.dialog:visible")
         field = page.locator(".chat-search input")
         unread = page.locator('[data-filter="unread"]')
-        expect(visible).to_have_count(3)
+        expect(visible).to_have_count(2)
         expect(visible.first).to_have_attribute("href", "/messages/maks_demo")
-        expect(visible.last).to_have_attribute("href", "/messages/orysa_assistant")
+        expect(page.locator('a.dialog[href="/messages/orysa_assistant"]')).to_have_count(0)
         expect(unread).to_have_text("Непрочитані · 2")
         # Merely moving over a row or starting a scroll must not mark it read.
         for link in (visible.first, visible.nth(1), page.locator('.topbar a[href="/notifications"]')):
@@ -105,7 +105,7 @@ def check(port):
         field.press("Escape")
         expect(visible).to_have_attribute("href", chat)
         field.press("Escape")
-        expect(visible).to_have_count(3)
+        expect(visible).to_have_count(2)
         page.locator('[data-filter="groups"]').click()
         expect(visible).to_have_attribute("href", chat)
         assert not sent
@@ -120,14 +120,14 @@ def check(port):
         unread.click()
         expect(page.locator(".inbox-status")).to_contain_text("Непрочитаних чатів немає")
         retry.click()
-        expect(visible).to_have_count(3)
+        expect(visible).to_have_count(2)
         field.fill("приватний текст")
         people.click()
         page.wait_for_url(base + "/people")
         assert not sent
         page.goto(base + "/messages?q=maks")
         page.locator(".inbox-reset").click()
-        expect(visible).to_have_count(3)
+        expect(visible).to_have_count(2)
         assert not errors, errors
         browser.close()
 

@@ -1,0 +1,112 @@
+/* Keep the ordinary cards usable without JS. The enhanced viewer owns the
+   viewport, so opening a story never pushes the navigation or the feed. */
+body.story-page {background:linear-gradient(145deg,#986489,#5e507d 64%,#805b74)}
+body.story-page main:not(.story-ready) .story-card > .post-image {
+  background:linear-gradient(155deg,#a37597,#675684 66%,#654354)
+}
+body.story-page > :is(header.topbar,nav.bottom-nav,footer.footer) {display:none!important}
+body.story-page:has(.story-ready) {overflow:hidden;overscroll-behavior:none}
+body.story-page main#main.story-ready {
+  position:fixed;inset:0;isolation:isolate;z-index:140;box-sizing:border-box;
+  width:100%;max-width:none;height:var(--story-height,100dvh);min-height:0;margin:0;
+  padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left));
+  display:flex;align-items:flex-start;gap:0;color:#fff;transition:none;animation:none;
+  --story-bottom:max(12px,env(safe-area-inset-bottom));--story-top:max(10px,env(safe-area-inset-top));
+}
+#main.story-ready > .story-rail {
+  position:absolute;inset:0;z-index:-1;max-width:none;width:100%;height:100%;overflow-y:hidden;
+  border-radius:0;gap:0;scroll-padding:0;overscroll-behavior:contain;
+}
+#main.story-ready .story-card {
+  isolation:isolate;position:relative;overflow:hidden;display:flex;flex-direction:column;
+  justify-content:flex-end;align-items:stretch;width:100%;max-width:none;height:100%;
+  border:0;border-radius:0;box-shadow:none;margin:0;padding:0 14px var(--story-bottom);
+  background:linear-gradient(155deg,#a37597,#675684 66%,#654354);color:white;
+  box-sizing:border-box;contain-intrinsic-size:none;animation:none;
+}
+#main.story-ready .story-card::before {
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:linear-gradient(#16131c99,transparent calc(100px + var(--story-top))),
+    linear-gradient(0deg,#151319cf,transparent min(35%,245px));
+}
+#main.story-ready .story-halo,#main.story-ready .story-card > .post-image {
+  position:absolute;inset:0;z-index:-2;width:100%;height:100%;max-width:none;max-height:none;
+  border-radius:0;margin:0;object-fit:contain;background:transparent;border:0;
+  touch-action:pan-x pinch-zoom;user-select:none;-webkit-touch-callout:none;
+}
+#main.story-ready .story-halo {
+  z-index:-3;pointer-events:none;filter:blur(22px) saturate(.86);transform:scale(1.12);object-fit:fill;
+}
+#main.story-ready .story-progress {
+  display:flex;position:absolute;top:var(--story-top);left:max(12px,env(safe-area-inset-left));
+  right:max(12px,env(safe-area-inset-right));height:3px;gap:clamp(2px,1vw,5px);pointer-events:none;
+}
+.story-progress span {overflow:hidden;flex:1;min-width:0;border-radius:4px;background:#fff6}
+.story-progress i {display:block;width:100%;height:100%;background:white;transform-origin:left}
+[dir=rtl] .story-progress i {transform-origin:right}
+#main.story-ready > h1,#main.story-ready > .story-controls,#main.story-ready > .story-exit,
+#main.story-ready > button {
+  display:flex;align-items:center;justify-content:center;color:white;height:44px;
+  margin:10px 0 0;line-height:1.2;text-shadow:0 1px 5px #19131f66;
+}
+#main.story-ready > h1 {flex:1;min-width:0;justify-content:flex-start;gap:8px;padding-inline-start:4px;font-size:1rem}
+#main.story-ready > h1 .avatar-mini {width:34px;height:34px;flex:none;border-radius:50%;border:1px solid #fff9}
+#main.story-ready > h1 span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#main.story-ready .story-controls {font-size:.74rem;font-weight:600;white-space:nowrap}
+#main.story-ready .story-controls button,#main.story-ready > button,#main.story-ready .story-exit a,
+#main.story-ready .story-actions button,#main.story-ready .post-menu > summary {
+  box-sizing:border-box;display:grid;place-items:center;background:none;border:0;border-radius:50%;
+  flex:none;min-width:44px;min-height:44px;width:44px;height:44px;padding:0;box-shadow:none;
+  text-decoration:none;color:#fff;touch-action:manipulation;cursor:pointer;
+}
+#main.story-ready .story-exit a {margin:0;background:#19132140;backdrop-filter:blur(12px)}
+#main.story-ready button[hidden] {display:none}
+#main.story-ready :is(button,a,summary,.story-total) svg {display:block;width:23px;height:23px}
+#main.story-ready :is(button,a,summary):focus-visible {outline:2px solid white;outline-offset:-1px}
+#main.story-ready .story-card > p {
+  max-height:22%;overflow-y:auto;overscroll-behavior:contain;font-size:.98rem;
+  line-height:1.4;margin:0 2px 4px;text-shadow:0 1px 4px #15121b9c;color:#fff;
+}
+#main.story-ready .story-card > p a {color:inherit;text-decoration:underline}
+#main.story-ready .story-card > p.muted {font-size:.76rem;opacity:.85;margin-bottom:10px}
+#main.story-ready .story-actions {display:flex;align-items:center;gap:8px;margin-inline-end:52px;height:46px}
+#main.story-ready .story-reply {
+  flex:1;display:flex;align-items:center;min-width:0;padding:0;margin:0;gap:0;order:-1;
+  background:#211b2759;backdrop-filter:blur(12px);border:1px solid #ffffff73;border-radius:28px;
+}
+#main.story-ready .story-reply input {
+  flex:1;width:0;min-width:0;min-height:44px;padding:0;padding-inline-start:14px;border:none;
+  background:none;color:white;box-shadow:none;border-radius:24px;font:inherit;font-size:16px;
+}
+#main.story-ready .story-reply input::placeholder {color:#fdfbfef2}
+#main.story-ready :is(.story-like,.post-menu > summary) {background:#211b2759;backdrop-filter:blur(12px)}
+#main.story-ready .story-like[aria-pressed=true] svg {color:#ff759e;fill:currentColor}
+#main.story-ready .story-total {display:flex;align-items:center;gap:7px}
+#main.story-ready .story-total svg {fill:#ff759e;stroke:#ff759e}
+#main.story-ready .story-card > :is(.post-menu,form) {
+  position:absolute;inset-inline-end:14px;bottom:var(--story-bottom);padding:0;margin:0;
+}
+#main.story-ready .post-menu > summary {display:flex;justify-content:center;font-size:0;gap:0}
+#main.story-ready .post-menu > summary::after {content:none}
+#main.story-ready .post-menu[open] form {
+  position:absolute;inset:auto auto 54px;inset-inline-end:0;display:grid;gap:10px;padding:14px;
+  overflow:auto;width:min(320px,calc(100vw - 28px));max-height:max(90px,calc(var(--story-height,100dvh) - 160px));
+  background:var(--surface-solid);color:var(--text);border-radius:18px;touch-action:pan-y;
+}
+#main.story-ready .story-error {
+  position:absolute;inset:0;margin:auto;border:1px solid #fff8;background:#211b278c;
+  border-radius:26px;width:max-content;height:48px;padding:0 20px;color:white;font:inherit;
+}
+@media(max-width:420px) {
+  #main.story-ready:has(.story-sound:not([hidden])) > h1 .avatar-mini {display:none}
+}
+@media(max-width:375px) {
+  #main.story-ready .story-controls span {position:absolute;width:1px;overflow:hidden;clip-path:inset(50%)}
+  #main.story-ready .story-reply input {font-size:16px;padding-inline-start:10px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  html:not([data-fluid=off]) #main.story-ready .story-like[aria-pressed=true] svg {
+    animation:story-heart var(--fluid-tab) var(--fluid-spring)
+  }
+  @keyframes story-heart {from {transform:scale(.76)} 65% {transform:scale(1.16)}}
+}

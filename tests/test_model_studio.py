@@ -473,6 +473,40 @@ class ProfileModelTest(unittest.TestCase):
             conn.commit()
         return owner
 
+    def test_same_catalogue_across_models_with_separate_ownership_and_fits(self):
+        owner = self.funded_account("atelier_own", 1000)
+        peer = self.account("atelier_peer")
+        for client, actor in ((owner, 15), (peer, 17)):
+            settings = dict(model_studio.DEFAULT, model=actor, active=1)
+            self.assertEqual(client.post_json("/model/save", {"settings": settings, "revision": 0})[0], 200)
+
+        def closet(client, name):
+            return WardrobePage(client.request("GET", "/profile/" + name)[2]).collection
+
+        before = closet(owner, "atelier_own")
+        order = dict(field="top", value="jacket", total=before["prices"]["jacket"], idem="atelier-jacket")
+        self.assertEqual(owner.post_json("/shop/buy", order)[0], 200)
+        self.assertEqual(closet(owner, "atelier_own")["outfit"], before["outfit"])
+        self.assertEqual(owner.post_json("/avatar/save", {"avatar": {"top": "jacket"}})[0], 200)
+        self.assertEqual(peer.post_json("/avatar/save", {"avatar": {"top": "jacket"}})[0], 403)
+        first, second = closet(owner, "atelier_own"), closet(peer, "atelier_peer")
+        self.assertNotEqual(first["outfit"]["top"], second["outfit"]["top"])
+        self.assertEqual(first["atelier"], second["atelier"])
+        self.assertEqual(first["atelier"], before["atelier"])
+        self.assertEqual([preset["name"] for preset in first["atelier"]], ["Graphite", "Sage", "Cherry"])
+        self.assertEqual([row[:3] for row in first["items"]], [row[:3] for row in second["items"]])
+        self.assertEqual(first["prices"], second["prices"])
+        self.assertIsNone(closet(peer, "atelier_own"))
+        for client, owned in ((owner, "1"), (peer, "0"), (Client(self.port), "0")):
+            cards = WardrobePage(client.request("GET", "/shop")[2]).cards
+            # The two reset options are wardrobe controls, not shop products.
+            self.assertEqual(set(cards), {key for _, key, _, _ in first["items"] if key not in ("none", "bald")})
+            self.assertEqual(cards["jacket"]["data-owned"], owned)
+            self.assertEqual(cards["jacket"]["data-worn"], owned)
+            for look in first["atelier"]:
+                members = {key for key, card in cards.items() if look["name"] in card["data-atelier"]}
+                self.assertEqual(members, {look["fit"][slot] for slot in ("top", "bottoms", "shoes")})
+
     def test_catalogue_form_returns_to_look_and_charges_only_missing_items(self):
         owner = self.funded_account("wardrobe_outfit", 1000)
         path = "/profile/wardrobe_outfit"

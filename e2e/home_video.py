@@ -15,7 +15,8 @@ def check(port, root):
     account = register(port, "clip_artist")
     source = root / "preview.webm"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
-                    "testsrc2=size=320x180:rate=12:duration=14", "-c:v", "libvpx",
+                    "testsrc2=size=320x180:rate=12:duration=14", "-vf",
+                    "drawbox=w=iw:h=ih:color=black:t=fill:enable='lt(t,0.6)'", "-c:v", "libvpx",
                     "-threads", "1", str(source)], check=True)
     for i in range(8):
         assert account.post_json("/posts", {"body":f"Текст {i}"})[0] == 201
@@ -46,6 +47,28 @@ def check(port, root):
             page.goto(base+"/?feed=all")
             return page, requests
 
+        follower = register(port, "clip_follower")
+        assert follower.post_json("/users/clip_artist/follow", {})[0] == 200
+        follow = browser.new_page(has_touch=True, is_mobile=True, service_workers="block",
+                                  viewport={"width": 390, "height": 900}, reduced_motion="reduce")
+        follow.context.add_cookies([{"name":k, "value":v, "url":base} for k,v in follower.cookies.items()])
+        follow.goto(base + "/?feed=following")
+        original = follow.locator(".feed-clip video").nth(1)
+        original.scroll_into_view_if_needed()
+        follow.wait_for_function("""()=>document.querySelectorAll(".feed-clip video")[1]?.poster.startsWith("data:image/jpeg")""")
+        # The frame at t=0 is fully black. The automatic preview should show
+        # the actual clip without moving the user's playhead.
+        assert original.evaluate("""async video => {
+            const cover = new Image();
+            cover.src = video.poster;
+            await cover.decode();
+            const ctx = document.createElement("canvas").getContext("2d");
+            ctx.drawImage(cover, 0, 0, 8, 8);
+            return video.paused && !video.currentTime && !video.played.length &&
+              ctx.getImageData(0, 0, 8, 8).data.some((channel, i) => i % 4 !== 3 && channel > 70);
+        }""")
+        follow.close()
+
         page, _ = open_feed(False)
         covers = page.locator(".feed-clip")
         first, second = covers.first, covers.nth(1)
@@ -64,8 +87,12 @@ def check(port, root):
         first.locator(".clip-together").tap()
         expect(page.locator(".wf-title")).to_have_text("Погляд на гори")
         page.locator(".wf-close").tap()
+        # Measure once. Resolving a locator and waiting for layout between taps
+        # can push a real double tap outside the gesture window on slow runners.
+        videos.first.scroll_into_view_if_needed()
+        rect = videos.first.bounding_box()
         for _ in range(2):
-            videos.first.tap(position={"x":51,"y":72})
+            page.touchscreen.tap(rect["x"] + 51, rect["y"] + 72)
         expect(page.locator(f"#post-{post['id']} button[data-like]")).to_have_attribute("aria-pressed","true")
         assert videos.first.evaluate("v=>v.paused && !v.currentTime && !v.played.length")
         first.locator(".clip-play").tap()
@@ -116,6 +143,10 @@ def check(port, root):
         page, _ = open_feed(False)
         page.set_viewport_size({"width": 390, "height": 2350})
         page.goto(base + "/?feed=foryou")
+        expect(page.locator("main > .orysa-editions, .hero-people")).to_have_count(0)
+        page.locator(".fluid-plus").tap()
+        page.locator('[data-create="post"]').tap()
+        page.locator(".post-idea > summary").tap()
         film = page.locator(".edition-film")
         movie = film.locator("video")
         movie.evaluate("(v, src) => {v.src=src}", post["image_url"])

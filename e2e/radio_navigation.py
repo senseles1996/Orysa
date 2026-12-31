@@ -199,7 +199,7 @@ def run(port):
                                   lang="uk", link="https://www.nasa.gov/article/earth/")], "retryAfter":1800}
         with patch("discovery.edition", return_value=edition):
             a.locator('.home-filters a[href="/?feed=news"]').tap()
-            expect(a.locator("#news-feed h2")).to_have_text("Земля з орбіти")
+            expect(a.locator("#news-feed .news-card .news-story h2")).to_have_text("Земля з орбіти")
             uninterrupted(a, sent, [first])
             visit(feed, [first], back=True)
         print("News with uninterrupted audio verified", flush=True)

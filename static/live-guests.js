@@ -19,6 +19,7 @@
     return el;
   };
   const icon = t("Гість ефіру", "Live guest");
+  const battle = t("Батл 1 на 1", "1v1 battle");
   const title = node("strong", "guest-name");
   const panel = node("dialog", "broadcast-sheet guest-sheet");
   panel.setAttribute("aria-label", icon);
@@ -29,19 +30,30 @@
   const close = button("broadcast-icon", "×", () => panel.close());
   close.setAttribute("aria-label", t("Закрити","Close"));
   head.append(node("h2", "", icon),close);
-  panel.append(head,body,error);
+  const guide = node("section", "guest-battle");
+  guide.hidden = true;
+  const next = node("p", "guest-battle-next");
+  next.setAttribute("aria-live", "polite");
+  guide.append(node("strong","",battle + t(" · 2 хв", " · 2 min")),next,
+    node("small","",t("Подарунок глядача дає обраній стороні 1 бал. Останні 20 с — по 2 бали.",
+      "Each spectator gift scores 1 point for the chosen side. Double points in the final 20 seconds.")));
+  panel.append(head,guide,body,error);
   const launcher = button("broadcast-icon guest-open","", () => {
+    updateGuide();
     panel.showModal();
     error.textContent = "";
     refresh();
   });
   launcher.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.85" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 6 0 0 1 14 0m1-10h6m-3-3v6"/></svg>';
   launcher.setAttribute("aria-label",icon);
+  launcher.setAttribute("aria-haspopup","dialog");
   launcher.title = icon;
+  const battleLabel = node("span", "guest-battle-label", t("Батл", "1v1"));
+  battleLabel.hidden = true;
   const tip = node("span", "guest-tip");
   tip.setAttribute("aria-live", "polite");
   tip.hidden = true;
-  launcher.append(tip);
+  launcher.append(battleLabel,tip);
   const tile = node("aside","guest-tile");
   tile.hidden = true;
   const video = node("video","guest-screen");
@@ -78,7 +90,42 @@
   }
   video.onplaying = audioLabel;
   video.onpause = audioLabel;
+  // The room's existing scoreboard owns the single start/rematch action.
+  // Opening this sheet must never capture media, connect peers or start a round.
+  function updateGuide() {
+    guide.hidden = battleLabel.hidden = !info?.host;
+    if (!info?.host) return;
+    const {seat, requests} = info;
+    const board = stage.parentElement.querySelector(".duel-board:not([hidden])");
+    let step;
+    if (!seat) {
+      step = requests.length ? t("Запроси одного з глядачів нижче. Він зможе обрати відео.",
+        "Invite one viewer below. They can choose to join with video.") :
+        t("Попроси глядача з публічним профілем натиснути «Попроситися в ефір».",
+          "Ask a viewer with a public profile to tap “Ask to join”.");
+    } else if (seat.state === "invited") {
+      step = t("Чекаємо, поки гість обере «З камерою і мікрофоном».",
+        "Waiting for the guest to choose “Join with camera and mic”.");
+    } else if (seat.state === "audio") {
+      step = t("Для батлу гість має вийти зі сцени та знову приєднатися з камерою.",
+        "For a battle, the guest must leave the stage and rejoin with video.");
+    } else if (!session) {
+      step = t("Підключися до відео гостя нижче.", "Connect to the guest’s video below.");
+    } else if (!stage.querySelector(".live-video:not([hidden])")) {
+      step = t("Закрий це меню й увімкни свою камеру в ефірі.", "Close this menu and start your camera in the room.");
+    } else if (!waiting.hidden || !board) {
+      step = t("Чекаємо на з’єднання з гостем…", "Waiting for the guest connection…");
+    } else if (board.disabled) {
+      step = t("Стеж за рахунком над відео.", "Follow the score above the video.");
+    } else {
+      step = board.querySelector(".duel-bar[hidden]") ?
+        t("Натисни «Батл 1 на 1» над відео, щоб почати.", "Tap “Battle 1 vs 1” above the video to start.") :
+        t("Натисни «Реванш» над відео для нового раунду.", "Tap “Rematch” above the video for another round.");
+    }
+    if (next.textContent !== step) next.textContent = step;
+  }
   function view() {
+    updateGuide();
     const signature = JSON.stringify([info,!!session]);
     if (signature === previous) return;
     previous = signature;
@@ -96,8 +143,8 @@
     const invited = mine?.state === "invited";
     tip.textContent = invited ? "!" : host && requests.length ? String(requests.length) : live ? "•" : "";
     tip.hidden = !tip.textContent;
-    launcher.title = invited ? t("Вас запросили в ефір","You’re invited") :
-      live ? icon + " · @" + seat.username : icon;
+    launcher.title = (invited ? t("Вас запросили в ефір","You’re invited") :
+      live ? icon + " · @" + seat.username : icon) + (host ? " · " + battle : "");
     launcher.setAttribute("aria-label",launcher.title);
     if (session) {
       note(session.source ? t("Ти в ефірі", "You’re live") : "@"+seat.username);
@@ -108,6 +155,8 @@
         "The host invited you. The host and up to four viewers can receive your stream. Direct links may reveal your IP address."));
       note(t("Відео й звук ведучого вмикаються окремо у вікні ефіру.",
         "You can turn on the host’s video and sound separately in the room."));
+      note(t("Якщо приєднаєшся з камерою, ведучий зможе почати батл 1 на 1.",
+        "If you join with video, the host can start a 1v1 battle."));
       action("audio", t("Вийти з мікрофоном", "Join with mic"),() => publish(mine,"audio"),true);
       action("video", t("З камерою і мікрофоном", "Join with camera and mic"),() => publish(mine,"video"));
     } else if (live && mine?.ticket !== seat.ticket) {
@@ -120,8 +169,8 @@
     } else if (live) {
       note(t("Ти в ефірі з іншої вкладки", "You are live in another tab"));
     } else if (host && !seat) {
-      if (!requests.length) note(t("Глядачі можуть попроситися в ефір. Їхні заявки з’являться тут на 90 секунд.",
-        "Viewers can ask to join. Their requests appear here for 90 seconds."));
+      if (!requests.length) note(t("Заявки з’являться тут на 90 секунд.",
+        "Requests appear here for 90 seconds."));
       for (const request of requests) {
         note("@"+request.username);
         action("invite",t("Запросити", "Invite"),() => api("invite",request.ticket),true);

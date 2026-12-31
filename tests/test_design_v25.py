@@ -98,7 +98,10 @@ class DesignV25Test(unittest.TestCase):
         self.assertEqual(status, 200, body[:200])
         # Герої й док, які v25 перефарбовує, на місці; підписи
         # розділів лишаються в розмітці (CSS лише ховає неактивні).
-        self.assertIn('class="hero-person"', body)
+        self.assertNotIn('class="hero-person"', body)
+        status, _, search = viewer.request("GET", "/search")
+        self.assertEqual(status, 200)
+        self.assertIn('class="hero-person"', search)
         self.assertIn('class="bottom-nav"', body)
         self.assertIn('aria-current="page"', body)
         # Профіль (Large Title v25) віддається.

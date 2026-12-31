@@ -113,7 +113,7 @@
       if (openMenu && openMenu !== menu) openMenu.open = false;
       menuObserver?.disconnect();
       openMenu = menu;
-      // The story shelf, fonts and author suggestions can shift a post
+      // The story shelf and fonts can shift a post
       // without resizing the post itself or producing a scroll event.
       settleUntil = performance.now() + 1000;
       const panel = menu.querySelector(":scope > div");
@@ -247,12 +247,7 @@
   const sections = main.querySelector(".feed-sections");
   sections.textContent = label("Ще", "More");
   sections.setAttribute("aria-label", label("Ще — студія та ефіри", "More — studio and live"));
-  // Give posts a continuous first run before suggesting people or trends.
   const posts = main.querySelectorAll(":scope > article.post");
-  if (posts.length > 1) {
-    const extras = main.querySelectorAll(":scope > .hero-people, :scope > .h-rail-wrap");
-    posts[Math.min(3, posts.length - 1)].after(...extras);
-  }
 
   // A feed preference affects presentation on this device only. Keep the
   // author's original media available in the full-size viewer in both modes.
@@ -535,16 +530,6 @@
     window.addEventListener("online",() => schedule(1200));
     schedule(navigator.connection?.saveData ? 180000 : 60000);
   }
-  if (!posts.length && home.querySelector('a[aria-current][href="/?feed=following"]')) {
-    const empty = main.querySelector(":scope > .empty-state");
-    if (empty) {
-      empty.classList.add("following-start");
-      empty.querySelector(".empty-title").textContent = label("У підписках поки тихо", "Your following feed is quiet");
-      empty.querySelector(".muted").textContent = label("Підпишися на людей, чиї дописи хочеш бачити тут.", "Follow people to see their posts here.");
-      empty.querySelector("a").textContent = label("Знайти людей", "Find people");
-    }
-  }
-
   // Keep the fashion and photo feature separate from news and subscriptions.
   const params = new URLSearchParams(location.search);
   if (params.has("before") || Number(params.get("page") || 1) !== 1 ||
@@ -591,7 +576,9 @@
   const caption = document.createElement("small");
   clip.playsInline = true;
   clip.preload = "none";
-  clip.poster = "/static/sofia-feed.webp";
+  idea.addEventListener("toggle", () => {
+    if (idea.open && !clip.poster) clip.poster = "/static/sofia-feed.webp";
+  });
   clip.src = "/static/sofia-feed.mp4";
   caption.textContent = label("Orysa · Силует у русі","Orysa · Silhouette in motion");
   clip.setAttribute("aria-label", caption.textContent);
@@ -627,14 +614,20 @@
     back.focus({preventScroll:true});
   };
   back.onclick = closeFilm;
-  film.onkeydown = event => { if(event.key === "Escape" && film.classList.contains("playing")) closeFilm(); };
+  film.onkeydown = event => {
+    if (event.key === "Escape" && film.classList.contains("playing")) {
+      event.preventDefault();
+      closeFilm();
+    }
+  };
   film.append(clip, caption, filmTitle, playFilm, back);
   rail.append(card, film);
-  if (posts.length) posts[Math.min(2, posts.length - 1)].after(rail);
-  else {
-    (main.querySelector(":scope > .stories-row") || home).after(rail);
-    main.querySelector(":scope > .empty-state")?.remove();
-  }
+  // The existing daily-idea disclosure owns both previews. They never
+  // interrupt reading or replace the compact empty state.
+  idea.append(rail);
+  const pauseIfClosed = () => { if (!editor.open || !idea.open) clip.pause(); };
+  editor.addEventListener("toggle", pauseIfClosed);
+  idea.addEventListener("toggle", pauseIfClosed);
   const observer = new IntersectionObserver(([entry]) => {
     if (!entry.isIntersecting && document.pictureInPictureElement !== clip) clip.pause();
   });
@@ -680,7 +673,108 @@
       const saved = JSON.parse(localStorage.getItem(preferenceKey));
       if (Array.isArray(saved)) for (const name of saved) if (typeof name === "string") favorites.add(name);
     } catch {}
-    const topics = [...modeBar.querySelectorAll("button")];
+    // A bookmark is one article. A star follows every story from a source.
+    // Store only the citation, never the publisher's text, images or embed.
+    const bookmark = '<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" ' +
+      'stroke-linejoin="round"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>';
+    const savedKey = "orysa:news:saved:" + (owner?.pathname || "guest");
+    const library = new Map();
+    try {
+      const entries = JSON.parse(localStorage.getItem(savedKey));
+      if (Array.isArray(entries)) for (const entry of entries) {
+        if (typeof entry?.link !== "string" || typeof entry.title !== "string" ||
+            typeof entry.source !== "string" || !Number.isFinite(Date.parse(entry.date))) continue;
+        try {
+          if (new URL(entry.link).protocol !== "https:") continue;
+        } catch { continue; }
+        library.set(entry.link, entry);
+      }
+    } catch {}
+    const saved = document.createElement("button");
+    saved.type = "button";
+    saved.className = "news-saved";
+    saved.title = label("Збережені новини", "Saved stories");
+    saved.setAttribute("aria-label", saved.title);
+    saved.setAttribute("aria-haspopup", "dialog");
+    saved.innerHTML = bookmark;
+    modeBar.append(saved);
+    const shelf = document.createElement("dialog");
+    shelf.className = "news-library";
+    shelf.setAttribute("aria-label", saved.title);
+    const head = document.createElement("header");
+    const heading = document.createElement("h2");
+    heading.textContent = saved.title;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "×";
+    close.setAttribute("aria-label", label("Закрити", "Close"));
+    close.onclick = () => shelf.close();
+    head.append(heading, close);
+    const tray = document.createElement("div");
+    shelf.append(head, tray);
+    root.append(shelf);
+    saved.onclick = () => {
+      renderSaved();
+      shelf.showModal();
+      shelf.scrollTop = 0;
+    };
+    function renderSaved() {
+      tray.replaceChildren();
+      if (!library.size) {
+        const empty = document.createElement("p");
+        empty.textContent = label("Торкніться закладки на новині, щоб зберегти її на цьому пристрої.",
+          "Tap the bookmark on a story to save it on this device.");
+        tray.append(empty);
+      }
+      for (const entry of [...library.values()].reverse()) {
+        const row = document.createElement("div");
+        const link = linkTo(entry.link, entry.title);
+        const caption = document.createElement("small");
+        caption.textContent = entry.source + " · " + calendar.format(new Date(entry.date));
+        link.prepend(caption);
+        row.append(link, saveButton(entry));
+        tray.append(row);
+      }
+    }
+    function saveButton(item) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "news-save";
+      button.innerHTML = bookmark;
+      button.title = label("Зберегти новину", "Save story");
+      button.setAttribute("aria-label", button.title + " · " + item.title);
+      button.setAttribute("aria-pressed", String(library.has(item.link)));
+      button.onclick = () => {
+        const {link, title, source, date} = item;
+        const remove = library.has(link);
+        if (remove) library.delete(link);
+        else library.set(link, {link, title, source, date});
+        try {
+          localStorage.setItem(savedKey, JSON.stringify([...library.values()]));
+        } catch {
+          if (remove) library.set(link, {link, title, source, date});
+          else library.delete(link);
+          showToast(label("Не вдалося змінити закладки", "Could not update bookmarks"), "error");
+          return;
+        }
+        for (const other of list.querySelectorAll(".news-save")) {
+          if (other.closest(".news-card").querySelector(".news-story").getAttribute("href") === link)
+            other.setAttribute("aria-pressed", String(!remove));
+        }
+        if (shelf.open) {
+          const row = button.parentElement;
+          const next = row.nextElementSibling || row.previousElementSibling;
+          row.remove();
+          if (!library.size) renderSaved();
+          (next?.querySelector("button") || close).focus();
+        } else {
+          showToast(remove ? label("Закладку видалено", "Bookmark removed") :
+            label("Новину збережено на цьому пристрої", "Story saved on this device"));
+        }
+      };
+      return button;
+    }
+    const topics = [...modeBar.querySelectorAll("button[data-topic]")];
     const requested = new URL(location.href).searchParams.get("topic");
     let topic = topics.some(b => b.dataset.topic === requested) ? requested : "all";
     let playing;
@@ -899,7 +993,7 @@
           link.append(image);
         }
         link.append(heading);
-        card.append(link, followButton(item.source), shareButton(item));
+        card.append(link, followButton(item.source), saveButton(item), shareButton(item));
         const paragraphs = item.body?.length ? item.body : item.summary ? [item.summary] : [];
         if (paragraphs.length) {
           const full = !!item.body?.length;
@@ -954,6 +1048,7 @@
       due = Date.now() + ms;
       if (root.isConnected && !document.hidden && !away) timer = setTimeout(refresh, ms);
     }
+    let coldRetries = 0;
     function receive(data) {
       const {pending, retryAfter} = data;
       const seen = new Set();
@@ -979,7 +1074,11 @@
           label("Новини тимчасово недоступні.", "News is temporarily unavailable.");
         if (!pending) button();
       }
-      schedule(1000 * Math.min(1800, Math.max(3, retryAfter || (pending ? 5 : 60))));
+      // Only accelerate the first two checks on a cold server. Once there
+      // is an edition to read, respect the normal refresh interval.
+      const cold = !signature && pending && coldRetries < 2;
+      root.classList.toggle("news-wait", Boolean(!signature && pending));
+      schedule(cold ? 800 * ++coldRetries : 1000 * Math.min(1800, Math.max(3, retryAfter || (pending ? 5 : 60))));
     }
     async function refresh() {
       if (request || away || document.hidden || !root.isConnected) return;

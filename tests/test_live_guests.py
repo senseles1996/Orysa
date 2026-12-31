@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from test_app import Client, social_app as app
 
@@ -40,6 +41,7 @@ class GuestStage(unittest.TestCase):
 
     def setUp(self):
         self.sql("DELETE FROM blocks")
+        self.sql("DELETE FROM live_bans")
         self.sql("UPDATE users SET is_private=0,age_band='18+' WHERE username LIKE 'live_guest%'")
         status, _, data = self.users[0].post_json("/live/start", {"title":"Live"})
         self.assertEqual(201, status)
@@ -63,6 +65,46 @@ class GuestStage(unittest.TestCase):
         ticket = self.request()
         self.query(0, "invite", ticket)
         return ticket, self.query(1, "join", ticket, mode="video")["publisher"]
+
+    def moderate(self, user, action="ban", host=0, url=None):
+        route = (url or self.url).replace("/guests", "/moderate")
+        with patch.object(app.SocialHandler, "_livekit_admin", return_value=False):
+            status = self.users[host].post_json(route, {"action": action, "username": f"live_guest{user}"})[0]
+        self.assertEqual(status, 200)
+
+    def test_live_ban_revokes_invitations_and_active_guest(self):
+        old = self.request()
+        self.query(0, "invite", old)
+        self.moderate(1)
+        self.assertNotIn("seat", self.query(0))
+        self.query(1, status=403)
+        self.query(1, "request", status=403)
+        self.query(1, "join", old, mode="video", status=403)
+        self.moderate(1, "unban")
+        self.query(1, "join", old, mode="video", status=409)
+        ticket, token = self.join()
+        self.moderate(1)
+        self.query(1, "publish", ticket, publisher=token, status=403)
+        self.assertNotIn("seat", self.query(2))
+        self.moderate(1, "unban")
+        self.query(1, "publish", ticket, publisher=token, status=409)
+        self.assertNotEqual(ticket, self.request())
+
+    def test_live_ban_revokes_listener_only_in_moderated_room(self):
+        ticket, token = self.join()
+        peer = "guest-listener-id-2"
+        self.query(2, "watch", ticket, peer=peer, sdp="v=0\r\n")
+        status, _, data = self.users[3].post_json("/live/start", {"title": "Other"})
+        self.assertEqual(status, 201)
+        self.moderate(2, host=3, url=f"/live/{json.loads(data)['id']}/guests")
+        self.assertEqual(peer, self.query(1, "publish", ticket, publisher=token)["links"][0]["peer"])
+        self.moderate(2)
+        self.query(2, "watch", ticket, peer=peer, sdp="v=0\r\n", status=403)
+        self.query(2, "listen", ticket, peer=peer, status=403)
+        self.assertEqual([], self.query(1, "publish", ticket, publisher=token)["links"])
+        self.moderate(2, "unban")
+        self.query(2, "listen", ticket, peer=peer, status=409)
+        self.query(2, "watch", ticket, peer=peer, sdp="v=0\r\n")
 
     def test_consent_and_visibility(self):
         self.assertEqual(403, self.users[1].post_json(self.url, {"action":"request"}, csrf=False)[0])

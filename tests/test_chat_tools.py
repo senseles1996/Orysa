@@ -10,17 +10,19 @@ class ChatToolsTests(unittest.TestCase):
           const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');
           const src=fs.readFileSync('static/clear-chat.js','utf8');
           function control() {
-            return {addEventListener(k,fn){this[k]=fn}, setAttribute(k,v){this[k]=v},value:''};
+            return {addEventListener(k,fn){this[k]=fn}, setAttribute(k,v){this[k]=v},value:'',
+                    append(){},prepend(){},after(){},cloneNode:control,querySelector:()=>null};
           }
           const empty={getAttribute:()=>'status',textContent:'empty'};
           let search,missed=false,observe;
           const filters={...control(),nextElementSibling:empty,before(x){search=x},
             querySelectorAll:()=>[control(),{getAttribute:()=>String(missed)}]};
           const rows=['Анна','Іван'].map((textContent,i)=>({
-            querySelector:()=>({textContent,pathname:'/profile/user'+i}),
+            dataset:{at:'2026-12-30T10:00:00Z'},querySelectorAll:()=>[],
+            querySelector:()=>({...control(),textContent,pathname:'/profile/user'+i}),
             classList:{contains:()=>i===1}
           }));
-          const history={...control(),querySelector:()=>filters,querySelectorAll:()=>rows};
+          const history={...control(),closest:()=>({querySelector:control}),querySelector:()=>filters,querySelectorAll:()=>rows};
           function note(){
             return {...control(),playbackRate:1,paused:true,pause(){this.paused=true},
               parentElement:{classList:{add(){}},append(x){this.speed=x}}};

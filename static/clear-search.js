@@ -9,6 +9,47 @@
   const uk = document.documentElement.lang === "uk";
   const people = form.getAttribute("action") === "/people";
   main.classList.add("find-view", people ? "find-people" : "find-all");
+  // The keyboard covers the dock. Fit only the field and its scrolling
+  // results to the visible part of the page, including vertical panning on iOS.
+  const viewport = window.visualViewport;
+  if (viewport) {
+    const suggestions = main.querySelector(".search-matches");
+    const header = document.querySelector("body > header.topbar");
+    let frame;
+    function fitSearch() {
+      frame = 0;
+      const editing = field === document.activeElement || suggestions?.contains(document.activeElement);
+      const covered = innerHeight - viewport.height;
+      if (!editing || viewport.scale !== 1 || covered < 80) {
+        main.classList.remove("find-short");
+        main.style.removeProperty("--find-covered");
+        main.style.removeProperty("--find-room");
+        return;
+      }
+      main.classList.toggle("find-short", viewport.height < 240);
+      main.style.setProperty("--find-covered", Math.ceil(covered) + "px");
+      const top = Math.max(viewport.offsetTop, main.classList.contains("find-short") ? 0 :
+        header?.getBoundingClientRect().bottom || 0) + 4;
+      const bottom = viewport.offsetTop + viewport.height - 8;
+      const rect = form.getBoundingClientRect();
+      // Leave one complete row under the input, even in landscape.
+      const delta = Math.min(rect.top - top, Math.max(0, rect.bottom + 84 - bottom));
+      if (Math.abs(delta) >= 1) window.scrollBy({top:Math.ceil(delta), behavior:"instant"});
+      if (suggestions && !suggestions.hidden) {
+        const room = bottom - suggestions.getBoundingClientRect().top;
+        main.style.setProperty("--find-room", Math.max(44, Math.floor(room)) + "px");
+      }
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(fitSearch);
+    }
+    viewport.addEventListener("resize", schedule);
+    viewport.addEventListener("scroll", schedule, {passive:true});
+    window.addEventListener("pageshow", schedule);
+    main.addEventListener("focusin", schedule);
+    main.addEventListener("focusout", schedule);
+    if (suggestions) new MutationObserver(schedule).observe(suggestions, {attributeFilter:["hidden"]});
+  }
   const label = document.createElement("span");
   label.className = "visually-hidden";
   label.textContent = submit.textContent;

@@ -2,7 +2,8 @@
 // In full-frame mode the same player exposes its complete native controls.
 (() => {
   const feed = document.querySelector(".watch-page .watch-feed");
-  if (!feed) return;
+  if (!feed || feed.hasAttribute("data-watch-controls")) return;
+  feed.setAttribute("data-watch-controls","");
   const uk = document.documentElement.lang === "uk";
   const tab = document.querySelector('.bottom-nav a[href="/"]');
   if (tab) tab.setAttribute("aria-current", "location");
@@ -32,19 +33,59 @@
     share(link);
   });
 
+  // Batch all layout reads for this page before updating the caption buttons.
+  // Reading clientHeight after inserting every button forced a layout per slide.
+  const captions = window.ResizeObserver && new ResizeObserver(entries => {
+    const changes = [];
+    for (const {target} of entries) {
+      if (target.classList.contains("is-expanded")) continue;
+      const button = target.nextElementSibling;
+      if (button?.matches(".watch-more-caption"))
+        changes.push([button, target.scrollHeight <= target.clientHeight + 2]);
+    }
+    for (const [button, hidden] of changes) if (button.hidden !== hidden) button.hidden = hidden;
+  });
+  // A swipe cancels a pending single tap, including one that would otherwise
+  // fire after the user returned to the previous slide.
+  let tap, active;
+  const cancelTap = () => clearTimeout(tap);
+  function stop() {
+    cancelTap();
+    if (active && !active.paused && active !== document.pictureInPictureElement) {
+      active.dataset.autoPaused = "1";
+      active.pause();
+    }
+  }
+  feed.addEventListener("scroll", cancelTap, {passive:true});
+  feed.addEventListener("play", ({target}) => {
+    if (!target.matches("video[data-autoplay-video]") || target.paused) return;
+    if (active !== target) stop();
+    active = target;
+    if (document.hidden) stop();
+  }, true);
+  feed.addEventListener("pause", ({target}) => {
+    if (target === active && target.paused) active = null;
+  }, true);
+  function visibility() { if (document.hidden) stop(); }
+  document.addEventListener("visibilitychange", visibility);
+  window.addEventListener("pagehide", stop);
   const seen = new WeakSet();
   function connect(slide) {
     const video = slide.querySelector("video[data-autoplay-video]");
     const play = slide.querySelector(".watch-play");
     const sound = slide.querySelector(".watch-sound");
-    if (!video || !play || !sound || !slide.querySelector(".watch-fit") || seen.has(video)) return;
+    if (!video || !play || !sound || !slide.querySelector(".watch-fit")) return;
+    const caption = slide.querySelector(".slide-body");
+    if (seen.has(video)) {
+      if (caption?.textContent) captions?.observe(caption);
+      return;
+    }
     seen.add(video);
     // Reduced motion keeps the player paused. Decode a still only while in view.
     // bindVideoCover respects Save-Data and never seeks the actual player.
     if (!video.poster && matchMedia("(prefers-reduced-motion: reduce)").matches) {
       bindVideoCover(video, Number(video.dataset.trimStart) || 0.001);
     }
-    const caption = slide.querySelector(".slide-body");
     if (caption?.textContent) {
       const expand = document.createElement("button");
       expand.type = "button";
@@ -58,12 +99,8 @@
         if (!open) caption.parentElement.scrollTop = 0;
       };
       caption.after(expand);
-      const measure = () => {
-        if (!caption.classList.contains("is-expanded"))
-          expand.hidden = caption.scrollHeight <= caption.clientHeight + 2;
-      };
-      if (window.ResizeObserver) new ResizeObserver(measure).observe(caption);
-      measure();
+      if (captions) captions.observe(caption);
+      else expand.hidden = caption.scrollHeight <= caption.clientHeight + 2;
     }
     // Let the browser manage touch, mouse and assistive input. Preview the
     // position during a drag, then make just one decoder seek on release.
@@ -147,7 +184,6 @@
     for (const type of ["timeupdate","durationchange","seeking"]) video.addEventListener(type,tick);
     for (const type of ["error","emptied"]) video.addEventListener(type,reset);
     tick();
-    let tap;
     const errorText = document.createElement("p");
     errorText.className = "watch-media-error";
     errorText.setAttribute("role", "status");
@@ -204,20 +240,34 @@
     refresh();
   }
   feed.querySelectorAll(".slide").forEach(connect);
-  new MutationObserver(records => {
-    for (const {addedNodes} of records) {
+  const slides = new MutationObserver(records => {
+    if (active && !feed.contains(active)) {stop(); active = null;}
+    for (const {addedNodes,removedNodes} of records) {
+      for (const node of removedNodes) {
+        const caption = node.querySelector?.(".slide-body");
+        if (caption) captions?.unobserve(caption);
+      }
       for (const node of addedNodes) if (node.matches?.(".slide")) connect(node);
     }
-  }).observe(feed, {childList:true});
+  });
+  slides.observe(feed, {childList:true});
+  window.addEventListener("orysa:depart", () => {
+    stop();
+    slides.disconnect();
+    captions?.disconnect();
+    window.removeEventListener("pagehide",stop);
+    document.removeEventListener("visibilitychange",visibility);
+  }, {once:true});
 })();
 
 // The selected mood only travels with this Watch queue. No saved profile.
 (() => {
   const tab = document.querySelector('.watch-page .watch-tabs a[aria-current="page"]');
-  if (!tab) return;
+  if (!tab || tab.hasAttribute("data-mood-ready")) return;
   const query = new URL(tab.href).searchParams;
   const mode = query.get("mode");
   if (mode !== "foryou" && mode !== "channels" || !window.HTMLDialogElement) return;
+  tab.setAttribute("data-mood-ready","");
   const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
   const choices = [
     ["calm", t("Спокій", "Calm"), t("Природа й подорожі", "Nature & travel"), "M2 9q5-5 10 0t10 0M2 15q5-5 10 0t10 0"],

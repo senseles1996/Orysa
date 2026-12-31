@@ -91,8 +91,11 @@ class DesignV23Test(unittest.TestCase):
         self.assertIn('aria-current="page"', body)
         # Вкладки стрічки й hero-люди на місці.
         self.assertIn('class="feed-tabs"', body)
-        self.assertIn('class="hero-person"', body)
-        self.assertIn('class="person-overlay"', body)
+        self.assertNotIn('class="hero-person"', body)
+        status, _, search = viewer.request("GET", "/search")
+        self.assertEqual(status, 200)
+        self.assertIn('class="hero-person"', search)
+        self.assertIn('class="person-overlay"', search)
 
 
 if __name__ == "__main__":

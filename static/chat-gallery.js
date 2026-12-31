@@ -196,7 +196,8 @@
       const copy = node("span","gallery-copy");
       const filename = node("strong","",name);
       filename.dir = "auto";
-      copy.append(filename,node("small","",detail.join(" · ")));
+      const caption = kind === "video" ? [clock.format(date),...detail.slice(2)] : detail;
+      copy.append(filename,node("small","",caption.join(" · ")));
       link.append(copy);
       const wrap = node("div","gallery-row");
       wrap.append(link,visibilityButton(link));
@@ -568,7 +569,7 @@
     } catch {}
   });
   window.addEventListener("pagehide",clear);
-  window.addEventListener("pageshow",() => {
+  function restoreGallery(event) {
     const restore = history.state?.chatGallery;
     if (restore && Object.hasOwn(tabs,restore.kind)) {
       try {
@@ -579,8 +580,9 @@
         history.replaceState(state,"",url);
       } catch {}
       open(restore);
-    } else if (dialog.open) choose(kind);
-  });
+    } else if (event?.persisted && dialog.open) choose(kind);
+  }
+  window.addEventListener("pageshow", restoreGallery);
   let confirmation, feedbackTimer;
   function removeRow(row) {
     if (preview?.row === row) preview.viewer.close();
@@ -674,4 +676,8 @@
   }
   box.addEventListener("chatdenied", denyGallery);
   document.addEventListener("orysa:chat-locked", denyGallery);
+  // On a fresh Back navigation the deferred script already has the thread
+  // and its history entry. Do not wait for unrelated images behind the dialog.
+  // The pageshow handler above also covers the browser's back/forward cache.
+  restoreGallery();
 })();

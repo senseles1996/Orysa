@@ -3,41 +3,47 @@
 (() => {
   "use strict";
   const main = document.querySelector("main > .home-filters")?.parentElement;
-  if (!main || location.pathname !== "/" || main.querySelector("#news-feed")) return;
+  if (!main || location.pathname !== "/" || main.querySelector("#news-feed") || main.hasAttribute("data-clips-ready")) return;
+  main.setAttribute("data-clips-ready","");
+  const scope = new AbortController();
+  const {signal} = scope;
   const t = (uk,en) => document.documentElement.lang === "uk" ? uk : en;
   const playLabel = t("Відтворити відео","Play video");
   const togetherLabel = t("Дивитися разом","Watch together");
-  let active;
+  let active, away = false;
   const floating = video => video === document.pictureInPictureElement ||
     video === document.fullscreenElement || video.webkitDisplayingFullscreen;
   function pause() {
-    if (active && !active.paused) active.pause();
+    if (!active) return;
+    const video = active;
+    active = null;
+    visibility?.unobserve(video);
+    if (!video.paused) video.pause();
   }
   const visibility = window.IntersectionObserver && new IntersectionObserver(entries => {
     for (const entry of entries) {
-      if (entry.target === active && !entry.isIntersecting && !floating(active)) pause();
+      if (entry.target === active && entry.intersectionRatio < .01 && !floating(active)) pause();
     }
-  });
+  }, {threshold:0.01});
   main.addEventListener("play", ({target}) => {
     if (target.paused || !target.matches(".feed-clip > video.post-video, .edition-film video")) return;
-    if (active && active !== target) {
-      visibility?.unobserve(active);
-      pause();
-    }
+    if ((away || document.hidden) && !floating(target)) return target.pause();
+    if (active && active !== target) pause();
     active = target;
     visibility?.observe(active);
-  }, true);
+  }, {capture:true,signal});
   main.addEventListener("pause", ({target}) => {
     if (active !== target || !target.paused) return;
     visibility?.unobserve(target);
     active = null;
-  }, true);
+  }, {capture:true,signal});
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && active && !floating(active)) pause();
-  });
+  }, {signal});
   for (const name of ["orysa:radio-play","orysa:ring","orysa:apple-player","recordstart"])
-    document.addEventListener(name, pause, true);
-  window.addEventListener("pagehide", pause);
+    document.addEventListener(name, pause, {capture:true,signal});
+  window.addEventListener("pagehide", () => { away=true; pause(); }, {signal});
+  window.addEventListener("pageshow", () => { away=false; }, {signal});
 
   function button(wrap, cls, label, path) {
     const btn = document.createElement("button");
@@ -47,6 +53,18 @@
     btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + path + '</svg>';
     wrap.append(btn);
     return btn;
+  }
+  function showLength(video) {
+    const duration = video.closest(".feed-clip.clip-preview")?.querySelector(".clip-duration");
+    if (!duration) return;
+    // Reuse only metadata already available to the cover decoder or Studio.
+    const start = Number(video.dataset.trimStart) || 0;
+    const end = Number(video.dataset.trimEnd) || Infinity;
+    const source = video.duration || Number(video.dataset.coverDuration) || Infinity;
+    const length = (Math.min(source, end) - start) / (Number(video.dataset.speed) || 1);
+    if (!Number.isFinite(length) || length <= 0) return;
+    const seconds = Math.ceil(length);
+    duration.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2,"0");
   }
   function enhance(card) {
     const video = card.querySelector(":scope > video.post-video, :scope > .video-wrap > video.post-video");
@@ -65,19 +83,7 @@
     const duration = document.createElement("span");
     duration.className = "clip-duration";
     wrap.append(duration);
-    function showLength() {
-      // Reuse only metadata already available to the cover decoder or Studio.
-      const start = Number(video.dataset.trimStart) || 0;
-      const end = Number(video.dataset.trimEnd) || Infinity;
-      const source = video.duration || Number(video.dataset.coverDuration) || Infinity;
-      const length = (Math.min(source, end) - start) / (Number(video.dataset.speed) || 1);
-      if (!Number.isFinite(length) || length <= 0) return;
-      const seconds = Math.ceil(length);
-      duration.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2,"0");
-    }
-    const metadata = new MutationObserver(showLength);
-    metadata.observe(video,{attributes:true, attributeFilter:["data-cover-duration"]});
-    showLength();
+    showLength(video);
 
     if (window.orysaWatchTogether && /^post-\d+$/.test(card.id) && document.querySelector('meta[name="csrf-token"]')) {
       const invite = button(wrap,"clip-together",togetherLabel,
@@ -101,7 +107,6 @@
     function handoff() {
       if (!wrap.classList.contains("clip-preview")) return;
       const focused = document.activeElement === play;
-      metadata.disconnect();
       // Keep shared viewing reachable after native controls take over.
       const invite = wrap.querySelector(".clip-together");
       const menu = card.querySelector(".share-menu-body");
@@ -131,8 +136,23 @@
     video.controls = false;
   }
   main.querySelectorAll(":scope > article.card.post").forEach(enhance);
-  new MutationObserver(records => {
+  const cards = new MutationObserver(records => {
+    if (active && !main.contains(active)) pause();
     for (const {addedNodes} of records)
       for (const node of addedNodes) if (node.matches?.("article.card.post")) enhance(node);
-  }).observe(main,{childList:true});
+  });
+  cards.observe(main,{childList:true});
+  // One metadata observer for all pages, including posts appended later.
+  const metadata = new MutationObserver(records => {
+    for (const {target} of records) if (target.matches("video.post-video")) showLength(target);
+  });
+  metadata.observe(main,{subtree:true,attributes:true,attributeFilter:["data-cover-duration"]});
+  window.addEventListener("orysa:depart", () => {
+    away=true;
+    pause();
+    cards.disconnect();
+    metadata.disconnect();
+    visibility?.disconnect();
+    scope.abort();
+  }, {once:true});
 })();

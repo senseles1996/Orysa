@@ -211,9 +211,8 @@
     } else location.assign('/live#new-live');
   }
   const actions=[
-    ['post',t('Допис','Post'),t('Текст, фото, опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',compose],
+    ['post',t('Допис','Post'),t('Текст, фото, відео й монтаж','Text, photos, video & editing'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',compose],
     ['story',t('Історія','Story'),t('Фото чи відео на 24 години','Photo or video for 24 hours'),'M12 3a9 9 0 1 1-9 9M4 7l.2-.3M7 4l.3-.2M8 12h8m-4-4v8',story],
-    ['video',t('Створити відео','Create video'),t('Камера й монтаж','Record, edit and publish'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>location.assign('/video-editor')],
     ['live',t('Прямий ефір','Live'),t('Налаштувати трансляцію','Set up a broadcast'),'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8m-2-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',live],
   ];
   const formats=document.createElement('div');
@@ -289,7 +288,7 @@
     if(video)reveal(video);
   }
   const drafts=new Map();
-  let activeThread;
+  let activeThread, returningThread;
   if(/^#comment-\d+$/.test(location.hash)){
     const reply=document.querySelector('.thread-card '+location.hash+' .reply-box');
     if(reply){reply.open=true;reply.scrollIntoView({block:'center'});}
@@ -307,19 +306,29 @@
     const id=match[1];
     const panel=document.createElement('dialog');
     panel.className='fluid-thread';
-    let realign;
+    let restoreThread;
     if(host.matches('article.post[id]')){
       panel.dataset.threadPost=host.id;
-      const top=host.getBoundingClientRect().top;
+      // The browser can scroll the focused link again after dialog.close().
+      // A quick second tap on that post must not record the shifted position.
       const openingWidth=innerWidth;
+      const previous=returningThread;
+      const top=previous?.host===host && previous.width===openingWidth
+        ? previous.top : host.getBoundingClientRect().top;
+      previous?.release();
       const guard=new AbortController();
-      const release=()=>guard.abort();
+      let expiry;
+      const release=()=>{
+        if(returningThread?.panel===panel)returningThread=undefined;
+        clearTimeout(expiry);
+        guard.abort();
+      };
       // A rotation reflows the card and invalidates the saved pixel offset,
       // even if the phone rotates back before the close event is delivered.
       window.addEventListener('resize',()=>{
         if(innerWidth!==openingWidth)release();
       },{signal:guard.signal});
-      realign=()=>{
+      const realign=()=>{
         if(guard.signal.aborted||innerWidth!==openingWidth)return;
         if(!host.isConnected||panel.open||document.querySelector('dialog[open]'))return;
         const delta=host.getBoundingClientRect().top-top;
@@ -328,20 +337,29 @@
       panel.dataset.threadOffset=String(top);
       // A native close can move focus before queued onclose cleanup runs.
       // Anchor the card independently, including rapid close and reopen.
-      panel.addEventListener('close',()=>{
+      restoreThread=()=>{
         if(guard.signal.aborted||activeThread && activeThread.panel!==panel)return release();
-        for(const type of ['pointerdown','wheel','touchstart','keydown','pagehide'])
+        if(returningThread?.panel===panel)return;
+        returningThread={panel,host,top,width:openingWidth,release};
+        expiry=setTimeout(release,1000);
+        // A tap on the same link can reuse the anchor. Actual scrolling,
+        // rotation or interacting elsewhere always ends restoration.
+        for(const type of ['wheel','touchmove','keydown','pagehide'])
           window.addEventListener(type,release,{capture:true,passive:true,signal:guard.signal});
+        window.addEventListener('pointerdown',e=>{
+          if(!link.contains(e.target))release();
+        },{capture:true,passive:true,signal:guard.signal});
         let frames=0;
         function restore(){
           if(guard.signal.aborted)return;
           if(!host.isConnected || document.querySelector('dialog[open]'))return release();
           realign();
           if(++frames<5)requestAnimationFrame(restore);
-          else release();
         }
         restore();
-      },{once:true});
+      };
+      panel.addEventListener('close',restoreThread,{once:true});
+      if(previous)realign();
     }
     panel.setAttribute('aria-labelledby','thread-title');
     panel.innerHTML='<header><button type="button" class="thread-grip" aria-label="'+
@@ -379,7 +397,7 @@
     // scroll restoration to a queued onclose, which may follow a new tap.
     const close=()=>{
       panel.close();
-      realign?.();
+      restoreThread?.();
     };
     panel.querySelector('.thread-exit').onclick=close;
     grip.onpointerdown=e=>{
@@ -638,42 +656,47 @@
 
 (() => {
   const tabs = document.querySelector("main > nav.home-filters");
-  const bar = document.querySelector("body > nav.bottom-nav");
-  const viewport = window.visualViewport;
-  if (bar && viewport && document.querySelector("main.chat-inbox")) {
-    // iOS can report a different visual viewport after restoring a standalone window.
-    let frame, shift = 0;
-    const align = () => {
-      frame = 0;
-      const gap = viewport.height + viewport.offsetTop - bar.getBoundingClientRect().bottom + shift;
-      const next = viewport.scale === 1 && gap > 1 && gap < 100 ? Math.round(gap) : 0;
-      if (next !== shift) {
-        shift = next;
-        bar.style.setProperty("--inbox-edge", -shift + "px");
-      }
-    };
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(align); };
-    for (const target of [window,viewport]) target.addEventListener("resize",schedule);
-    viewport.addEventListener("scroll",schedule,{passive:true});
-    window.addEventListener("pageshow",schedule);
-    schedule();
-  }
   if (!tabs) return;
   const header = document.querySelector("header.topbar");
-  let last = scrollY;
-  const show = () => {
+  // Measure distance from the turning point, not per-event deltas. A
+  // short reversal or iOS overscroll should not flash the filters back.
+  const narrow = matchMedia("(max-width:760px)");
+  const position = () => Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight));
+  let anchor = position(), hidden = false;
+  const align = () => {
     const bottom = header?.getBoundingClientRect().bottom || 0;
     tabs.style.setProperty("--feed-edge", Math.max(0, bottom) + "px");
-    tabs.classList.add("feed-return");
   };
-  window.addEventListener("scroll", () => {
-    const y = Math.max(0, scrollY);
-    if (Math.abs(y-last) < 12 && y > 0) return;
-    if (y > 100 && y < last) show();
-    else if (!tabs.matches(":focus-within")) tabs.classList.remove("feed-return");
-    last = y;
-  }, {passive:true});
-  tabs.addEventListener("focusin", () => { if (scrollY > 100) show(); });
+  function setHidden(next, y) {
+    hidden = next;
+    anchor = y;
+    tabs.classList.toggle("feed-away", hidden);
+    tabs.classList.toggle("feed-return", !hidden && y > 0);
+    if (!hidden) align();
+  }
+  const reset = () => setHidden(false, position());
+  function scrollFilters() {
+    if (!narrow.matches || !tabs.isConnected) return;
+    const y = position();
+    if (hidden) {
+      anchor = Math.max(anchor, y);
+      if (y <= 8 || anchor - y >= 40) setHidden(false, y);
+    } else {
+      anchor = Math.min(anchor, y);
+      if (y === 0) tabs.classList.remove("feed-return");
+      if (y - anchor >= 48 && !tabs.matches(":has(:focus-visible)")) setHidden(true, y);
+    }
+  }
+  align();
+  window.addEventListener("scroll", scrollFilters, {passive:true});
+  window.addEventListener("resize", align);
+  narrow.addEventListener("change", reset);
+  tabs.addEventListener("focusin", reset);
+  window.addEventListener("orysa:depart", () => {
+    window.removeEventListener("scroll", scrollFilters);
+    window.removeEventListener("resize", align);
+    narrow.removeEventListener("change", reset);
+  }, {once:true});
   tabs.addEventListener("click", event => {
     if (!event.target.closest("a[aria-current=page]") || scrollY < 100 ||
         event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

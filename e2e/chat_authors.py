@@ -72,8 +72,33 @@ def check(port, database):
         for page in (b, a):
             expect(page.locator(".quote-author")).to_have_text("alice", timeout=12000)
             expect(page.locator(".bubble-quote a")).to_have_attribute("href", f"#msg-{original}")
+        expect(b.locator(".quote-author .chat-face")).to_have_attribute("data-side", "peer")
+        expect(a.locator(".quote-author .chat-face")).to_have_attribute("data-side", "self")
         b.reload()
         expect(b.locator(".quote-author")).to_have_text("alice")
+        quote_face = b.locator(".quote-author .chat-face")
+        expect(quote_face).to_have_css("border-radius", "50%")
+        expect(quote_face.locator("img")).to_have_attribute("src", picture)
+        expect(quote_face.locator("img")).to_have_js_property("naturalWidth", 512)
+
+        # Poll, local tap and reload preserve both participants and the count.
+        assert alice.post_json(f"/messages/bob/{original}/react", {"emoji": "🔥"})[0] == 200
+        chip = incoming.locator(".reaction-chip")
+        expect(chip).to_have_text("🔥 1", timeout=12000)
+        expect(chip.locator(".chat-face")).to_have_attribute("data-side", "peer")
+        expect(chip.locator("img")).to_have_attribute("src", picture)
+        chip.tap()
+        expect(chip).to_have_text("🔥 2")
+        for page in (a, b):
+            faces = page.locator(".reaction-chip .chat-face")
+            expect(faces).to_have_count(2, timeout=12000)
+            expect(faces.first).to_have_css("border-radius", "50%")
+            expect(faces.nth(1)).to_have_attribute("data-side", "peer")
+        b.reload()
+        expect(chip.locator(".chat-face")).to_have_count(2)
+        chip.tap()
+        expect(chip).to_have_text("🔥 1")
+        expect(chip.locator(".chat-face")).to_have_attribute("data-side", "peer")
 
         command(incoming, "forward")
         b.locator(".dm-sheet .dm-contact", has_text="carol").tap()

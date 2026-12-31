@@ -104,16 +104,22 @@
   schedule(delay);
 })();
 
-// A local equipment check only. Starting a stream remains a separate form submit.
+// A preview is strictly local. Only a separate, explicit action can publish.
 (() => {
   const form = document.querySelector('#new-live form[action="/live/start"]');
   const hint = form?.querySelector('#live-hint');
   if (!hint || !navigator.mediaDevices?.getUserMedia || !window.HTMLDialogElement?.prototype.showModal) return;
   const uk = document.documentElement.lang === 'uk';
+  const mode = form.dataset.cameraMode;
+  const owner = document.querySelector(".live-grid")?.dataset.viewer;
   const check = document.createElement('button');
   check.type = 'button';
-  check.className = 'btn btn-secondary';
-  check.textContent = uk ? 'Перевірити камеру й мікрофон' : 'Test camera and microphone';
+  check.className = mode ? 'btn btn-primary' : 'btn btn-secondary';
+  if (mode) {
+    const plain = form.querySelector('button[type=submit]');
+    plain.classList.replace('btn-primary','btn-secondary');
+  }
+  check.textContent = uk ? 'Відкрити камеру' : 'Preview camera';
   const dialog = document.createElement('dialog');
   dialog.className = 'live-device-check';
   dialog.setAttribute('aria-labelledby', 'device-check-title');
@@ -125,18 +131,48 @@
   dialog.querySelector('h2').textContent = uk ? 'Лише для вас' : 'Private preview';
   meter.setAttribute('aria-label',uk ? 'Рівень мікрофона' : 'Microphone level');
   close.textContent = uk ? 'Завершити перевірку' : 'End test';
+  const go = document.createElement("button");
+  go.className = "btn btn-primary live-preview-start";
+  go.type = "button";
+  go.disabled = true;
+  go.textContent = uk ? "В ефір із камерою" : "Go live with camera";
+  if (mode && owner) {
+    const privacy = document.createElement("small");
+    privacy.textContent = mode === "direct"
+      ? (uk ? "До 4 глядачів. За прямого з’єднання вони можуть бачити вашу IP-адресу. Мікрофон залишиться вимкненим."
+            : "Up to 4 viewers. A direct connection can reveal your IP address to them. Mic stays off.")
+      : (uk ? "Мікрофон залишиться вимкненим." : "Mic stays off.");
+    close.before(privacy, go);
+    close.className = "btn btn-secondary";
+  }
   close.onclick = () => dialog.close();
   document.body.append(dialog);
   hint.after(check);
-  let generation = 0, frame, audio;
-  function stop() {
-    generation++;
+  const mic = document.createElement("button");
+  mic.type = "button";
+  mic.className = "btn btn-secondary live-mic-check";
+  mic.disabled = true;
+  meter.before(mic);
+  let generation = 0, frame, audio, microphone;
+  function stopMic() {
     cancelAnimationFrame(frame);
-    video.srcObject?.getTracks().forEach(track => track.stop());
-    video.srcObject = null;
+    microphone?.getTracks().forEach(t => t.stop());
+    microphone = null;
     audio?.close().catch(() => {});
     audio = null;
     meter.value = 0;
+    meter.hidden = true;
+    mic.textContent = uk ? "Перевірити мікрофон" : "Test microphone";
+    mic.setAttribute("aria-pressed","false");
+  }
+  stopMic();
+  function stop() {
+    generation++;
+    go.disabled = true;
+    mic.disabled = true;
+    stopMic();
+    video.srcObject?.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
   }
   dialog.addEventListener('close', stop);
   function leave() {
@@ -147,19 +183,52 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
   check.onclick = async () => {
     dialog.showModal();
+    if (!dialog.open) return;
     const id = ++generation;
     status.textContent = uk ? 'Очікуємо дозволу на доступ…' : 'Waiting for permission…';
     try {
-      audio = new AudioContext();
-      await audio.resume();
-      if (generation !== id || !dialog.open) return;
-      const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:true});
+      const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
       if (generation !== id || !dialog.open) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
       video.muted = true;
       video.srcObject = stream;
+      await video.play();
+      if (generation !== id || !dialog.open) return;
+      go.disabled = false;
+      stream.getVideoTracks()[0].onended = () => { if (id === generation) leave(); };
+      mic.disabled = false;
+      status.textContent = uk ? "Кадр бачите лише ви. Мікрофон вимкнено." : "Only you can see this preview. Mic off.";
+    } catch {
+      if (generation !== id) return;
+      stop();
+      status.textContent = uk ? "Перевірте дозвіл на доступ до камери." : "Check camera permissions.";
+    }
+  };
+
+  mic.onclick = async () => {
+    if (mic.disabled || !dialog.open) return;
+    if (microphone) {
+      stopMic();
+      status.textContent = uk ? "Мікрофон вимкнено" : "Mic off";
+      return;
+    }
+    const id = generation;
+    mic.disabled = true;
+    try {
+      audio = new AudioContext();
+      await audio.resume();
+      if (id !== generation || !dialog.open) return;
+      const stream = await navigator.mediaDevices.getUserMedia({video:false, audio:true});
+      if (id !== generation || !dialog.open || form.dataset.submitting) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      microphone = stream;
+      mic.textContent = uk ? "Вимкнути мікрофон" : "Stop microphone test";
+      mic.setAttribute("aria-pressed","true");
+      meter.hidden = false;
       const analyser = audio.createAnalyser();
       audio.createMediaStreamSource(stream).connect(analyser);
       const samples = new Float32Array(analyser.fftSize);
@@ -174,8 +243,40 @@
       measure();
     } catch {
       if (generation !== id) return;
-      stop();
-      status.textContent = uk ? 'Не вдалося підключити камеру чи мікрофон. Перевірте дозволи.' : 'Check camera and microphone permissions and try again.';
+      stopMic();
+      status.textContent = uk ? "Перевірте дозвіл на доступ до мікрофона." : "Check microphone permissions.";
+    } finally {
+      if (generation === id && !form.dataset.submitting) mic.disabled = false;
+    }
+  };
+
+  go.onclick = async () => {
+    if (go.disabled || !dialog.open || document.hidden || form.dataset.submitting ||
+        !video.srcObject?.getVideoTracks().some(t => t.readyState === "live")) return;
+    const id = generation;
+    form.dataset.submitting = "1";
+    stopMic();
+    go.disabled = close.disabled = mic.disabled = true;
+    dialog.oncancel = e => e.preventDefault();
+    status.textContent = uk ? "Створюємо ефір…" : "Starting your broadcast…";
+    try {
+      const result = await postJson("/live/start", {title: form.elements.title.value}, AbortSignal.timeout(12000));
+      if (!result.ok || !result.live || !Number.isSafeInteger(result.id)) throw Error();
+      // A permission applies only to this newly created session in this tab.
+      // Never publish on an ordinary room visit, after cancellation, or after a reload.
+      if (id === generation && dialog.open && !document.hidden) {
+        try {
+          sessionStorage.setItem("orysa:live:camera",JSON.stringify({owner, mode, id:result.id, until:Date.now()+20000}));
+        } catch {} // The normal in-room consent control remains available.
+      }
+      leave();
+      location.assign("/live/" + encodeURIComponent(owner));
+    } catch {
+      delete form.dataset.submitting;
+      close.disabled = false;
+      dialog.oncancel = null;
+      if (id !== generation) return;
+      status.textContent = uk ? "Запуск не підтверджено. Перевірте свої ефіри." : "Start not confirmed. Check your live rooms.";
     }
   };
 })();

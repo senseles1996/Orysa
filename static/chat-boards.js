@@ -11,6 +11,7 @@
   const extended=["pool","hockey","tennis","tower","penalty"];
   const big=s=>s.game==="sky"||extended.includes(s.game)||s.game==="puzzle"&&s.board?.tiles.length>=30;
   const labels = {
+    ...games.resolve?.labels,
     sky: [t("Хмарна варта","Sky Patrol"),t("3 на 3 · одночасні залпи","3 vs 3 · simultaneous volleys")],
     pool: [t("Більярд","Pool"), t("5 режимів · пул і піраміда","5 modes · pool and pyramid")],
     hockey: [t("Аерохокей","Air hockey"), t("Наживо · до 5 голів","Live · first to 5 goals")],
@@ -59,6 +60,7 @@
   function myMove(s) {
     const b=s.board;
     if(!b||s.status!=="active")return false;
+    if(games.resolve?.labels[s.game])return b.pick===null;
     if(b.live)return true;
     if(b.parallel)return !b.done;
     if(s.game==="fleet")return b.turn;
@@ -68,6 +70,7 @@
   function summary(s){
     const b=s.board;
     if(s.status==="active"){
+      if(games.resolve?.labels[s.game])return myMove(s)?t("Твій вибір","Your pick"):t("Чекаємо на друга","Waiting for your friend");
       if(b.live)return t("Матч наживо","Live match");
       if(b.parallel)return b.done?t("Фініш · суперник ","Finished · rival ")+b.other+"/12":t("Суперник ","Rival ")+b.other+"/12";
       if(s.solo&&s.bot)return t("Хід бота","Bot playing");
@@ -147,7 +150,11 @@
       const scores=s.game==="race"||s.game==="sky"||extended.includes(s.game)?s.board.scores:s.game==="deberts"?s.board.score:null;
       if(scores)el(status,"strong","",scores[s.me]+" : "+scores[1-s.me]);
       const again=el(status,"button","ob-again",["sketch","puzzle","detective"].includes(s.game)?t("Ще раз","Again"):t("Реванш","Rematch"));
-      again.onclick=()=>{if(!blocked&&panel.isConnected)games.restart?.(s.game);};
+      again.onclick=()=>{
+        if(blocked||!panel.isConnected)return;
+        if(games.resolve?.labels[s.game])return openDecision();
+        games.restart?.(s.game);
+      };
     }
     const body = el(panel, "div", "ob-body");
     const note = el(panel, "div", "ob-note");
@@ -205,7 +212,7 @@
     }
     const move=data=>send("move",data);
     if(!full)games[s.game](body,s,move,t);
-    arena.bind({s,body,panel,move,full,summary:summary(s),label:labels[s.game],ready:myMove(s)});
+    if(!games.resolve?.labels[s.game])arena.bind({s,body,panel,move,full,summary:summary(s),label:labels[s.game],ready:myMove(s)});
     if (focus !== null) {
       const next = panel.querySelector('[data-slot="' + focus + '"]:enabled') ||
         (focus !== "fold" && body.querySelector("button:enabled")) || fold;
@@ -723,6 +730,47 @@
     };
     games.refreshCollection();
   }
+  function openDecision() {
+    if(!hall&&!blocked&&box.isConnected)games.resolve?.open({bindInvite,box,el,t});
+  }
+  if(!hall)document.addEventListener("orysa:resolve",openDecision);
+
+  function bindInvite({hub,submit,warning,game,title,options={},puzzle}) {
+    let attempt;
+    submit.onclick = async () => {
+      if (options.mode==="drill" || opening || blocked || deleted.has(options.photo)||puzzle&&!puzzle.ready(false)) return;
+      const key = JSON.stringify(options);
+      if (attempt?.key !== key) attempt = {key,id:newMessageId()};
+      opening = submit.disabled = true;
+      try {
+        let res = await request({action:"invite",game,options,client_message_id:attempt.id});
+        if (res.replayed) res = await request({action:"open",id:res.id});
+        if (blocked || !box.isConnected) return;
+        const foreground=submit.isConnected&&hub.open;
+        if (foreground) hub.close();
+        const row = document.getElementById("msg-"+res.board.id);
+        if (row) {
+          remember(res.board);
+          const fold = row.querySelector('.ob-fold[aria-expanded="false"]');
+          fold?.click();
+          row.scrollIntoView({block:"center"});
+        } else if (!res.created && res.board.id <= Number(box.dataset.lastId)) {
+          // The previous round is older than the loaded message window.
+          const card = el(box,"div","bubble-row ob-resume");
+          card.id = "msg-" + res.board.id;
+          el(el(card,"div","bubble"),"p","",title);
+          remember(res.board);
+          card.scrollIntoView({block:"center"});
+        } else {
+          box.dispatchEvent(new CustomEvent("chatattachment",{detail:res.board.id}));
+        }
+        if(foreground&&big(res.board))arena.expect(res.board.id);
+      } catch (err) {
+        if (submit.isConnected) warning.textContent = err.rejected ? err.message : failed;
+      } finally { opening = submit.disabled = false; }
+    };
+  }
+
   games.offer = ({hub,body,view,warning,grid},restart) => {
     function setup(game) {
       const [title, desc] = labels[game];
@@ -839,7 +887,6 @@
         solo.textContent=t("Почати гру","Start game");
       }
       poolTabs?.(buttons,solo,submit);
-      let attempt;
       solo.onclick=async()=>{
         if(opening||blocked||puzzle&&!puzzle.ready(true))return;
         opening=solo.disabled=true;
@@ -852,38 +899,7 @@
         }catch(err){warning.textContent=err.rejected?err.message:failed;}
         finally{opening=solo.disabled=false;}
       };
-      submit.onclick = async () => {
-        if (options.mode==="drill" || opening || blocked || deleted.has(options.photo)||puzzle&&!puzzle.ready(false)) return;
-        const key = JSON.stringify(options);
-        if (attempt?.key !== key) attempt = {key,id:newMessageId()};
-        opening = submit.disabled = true;
-        try {
-          let res = await request({action:"invite",game,options,client_message_id:attempt.id});
-          if (res.replayed) res = await request({action:"open",id:res.id});
-          if (blocked || !box.isConnected) return;
-          const foreground=submit.isConnected&&hub.open;
-          if (foreground) hub.close();
-          const row = document.getElementById("msg-"+res.board.id);
-          if (row) {
-            remember(res.board);
-            const fold = row.querySelector('.ob-fold[aria-expanded="false"]');
-            fold?.click();
-            row.scrollIntoView({block:"center"});
-          } else if (!res.created && res.board.id <= Number(box.dataset.lastId)) {
-            // The previous round is older than the loaded message window.
-            const card = el(box,"div","bubble-row ob-resume");
-            card.id = "msg-" + res.board.id;
-            el(el(card,"div","bubble"),"p","",title);
-            remember(res.board);
-            card.scrollIntoView({block:"center"});
-          } else {
-            box.dispatchEvent(new CustomEvent("chatattachment",{detail:res.board.id}));
-          }
-          if(foreground&&big(res.board))arena.expect(res.board.id);
-        } catch (err) {
-          if (submit.isConnected) warning.textContent = err.rejected ? err.message : failed;
-        } finally { opening = submit.disabled = false; }
-      };
+      bindInvite({hub,submit,warning,game,title,options,puzzle});
     }
     if(restart&&Object.hasOwn(labels,restart))return setup(restart);
     const featured=el(body,"div","sky-features");
@@ -1022,6 +1038,7 @@
   });
   function clear() {
     blocked = true;
+    games.resolve?.clear();
     arena.clear();
     known.clear();
     refreshShelf();

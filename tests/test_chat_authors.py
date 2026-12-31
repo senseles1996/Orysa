@@ -20,14 +20,23 @@ class ChatAuthorTests(unittest.TestCase):
         return json.loads(raw)["messages"]
 
     def test_quote_after_ack_poll_reload_and_personal_delete(self):
+        # A matching display name must not select the wrong portrait.
+        with self.db:
+            self.db.execute("UPDATE users SET display_name='Archive 0' WHERE id=?", (self.ids[1],))
         mid = self.send(self.a, "/messages/archive1", "Привіт")["id"]
         reply = self.send(self.b, "/messages/archive0", "Вітаю", after=mid, reply_to=mid)
         self.assertEqual(reply["message"]["original_author"], "Archive 0")
+        self.assertIs(reply["message"]["original_mine"], False)
+        self.assertIs(self.poll(self.a, "archive1")[-1]["original_mine"], True)
+        self.assertIn('data-quote-side="peer"', self.b.request("GET", "/messages/archive0")[2])
+        self.assertIn('data-quote-side="self"', self.a.request("GET", "/messages/archive1")[2])
         self.assertEqual(self.poll(self.a, "archive1")[-1]["original_author"], "Archive 0")
         self.assertIn('class="quote-author" dir="auto">Archive 0<',
                       self.b.request("GET", "/messages/archive0")[2])
         self.assertEqual(self.b.post_json(f"/messages/archive0/{mid}/delete", {"scope": "me"})[0], 200)
-        self.assertNotIn("original_author", self.poll(self.b, "archive0")[-1])
+        hidden = self.poll(self.b, "archive0")[-1]
+        self.assertNotIn("original_author", hidden)
+        self.assertNotIn("original_mine", hidden)
         self.assertEqual(self.poll(self.a, "archive1")[-1]["original_author"], "Archive 0")
         self.assertNotIn('quote-author', self.b.request("GET", "/messages/archive0")[2])
 
@@ -46,7 +55,10 @@ class ChatAuthorTests(unittest.TestCase):
         self.assertIn("Archive 0", self.poll(self.a, "archive2")[-1]["forwarded"])
         with self.db:
             self.db.execute("UPDATE users SET is_private=1 WHERE id=?", (self.ids[0],))
-        self.assertNotIn("Archive 0", self.poll(self.c, "archive1")[-1]["forwarded"])
+        private = self.poll(self.c, "archive1")[-1]
+        self.assertNotIn("Archive 0", private["forwarded"])
+        self.assertNotIn("forwarded_initial", private)
+        self.assertNotIn("forwarded_picture", private)
         self.assertNotIn("Archive 0", self.c.request("GET", "/messages/archive1")[2])
 
     def test_forward_uses_visible_chat_portrait_without_profile_photo(self):

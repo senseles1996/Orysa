@@ -123,6 +123,7 @@
                   : {audio:"Voice", video:"Video", avatar:"Avatar"};
   if (hangup) {
     hangup.textContent = uk ? "Завершити" : "Hang up";
+    hangup.setAttribute("aria-label", uk ? "Завершити дзвінок" : "Hang up");
     var phone = document.querySelector("main h1 svg");
     if (phone) hangup.prepend(phone.cloneNode(true));
   }
@@ -900,6 +901,32 @@
       reconnect:"Reconnect camera", lost:"Camera unavailable.", restored:"Camera reconnected."
     })
   };
+  // Control only local playback. The OS still chooses the physical output.
+  const playback = document.getElementById("call-remote");
+  const speaker = document.createElement("button");
+  speaker.type = "button";
+  speaker.id = "call-speaker";
+  speaker.className = "btn btn-secondary call-device";
+  speaker.hidden = true;
+  speaker.innerHTML = controlIcon("M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12");
+  speaker.append(uk ? "Динамік" : "Speaker");
+  document.getElementById("call-video")?.before(speaker);
+  function syncSpeaker() {
+    const on = !playback.muted;
+    speaker.dataset.state = on ? "on" : "paused";
+    speaker.setAttribute("aria-pressed", String(on));
+    speaker.title = uk ? (on ? "Вимкнути звук співрозмовника" : "Увімкнути звук співрозмовника")
+      : (on ? "Mute incoming sound" : "Unmute incoming sound");
+  }
+  playback?.addEventListener("volumechange", syncSpeaker);
+  speaker.onclick = () => {
+    playback.muted = !playback.muted;
+    syncSpeaker();
+    if (!playback.muted && playback.srcObject && playback.paused) {
+      // The existing playback prompt handles blocked autoplay.
+      playback.play().catch(() => {});
+    }
+  };
   function startConnectDeadline(mine) {
     // Accepted status continues to arrive throughout an outage. Never let
     // the initial 35 s admission timer cut short an established call's grace.
@@ -917,6 +944,11 @@
     pc = window.orysaCallPeer ? window.orysaCallPeer(turn) :
       new RTCPeerConnection({iceServers: [{ urls: "stun:stun.l.google.com:19302" }]});
     stream.getTracks().forEach(function (track) { devices[track.kind](pc.addTrack(track, stream)); });
+    if (playback) {
+      playback.muted = false;
+      syncSpeaker();
+      speaker.hidden = false;
+    }
     // Голосовий/аватар-дзвінок можна перевести на відео однією кнопкою,
     // не кладучи слухавку: кнопка ховається лише у відеорежимі.
     if (upgradeBtn) upgradeBtn.hidden = true;
@@ -1161,6 +1193,7 @@
     pendingIce = [];
     devices.audio(null);
     devices.video(null);
+    speaker.hidden = true;
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
     if (pc) {
       closeRunway?.();

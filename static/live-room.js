@@ -40,6 +40,15 @@
     chat.prepend(box);
   });
   extras.append(pollBtn);
+  const portrait = stage.querySelector('canvas[data-live-cover="1"]');
+  if (portrait) {
+    const showAvatar = button("chip live-view-avatar", tr("Показати 3D-аватар","Show 3D avatar"), () => {
+      portrait.dispatchEvent(new Event("orysa:live-avatar"));
+      showAvatar.remove();
+      extras.open = false;
+    });
+    extras.prepend(showAvatar);
+  }
   const icons = {
     chat:"M21 11a9 9 0 0 1-13 8l-5 2 1.5-5A9 9 0 1 1 21 11Z",
     exit:"M6 6l12 12M6 18L18 6",
@@ -355,6 +364,98 @@
   window.addEventListener("pagehide", pause);
   window.addEventListener("pageshow", e => { if (e.persisted) refresh(); });
 
+  // Consume the explicit preview action once, in the newly created room.
+  // Opening a URL or switching accounts can never initiate camera capture.
+  let cameraRequest;
+  if (form && !report && username === stage.dataset.liveViewer) {
+    try {
+      const key = "orysa:live:camera";
+      cameraRequest = JSON.parse(sessionStorage.getItem(key));
+      sessionStorage.removeItem(key);
+    } catch { cameraRequest = null; }
+  }
+  function requestedCamera(mode) {
+    const request = cameraRequest;
+    cameraRequest = null;
+    const ttl = request?.until - Date.now();
+    return !!request && request.owner === username && request.mode === mode &&
+      String(request.id) === stage.dataset.liveSession && ttl > 0 && ttl <= 20000 &&
+      !document.hidden && !stopped && performance.getEntriesByType("navigation")[0]?.type === "navigate";
+  }
+  // Consent for a viewer can follow intentional swipes only. It never
+  // grants capture, never persists across reloads and is scoped to one room.
+  const watchKey = "orysa:live:watch-swipe";
+  let followSwipes = false;
+  if (form && report && !ai) {
+    try {
+      const next = JSON.parse(sessionStorage.getItem(watchKey));
+      sessionStorage.removeItem(watchKey);
+      const ttl = next?.until - Date.now();
+      followSwipes = !!next && next.viewer === stage.dataset.liveViewer &&
+        next.id === stage.dataset.liveSession && next.path === location.pathname &&
+        ttl > 0 && ttl <= 20000 && !document.hidden &&
+        performance.getEntriesByType("navigation")[0]?.type === "navigate";
+    } catch {}
+  }
+  // Swipe only over the picture. Chat scrolling, inputs, gifts, and guest
+  // controls retain their own gestures. Ask the server for a fresh audience-
+  // filtered list only on a deliberate swipe, never on background refresh.
+  if (report || !form) {
+    let start, moving;
+    const idle = () => !stopped && !document.hidden &&
+      !document.querySelector("dialog[open],.guest-tile:not([hidden])") &&
+      !form?.elements.body.value.trim();
+    const jump = async direction => {
+      if (!idle() || moving) return;
+      const controller = moving = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const res = await fetch("/live?directory=1", {cache:"no-store",redirect:"error",
+          signal:controller.signal,headers:{Accept:"application/json"}});
+        if (!res.ok) throw Error();
+        const data = await res.json();
+        if (data.viewer !== stage.dataset.liveViewer || !idle() || controller.signal.aborted) return;
+        const template = document.createElement("template");
+        template.innerHTML = data.items;
+        const links = [...template.content.querySelectorAll(".live-card a.person-photo")]
+          .map(link => ({path:link.getAttribute("href"), id:link.parentElement.dataset.room}))
+          .filter(link => /^\/live\/[a-zA-Z0-9_]+$/.test(link.path) && link.path !== "/live/"+data.viewer);
+        const index = links.findIndex(link => link.id === stage.dataset.liveSession);
+        const target = links[index < 0 ? 0 : (index + direction + links.length) % links.length];
+        if (!target || target.path === location.pathname)
+          return notify(tr("Інших ефірів зараз немає", "No other live rooms right now"));
+        if (followSwipes) {
+          try {
+            sessionStorage.setItem(watchKey,JSON.stringify({...target,viewer:data.viewer,until:Date.now()+20000}));
+          } catch {} // The next room will ask again if storage is unavailable.
+        }
+        stopVideo?.();
+        location.replace(target.path);
+      } catch {
+        if (!document.hidden) notify(tr("Не вдалося оновити ефіри", "Could not refresh live rooms"));
+      } finally { clearTimeout(timer); moving = null; }
+    };
+    document.addEventListener("touchstart", event => {
+      start = null;
+      if (event.touches.length !== 1 || !idle() ||
+          event.target.closest("button,a,input,textarea,summary,dialog,.live-chat,.live-tools,.guest-tile,[role=button]")) return;
+      const touch = event.touches[0], rect = stage.getBoundingClientRect();
+      if (touch.clientX < rect.left+20 || touch.clientX > rect.right-20 ||
+          touch.clientY < rect.top+48 || touch.clientY > rect.bottom-45) return;
+      start = {x:touch.clientX, y:touch.clientY, time:performance.now()};
+    }, {passive:true});
+    document.addEventListener("touchcancel", () => { start = null; }, {passive:true});
+    document.addEventListener("touchend", event => {
+      const from = start;
+      start = null;
+      if (!from || event.touches.length || performance.now()-from.time > 750) return;
+      const touch = event.changedTouches[0];
+      const dy = touch.clientY-from.y;
+      if (Math.abs(dy) > Math.max(70, Math.abs(touch.clientX-from.x)*2)) jump(dy < 0 ? 1 : -1);
+    }, {passive:true});
+    window.addEventListener("pagehide", () => { moving?.abort(); start = null; });
+  }
+
   // One-way WebRTC. Only signed-in viewers can use the session signalling API.
   if (form && !ai) stage.dataset.sfu ? setupSfu() : setupVideo();
 
@@ -388,6 +489,8 @@
       await loadScript(versioned("/static/live-sfu.js"));
       await window.orysaLiveSfu.setup({
         stage, publishing: !report, tr, el, button, notify, postJson, cameraError,
+        startFromPreview: requestedCamera("sfu"), watchOnEntry:followSwipes,
+        cancelWatching: () => { followSwipes = false; },
         liveId: form.getAttribute("action").match(/\/live\/(\d+)\//)[1],
         setStop: fn => { stopVideo = fn; },
       });
@@ -408,7 +511,19 @@
         "Up to four viewers. Turn on the microphone separately. Direct connections may reveal your IP address to viewers.") :
       tr("Ваша камера й мікрофон залишаться вимкненими. За прямого з’єднання ведучий може бачити вашу IP-адресу.",
         "Your camera and mic stay off. A direct connection may reveal your IP address to the host.")), consent);
-    const control = button("live-camera", start, () => active ? finish() : prompt.showModal());
+    if (!publishing) {
+      const option = el("label","live-watch-swipes");
+      const box = el("input","");
+      box.type = "checkbox";
+      option.append(box, tr("Підключати відео наступних ведучих під час гортання. Вони теж можуть бачити вашу IP-адресу.",
+        "Connect to the next hosts’ video when swiping. They may also see your IP address."));
+      consent.before(option);
+      consent.addEventListener("click", () => { followSwipes = box.checked; });
+    }
+    const control = button("live-camera", start, () => {
+      followSwipes = false;
+      active ? finish() : prompt.showModal();
+    });
     control.setAttribute("aria-pressed", "false");
     const video = el("video", "live-video");
 
@@ -718,9 +833,16 @@
         } else {
           waitForVideo(resuming ? tr("Відновлюємо ефір…", "Reconnecting…") :
             tr("Підключаємо відео…", "Connecting video…"));
-          deadline = setTimeout(() => finish(tr("Немає відео від ведучого.", "No video from host.")),
-            expiresAt - performance.now());
           const peer = connect(username, crypto.randomUUID());
+          // If the local browser had no route, a delayed answer must not
+          // mislabel a network failure as the host having no camera.
+          deadline = setTimeout(() => {
+            if (signal.aborted || peers.get(username) !== peer) return;
+            finish(peer.sentCandidates === false
+              ? tr("Не вдалося підключити відео. Спробуйте іншу мережу.",
+                "Could not connect video. Try another network.")
+              : tr("Немає відео від ведучого.", "No video from host."));
+          }, expiresAt - performance.now());
           peer.pc.addTransceiver("video", {direction:"recvonly"});
           peer.pc.addTransceiver("audio", {direction:"recvonly"});
           peer.pc.ontrack = ({track}) => {
@@ -773,6 +895,7 @@
       else play();
     });
     window.addEventListener("pagehide", () => finish());
+    if (publishing ? requestedCamera("direct") : followSwipes) begin();
   }
 
   // Only other signed-in viewers of a human host have a report form.
@@ -810,7 +933,15 @@
   toolbar.append(info, budget);
   const empty = el("p", "gift-info");
   empty.setAttribute("role", "status");
-  gifts.append(tabs, toolbar, empty, grid, confirm);
+  const shelf = el("div", "gift-shelf");
+  shelf.append(grid);
+  gifts.classList.add("gift-picker");
+  gifts.append(tabs, toolbar, empty, shelf, confirm);
+  gifts.addEventListener("orysa:free-selected", () => {
+    selected = null;
+    confirm.hidden = true;
+    for (const tile of grid.querySelectorAll('[aria-pressed="true"]')) tile.setAttribute("aria-pressed","false");
+  });
   budget.addEventListener("change", () => {
     const cap = budget.value === "balance" ? balance : Number(budget.value);
     let count = 0;
@@ -824,9 +955,9 @@
       }
     }
     empty.textContent = count ? "" : tr("За цю суму подарунків немає", "No gifts in this price range");
-    grid.scrollTop = 0;
+    shelf.scrollTop = 0;
   });
-  const animateTab = button("", tr("Анімації", "Animations"), () => load(false));
+  const animateTab = button("", tr("Подарунки", "Gifts"), () => load(false));
   const wardrobeTab = button("", tr("Гардероб", "Wardrobe"), () => load(true));
   tabs.append(animateTab, wardrobeTab);
   const open = button("broadcast-icon broadcast-gift", "", () => {
@@ -860,7 +991,8 @@
   }
   function addChoice(item) {
     const tile = button("gift-tile", "", () => {
-      if (sending) return;
+      if (sending || gifts.dataset.freeSending) return;
+      gifts.dispatchEvent(new Event("orysa:reset-free"));
       selected = item;
       for (const other of grid.children) other.setAttribute("aria-pressed", String(other === tile));
       summary.textContent = item.value
@@ -884,7 +1016,10 @@
     grid.append(tile);
   }
   async function load(wardrobe) {
-    if (sending) return;
+    if (sending || gifts.dataset.freeSending) return;
+    gifts.dataset.catalog = wardrobe ? "wardrobe" : "gifts";
+    gifts.dispatchEvent(new Event("orysa:reset-free"));
+    shelf.scrollTop = 0;
     loading?.abort();
     const request = loading = new AbortController();
     selected = null;
@@ -936,7 +1071,8 @@
     }
   }
   async function deliver() {
-    if (!selected || sending) return;
+    if (!selected || sending || gifts.dataset.freeSending) return;
+    gifts.dataset.paidSending = "1";
     const item = selected;
     sending = budget.disabled = send.disabled = animateTab.disabled = wardrobeTab.disabled = true;
     try {
@@ -950,6 +1086,7 @@
       if (gifts.open) info.textContent = error.message;
       else notify(error.message);
     } finally {
+      delete gifts.dataset.paidSending;
       sending = budget.disabled = send.disabled = animateTab.disabled = wardrobeTab.disabled = false;
     }
   }

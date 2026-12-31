@@ -48,7 +48,7 @@ def check_tabs(port):
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width": width, "height": 844})
             expect(page.locator(".home-links")).to_be_in_viewport()
-            expect(page.locator(".hero-people-head")).to_be_in_viewport()
+            expect(page.locator('.feed-start a[href="/search"]')).to_be_in_viewport()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_viewport_size({"width":390, "height":844})
         shortcuts = page.locator(".home-links a")
@@ -81,8 +81,7 @@ def check_tabs(port):
         filters.last.press("Home")
         expect(filters.first).to_be_focused()
         assert page.url == base + "/"
-        assert page.evaluate("""document.querySelector('article.post').getBoundingClientRect().top <
-            document.querySelector('.hero-people').getBoundingClientRect().top""")
+        expect(page.locator(".hero-people, .feed-start, main > .orysa-editions")).to_have_count(0)
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width":width, "height":844})
             if width <= 390:

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import re
 import secrets
 import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import radio_library
 from studio_films import FILMS
@@ -66,6 +66,32 @@ def clock():
     return time.time_ns() // 1_000_000
 
 
+def parse_link(url):
+    """Validate a direct video URL offline. Never resolve or fetch the host here."""
+    if (not isinstance(url, str) or len(url) > 2048 or not url.isascii()
+            or re.search(r"[\x00-\x20\x7f?#@\\]", url)):
+        raise ValueError
+    parts = urlsplit(url)
+    host = parts.hostname
+    if (parts.scheme != "https" or not host or len(host) > 253
+            or parts.netloc.lower() not in (host, host + ":443")):
+        raise ValueError
+    labels = host.split(".")
+    # Requiring a DNS suffix also excludes decimal, octal and hex IP forms.
+    if (len(labels) < 2 or not re.fullmatch(r"[a-z]{2,63}", labels[-1])
+            or labels[-1] in {"localhost", "local", "localdomain", "lan", "intranet", "private",
+                              "home", "internal", "corp", "test", "example", "invalid", "onion", "arpa", "alt"}
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", s) for s in labels)):
+        raise ValueError
+    # Decode each segment separately to forbid encoded separators and traversal
+    # while allowing spaces and UTF-8 letters in filenames.
+    segments = [unquote(s, errors="strict") for s in parts.path.split("/")[1:]]
+    if (not parts.path.lower().endswith((".mp4", ".webm", ".mov"))
+            or any(s in {".", ".."} or not re.fullmatch(r"[\w.~ -]+", s) for s in segments)):
+        raise ValueError
+    return "https://" + host + "/" + quote("/".join(segments))
+
+
 def parse_youtube(url):
     """Recognize one YouTube video, discard tracking, playlist and other options."""
     if not isinstance(url, str) or len(url) > 2048 or re.search(r"[\s\\\x00-\x1f\x7f]", url):
@@ -119,6 +145,7 @@ def _title(conn, station):
 
 STUDIO_FILMS = frozenset(FILMS)
 CLIP_INVITE = "🎬 Подивімося відео в Orysa разом"
+LINK_INVITE = "🎬 Подивімося відео за посиланням разом"
 
 
 def _state(conn, uid, pid, floor, now):
@@ -142,7 +169,15 @@ def _state(conn, uid, pid, floor, now):
     # The existing schema has one video slot. A tagged reference cannot
     # collide with an 11-character YouTube ID. Never expose it as an embed.
     clip = video and row["media"].startswith("clip:")
-    if clip:
+    link = video and row["media"].startswith("link:")
+    if link:
+        if row["body"] != LINK_INVITE or row["start_ms"] != 0:
+            return None
+        try:
+            src = parse_link(row["media"][5:])
+        except ValueError:
+            return None
+    elif clip:
         if row["body"] != CLIP_INVITE:
             return None
     elif video:
@@ -165,7 +200,9 @@ def _state(conn, uid, pid, floor, now):
                  playing=bool(row["playing"]), position=row["position_ms"] + elapsed,
                  startsAt=row["updated_ms"] if row["playing"] and row["updated_ms"] > now else None,
                  now=now, expires=row["expires_ms"])
-    if clip:
+    if link:
+        state.update(kind="link", video=None, src=src)
+    elif clip:
         cursor = conn.execute("SELECT clip FROM dm_clip_cursor WHERE message_id=?", (row["message_id"],)).fetchone()
         state.update(kind="clip", video=None, clip=cursor["clip"] if cursor else row["media"][5:])
     if not video and row["media"] not in SCORES:
@@ -208,6 +245,8 @@ def _invite(conn, uid, pid, floor, data, now, current):
                                 AND cleared_through>=?)""", (mid, floor, uid, pid, pid, uid, uid, pid, uid, mid)).fetchone()
             if not row or row["body"].strip() != data["url"]:
                 raise LookupError
+    elif kind == "link" and mid is None:
+        media, start, body = "link:" + parse_link(data.get("url")), 0, LINK_INVITE
     elif kind == "clip" and mid is None:
         clip = data.get("clip")
         if not isinstance(clip, str) or (clip not in STUDIO_FILMS and
@@ -248,7 +287,7 @@ def _invite(conn, uid, pid, floor, data, now, current):
     conn.execute("""INSERT INTO dm_together
         (low_id,high_id,message_id,host_id,kind,media,start_ms,session,version,low_joined,
          high_joined,playing,position_ms,updated_ms,expires_ms) VALUES(?,?,?,?,?,?,?,?,1,?,?,0,?,?,?)""",
-        (*sorted((uid, pid)), mid, uid, "youtube" if kind == "clip" else kind, media, start, session,
+        (*sorted((uid, pid)), mid, uid, "youtube" if kind in ("clip", "link") else kind, media, start, session,
          int(uid < pid), int(uid > pid),
          start, now, now + WAIT_MS))
     conn.execute("""INSERT INTO message_requests(sender_id,scope,client_id,message_id,fingerprint)
@@ -369,7 +408,7 @@ def change(conn, uid, pid, floor, data):
     # gesture is already playing, so it reports its position immediately.
     # While the deadline is in the future _state holds the position still.
     anchor = now
-    if action == "play" and state["kind"] in ("youtube", "clip") and data.get("countdown") is True:
+    if action == "play" and state["kind"] in ("youtube", "clip", "link") and data.get("countdown") is True:
         anchor += VIDEO_COUNTDOWN_MS
     elif action == "seek" and state["startsAt"] is not None:
         anchor = state["startsAt"]

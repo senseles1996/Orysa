@@ -175,41 +175,50 @@ main.chat-inbox:not(.inbox-private) .screen-head:has(.inbox-play) h1 {
 .moment-stack .avatar-mini,.moments-strip .avatar-mini {
   box-sizing:border-box;border-radius:50%;padding:2px;border:2px solid transparent;
   background:linear-gradient(var(--bg,#17151f),var(--bg,#17151f)) padding-box,
-    linear-gradient(140deg,#88e6ff,#ab87ff 40%,#ff98c1 80%,#ffd898) border-box;
-}
-.moment-stack .avatar-mini {width:31px;height:31px;padding:1px;transition:transform .2s;
-  transform:scale(calc(1 - var(--pull,0)*.15))}
-.moment-stack canvas+canvas {margin-inline-start:-13px}
-.moment-stack:after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.6px 1.6px 0;
-  transform:rotate(45deg);margin:-3px 6px 0 7px;opacity:.65;transition:transform .22s}
-.moment-stack[aria-expanded=true]:after {transform:rotate(225deg);margin-top:4px}
-#moments {height:calc(var(--pull,0)*98px);transition:height .26s cubic-bezier(.2,.75,.2,1);
-  overflow:hidden;margin:0;border:none;padding:0;min-width:0;max-width:100%}
-.moments-strip {display:flex;align-items:start;gap:5px;overflow-x:auto;scrollbar-width:none;
-  overscroll-behavior-x:contain;padding:3px 0;scroll-snap-type:x proximity}
-.moments-strip>* {flex:0 0 69px;min-width:0;display:grid;justify-items:center;position:relative;
-  gap:5px;scroll-snap-align:start;text-decoration:none;color:inherit;
-  opacity:var(--pull,0);transform:scale(calc(.52 + var(--pull,0)*.48));transform-origin:center top;
-  transition:transform .26s,opacity .2s}
-#moments.dragging,#moments.dragging .moments-strip>* {transition:none}
-.moments-strip .avatar-mini {width:63px;height:63px}
-.moments-strip span {width:69px;overflow:hidden;text-align:center;white-space:nowrap;text-overflow:ellipsis;font-size:11px}
-.moment-create:after {content:"+";position:absolute;top:40px;inset-inline-end:2px;background:#8760da;color:white;
-  border:2px solid var(--bg,#17151f);border-radius:50%;width:22px;font:600 18px/22px system-ui}
-@media(prefers-reduced-motion:reduce){#moments,.moments-strip>*,.moment-stack:after{transition:none}}
-@media(max-width:365px) {
-  .moment-stack canvas.avatar-mini {width:24px;height:24px}
-  .moment-stack canvas+canvas {margin-inline-start:-14px}
-  .moment-stack:after {display:none}
-  main.chat-inbox .screen-head:has(.moment-stack) h1 {font-size:19px}
+    linear-gradient(130deg,#9975fb,#dc8afd 22%,#ff86b0 40%,#ffc7eb 54%,#ff8fc7 70%,#aa83ff) border-box;
+  background-size:100% 100%,230% 100%;
+  background-position:0 0,calc(var(--pull,0) * 100%) 0;
 }
 main.chat-inbox .screen-head .moment-stack .avatar-mini {
-  width:29px;height:29px;min-width:0;min-height:0;flex:0 0 29px;
+  width:29px;height:29px;min-width:0;min-height:0;flex:0 0 29px;padding:1px;
+  transform:translateY(calc(6px * var(--pull,0))) scale(calc(1 - var(--pull,0)*.20))
 }
+.moment-stack canvas+canvas {margin-inline-start:-13px}
+.moment-stack:after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.6px 1.6px 0;
+  transform:rotate(calc(45deg + var(--pull,0) * 180deg));margin:0 6px 0 7px;opacity:.75}
+#moments {height:calc(var(--pull,0) * (82px + 1rem));overflow:hidden;
+  margin:0;border:none;padding:0;min-width:0;max-width:100%}
+.moments-strip {position:relative;display:flex;align-items:start;gap:5px;overflow-x:auto;scrollbar-width:none;
+  overscroll-behavior-x:contain;padding:5px 0 9px;scroll-snap-type:x proximity}
+.moments-strip>* {flex:0 0 72px;min-width:0;display:grid;justify-items:center;position:relative;
+  gap:6px;scroll-snap-align:start;text-decoration:none;color:inherit;touch-action:manipulation;
+  opacity:var(--pull,0);transform-origin:center top}
 #moments .moments-strip .avatar-mini {width:62px;height:62px;min-width:0;min-height:0}
-#moments .moment-create:after {top:43px;inset-inline-end:1px}
+.moments-strip span {width:72px;overflow:hidden;text-align:center;white-space:nowrap;text-overflow:ellipsis;
+  font-size:.75rem;font-weight:550;line-height:1rem}
+.moment-create:after {content:"+";position:absolute;top:41px;inset-inline-end:2px;
+  background:var(--fluid-orbit);color:var(--orysa-on-orbit);
+  border:2px solid var(--bg,#17151f);border-radius:50%;width:22px;font:600 18px/22px system-ui}
+.moments-strip>*:focus-visible,.moment-stack:focus-visible {outline:2px solid var(--focus);outline-offset:-2px;border-radius:16px}
+@media(prefers-reduced-motion:no-preference) {
+  html:not([data-fluid=off]) #moments:not(.dragging) {transition:height var(--fluid-tab) var(--fluid-ease)}
+  html:not([data-fluid=off]) .moments-strip>* {
+    transform:translateX(calc((1 - var(--pull,0)) * var(--gather,0px))) scale(calc(.44 + var(--pull,0)*.56))
+  }
+  #moments:not(.dragging) .moments-strip>*,.moment-stack:not(.dragging):after {
+    transition:transform var(--fluid-sheet) var(--fluid-spring),opacity var(--fluid-quick)
+  }
+  .moment-stack:not(.dragging) .avatar-mini,#moments:not(.dragging) .avatar-mini {
+    transition:transform var(--fluid-tab) var(--fluid-spring),background-position var(--fluid-sheet) ease-out
+  }
+  html:not([data-fluid=off]) .moments-strip>:active .avatar-mini {transform:scale(.93)}
+}
+@media(forced-colors:active) {
+  .moment-stack .avatar-mini,.moments-strip .avatar-mini {border-color:ButtonText}
+}
 @media(max-width:375px) {
   main.chat-inbox .screen-head .moment-stack .avatar-mini {width:24px;height:24px;flex-basis:24px}
+  .moment-stack canvas+canvas {margin-inline-start:-14px}
   main.chat-inbox .screen-head:has(.moment-stack) h1 {font-size:19px}
   .moment-stack:after {display:none}
 }
@@ -277,7 +286,7 @@ main.chat-inbox .screen-head .moment-stack svg {width:21px;height:21px}
 .moment-studio [data-a=cancel-delay][hidden],.moment-studio:is(.editing,.recording) :is(.moment-tools,.moment-grid),
 .moment-studio.counting :is(.moment-tools,[data-a=mode],[data-a=gallery],[data-a=flip],[data-a=dual]) {visibility:hidden}
 @media (prefers-reduced-motion:no-preference) {
-  .moment-studio[open] .moment-tools,.moment-studio .moment-grid:not([hidden]) {animation:moment-in .28s ease-out}
+  .moment-studio[open] .moment-tools,.moment-studio .moment-grid:not([hidden]) {animation:moment-in var(--fluid-tab,240ms) ease-out}
   .moment-studio button {transition:transform .16s,background-color .2s,box-shadow .2s}
   .moment-studio button:active {transform:scale(.93)}
   .moment-studio.recording [data-a=shoot] {animation:moment-pulse 1.5s ease-in-out infinite alternate}

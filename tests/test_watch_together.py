@@ -16,9 +16,35 @@ VIDEO = "Xz_18-04ax9"
 LINK = "https://www.youtube.com/watch?v=" + VIDEO + "&t=1m2s&si=private"
 INVITE = dict(action="invite", kind="youtube", url=LINK, client_id="watch-1")
 RADIO = dict(action="invite", kind="radio", station="midnight", client_id="radio-1")
+DIRECT = dict(action="invite", kind="link", url="https://media.example.com/film.mp4", client_id="video-1")
 
 
 class SourceTests(unittest.TestCase):
+    def test_direct_files_are_normalized_offline(self):
+        with patch("socket.getaddrinfo", side_effect=AssertionError("No DNS lookup")):
+            for name in ("film.mp4", "film.WEBM", "My%20film.mov", "%D0%9A%D1%96%D1%82.mp4"):
+                url = "https://Media.Example.COM:443/demo/" + name
+                validated = rooms.parse_link(url)
+                self.assertEqual(validated, "https://media.example.com/demo/" + name)
+                self.assertEqual(rooms.parse_link(validated), validated)
+
+    def test_direct_link_rejects_unsafe_hosts_paths_and_tracking(self):
+        for host in ("localhost", "a.localhost", "nas", "nas.home.arpa", "lan.local", "host.internal",
+                     "192.168.1.2", "8.8.8.8", "0x7f000001", "127.1", "2130706433", "[::1]",
+                     "user@host.com", "a:b@host.com", "host.com:8080", "host.com:", "host.com.",
+                     "host..com", "-host.com", "example.com\\@localhost", "host%2Ecom"):
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                rooms.parse_link("https://" + host + "/video.mp4")
+        for url in (None, [], "", "http://example.com/file.mp4", "data:video/mp4,file.mp4",
+                    "https://example.com/" + "a" * 2048 + ".mp4", "https://example.com",
+                    "https://example.com/film.mp4.html", "https://example.com/../film.mp4",
+                    "https://example.com/%2e%2e/film.mp4", "https://example.com/%FF.mp4",
+                    "https://example.com/a%3Fb.mp4", "https://example.com/a%2Fb.mp4",
+                    DIRECT["url"] + "?sig=secret", DIRECT["url"] + "#t=1", DIRECT["url"] + "?",
+                    DIRECT["url"] + "#", DIRECT["url"] + "\n"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                rooms.parse_link(url)
+
     def test_known_forms_and_start_offsets(self):
         for path, seconds in (
             ("youtube.com/watch?v=" + VIDEO, 0),
@@ -187,6 +213,45 @@ class TogetherTests(unittest.TestCase):
             self.assertIsNone(self.act(self.b, back, "end"))
             self.assertIsNone(self.poll(self.a))
             self.post(self.a, INVITE, 409)
+
+    def test_link_invitation_is_private_idempotent_and_synchronized(self):
+        a, b = self.ids[:2]
+        with self.db:
+            self.db.executemany("INSERT INTO follows VALUES (?,?,CURRENT_TIMESTAMP)", [(a, b), (b, a)])
+        self.post(self.a, dict(DIRECT, url=DIRECT["url"] + "?private=1"), 400)
+        self.post(self.a, dict(DIRECT, id=1), 400)
+        self.assertFalse(self.db.execute("SELECT 1 FROM dm_together").fetchone())
+        with patch.object(rooms, "clock", return_value=1_800_000_000_000) as clock:
+            host = self.post(self.a, DIRECT, 201)
+            self.assertEqual(host, self.post(self.a, DIRECT))
+            self.assertEqual(host["kind"], "link")
+            self.assertEqual(host["src"], DIRECT["url"])
+            self.assertIsNone(host["video"])
+            self.assertIsNone(host["station"])
+            self.assertFalse(host["playing"] or host["peerJoined"])
+            body, = self.db.execute("SELECT body FROM messages WHERE id=?", (host["id"],)).fetchone()
+            self.assertEqual(body, rooms.LINK_INVITE)
+            self.assertNotIn("https", body)
+            self.post(self.a, dict(DIRECT, url="https://media.example.com/other.mov"), 409)
+            self.act(self.a, host, "play", 409)
+            guest = self.poll(self.b)
+            self.assertFalse(guest["joined"])
+            self.assertEqual(guest["src"], host["src"])
+            joined = self.act(self.b, guest, "join")
+            live = self.act(self.a, joined, "play", countdown=True)
+            self.assertEqual(live["startsAt"], clock.return_value + rooms.VIDEO_COUNTDOWN_MS)
+            clock.return_value = live["startsAt"] + 200
+            self.assertEqual(self.poll(self.b)["position"], 200)
+            moved = self.act(self.b, live, "seek", position=2900)
+            self.assertEqual(self.act(self.a, moved, "pause")["position"], 2900)
+            with self.db:
+                self.db.execute("UPDATE dm_together SET media='link:https://localhost/private.mp4'")
+            self.assertIsNone(self.poll(self.a))
+            self.assertIsNone(self.poll(self.b))
+            with self.db:
+                self.db.execute("UPDATE dm_together SET media=?", ("link:" + DIRECT["url"],))
+                self.db.execute("UPDATE messages SET body='edited' WHERE id=?", (host["id"],))
+            self.assertIsNone(self.poll(self.b))
 
     def test_shared_countdown_uses_server_time_and_freezes_until_start(self):
         with patch.object(rooms, "clock", return_value=1_800_000_000_000) as clock:

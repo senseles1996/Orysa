@@ -103,15 +103,17 @@ class StarterLookTest(unittest.TestCase):
             "date_of_birth": "1990-01-01", "rules_accepted": "1"})[0], 303)
         self.assertEqual(author.post_json("/posts", {"body": "Зима"})[0], 201)
         _, _, html = Client(self.port).request("GET", "/?feed=all", headers={"Accept-Language": "en"})
-        self.assertLess(html.index('class="card post"'), html.index('class="hero-people"'))
-        self.assertIn("0 followers", html)
+        self.assertIn('class="card post"', html)
+        self.assertNotIn('class="hero-people"', html)
+        _, _, search = Client(self.port).request("GET", "/search", headers={"Accept-Language": "en"})
+        self.assertIn("0 followers", search)
         self.assertNotIn("Pick your 3D avatar", html)
         signup = Client(self.port).request("GET", "/register", headers={"Accept-Language": "en"})[2]
         self.assertIn("Pick your 3D avatar", signup)
         self.assertIn("Зима", html)
-        self.assertNotIn("0 підписників", html)
+        self.assertNotIn("0 підписників", search)
 
-    def test_welcome_and_feed_only_suggest_public_visible_groups(self):
+    def test_welcome_and_search_only_suggest_public_visible_groups(self):
         author, viewer, teen = (Client(self.port) for _ in range(3))
         for client, name, birth in [(author, "group_maker", "1990-01-01"),
                                     (viewer, "adult_visitor", "1990-01-01"),
@@ -123,11 +125,11 @@ class StarterLookTest(unittest.TestCase):
             self.assertEqual(author.post_json("/groups", {"name": slug, "slug": slug})[0], 201)
         self.assertEqual(author.post_json("/groups/first-closed/settings", {
             "name": "first-closed", "privacy": "private", "description": "Клуб"})[0], 200)
-        for path in ("/welcome", "/"):
+        for path in ("/welcome", "/search"):
             body = viewer.request("GET", path)[2]
             self.assertIn("/groups/first-open", body)
             self.assertNotIn("/groups/first-closed", body)
             self.assertNotIn("/groups/first-open", teen.request("GET", path)[2])
         self.assertEqual(author.post_json("/users/adult_visitor/block")[0], 200)
-        for path in ("/welcome", "/"):
+        for path in ("/welcome", "/search"):
             self.assertNotIn("/groups/first-open", viewer.request("GET", path)[2])

@@ -4,7 +4,7 @@ body.call-page main .card.call-card[data-call-target] {
   padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right))
     max(12px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left)) !important;
   --call-glass:linear-gradient(145deg,#ffffff16,transparent),#151327cb;
-  --call-disc:54px;
+  --call-disc:clamp(48px,16vw,62px);
 }
 body.call-page .call-card .call-name {
   max-width:calc(100% - 150px);align-self:center;white-space:nowrap;overflow:hidden;
@@ -59,6 +59,25 @@ body.call-page main .call-card .call-elapsed:not([hidden]) {
 body.call-page main .call-card[data-call-target] .call-actions {
   flex:none;gap:clamp(3px,1.5vw,10px);width:100%;max-width:440px;margin:4px auto 0;
 }
+/* Keep the visible portrait, name and live status together. Leave the video
+   plane in the card so moving it into the chat or PiP keeps playback intact. */
+body.call-page main#main .card.call-card[data-call-target]:not([data-floating],[data-mode=avatar]):is(:not([data-remote-video]),[data-peer-camera-off]) {
+  & > .call-stage {
+    order:-1;flex:none;margin:auto 0 0;padding:20px 0 clamp(22px,6dvh,58px);
+  }
+  & > .call-name {
+    max-width:100%;font-size:clamp(21px,min(6.8vw,5.2dvh),30px);line-height:1.25;
+  }
+  & > .call-actions {margin-top:auto}
+  & > .call-stage .call-portrait {
+    position:relative;inset:auto;background:transparent;z-index:2;
+  }
+  & > .call-stage .call-portrait .chat-face {margin-bottom:0}
+  & #call-status {margin:6px auto 10px}
+}
+body.call-page main .call-card[data-peer-camera-off]::after {
+  background:radial-gradient(ellipse at 50% 40%,#553d76,#281d40 48%,#100e20);
+}
 body.call-page main .card.call-card[data-call-target] .call-actions .btn:is(.call-device,.call-upgrade,#call-hangup,#call-flip):not([hidden]) {
   min-width:0;max-width:108px;min-height:0;padding:4px 0;flex:1 1 0;
   display:flex;flex-direction:column;justify-content:flex-start;align-items:center;gap:7px;
@@ -80,14 +99,17 @@ body.call-page main .card.call-card[data-call-target] .call-actions #call-hangup
 body.call-page dialog.call-thread .call-strip .mini-end {
   color:#fff;background:linear-gradient(130deg,#ff7267,#d6315d);box-shadow:0 4px 18px #e63a6540;
 }
-body.call-page main .card.call-card[data-call-target] .call-actions :is(#call-audio,#call-video).btn:is([data-state=paused],[data-state=lost]) svg,
+body.call-page main#main .call-card .call-actions #call-hangup.btn {
+  flex-grow:1.16;white-space:nowrap
+}
+body.call-page main .card.call-card[data-call-target] .call-actions :is(#call-audio,#call-video,#call-speaker).btn:is([data-state=paused],[data-state=lost]) svg,
 body.call-page dialog.call-thread .call-strip :is(.mini-mic,.mini-video):is([data-state=paused],[data-state=lost]) {
   opacity:1;background:#78344d;border-color:#ffacc9aa;color:#fff;
 }
 body.call-page main .call-card .call-actions .call-device:is([data-state=paused],[data-state=lost])::after {
   top:calc(var(--call-disc)/2 + 3px);
 }
-body.call-page main .call-card.controls-idle .call-actions:not(:has(:focus-visible)) > :is(#call-audio,#call-video):is([data-state=paused],[data-state=lost]) {
+body.call-page main .call-card.controls-idle .call-actions:not(:has(:focus-visible)) > :is(#call-audio,#call-video,#call-speaker):is([data-state=paused],[data-state=lost]) {
   opacity:1;pointer-events:auto
 }
 body.call-page main .call-card .call-quality:not([hidden]) {
@@ -197,7 +219,18 @@ body.call-page main .call-card[data-call-target].controls-idle .call-actions:not
   box-shadow:none;background:none
 }
 body.call-page .call-card button:focus-visible {outline:2px solid #ddc2ff;outline-offset:2px}
+body.call-page .call-card .call-actions #call-hangup:focus-visible {outline:none}
+body.call-page .call-card .call-actions #call-hangup:focus-visible svg {outline:2px solid #ffdbdf;outline-offset:3px}
 body.call-page .call-card .call-quality summary:focus-visible {outline:2px solid #ddc2ff}
+/* With two camera controls in the row, keep full touch targets and accessible
+   names instead of breaking labels into individual letters. */
+@media (max-width:440px) {
+  body.call-page main#main .call-card[data-call-target] .call-actions:has(#call-flip:not([hidden])) {
+    --call-disc:clamp(44px,15vw,60px);
+  }
+  body.call-page main#main .call-card[data-call-target] .call-actions:has(#call-flip:not([hidden]))
+    .btn:is(.call-device,#call-hangup,#call-flip):not([hidden]) {font-size:0;gap:0;flex-grow:1}
+}
 @media (max-height:500px) {
   body.call-page main .call-card[data-call-target] .call-portrait .chat-face {--chat-face-size:80px}
   body.call-page main .call-card[data-call-target][data-incoming] .call-actions {

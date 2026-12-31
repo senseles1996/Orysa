@@ -26,6 +26,8 @@ def check(port):
                                 reduced_motion="reduce", service_workers="block")
         page.goto(url + "/?feed=all")
         expect(page.locator(".starter-looks, .collection-preview")).to_have_count(0)
+        expect(page.locator('.hero-people')).to_have_count(0)
+        page.goto(url + '/search')
         card = page.locator('.hero-person-photo[href="/profile/oksana_demo_12345678"]')
         expect(card.locator("canvas.poster-ready")).to_be_visible(timeout=60000)
         expect(card.locator(".person-sub")).to_contain_text("@oksana_demo_12345678")
