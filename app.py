@@ -8589,7 +8589,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'{label}</span>')
 
     def _post_card(self, post: sqlite3.Row, comments: list[sqlite3.Row],
-                   viewer: sqlite3.Row | None) -> str:
+                   viewer: sqlite3.Row | None, *, priority_image: bool = False) -> str:
         lang = self._language(viewer)
         liked = bool(post["liked_by_me"])
         try:
@@ -8679,7 +8679,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           {f'<p class="post-body" dir="auto">{linkify_hashtags(post["body"])}</p>' if post["body"] else ""}
           {self._transcript_block(post)}
           {self._repost_embed(post)}
-          {self._group_media_login(post, viewer) or self._duet_pair(post)}
+          {self._group_media_login(post, viewer) or self._duet_pair(post, priority_image=priority_image)}
           {self._poll_block(viewer, post)}
           <div class="post-actions">{like_button}
             <a class="like-btn" href="/posts/{post["id"]}/comments"
@@ -8808,15 +8808,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<a class="post-unavailable group-media-login" href="/login">'
                 f'{icon("camera")}{self._p("Увійдіть, щоб переглянути медіа спільноти")}</a>')
 
-    def _duet_pair(self, post: sqlite3.Row) -> str:
+    def _duet_pair(self, post: sqlite3.Row, *, priority_image: bool = False) -> str:
         """Відео дуєту поруч з оригіналом; звичайний допис — просто медіа."""
         try:
             duet_of = post["duet_of_id"]
         except (KeyError, IndexError):
             duet_of = None
+        own = self._post_image(post, priority_image=priority_image)
         if not duet_of:
-            return self._post_image(post)
-        own = self._post_image(post)
+            return own
         if post["duet_image_name"] and MEDIA_NAME_RE.fullmatch(
                 post["duet_image_name"]):
             original = (
@@ -8931,7 +8931,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         return bool(name and MEDIA_NAME_RE.fullmatch(name)
                     and _media_derived_exists(Path(self.upload_dir) / name))
 
-    def _post_image(self, post: sqlite3.Row, autoplay: bool = False) -> str:
+    def _post_image(self, post: sqlite3.Row, autoplay: bool = False, *,
+                    priority_image: bool = False) -> str:
         try:
             image_name = post["image_name"]
             image_alt = post["image_alt"]
@@ -8967,8 +8968,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                           f'label="English">')
             stem = image_name.rsplit(".", 1)[0]
             upload = Path(self.upload_dir)
+            graph = self._edit_graph(post)
+            # The worker exports source frame zero. Don't expose the discarded
+            # lead-in while a trim or the author's selected cover is decoding.
             poster = (f' poster="/media/{stem}.poster.jpg"'
-                      if _media_derived_exists(
+                      if not graph["trim_start"] and _media_derived_exists(
                           upload / f"{stem}.poster.jpg") else "")
             hls_name = ("master.m3u8"
                         if _media_derived_exists(
@@ -8978,7 +8982,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                    if _media_derived_exists(
                        upload / f"{stem}-hls" / hls_name)
                    else "")
-            graph = self._edit_graph(post)
+            # A completed local ladder may include a whole-file 270p copy.
+            # The archive keeps only HLS + the original, never guess an object URL.
+            low = ""
+            if autoplay and hls:
+                rendition = upload / f"{stem}-270p.mp4"
+                try:
+                    if 0 < rendition.stat().st_size < (upload / image_name).stat().st_size:
+                        low = f' data-low-src="/media/{rendition.name}"'
+                except OSError:
+                    pass
             edit_attrs = ""
             if graph["cover_at"] and not autoplay:
                 edit_attrs += f' data-cover-at="{graph["cover_at"]}"'
@@ -8991,7 +9004,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             filter_cls = (f' filter-{graph["filter"]}'
                           if graph["filter"] != "none" else "")
             video = (f'<video class="post-image post-video{filter_cls}" '
-                    f'src="/media/{image_name}" {attrs}{poster}{hls}{edit_attrs} '
+                    f'src="/media/{image_name}" {attrs}{poster}{hls}{low}{edit_attrs} '
                     f'aria-label="{esc(image_alt or "Відео у дописі")}">'
                     f'{track}</video>')
             overlays = ""
@@ -9011,9 +9024,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not self._photo_available(image_name):
             return (f'<span class="post-unavailable">{icon("camera")}'
                     f'{self._p("Зображення недоступне")}</span>')
+        priority = 'loading="eager" fetchpriority="high"' if priority_image else 'loading="lazy"'
         return (f'<img class="post-image" src="/media/{image_name}" '
                 f'alt="{esc(image_alt)}"{self._dims_attr(post)} '
-                'loading="lazy" decoding="async">')
+                f'{priority} decoding="async">')
 
     def _profile_safety_controls(self, viewer: sqlite3.Row | None,
                                  profile: sqlite3.Row, is_own: bool) -> str:
@@ -10821,7 +10835,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             composer = f'<h1 class="visually-hidden guest-feed-title">{t("feed")}</h1>'
             heading = f"<h2>{t('latest_posts')}</h2>" if posts else ""
-        cards = [self._post_card(p, comments[p["id"]], viewer) for p in posts]
+        # Prioritize only the first visible card on initial entry. Appended
+        # pages and older posts must not contend with an on-screen image.
+        opening = viewer is not None and page == 1 and not before_id
+        cards = [self._post_card(p, comments[p["id"]], viewer, priority_image=opening and i == 0)
+                 for i, p in enumerate(posts)]
         if not cards:
             title = t("feed_empty")
             if mode == "following" and lang in ("uk", "en"):
@@ -11279,13 +11297,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                     continue
                 title = esc(film.uk if uk else film.en)
                 author = esc(film.author)
+                cover = (f' poster="/static/{clip}-cover.webp"'
+                         if _media_derived_exists(STATIC_DIR / (clip + "-cover.webp")) else "")
                 credit = (f'<a class="film-credit" href="{esc(film.source)}" '
                           f'target="_blank" rel="noopener noreferrer external">{author} ↗</a>'
                           if film.source else f'<span class="film-credit">{author}</span>')
                 slides.append(f"""
                 <section class="slide" id="slide-orysa-{clip}" data-studio-film>
                   <video class="post-image post-video" playsinline muted loop preload="none"
-                         aria-label="{title}" data-autoplay-video src="/static/{clip}.mp4"></video>
+                         aria-label="{title}" data-autoplay-video src="/static/{clip}.mp4"{cover}></video>
                   {self._watch_controls(uk)}
                   <div class="slide-info">
                     {credit}
@@ -11311,6 +11331,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         if pair:
             # The two-person controller is the only autoplay owner here.
             slides = [slide.replace("data-autoplay-video", "data-duo-video") for slide in slides]
+        else:
+            # Apply priority after the mood queue has put its opening film first.
+            # preload=none does not defer a poster request in mobile browsers.
+            slides[1:] = [slide.replace(' poster="/', ' data-watch-poster="/', 1)
+                          for slide in slides[1:]]
         content = (f'<h1 class="visually-hidden">{t("vertical_feed")}</h1>'
                    + tabs + '<div class="watch-feed">' + "".join(slides)
                    + "</div>" + pager)

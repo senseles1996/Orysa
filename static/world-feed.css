@@ -23,6 +23,25 @@ body.watch-page .slide:not(.watch-framed)::after {
 body.watch-page .slide :is(.post-image,.video-wrap) {
   inset: 0; width: 100%; height: 100%; max-height: none; object-fit: cover;
 }
+/* Occupy exactly the player's box. Captions, taps and snap geometry stay native. */
+body.watch-page .slide .media-curtain {
+  position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden;
+  background:radial-gradient(ellipse at 85% 8%,#415071,transparent 67%),
+    radial-gradient(ellipse at 10% 86%,#594369,transparent 66%),#201e32
+}
+body.watch-page .slide .media-curtain > img {
+  display:block;width:100%;height:100%;border:0;border-radius:0;object-fit:cover
+}
+body.watch-page .watch-framed .media-curtain > img {object-fit:contain}
+body.watch-page .slide .media-curtain.media-revealed {opacity:0}
+body.watch-page .slide[data-buffering] .watch-progress::after {
+  content:"";position:absolute;inset:0 auto 0 0;width:30%;background:#f5edffad;border-radius:4px
+}
+@media (prefers-reduced-motion:no-preference) {
+  body.watch-page .slide .media-curtain {transition:opacity .16s ease-out}
+  body.watch-page .slide[data-buffering] .watch-progress::after {animation:watch-wait 1.3s ease-in-out infinite alternate}
+}
+@keyframes watch-wait {to {transform:translateX(233%)}}
 /* One row leaves the frame to the video, including in landscape. */
 body.watch-page .topbar {display:none}
 body.watch-page .watch-tabs {
@@ -189,7 +208,7 @@ body.watch-page nav.bottom-nav a > span:last-child {
   max-height: none; opacity: 1; display: block; transform: none; white-space: nowrap;
 }
 .watch-page .watch-media-error {
-  position: absolute; z-index: 4; top: 34%; inset-inline: 12%; margin: auto;
+  position: absolute; z-index: 4; top: 54%; inset-inline: 16%; margin: auto;pointer-events:none;
   max-width: 24rem; text-align: center; color: white; line-height: 1.4;
 }
 

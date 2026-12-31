@@ -8,6 +8,81 @@
   const tab = document.querySelector('.bottom-nav a[href="/"]');
   if (tab) tab.setAttribute("aria-current", "location");
 
+  // Keep a single speculative player. Only the existing autoplay observer
+  // can start a clip. Priming must never count as a play or completion.
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const connection = navigator.connection;
+  let direction = 1, lastTop = feed.scrollTop, lastAt = performance.now();
+  let warm, raf, settle, away = false;
+  const at = i => feed.children[i]?.querySelector("video[data-autoplay-video]");
+  const constrained = () => connection?.saveData || /2g|3g/.test(connection?.effectiveType || "") ||
+    (connection?.downlink > 0 && connection.downlink < 1.5) || navigator.onLine === false;
+  function release() {
+    if (!warm) return;
+    const v = warm;
+    warm = null;
+    v.preload = "none";
+    if (v.paused && !v.played.length && !v.dataset.userPaused && v.networkState === 2) v.load();
+  }
+  function plan(settled = false) {
+    if (away || document.hidden || !feed.isConnected) return release();
+    const h = feed.clientHeight;
+    if (!h) return;
+    const top = Math.max(0, feed.scrollTop);
+    const now = performance.now();
+    const delta = top - lastTop;
+    const fast = Math.abs(delta) / Math.max(1, now - lastAt) > h / 240;
+    if (Math.abs(delta) > 2) direction = Math.sign(delta);
+    lastTop = top;
+    lastAt = now;
+    // Follow the gesture until the destination snaps, including a reversal.
+    const position = top / h;
+    const index = Math.round(position);
+    const current = at(index);
+    const origin = direction > 0 ? Math.floor(position + .002) : Math.ceil(position - .002);
+    const next = at(origin + direction);
+    const stillOnly = constrained() || motion.matches;
+    if (current) window.orysaHoldPoster?.(current);
+    if (warm && current === warm) {
+      warm.preload = "none";
+      warm = null;
+    }
+    if (warm && (stillOnly || warm !== next || !warm.isConnected)) release();
+    if (!current || !next || next === current) return;
+    // A fast flick only needs a still until we know where it landed.
+    const moving = Math.abs(position - index) > .002;
+    if (moving || !constrained()) window.orysaHoldPoster?.(next);
+    if (stillOnly || fast || warm || current.paused || current.readyState < 3 ||
+        next.played.length || !next.paused || next.error || next.readyState >= 2 ||
+        next.dataset.userPaused || next.dataset.hls || !next.src.startsWith(location.origin + "/")) return;
+    const studio = next.closest("[data-studio-film]");
+    if (!studio && !next.src.startsWith(location.origin + "/media/")) return;
+    // On networks with no cost signal, wait for actual swipe intent.
+    if (!moving && (!settled || !connection?.effectiveType || navigator.deviceMemory < 2)) return;
+    warm = next;
+    next.preload = studio ? "auto" : "metadata";
+  }
+  function schedule() {
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; plan(); });
+    clearTimeout(settle);
+    settle = setTimeout(() => plan(true), 550);
+  }
+  function suspend() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    clearTimeout(settle);
+    release();
+  }
+  feed.addEventListener("scroll", schedule, {passive:true});
+  feed.addEventListener("playing", schedule, true);
+  connection?.addEventListener?.("change", schedule);
+  motion.addEventListener?.("change", schedule);
+  window.addEventListener("offline", suspend);
+  window.addEventListener("online", schedule);
+  window.addEventListener("pagehide", () => { away = true; suspend(); });
+  window.addEventListener("pageshow", () => { away = false; schedule(); });
+  document.addEventListener("visibilitychange", () => document.hidden ? suspend() : schedule());
+
   async function share(link) {
     const url = link.href;
     if (navigator.share) {
@@ -83,7 +158,7 @@
     seen.add(video);
     // Reduced motion keeps the player paused. Decode a still only while in view.
     // bindVideoCover respects Save-Data and never seeks the actual player.
-    if (!video.poster && matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (!video.poster && !video.dataset.watchPoster && motion.matches) {
       bindVideoCover(video, Number(video.dataset.trimStart) || 0.001);
     }
     if (caption?.textContent) {
@@ -187,21 +262,35 @@
     const errorText = document.createElement("p");
     errorText.className = "watch-media-error";
     errorText.setAttribute("role", "status");
+    let wait;
+    function buffered() {
+      clearTimeout(wait);
+      slide.removeAttribute("data-buffering");
+    }
+    video.addEventListener("waiting", () => {
+      buffered();
+      wait = setTimeout(() => {
+        if (!video.paused && video.readyState < 3 && !video.error) slide.setAttribute("data-buffering", "");
+      }, 600);
+    });
+    for (const type of ["playing","pause","error","emptied"]) video.addEventListener(type,buffered);
     function refresh() {
       const full = slide.classList.contains("watch-framed");
       const failed = !!video.error;
       video.controls = full;
-      play.hidden = full || failed;
-      sound.hidden = play.hidden || slide.hasAttribute("data-studio-film");
+      play.hidden = full;
+      sound.hidden = full || failed || slide.hasAttribute("data-studio-film");
       if (failed && !full) {
-        errorText.textContent = uk ? "Браузер не зміг відтворити відео" : "The browser could not play this video";
+        errorText.textContent = uk ? "Відео не завантажилося. Натисніть, щоб повторити." : "Video unavailable. Tap to retry.";
         if (!errorText.isConnected) slide.append(errorText);
       } else errorText.remove();
       sound.setAttribute("aria-pressed", String(!video.muted));
       play.classList.toggle("is-playing", !video.paused);
-      play.setAttribute("aria-label", video.paused ? (uk ? "Відтворити" : "Play") : (uk ? "Пауза" : "Pause"));
+      play.setAttribute("aria-label", failed ? (uk ? "Повторити" : "Retry") :
+        video.paused ? (uk ? "Відтворити" : "Play") : (uk ? "Пауза" : "Pause"));
     }
     function toggle() {
+      if (video.error) video.load();
       if (!video.paused) return video.pause();
       video.play().catch(error => {
         if (!video.error && error.name !== "AbortError") {
@@ -235,11 +324,12 @@
       }, 410);
     });
     video.addEventListener("dblclick", () => clearTimeout(tap));
-    for (const type of ["play", "pause", "volumechange", "error", "loadeddata"]) video.addEventListener(type, refresh);
+    for (const type of ["play", "pause", "volumechange", "error", "emptied", "loadeddata"]) video.addEventListener(type, refresh);
     new MutationObserver(refresh).observe(slide, {attributes: true, attributeFilter: ["class"]});
     refresh();
   }
   feed.querySelectorAll(".slide").forEach(connect);
+  plan();
   const slides = new MutationObserver(records => {
     if (active && !feed.contains(active)) {stop(); active = null;}
     for (const {addedNodes,removedNodes} of records) {
@@ -249,6 +339,7 @@
       }
       for (const node of addedNodes) if (node.matches?.(".slide")) connect(node);
     }
+    schedule();
   });
   slides.observe(feed, {childList:true});
   window.addEventListener("orysa:depart", () => {
