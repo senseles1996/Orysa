@@ -824,7 +824,7 @@
     target.setAttribute("aria-description", instruction);
     target.addEventListener("contextmenu", e => e.preventDefault());
     target.addEventListener("pointerdown", e => {
-      if (press || !e.isPrimary || e.button || document.hidden || document.querySelector("dialog[open]")) return;
+      if (target.disabled || press || !e.isPrimary || e.button || document.hidden || document.querySelector("dialog[open]")) return;
       try { target.setPointerCapture(e.pointerId); } catch {}
       const session = {target, video:target === shortcut, id:e.pointerId, x:e.clientX, y:e.clientY};
       press = session;
@@ -972,6 +972,7 @@
   // prompt, a paused recorder, a local preview or a receipt check is open.
   function seal() {
     autoSend = false;
+    if (press && !press.video) abortPress();
     if (sheet.open) discard();
   }
   chat.addEventListener("chatdenied",seal);

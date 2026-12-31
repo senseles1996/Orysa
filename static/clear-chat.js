@@ -172,6 +172,84 @@
       else sessionStorage.removeItem(progressKey);
     } catch { /* Per-page controls still work with storage disabled. */ }
   }
+  // Render a pair of paths rather than 48 layout boxes per message.
+  function drawEnvelope(track, wave) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 192 32");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const bars = document.createElementNS(svg.namespaceURI, "path");
+    bars.setAttribute("d", Array.from(wave, (digit, i) => {
+      const h = Math.max(.15, parseInt(digit, 16) * .92);
+      return "M" + (2 + i * 4) + " " + (16 - h).toFixed(2) + "v" + (2 * h).toFixed(2);
+    }).join(""));
+    svg.append(bars, bars.cloneNode());
+    track.classList.add("has-wave");
+    track.prepend(svg);
+  }
+
+  // Only internal, measured quiet runs qualify. Leave a buffer on both
+  // sides and never jump the media clock, even for incorrect metadata.
+  function quietSpans(wave, total) {
+    if (!(total > 0 && total <= 120)) return [];
+    const spans = [];
+    for (const gap of wave.matchAll(/0+/g)) {
+      const stop = gap.index + gap[0].length;
+      if (!gap.index || stop === wave.length) continue;
+      const start = total * gap.index / wave.length + .25;
+      const end = total * stop / wave.length - .25;
+      if (end - start >= 1) spans.push([start, end]);
+    }
+    return spans;
+  }
+  function offerShortPauses(audio, host, wave, total) {
+    let spans = quietSpans(wave, total);
+    if (!spans.length) return;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "note-focus";
+    toggle.textContent = text("Паузи 2,5×", "Pauses 2.5×");
+    toggle.setAttribute("aria-pressed", "false");
+    toggle.title = text("Прискорити тихі фрагменти до 2,5×", "Speed quiet intervals up to 2.5×");
+    host.append(toggle);
+    let enabled = false, timer;
+    function adjust() {
+      clearTimeout(timer);
+      if (toggle.parentElement !== host) return;
+      let rate = audio.defaultPlaybackRate;
+      if (enabled && !denied && host.isConnected && !document.hidden &&
+          !audio.paused && !audio.ended && !audio.seeking && audio.readyState >= 3) {
+        const now = audio.currentTime;
+        const next = spans.find(([, end]) => end > now);
+        if (next) {
+          const [start, end] = next;
+          if (now >= start) rate = 2.5;
+          // timeupdate alone may arrive too late for the next syllable.
+          const delay = ((now < start ? start : end) - now) * 1000 / rate;
+          timer = setTimeout(adjust, Math.max(20, delay));
+        }
+      }
+      if (audio.playbackRate !== rate) audio.playbackRate = rate;
+      toggle.classList.toggle("compressing", rate === 2.5);
+    }
+    toggle.addEventListener("click", () => {
+      if (denied) return;
+      enabled = !enabled;
+      toggle.setAttribute("aria-pressed", String(enabled));
+      adjust();
+    });
+    audio.addEventListener("durationchange", () => {
+      if (!Number.isFinite(audio.duration)) return;
+      spans = quietSpans(wave, audio.duration);
+      toggle.hidden = !spans.length;
+      adjust();
+    });
+    for (const type of ["playing", "timeupdate", "pause", "ended", "seeking", "seeked", "waiting", "ratechange", "error", "voicevisibility"]) {
+      audio.addEventListener(type, adjust);
+    }
+  }
+  document.addEventListener("visibilitychange", () => playing?.dispatchEvent(new Event("voicevisibility")));
   function voiceNote(audio) {
     const host = audio.parentElement;
     const id = Number(audio.closest(".bubble-row")?.id.slice(4));
@@ -195,6 +273,8 @@
     slider.value = 0;
     slider.setAttribute("aria-label", text("Позиція запису", "Voice message position"));
     track.append(slider);
+    const wave = audio.dataset.wave;
+    if (/^[0-9a-f]{48}$/.test(wave)) drawEnvelope(track, wave);
     const timer = document.createElement("span");
     timer.className = "note-time";
     timer.setAttribute("aria-hidden", "true");
@@ -204,7 +284,9 @@
       return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
     }
     function sync() {
-      const total = duration(), elapsed = audio.ended ? 0 : pending || audio.currentTime;
+      const total = duration(), elapsed = pending || (audio.ended ? 0 : audio.currentTime);
+      const second = String(Math.floor(elapsed));
+      if (host.dataset.elapsed !== second) host.dataset.elapsed = second;
       const fraction = total ? Math.min(1, elapsed / total) : 0;
       const pause = !audio.paused;
       play.classList.toggle("playing", pause);
@@ -220,8 +302,18 @@
       track.style.setProperty("--heard", fraction * 100 + "%");
     }
     function savePosition() {
-      if (host.isConnected) remember(id, audio.ended ? 0 : pending || audio.currentTime, duration());
+      if (host.isConnected) remember(id, pending || (audio.ended ? 0 : audio.currentTime), duration());
     }
+    audio.addEventListener("voicecue", ({detail: time}) => {
+      if (denied || !host.isConnected || !Number.isFinite(time) || time < 0 || !(time < duration())) return;
+      playing?.pause();
+      if (!audio.paused) audio.pause();
+      pending = audio.readyState ? 0 : time;
+      if (audio.readyState) audio.currentTime = time;
+      sync();
+      savePosition();
+      play.focus({preventScroll:true});
+    });
     // A pre-play seek moves only the cursor. Request the file on Play.
     slider.addEventListener("input", () => {
       const time = duration() * slider.valueAsNumber / 1000;
@@ -247,6 +339,8 @@
       } catch (error) {
         if (error.name === "AbortError") return;
         // Leave the browser's native recovery controls available.
+        audio.pause();
+        audio.playbackRate = audio.defaultPlaybackRate;
         host.classList.remove("voice-note");
         audio.controls = true;
         audio.hidden = false;
@@ -264,6 +358,7 @@
       audio.addEventListener(type, sync);
     }
     restore();
+    if (track.classList.contains("has-wave")) offerShortPauses(audio, host, wave, duration());
   }
   window.addEventListener("pagehide", () => {
     if (playing && !playing.paused) {
@@ -571,11 +666,11 @@
     speed.type = "button";
     speed.className = "voice-speed";
     function update() {
-      speed.textContent = audio.playbackRate+"×";
+      speed.textContent = preferred+"×";
       speed.setAttribute("aria-label",(uk ? "Змінити швидкість, зараз " : "Change speed, currently ")+speed.textContent);
     }
     speed.addEventListener("click",() => {
-      preferred = rates.find(value => value > audio.playbackRate) || 1;
+      preferred = rates.find(value => value > preferred) || 1;
       if (key) try { sessionStorage.setItem(key, String(preferred)); } catch {}
       chat.querySelectorAll(selector).forEach(setRate);
       update();
@@ -3164,7 +3259,7 @@ function chatMusicCard(content, link, t) {
   back.type = "button";
   back.hidden = true;
   back.className = "quote-return";
-  back.textContent = uk ? "↩ До відповіді" : "↩ Back to reply";
+  back.textContent = uk ? "↶ До відповіді" : "↶ Back to reply";
   composer.append(back);
   let highlighted, timer;
   function highlight(row) {
@@ -3186,6 +3281,21 @@ function chatMusicCard(content, link, t) {
     }
     highlight(target);
     back.hidden = false;
+    historyBox.classList.add("has-quote-return");
+    // For a nearby voice quote both rows may already be visible. Keep
+    // the return action clear of the last reply without moving a distant target.
+    if (target.querySelector(".voice-note") && row.querySelector(".voice-cue")) {
+      requestAnimationFrame(() => {
+        if (back.hidden || !row.isConnected || !target.isConnected) return;
+        const bottom = row.getBoundingClientRect().bottom;
+        const overlap = bottom + 8 - back.getBoundingClientRect().top;
+        const head = document.querySelector(".conversation-head")?.getBoundingClientRect().bottom || 0;
+        if (overlap > 0 && bottom <= composer.getBoundingClientRect().top &&
+            target.getBoundingClientRect().top >= head + overlap) {
+          window.scrollBy({top:overlap, behavior:"instant"});
+        }
+      });
+    }
   }, true);
   back.onclick = () => {
     let item;
@@ -3197,6 +3307,7 @@ function chatMusicCard(content, link, t) {
       item = null;
     }
     back.hidden = !trail.length;
+    historyBox.classList.toggle("has-quote-return", !back.hidden);
     if (!item) return;
     const head = document.querySelector(".conversation-head")?.getBoundingClientRect().bottom || 0;
     const bottom = Math.min(innerHeight, composer.getBoundingClientRect().top);
@@ -3209,6 +3320,7 @@ function chatMusicCard(content, link, t) {
   function clear() {
     trail.length = 0;
     back.hidden = true;
+    historyBox.classList.remove("has-quote-return");
     highlighted?.classList.remove("quote-highlight");
   }
   composer.addEventListener("click", e => {if (e.target.closest(".chat-jump")) clear();});
@@ -3216,4 +3328,96 @@ function chatMusicCard(content, link, t) {
   historyBox.addEventListener("messagechange", () => {
     if (!trail.some(item => historyBox.contains(document.getElementById(item.id)))) clear();
   });
+})();
+
+// A voice reply is ordinary editable text, so older clients can read it.
+// Only an accessible voice note in this conversation can make a time seekable.
+(() => {
+  const box = document.querySelector(".direct-chat .conversation[data-poll-user]");
+  const input = document.querySelector(".direct-chat .message-form #reply-box");
+  if (!box || !input) return;
+  const uk = document.documentElement.lang === "uk";
+  let denied = false;
+  const media = "audio.note-media[src]:not([data-music])";
+  function valid(audio, seconds) {
+    if (denied || !audio || !box.contains(audio) || !audio.matches(media)) return false;
+    const total = Number.isFinite(audio.duration) ? audio.duration : Number(audio.dataset.seconds);
+    return seconds > 0 && seconds < total && audio.parentElement.querySelector(".note-play:enabled");
+  }
+
+  function addAction(host) {
+    const audio = host.querySelector(media);
+    const slider = host.querySelector(".note-track input");
+    if (!audio || !slider || host.querySelector(".note-reply")) return;
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "note-reply";
+    action.textContent = "↶";
+    host.append(action);
+    function sync() {
+      const seconds = Number(host.dataset.elapsed);
+      action.hidden = slider.disabled || !valid(audio, seconds);
+      if (action.hidden) return;
+      const stamp = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+      const label = (uk ? "Відповісти з позначкою " : "Reply at ") + stamp;
+      if (action.title !== label) {
+        action.title = label;
+        action.setAttribute("aria-label", label);
+      }
+      return seconds;
+    }
+    new MutationObserver(sync).observe(host, {attributes:true, attributeFilter:["data-elapsed"]});
+    sync();
+    action.onclick = () => {
+      const seconds = sync();
+      if (!seconds || input.disabled || input.readOnly || box.classList.contains("msg-selecting")) return;
+      const id = Number(host.closest(".bubble-row").id.slice(4));
+      audio.pause();
+      box.dispatchEvent(new CustomEvent("voicereply", {detail:{id, seconds}}));
+    };
+  }
+
+  function addCue(body) {
+    const match = /^\[(\d+):([0-5]\d)\](?=\s|$)/.exec(body.dataset.rawBody);
+    if (!match) return;
+    const seconds = Number(match[1]) * 60 + Number(match[2]);
+    const quote = body.closest(".bubble").querySelector(".bubble-quote[data-reply-to]");
+    const link = quote?.querySelector("a");
+    const original = link && document.getElementById("msg-" + quote.dataset.replyTo);
+    const audio = original?.querySelector(media);
+    const current = body.querySelector(".voice-cue");
+    if (!valid(audio, seconds)) {
+      if (current) current.replaceWith(current.textContent);
+      return;
+    }
+    if (current || !body.firstChild?.nodeValue?.startsWith(match[0])) return;
+    const cue = document.createElement("button");
+    cue.type = "button";
+    cue.className = "voice-cue";
+    cue.textContent = match[0];
+    cue.setAttribute("aria-label", (uk ? "Перейти до " : "Jump to ") + match[0].slice(1,-1));
+    cue.onclick = () => {
+      if (!valid(audio, seconds) || box.classList.contains("msg-selecting")) return;
+      // Reuse the normal quote jump and its Back to reply trail.
+      quote.querySelector("a")?.click();
+      audio.dispatchEvent(new CustomEvent("voicecue", {detail:seconds}));
+    };
+    body.firstChild.splitText(match[0].length);
+    body.firstChild.replaceWith(cue);
+  }
+  function enhance() {
+    if (!denied && box.dataset.reader !== "1") box.querySelectorAll(".voice-note").forEach(addAction);
+    box.querySelectorAll('.bubble > p[data-raw-body^="["]').forEach(addCue);
+  }
+  box.addEventListener("chatdenied", () => {
+    denied = true;
+    box.querySelectorAll(".note-reply").forEach(action => action.remove());
+    enhance();
+  });
+  // Older imports may only learn the duration on an explicit Play.
+  box.addEventListener("durationchange", event => {
+    if (event.target.matches(media)) enhance();
+  }, true);
+  for (const type of ["chatack", "chatupdate", "messagechange"]) box.addEventListener(type, enhance);
+  enhance();
 })();
