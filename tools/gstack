@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Orysa's project-local gstack install. No changes to global agent settings.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+src=.claude/skills/gstack
+command=${1:-status}
+if (( $# )); then shift; fi
+
+case "$command" in
+  setup|status|browse|gate-diff|diff-scope|run) ;;
+  *) echo "Usage: tools/gstack {setup|status|browse|gate-diff|diff-scope|run COMMAND} [args...]" >&2; exit 2 ;;
+esac
+
+if [[ $command == setup ]]; then
+  command -v bun >/dev/null || { echo "Install Bun >= 1.4.2 and retry tools/gstack setup." >&2; exit 1; }
+  git submodule update --init --checkout --depth 1 -- "$src"
+fi
+pin=$(git rev-parse ":$src")
+if [[ ! -e $src/.git || $(git -C "$src" rev-parse HEAD) != "$pin" ]]; then
+  echo "Missing or outdated gstack checkout. Run tools/gstack setup." >&2
+  exit 1
+fi
+
+export GSTACK_STATE_ROOT="$(git rev-parse --absolute-git-dir)/orysa-gstack"
+export GSTACK_ROOT="$PWD/.agents/skills/gstack"
+export GSTACK_OFFLINE=1 DO_NOT_TRACK=1 GSTACK_SKIP_ASIDE=1
+export BROWSE_STATE_FILE="$GSTACK_STATE_ROOT/browser/browse.json" BROWSE_PROJECT_DIR="$PWD"
+if [[ ($command == browse || $command == run) && -z ${GSTACK_CHROMIUM_PATH:-} ]] &&
+   chromium --version >/dev/null 2>&1; then
+  export GSTACK_CHROMIUM_PATH="$(command -v chromium)"
+fi
+
+if [[ $command == setup ]]; then
+  git -C "$src" diff --exit-code HEAD --stat
+  # Setup also writes welcome markers under HOME. Keep them in this worktree.
+  (
+    umask 077
+    export HOME="$GSTACK_STATE_ROOT/home"
+    mkdir -p "$HOME"
+    export GSTACK_INSTALL_BUN=0 GSTACK_SKIP_COREUTILS=1 GSTACK_UPDATE_CHANNEL=stable
+    export GSTACK_SKILL_PACKS=core,design,ios GSTACK_SKILL_INCLUDES=browse,test-audit
+    cd "$src"
+    bin/gstack-config set telemetry off
+    bin/gstack-config set codex_reviews disabled
+    bin/gstack-config set update_check false
+    ./setup --host codex --no-browser
+    git diff --exit-code HEAD --stat
+    ./setup --status
+  )
+  printf '%s\n' "$pin" > "$GSTACK_STATE_ROOT/installed"
+fi
+
+if [[ ! -f $GSTACK_STATE_ROOT/installed || $(<"$GSTACK_STATE_ROOT/installed") != "$pin" ||
+      ! -f $GSTACK_ROOT/SKILL.md || ! -f .agents/skills/gstack-review/SKILL.md ]]; then
+  echo "Run tools/gstack setup to build the pinned version for this worktree." >&2
+  exit 1
+fi
+case "$command" in
+  status) exec "$src/setup" --status ;;
+  browse) exec "$src/browse/dist/browse" "$@" ;;
+  gate-diff|diff-scope) exec "$src/bin/gstack-$command" "$@" ;;
+  run) exec "${1:?Expected a command to run in the project environment}" "${@:2}" ;;
+esac
