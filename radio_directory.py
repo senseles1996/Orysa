@@ -15,6 +15,7 @@ _REGIONS = ("UA", "US", "ES", "PL", "world")
 _MIRRORS = ("fi1.api.radio-browser.info", "de1.api.radio-browser.info")
 _DISCOVERY = "https://all.api.radio-browser.info/json/servers"
 _NOW_PLAYING = "https://radio.midnightradio.cloud/api/nowplaying/midnight-radio"
+_REVIEWED_STREAMS = {station["stream"]: key for key, station in STATIONS.items()}
 _ERRORS = (OSError, HTTPException, ValueError, RecursionError)
 _cache = {}
 _refresh = {key: threading.Lock() for key in (*_REGIONS, "servers", *STATIONS)}
@@ -109,8 +110,15 @@ def _stations(rows, region):
         parts = tags[:512].split(",") if isinstance(tags, str) else []
         labels = [label for part in parts if (label := _text(part, 32))]
         uid = uid.lower()
-        result.setdefault(uid, {"id": uid, "name": name, "country": country,
-                                "tags": " · ".join(labels[:3])})
+        if uid in result:
+            continue
+        item = {"id": uid, "name": name, "country": country, "tags": " · ".join(labels[:3])}
+        # The player only uses the existing catalog, never a directory URL.
+        for candidate in (url, row.get("url")):
+            if isinstance(candidate, str) and candidate in _REVIEWED_STREAMS:
+                item["station"] = _REVIEWED_STREAMS[candidate]
+                break
+        result[uid] = item
     return list(result.values())
 
 

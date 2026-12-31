@@ -1,6 +1,6 @@
 // One player per tab. Only an explicit tap can turn private playback into
 // a shared live session in the open conversation.
-// The external directory supplies text and UUIDs only, never media URLs.
+// The directory can identify an approved catalog ID, never a playback URL.
 (() => {
   "use strict";
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
@@ -150,27 +150,26 @@
   credit.before(message);
   const dismiss=add(home,"button","radio-dismiss",t("Вимкнути й закрити плеєр","Stop and close player"));
   dismiss.onclick=()=>{clear();root.close();};
-  const moods=add(home,"div","radio-moods");
-  for(const key of ["dusk","bloom","tide"]){
-    const mood=add(moods,"button","",tracks[key][0]);
-    mood.dataset.sound=key;
-    mood.title=tracks[key][1];
-    mood.onclick=()=>play(key);
-  }
   const browse=add(home,"button","radio-row radio-browse");
   browse.innerHTML=icon("wave");
   const hint=add(browse,"span","radio-copy");
   add(hint,"strong","",t("Знайти станцію","Find a station"));
-  add(hint,"small","",t("Каталог Radio Browser · зовнішні посилання","Radio Browser directory · external links"));
+  add(hint,"small","",t("Каталог Radio Browser · збереження в Orysa","Radio Browser directory · save in Orysa"));
   browse.insertAdjacentHTML("beforeend",icon("next"));
   add(home,"p","radio-note",t("Гортай станції свайпом або стрілками. Під час прослуховування пристрій з’єднується зі станцією.",
     "Swipe or use the arrows to tune. Listening connects your device to the station."));
-  const library=window.OrysaRadioLibrary({air,add,glyph,icon,t,root,home,back,close,title,dial,
-    anchor:browse,link,pause,selected:()=>selected,refresh:paintStation,homeView:()=>view(false),
+  const library=window.OrysaRadioLibrary({air,account,add,glyph,icon,t,root,home,back,close,title,dial,
+    anchor:browse,selected:()=>selected,refresh:paintStation,homeView:()=>view(false),
+    onHide:(station,fallback)=>{
+      if(shared||station!==selected)return;
+      selected=fallback;
+      if(id===station)clear();
+    },
     choose:station=>{
       if(station===id&&active())paintStation();
       else play(station);
     }});
+  selected=library.sequence()[0]||selected;
   // Explicitly opt in before contacting another station. A connection hint
   // never starts a second stream and is optional for the user agent.
   const speed=add(home,"label","radio-speed");
@@ -190,7 +189,6 @@
   for(const [value,name,path] of [
     ["dots",t("Крапки","Dots"),"M2 10h.1M7 8h.1M12 9h.1M17 11h.1M22 9h.1"],
     ["thread",t("Нитка","Thread"),"M1 10Q7 5 12 10T23 10"],
-    ["bars",t("Пульс","Pulse"),"M2 8v4M7 6v8M12 4v12M17 7v6M22 9v2"],
     ["silk",t("Шовк","Silk"),"M1 9Q5 2 12 9T23 9M1 10Q7 17 12 10T23 10"],
     ["classic",t("Класика","Classic"),"M1 9Q6 1 12 9T23 9M1 12Q6 4 12 12T23 12"],
     ["aurora",t("Сяйво","Aurora"),"M2 4v6l5 4V6m5 2v8l5-4V5m5-2v5"],
@@ -302,21 +300,18 @@
     if(!stations.length)return;
     const term=query.value.toLocaleLowerCase().trim();
     list.replaceChildren();
+    const seen=new Set();
     for(const s of stations){
+      const station=typeof s.station==="string"&&air.isLive(s.station)?s.station:null;
       if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(s.id) ||
-         !(s.name+" "+s.tags).toLocaleLowerCase().includes(term))continue;
-      const row=add(list,"div","radio-station-row");
-      const a=link(row,"radio-row","https://www.radio-browser.info/history/"+s.id);
-      const copy=add(a,"span","radio-copy");
-      copy.dir="auto";
-      add(copy,"strong","",s.name);
-      add(copy,"small","",[s.country,s.tags].filter(Boolean).join(" · "));
-      a.prepend(copy);
-      a.addEventListener("click",()=>pause());
-      library.star(row,s.id,s.name,true);
+         ![s.name,s.tags,channels[station]?.name].join(" ").toLocaleLowerCase().includes(term))continue;
+      const key=station||s.id;
+      if(seen.has(key))continue;
+      seen.add(key);
+      library.directoryRow(list,s,station);
     }
     notice.textContent=!list.children.length ? t("Спробуй іншу назву або жанр.","Try another name or genre.") :
-      (stale?t("Збережений список. ","Saved list. "):"")+t("Станції відкриваються в Radio Browser.","Stations open on Radio Browser.");
+      (stale?t("Збережений список. ","Saved list. "):"")+t("Серце зберігає станцію без запуску ефіру.","Tap the heart to save without starting playback.");
   }
   async function load(){
     request?.abort();
@@ -464,9 +459,9 @@
       }
     }
     library.paint();
-    const group=library.sequence(),order=group.includes(selected)?group:air.keys;
+    const order=shared?air.keys:library.sequence();
     number.textContent=String(order.indexOf(selected)+1).padStart(2,"0")+" / "+String(order.length).padStart(2,"0");
-    const single=order.length===1;
+    const single=!order.length||(order.length===1&&order[0]===selected);
     next.disabled=prev.disabled=single;
     song.textContent=playing?(state==="loading"||buffering?t("Підключення…","Connecting…"):
       titleText||t("Прямий ефір","Live stream")):t("Натисни, щоб слухати","Tap to listen");

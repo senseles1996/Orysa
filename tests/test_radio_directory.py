@@ -20,6 +20,18 @@ class RadioTests(unittest.TestCase):
         self.http = self.enterContext(patch.object(radio._opener, "open",
                                                     side_effect=AssertionError("unexpected I/O")))
 
+    def test_directory_maps_only_exact_catalog_streams_to_playable_ids(self):
+        stream = radio.STATIONS["hitua"]["stream"]
+        for field in ("url", "url_resolved"):
+            with self.subTest(field=field):
+                item, = radio._stations([dict(STATION, **{field: stream})], "UA")
+                self.assertEqual(item["station"], "hitua")
+                self.assertNotIn("https://", repr(item))
+        for other in (stream + "/extra", stream + "?x=1", [], None):
+            item, = radio._stations([dict(STATION, url=other)], "UA")
+            self.assertNotIn("station", item)
+        self.http.assert_not_called()
+
     def test_only_supported_regions_can_trigger_search(self):
         for region in (None, [], "ua", "PL&tag=music", "all", "US ", ""):
             with self.subTest(region=region), self.assertRaises(ValueError):

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
+from radio_stations import STATIONS
 
 STREAM = "https://radio.midnightradio.cloud/listen/midnight-radio/radio.mp3"
 STATION = {"name": "Radio <b>Test</b>", "country": "UA", "tags": "rock",
@@ -27,7 +28,7 @@ def run(port):
         url = route.request.url
         if url.startswith(base + "/"):
             return route.continue_()
-        if url != STREAM:
+        if url not in (STREAM, STATIONS["hitua"]["stream"]):
             errors.append("Unexpected request")
             return route.abort()
         requests.append(route.request.headers)
@@ -37,13 +38,20 @@ def run(port):
 
     with sync_playwright() as pw, patch("radio_directory.directory") as directory, \
             patch("radio_directory.now_playing",return_value={"title":"Night walk"}) as now:
-        directory.return_value = {"stations":[STATION],"stale":False}
+        directory.return_value = {"stations":[
+            dict(STATION, station="https://untrusted.example/invalid"),
+            dict(STATION, id="11234567-89ab-cdef-0123-456789abcdef", name="Хіт", station="hitua", tags="pop"),
+            dict(STATION, id="21234567-89ab-cdef-0123-456789abcdef", name="Хіт HD", station="hitua", tags="pop"),
+            dict(STATION, id="31234567-89ab-cdef-0123-456789abcdef", name="Midnight", station="midnight", tags="house"),
+        ],"stale":False}
         browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
-                                     args=["--disable-webgl"])
+                                     args=["--disable-webgl", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"])
         page = browser.new_page(viewport={"width":320,"height":660}, has_touch=True,
                                 is_mobile=True, locale="uk-UA", service_workers="block", reduced_motion="reduce")
         page.context.add_cookies([{"name":k,"value":v,"url":base} for k,v in a.cookies.items()])
         page.context.route("**/*", intercept)
+        page.add_init_script("""if(!localStorage.getItem('orysa:eq:/profile/radio_owner'))
+            localStorage.setItem('orysa:eq:/profile/radio_owner','bars')""")
         page.on("pageerror",lambda e: errors.append(str(e)))
         page.set_default_timeout(10000)
         page.goto(base + "/")
@@ -56,7 +64,9 @@ def run(port):
         assert sheet.evaluate("el => el.scrollWidth <= el.clientWidth+1")
         assert not requests and not now.called and not directory.called
         eq=sheet.locator(".radio-eq")
+        expect(sheet.locator('.radio-moods,[data-sound],[data-eq="bars"]')).to_have_count(0)
         expect(eq.locator('[data-eq="classic"]')).to_have_attribute("aria-pressed","true")
+        assert page.evaluate("localStorage.getItem('orysa:eq:/profile/radio_owner')")=="classic"
         heart=sheet.locator('.radio-star[data-id="hitua"]')
         heart.tap()
         expect(heart).to_have_attribute("aria-pressed","true")
@@ -84,7 +94,7 @@ def run(port):
         expect(sky).to_have_attribute("data-eq","dots")
         eq.locator('[aria-pressed="true"]').press("ArrowRight")
         expect(sky).to_have_attribute("data-eq","thread")
-        for style in ("thread","bars","classic","dots","silk","aurora","infinity","spectrum","wings"):
+        for style in ("thread","classic","dots","silk","aurora","infinity","spectrum","wings"):
             eq.locator('[data-eq="'+style+'"]').tap()
             expect(sky).to_have_attribute("data-eq",style)
             expect(eq.locator('[aria-pressed="true"]')).to_have_attribute("data-eq",style)
@@ -97,19 +107,36 @@ def run(port):
                 expect(sky).to_have_css("height","12px")
             expect(page.locator(".radio-audio")).to_have_count(1)
         sheet.locator(".radio-browse").tap()
-        expect(page.locator(".radio-results a")).to_have_attribute(
-            "href","https://www.radio-browser.info/history/"+STATION["id"])
+        results=page.locator(".radio-results")
+        expect(results.locator(".radio-row")).to_have_count(3)
+        expect(results.locator("a")).to_have_count(0)
         expect(page.locator(".radio-results b")).to_have_count(0)
-        bookmark=page.locator(".radio-results .radio-star")
-        bookmark.tap()
+        bookmark=results.locator('.radio-star[data-kind="bookmark"]')
+        expect(bookmark.locator("..")).to_contain_text("ефір недоступний")
+        before=len(requests)
+        bookmark.locator("..").locator(".radio-row").tap()
         expect(bookmark).to_have_attribute("aria-pressed","true")
+        assert len(requests)==before and len(page.context.pages)==1
         expect(mini).to_have_attribute("data-state","playing")
         query = page.locator(".radio-search")
         query.fill("jazz")
-        expect(page.locator(".radio-results a")).to_have_count(0)
+        expect(results.locator(".radio-row")).to_have_count(0)
         query.fill("rock")
-        expect(page.locator(".radio-results a")).to_have_count(1)
+        expect(results.locator(".radio-row")).to_have_count(1)
         directory.assert_called_once_with("UA")
+        for station in ("hitua","midnight"):
+            query.fill("")
+            save=results.locator('.radio-star[data-id="'+station+'"]')
+            expect(save).to_have_attribute("aria-pressed",str(station=="hitua").lower())
+            save.locator("..").locator(".radio-row").tap()
+            expect(mini).to_have_attribute("data-state","playing")
+            expect(page.locator(".radio-audio")).to_have_attribute("src",STATIONS[station]["stream"])
+            expect(sheet.locator('.radio-pick[data-station="'+station+'"]')).to_have_count(1)
+            expect(sheet.locator(".radio-lib-list a")).to_have_count(0)
+            expect(sheet.locator(".radio-favorite")).to_be_enabled()
+            assert len(page.context.pages)==1
+            sheet.locator(".radio-browse").tap()
+            expect(results.locator(".radio-row")).to_have_count(3)
         directory.return_value = {"stations":[],"stale":True}
         page.locator(".radio-country").select_option("PL")
         expect(page.locator(".radio-retry")).to_be_visible()
@@ -145,7 +172,8 @@ def run(port):
         expect(mini).to_be_hidden()
         page.locator(".chat-more").tap()
         page.locator(".radio-shortcut").tap()
-        page.locator("[data-sound=dusk]").tap()
+        deny=False
+        play.tap()
         expect(mini).to_have_attribute("data-state","playing")
         close.tap()
         page.locator(".chat-more").tap()
