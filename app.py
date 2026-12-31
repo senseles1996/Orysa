@@ -8460,8 +8460,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if viewer and r["grade"] is not None:
                 label = "Відеовідповідь" if self._language(viewer) == "uk" else "Video reply"
                 media = (f'<video id="video-{r["id"]}" aria-label="{label} @{esc(r["username"])}" controls playsinline preload="none" tabindex="0" '
-                         f'style="display:block;width:100%;max-width:360px;max-height:55vh;border-radius:16px;background:#111" '
-                         f'class="filter-{esc(r["grade"])}" src="/comments/{r["id"]}/video"></video>')
+                         f'class="comment-reply-video filter-{esc(r["grade"])}" src="/comments/{r["id"]}/video"></video>')
                 target = r["target_id"]
                 if target in authors:
                     media += f'<a href="#comment-{target}">↩ @{esc(authors[target])}</a> '
@@ -33458,10 +33457,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             title = "Відеовідповідь" if uk else "Video reply"
             thread = f'/posts/{target["post_id"]}/comments'
             content = f"""
-            <section class="card" style="max-width:560px;margin:auto;overflow-wrap:anywhere">
+            <section class="card video-reply-card">
               <a href="{thread}#comment-{key}">← {"До коментаря" if uk else "Back to comment"}</a>
               <h1>{title}</h1>
-              <blockquote style="margin:0 0 1rem;padding:.75rem;border-inline-start:3px solid currentColor">
+              <blockquote class="video-reply-quote">
                 <strong>@{esc(target["username"])}</strong>
                 <div dir="auto">{esc(target["body"][:180])}{"…" if len(target["body"]) > 180 else ""}</div>
               </blockquote>

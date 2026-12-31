@@ -7660,16 +7660,18 @@ window.orysaCallPlayback = (() => {
       };
     }
     const {button, blocked} = control;
-    let resumeOnReturn = false, hadPlayback=false;
+    let resumeOnReturn = false, hadPlayback=false, starting=false;
     const binding = {
-      visibility() {
-        // Only resume playback interrupted in the background. A stream
-        // already waiting for a gesture must still wait for that gesture.
+      visibility(event) {
+        // A web visibility event must not retry a stream already waiting
+        // for a gesture. Native audio-session recovery can also arrive after
+        // the OS paused playback, so use the last successful play only then.
         if (document.hidden) {
-          resumeOnReturn = hadPlayback && !video.muted;
+          resumeOnReturn = !video.paused && !video.muted && !blocked.has(binding);
           return;
         }
-        if (!resumeOnReturn && !hadPlayback) return;
+        const nativeResume = event?.type==="orysa:native-resume" && hadPlayback;
+        if (!resumeOnReturn && !nativeResume) return;
         resumeOnReturn = false;
         if (video.srcObject === stream && stream.active && video.paused && !video.muted) {
           binding.play();
@@ -7686,11 +7688,16 @@ window.orysaCallPlayback = (() => {
         button.hidden = false;
       },
       async play() {
+        if(starting)return;
+        starting=true;
         try {
           await video.play();
           if (!video.paused) binding.playing();
         } catch {
+          hadPlayback=false;
           binding.paused();
+        } finally {
+          starting=false;
         }
       }
     };

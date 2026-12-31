@@ -1,7 +1,7 @@
 """Check free live effects between three local tabs without charging a wallet."""
 from shutil import which
 import os
-import subprocess
+import base64
 from pathlib import Path
 from unittest.mock import patch
 import tempfile
@@ -114,10 +114,10 @@ def check(port, db):
         # Each phone-shaped context receives and decodes the same private film.
         with tempfile.TemporaryDirectory() as films:
             clip = Path(films) / "orysa-firebird-v2.mp4"
-            subprocess.run(["ffmpeg","-y","-v","error","-f","lavfi","-i",
-                "color=c=purple:s=160x160:r=24:d=8","-f","lavfi","-i",
-                "sine=frequency=440:duration=8","-c:v","libx264","-pix_fmt","yuv420p",
-                "-c:a","aac","-shortest","-movflags","+faststart",str(clip)],check=True)
+            # H.264 + 440 Hz AAC fixture generated with FFmpeg for this test;
+            # portable to the live runner without installing FFmpeg.
+            clip.write_bytes(base64.b64decode(
+                Path(__file__).with_name("live_audio_fixture.mp4.b64").read_bytes()))
             with patch.dict(os.environ,{"ORYSA_PRIVATE_GIFTS":films,"ORYSA_GIFT_WEBM":"0"}):
                 h.set_viewport_size({"width":430,"height":932})
                 for phone in (h,f):
