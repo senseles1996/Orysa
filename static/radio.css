@@ -239,9 +239,10 @@ body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden
 .radio-sheet :is(.radio-pick,.radio-choice,.radio-mix-play,.radio-mix,.radio-speed) strong {font:660 15px/1.26 system-ui;letter-spacing:-.02em}
 .radio-sheet :is(.radio-pick,.radio-choice,.radio-mix,.radio-speed) small {font:470 12.5px/1.37 system-ui;color:var(--muted)}
 .radio-sheet :is(.radio-pick,.radio-choice,.radio-mix) :is(strong,small) {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-/* Preserve station names beside the two independent 44px actions. */
+/* Let the row grow with the station name. A two-line clamp still cuts
+   the last word with wider system fonts on 320px screens. */
 .radio-sheet :is(.radio-pick,.radio-choice) strong {
-  white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  display:block;min-width:0;white-space:normal;overflow-wrap:anywhere;overflow:visible;
 }
 .radio-sheet :is(.radio-pick,.radio-choice)[aria-pressed=true],.radio-mix.is-current {
   background:color-mix(in srgb,var(--radio-color) 14%,transparent);
