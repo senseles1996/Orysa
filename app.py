@@ -6612,7 +6612,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._send_bytes(
                 b'<!doctype html><meta charset="utf-8"><title>Orysa</title>'
                 b'<style>body{margin:0;background:black}video{display:block;width:100%;height:100dvh;object-fit:contain}</style>'
-                b'<video playsinline preload="none"></video>', "text/html; charset=utf-8")
+                b'<video playsinline preload="none" aria-label="Linked video"></video>', "text/html; charset=utf-8")
         if method in ("GET","HEAD") and (m := re.fullmatch(r"/live/([0-9]{1,18})/firebird", path)):
             return live_gifts.stream_firebird(self, int(m[1]), connect)
         if method in ("GET", "POST") and (m := re.fullmatch(r"/live/([0-9]{1,18})/guests", path)):

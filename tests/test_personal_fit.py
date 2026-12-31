@@ -101,17 +101,21 @@ class FittingTests(unittest.TestCase):
                 assert.deepEqual(inventory.looks,[1]);
                 let finish;
                 const delayed=new Promise(resolve=>{finish=resolve});
+                let prepared=0;
                 const ready=new Promise(resolve=>vm.runInNewContext(
                     'let collection,wardrobeItems;const mount=()=>done({collection,wardrobeItems});(function(){'+boot+'})();',{
                     document:{getElementById:id=>id==='world-room'?root:null},
+                    prepareOwner:profile=>{assert.equal(profile,root);prepared++;},
                     localStore:async()=>({listAvatars:()=>delayed}),setTimeout:()=>{},
                     done:resolve
                 }));
+                assert.equal(prepared,1,'profile controls must be ready while avatars are loading');
                 const event=new Event('personal-saved');
                 event.detail={...pair,partnerLook:3};
                 root.dispatchEvent(event);
                 finish({active:{...pair,partner}});
                 const {collection,wardrobeItems}=await ready;
+                assert.equal(prepared,1,'mount must not initialize profile controls twice');
                 assert.equal(wardrobeItems[0][3],true);
                 assert.equal(collection.active.partner,partner);
                 assert.equal(collection.active.look,1);

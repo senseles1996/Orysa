@@ -78,6 +78,8 @@ def run(port):
         expect(hub.locator("a.pair-external")).to_have_count(0)
         hub.locator(".pair-preview").tap()
         expect(hub.frame_locator(".together-direct").locator("video")).to_have_attribute("src", source)
+        expect(hub.frame_locator(".together-direct").locator("video")).to_have_attribute(
+            "aria-label", hub.locator(".together-direct").get_attribute("title"))
         assert hub.evaluate("n => n.scrollWidth <= n.clientWidth + 1")
         hub.locator(".together-invite").tap()
         expect(hub).not_to_be_visible()

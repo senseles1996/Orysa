@@ -167,7 +167,14 @@ class RailsEverywhereTest(unittest.TestCase):
         self.assertIn(".wardrobe-options, .item-rail", js)
         self.assertIn(".wardrobe-options { flex-wrap: nowrap", css)
         self.assertIn("toc-rail", js); self.assertIn(".toc-rail", css)
-        self.assertIn('rootMargin: "-30% 0px -60% 0px"', js)
+        # Anchor jumps can skip the old IntersectionObserver band. The rail
+        # tracks the heading at its lower edge even after a large scroll.
+        toc = js.split('nav.className = "toc-rail"', 1)[1].split("})();", 1)[0]
+        self.assertIn("nav.getBoundingClientRect().bottom", toc)
+        self.assertIn("heads[n].getBoundingClientRect().top", toc)
+        self.assertIn('window.addEventListener("scroll", scheduleSync', toc)
+        self.assertIn('a.setAttribute("aria-current", "true")', toc)
+        self.assertIn('a.removeAttribute("aria-current")', toc)
 
 class TransitionsV3Test(unittest.TestCase):
     def test_back_direction_and_item_morph(self):
