@@ -10987,7 +10987,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
 /* Кнопка «вгору»: з'являється після глибокого скролу, spring-поява,
    поважає reduced-motion; у Watch не потрібна (snap-стрічка). */
 (function () {
-  if (!document.body || document.body.classList.contains("watch-page")) return;
+  if (!document.body || document.body.classList.contains("watch-page") ||
+      document.body.classList.contains("entry-page")) return;
   var btn = document.createElement("button");
   btn.type = "button";
   btn.className = "to-top";

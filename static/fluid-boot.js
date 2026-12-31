@@ -10,6 +10,36 @@ for (const event of ["pagereveal", "pageswap"]) {
   window.addEventListener?.(event, e => e.viewTransition?.ready?.catch(() => {}));
 }
 
+// A cross-document snapshot captures taps until its last animation ends.
+// Bound that wait on peer tabs even when a heavy profile stalls the first
+// frame. Read the active mode without forcing layout during page reveal.
+(() => {
+  const schedule = window.setTimeout.bind(window);
+  const cancel = window.clearTimeout.bind(window);
+  window.addEventListener?.("pagereveal", event => {
+    const vt = event.viewTransition;
+    if (!vt?.finished || !vt.skipTransition) return;
+    const mode = document.documentElement.dataset.fluid;
+    const duration = {off: 0, lively: 150, calm: 420}[mode] ?? 240;
+    const from = (event.activation || window.navigation?.activation)?.from?.url;
+    const timer = schedule(() => {
+      if (vt.types?.has?.("tab-next") || vt.types?.has?.("tab-prev")) {
+        vt.skipTransition();
+        return;
+      }
+      // Deferred app.js can miss pagereveal on a cold load. In that case
+      // use the actual dock links rather than assuming every profile is a tab.
+      if (!from) return;
+      const previous = new URL(from);
+      if (previous.origin !== location.origin || previous.pathname === location.pathname) return;
+      const tabs = Array.from(document.querySelectorAll("nav.bottom-nav:not([data-guest]) > a"), a => a.pathname);
+      if (tabs.includes(previous.pathname) && tabs.includes(location.pathname)) vt.skipTransition();
+    }, duration + 60);
+    const done = () => cancel(timer);
+    vt.finished.then(done, done);
+  });
+})();
+
 // Install before page scripts and before portable radio wraps page timers.
 // A navigation must not silently cancel the deadline of an in-flight request.
 (() => {

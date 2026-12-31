@@ -14,6 +14,64 @@ sys.path.insert(0, str(ROOT / "tests"))
 from test_app import Client, social_app
 
 
+def check_signed_in_composer(page):
+    # The feed now opens the editor from the Create menu.
+    expect(page.locator('.bottom-nav a[href="/profile/guest_fit"]')).to_be_visible()
+    page.locator(".fluid-plus").click()
+    page.locator('[data-create="post"]').click()
+    expect(page.locator(".composer textarea[name=body]")).to_be_visible()
+
+
+def check_passkey_retry(page, url):
+    """Return to the same fitting link after a cancelled or interrupted prompt."""
+    login_url = page.url
+    page.goto(url + "/language/en")
+    deferred = []
+    page.route("**/static/passkeys.js*", lambda route: deferred.append(route), times=1)
+    page.goto(login_url, wait_until="commit")
+    button = page.locator("#passkey-login")
+    status = page.locator("#passkey-status")
+    expect(button).to_be_attached()
+    expect(button).to_be_hidden()
+    expect(page.locator("[data-testid=auth-submit]")).to_be_enabled()
+    deferred.pop().continue_()
+    expect(button).to_be_visible()
+    expect(page.locator(".to-top")).to_have_count(0)
+    expect(page.locator(".fit-return strong")).to_have_text("Jacket")
+
+    # Hold the first browser prompt, then restore the real virtual authenticator.
+    page.evaluate("""() => {
+        const get = navigator.credentials.get.bind(navigator.credentials);
+        navigator.credentials.get = () => new Promise((_, reject) => {
+            window.cancelPasskey = () => {
+                navigator.credentials.get = get;
+                reject(new DOMException("Cancelled", "NotAllowedError"));
+            };
+        });
+    }""")
+    challenges = []
+    page.on("request", lambda r: challenges.append(r) if r.url.endswith("/login/passkey/options") else None)
+    button.click()
+    page.wait_for_function("typeof window.cancelPasskey === 'function'")
+    expect(button).to_be_disabled()
+    expect(button).to_have_attribute("aria-busy", "true")
+    expect(status).to_have_text("Waiting for your passkey…")
+    button.dispatch_event("click")
+    page.evaluate("window.cancelPasskey()")
+    expect(status).to_have_text("Sign-in cancelled.")
+    expect(button).to_be_enabled()
+    assert not button.get_attribute("aria-busy")
+    assert len(challenges) == 1
+
+    page.route("**/login/passkey/options", lambda route: route.abort(), times=1)
+    button.click()
+    expect(status).to_have_text("Something went wrong. Please try again.")
+    expect(button).to_be_enabled()
+    button.click()
+    page.wait_for_url(url + "/profile/guest_fit#piece=jacket", wait_until="domcontentloaded", timeout=20000)
+    assert len(challenges) == 3
+
+
 def check(port):
     url = f"http://localhost:{port}"
     user = Client(port)
@@ -30,6 +88,7 @@ def check(port):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         page.goto(url + "/register")
+        expect(page.locator(".to-top")).to_have_count(0)
         page.evaluate("document.documentElement.dataset.theme = 'light'")
         new_password = page.locator('input[autocomplete="new-password"]')
         expect(new_password).to_be_visible()
@@ -91,9 +150,9 @@ def check(port):
         expect(page.locator(".fit-return")).to_contain_text("Сукня")
         page.fill('input[name=password]', "temporary123")
         page.click('[data-testid=auth-submit]')
-        expect(page).to_have_url(url + "/profile/guest_fit#piece=dress")
+        page.wait_for_url(url + "/profile/guest_fit#piece=dress", wait_until="domcontentloaded", timeout=20000)
         page.goto(url + "/")
-        expect(page.locator(".composer")).to_be_visible()
+        check_signed_in_composer(page)
         # Use a disposable Chromium authenticator for this test account only.
         session = page.context.new_cdp_session(page)
         session.send("WebAuthn.enable")
@@ -104,13 +163,13 @@ def check(port):
         page.goto(url + "/settings")
         page.locator("#passkeys > summary").click()
         page.fill("#passkey-label", "Test device")
+        page.fill("#passkey-password", "temporary123")
         page.click("#passkey-add")
         expect(page.locator('form[action^="/settings/passkeys/"][action$="/delete"]')).to_have_count(1)
         page.context.clear_cookies()
         page.goto(url + "/tryon#item=jacket&color=%235a6b8c&from=market")
         expect(page.locator(".fit-return strong")).to_have_text("Куртка")
-        page.click("#passkey-login")
-        expect(page).to_have_url(url + "/profile/guest_fit#piece=jacket")
+        check_passkey_retry(page, url)
         page.context.clear_cookies()
         status, _, data = user.post_json("/settings/2fa/setup", {"password":"temporary123"})
         assert status == 200
@@ -124,7 +183,7 @@ def check(port):
         recovery_button.click()
         otp.fill(json.loads(data)["recovery_codes"][0])
         page.click('[data-testid=auth-submit]')
-        expect(page.locator(".composer")).to_be_visible()
+        check_signed_in_composer(page)
         assert not errors, errors
         browser.close()
 

@@ -7606,6 +7606,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             return quality["gzip"] > 0
         return quality.get("*", 0) > 0
 
+    @staticmethod
+    def _gzip_eligible(content_type: str, size: int) -> bool:
+        return size > 512 and content_type.split(";")[0] in (
+            "text/html", "text/css", "application/json", "application/wasm",
+            "application/javascript", "text/javascript",
+            "model/gltf-binary", "image/svg+xml")
+
     def _send_bytes(self, body: bytes, content_type: str, status: int = 200,
                     extra_headers: list[tuple[str, str]] | None = None,
                     gzip_key: str | None = None) -> None:
@@ -7618,14 +7625,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 and not any(k.lower() == "cache-control"
                             for k, _ in headers)):
             headers.append(("Cache-Control", "private, no-store"))
-        if (len(body) > 512
-                and self._accepts_gzip()
-                and content_type.split(";")[0] in (
-                    "text/html", "text/css", "application/json",
-                    "application/javascript", "text/javascript",
-                    "model/gltf-binary", "image/svg+xml")
-                and not any(k.lower() == "content-encoding"
-                            for k, _ in headers)):
+        negotiate = (self._gzip_eligible(content_type, len(body))
+                     and not any(k.lower() == "content-encoding" for k, _ in headers))
+        if negotiate:
+            headers.append(("Vary", "Accept-Encoding"))
+        if negotiate and self._accepts_gzip():
             # Великі тіла (бандл аватара, CSS) стискаємо один раз:
             # gzip на кожен запит — чистий CPU без користі.
             if len(body) > 10240:
@@ -7635,7 +7639,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                 with self._static_lock:
                     packed = self._gzip_cache.get(key)
                 if packed is None:
-                    packed = gzip.compress(body, compresslevel=6)
+                    # Use the build artifact for large camera modules, keyed
+                    # by the source ETag so a changed module cannot reuse it.
+                    wasm = content_type == "application/wasm"
+                    if wasm and gzip_key and len(body) > 1024 * 1024:
+                        path = BASE_DIR / ".asset-gzip" / (gzip_key.strip('"') + ".gz")
+                        try:
+                            packed = path.read_bytes()
+                        except FileNotFoundError:
+                            pass  # Development checkout without build artifacts.
+                    if packed is None:
+                        packed = gzip.compress(body, compresslevel=4 if wasm else 6,
+                                               mtime=0)
                     with self._static_lock:
                         # Витісняємо лише найстаріший запис (порядок
                         # вставлення dict), а не весь кеш: clear() на
@@ -7646,9 +7661,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                         self._gzip_cache[key] = packed
                 body = packed
             else:
-                body = gzip.compress(body, compresslevel=6)
+                body = gzip.compress(body, compresslevel=6, mtime=0)
             headers.append(("Content-Encoding", "gzip"))
-            headers.append(("Vary", "Accept-Encoding"))
             # ETag стисненого варіанта відрізняється від identity.
             headers = [(k, v[:-1] + '-gz"' if k == "ETag"
                         and v.startswith('"') and v.endswith('"') else v)
@@ -10108,10 +10122,18 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             cache_control = ("public, max-age=3600, "
                              "stale-while-revalidate=86400")
-        # Клієнт міг зберегти ETag gzip-варіанта (-gz): обидва валідні.
-        if self.headers.get("If-None-Match") in (etag, etag[:-1] + '-gz"'):
+        varies = self._gzip_eligible(content_type, len(data))
+        zipped_tag = etag[:-1] + '-gz"'
+        selected = zipped_tag if varies and self._accepts_gzip() else etag
+        validator = self.headers.get("If-None-Match")
+        # Older static clients revalidate either encoding interchangeably.
+        # WASM has separate representations from the first compressed release.
+        if validator == selected or (varies and target.suffix != ".wasm"
+                                     and validator in (etag, zipped_tag)):
             self.send_response(HTTPStatus.NOT_MODIFIED)
-            self.send_header("ETag", etag)
+            self.send_header("ETag", selected)
+            if varies:
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Cache-Control", cache_control)
             self._security_headers()
             self.end_headers()
@@ -10853,7 +10875,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         values = values or {}
         lang = self._language()
         t = lambda key: self._t(key, lang)  # noqa: E731
-        error_html = f'<p class="alert" role="alert" id="form-error" tabindex="-1">{esc(error)}</p>' if error else ""
+        error_html = f'<p class="alert" role="alert" id="form-error" tabindex="-1">{self._p(error)}</p>' if error else ""
         starter = ""
         if mode == "register":
             title = i18n.translate("sign_up_title", lang)
@@ -10934,7 +10956,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </div>""" if mode == "login" else ""}
             <button type="submit" class="btn btn-primary btn-block" data-testid="auth-submit">{submit}</button>
           </form>
-          {f"""<button type="button" id="passkey-login" data-testid="passkey-login"
+          {f"""<button type="button" id="passkey-login" data-testid="passkey-login" hidden
               class="btn btn-secondary btn-block">Увійти з ключем доступу</button>
           <p id="passkey-status" class="muted" role="status"></p>
           <script src="/static/passkeys.js?v={static_version()}" defer></script>""" if mode == "login" else ""}
@@ -11699,14 +11721,11 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def page_search(self) -> None:
         query_text = (self.query.get("q", [""])[0] or "").strip()[:LIMITS["search"]]
-        tab = self.query.get("tab", ["all"])[0]
+        tab = self.query.get("tab", [""])[0]
         if tab not in ("all", "people", "groups", "tags", "posts",
                        "things", "style"):
-            tab = "all"
-        if query_text.startswith("@") and tab == "all":
-            tab = "people"
-        if query_text.startswith("#") and tab == "all":
-            tab = "tags"
+            # Prefixes suggest a starting category. Respect an explicit All.
+            tab = {"@": "people", "#": "tags"}.get(query_text[:1], "all")
         posts, comments = [], {}
         people, groups, tags, things, style_people = [], [], [], [], []
         with connect(self.db_path) as conn:
@@ -11791,7 +11810,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                               viewer["age_band"] if viewer else "18+",
                               viewer_id)).fetchall()
                 if tab in ("all", "tags"):
-                    tag_query = query_text.lstrip("#").lower()
                     tags = conn.execute(
                         "SELECT pt.tag, COUNT(*) AS uses FROM post_tags pt"
                         " JOIN posts p ON p.id = pt.post_id"
@@ -11802,7 +11820,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         " AND u.age_band = '18+' AND u.is_private = 0"
                         " GROUP BY pt.tag"
                         " ORDER BY uses DESC LIMIT 10",
-                        (like_pattern(tag_query),)).fetchall()
+                        (like,)).fetchall()
                 if tab in ("all", "things"):
                     things = conn.execute(
                         "SELECT e.id, e.title, e.minted, e.edition_size,"
@@ -11880,7 +11898,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'href="/profile/{quote(person["username"])}">'
                 f'{esc(person["display_name"])}</a> '
                 f'<span class="muted">@{esc(person["username"])} · '
-                f'образ: {esc(person["field"])} / {esc(person["value"])}'
+                f'{self._p("образ")}: {esc(person["field"])} / {esc(person["value"])}'
                 f'</span></div></div>'
                 for person in style_people)
             sections.append(
@@ -11911,7 +11929,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'<div class="item-card"><strong>{esc(t["title"])}</strong>'
                 f'<span class="muted">@{esc(t["username"])}'
                 f'{" ✓" if t["business_verified"] else ""} · '
-                f'тираж {t["minted"]}/{t["edition_size"]} · '
+                f'{self._p("тираж")} {t["minted"]}/{t["edition_size"]} · '
                 f'{icon("coin", "icon coin-inline")} {t["price_coins"]}</span>'
                 f'<a href="/marketplace">{self._p('На маркетплейс')}</a></div>'
                 for t in things)
@@ -11922,16 +11940,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             sections.append(f"<h2>{self._p('Дописи')}</h2>{cards}")
         if query_text and not sections:
             sections.append(
-                '<section class="card empty"><p>Нічого не знайдено. '
-                'Спробуйте інше слово.</p></section>')
+                '<section class="card empty"><p>'
+                f'{self._p("Нічого не знайдено. Спробуйте інше слово.")}</p></section>')
         tabs_html = ""
         if query_text:
             def tab_link(value, label):
                 cls = "chip selected" if tab == value else "chip"
                 current = ' aria-current="page"' if tab == value else ""
                 return (f'<a class="{cls}" href="/search?q='
-                        f'{quote(query_text)}&tab={value}"{current}>{label}</a>')
-            tabs_html = ('<nav class="feed-tabs" aria-label="Типи результатів">'
+                        f'{quote(query_text)}&tab={value}"{current}>{self._p(label)}</a>')
+            tabs_html = (f'<nav class="feed-tabs" aria-label="{self._p("Типи результатів")}">'
                          + tab_link("all", "Усе")
                          + tab_link("people", "Люди")
                          + tab_link("groups", "Спільноти")
@@ -11948,8 +11966,8 @@ class SocialHandler(BaseHTTPRequestHandler):
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}"
                  maxlength="{LIMITS["search"]}" list="search-suggestions"
                  data-search-suggest
-                 placeholder="Ім’я, спільнота, тег…"
-                 aria-label="Пошук">
+                 placeholder="{self._p('Ім’я, спільнота, тег…')}"
+                 aria-label="{self._p('Пошук')}">
           <datalist id="search-suggestions"></datalist>
           <button type="submit" class="btn btn-primary">{self._p('Знайти')}</button>
         </form>

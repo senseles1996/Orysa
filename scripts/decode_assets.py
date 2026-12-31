@@ -68,3 +68,20 @@ if (root / "static/face-atlas.json").exists():
         path = root / f"static/models/runway-{number-5}.glb"
         if path.is_file():
             extend_scan(path, number, refs[number-1])
+
+# Build the large WASM encodings once, outside the publicly served directory.
+# The key matches serve_static's ETag, including after a module upgrade.
+import gzip
+import hashlib
+
+for module in (root / "static").glob("*.wasm"):
+    if module.stat().st_size <= 1024 * 1024:
+        continue
+    raw = module.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()[:32]
+    target = root / ".asset-gzip" / (digest + ".gz")
+    target.parent.mkdir(exist_ok=True)
+    packed = gzip.compress(raw, compresslevel=4, mtime=0)
+    if gzip.decompress(packed) != raw:
+        raise RuntimeError(f"Could not verify {module.name}")
+    target.write_bytes(packed)

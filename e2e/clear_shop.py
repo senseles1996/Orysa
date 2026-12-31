@@ -4,6 +4,7 @@ from shutil import which
 import sys
 import tempfile
 import threading
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -28,6 +29,8 @@ def check(port, db):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("request", lambda r: purchases.append(r.url)
                 if r.method == "POST" and r.url.endswith(("/avatar/save", "/shop/buy")) else None)
+        images = []
+        page.on("request", lambda r: images.append(urlsplit(r.url).path) if r.resource_type == "image" else None)
         page.set_viewport_size({"width": 320, "height": 568})
         page.goto(base + "/shop?slot=shoes&q=boot")
         boots = page.locator('[data-piece="boots"]')
@@ -41,6 +44,24 @@ def check(port, db):
         page.goto(base + "/shop")
         hoodie = page.locator('[data-piece="hoodie"]')
         expect(hoodie.locator(".garment-photo")).to_be_in_viewport()
+        # Room backgrounds start far below the clothing grid. Scrolling to one
+        # room should load its preview without downloading the entire catalogue.
+        sunset = page.locator('[data-piece="sunset"] .item-stage')
+        expect(sunset).not_to_be_in_viewport()
+        assert "/static/wardrobe-collection.webp" in images
+        assert "/static/sofia-loft.webp" not in images
+        with page.expect_response("**/static/sofia-loft.webp") as photo:
+            sunset.scroll_into_view_if_needed()
+        assert photo.value.ok
+        expect(sunset.locator(".room-art")).to_have_attribute("data-scene", "sunset")
+        assert "/static/riviera.webp" not in images
+        # A filter can bring a distant scene into view without scrolling.
+        page.evaluate("window.scrollTo({top:0, behavior:'instant'})")
+        with page.expect_response("**/static/riviera.webp") as photo:
+            page.locator(".shop-query").fill("riviera")
+        assert photo.value.ok
+        expect(page.locator('.room-art[data-scene="riviera"]')).to_be_in_viewport()
+        page.locator(".shop-reset").click()
         expect(hoodie.locator(".price-tag")).to_contain_text("100")
         expect(hoodie.locator(".btn-price")).to_have_count(0)
         wallet = page.locator(".shop-wallet")

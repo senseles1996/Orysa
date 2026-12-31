@@ -117,6 +117,27 @@ TEXT_EN: dict[str, str] = {
     "Лише близькі друзі": "Close friends only",
     "(якщо увімкнено)": "(if enabled)",
     "Увійти з ключем доступу": "Sign in with a passkey",
+    "Невірне ім'я користувача або пароль.": "Incorrect username or password.",
+    "Введіть код двофакторної автентифікації або резервний код.":
+        "Enter your two-factor authentication code or a recovery code.",
+    "Акаунт заблоковано за порушення правил. Деталі й апеляція — після звернення до підтримки.":
+        "Your account has been suspended for a rules violation. Contact support for details or to appeal.",
+    "Ім'я користувача: 3–30 символів, лише латинські літери, цифри або _.":
+        "Use 3–30 letters (A–Z), digits or underscores for your username.",
+    "Це ім'я користувача зарезервоване.": "This username is reserved.",
+    "Це ім'я користувача або email вже зайняті.": "This username or email is already in use.",
+    "Щоб створити акаунт, прийміть правила спільноти.":
+        "Accept the community rules to create an account.",
+    "Вкажіть дату народження.": "Enter your date of birth.",
+    "Orysa доступна користувачам від 13 років.": "You must be at least 13 to join Orysa.",
+    "Сервер не налаштовано: оператор має задати BOOTSTRAP_SECRET у середовищі.":
+        "The server operator must set the BOOTSTRAP_SECRET environment variable.",
+    "BOOTSTRAP_SECRET на сервері закороткий: потрібно щонайменше 32 символи.":
+        "The server’s BOOTSTRAP_SECRET must contain at least 32 characters.",
+    "Перший акаунт власника має бути 18+. Перевірте дату народження — акаунт не створено.":
+        "The first account owner must be at least 18. Check your date of birth and try again.",
+    "Закрита бета: потрібен дійсний код запрошення. Заявка на участь — на сторінці /beta.":
+        "A valid invitation code is required for the closed beta. Apply at /beta.",
     "Посилання недійсне": "This link is not valid",
     "Воно могло застаріти або вже було використане.":
         "It may have expired or already been used.",
@@ -131,6 +152,10 @@ TEXT_EN: dict[str, str] = {
     "Дописів із цього міста поки немає.": "No posts from this city yet.",
     "Спільнот ще немає. Створіть першу!": "No communities yet. Create the first one!",
     "Нічого не знайдено за цим запитом.": "Nothing found for this search.",
+    "Нічого не знайдено. Спробуйте інше слово.": "No results found. Try another word.",
+    "Стиль": "Style",
+    "образ": "look",
+    "тираж": "edition",
     "(необов'язково, латиниця й дефіси)": "(optional, Latin letters and hyphens)",
     "(код, наприклад uk)": "(code, e.g. uk)",
     "Спільнота": "Community",
@@ -501,6 +526,8 @@ TEXT_EN: dict[str, str] = {
 # Шаблони вузлів із підстановками (числа, імена): {} — захоплення.
 # Застосовуються лише за повного збігу всього текстового вузла.
 FRAGMENTS_EN: list[tuple[str, str]] = [
+    ("Ім'я має містити від 1 до {} символів.", "Your name must be 1–{} characters long."),
+    ("Пароль має містити щонайменше {} символів.", "Use at least {} characters for your password."),
     ("Показати всі коментарі ({})", "Show all comments ({})"),
     ("{} підписників теми", "{} topic followers"),
     ("Купити доступ за {} монет", "Buy access for {} coins"),

@@ -5,14 +5,11 @@ class SearchMixin:
 
     def page_search(self) -> None:
         query_text = (self.query.get("q", [""])[0] or "").strip()[:LIMITS["search"]]
-        tab = self.query.get("tab", ["all"])[0]
+        tab = self.query.get("tab", [""])[0]
         if tab not in ("all", "people", "groups", "tags", "posts",
                        "things", "style"):
-            tab = "all"
-        if query_text.startswith("@") and tab == "all":
-            tab = "people"
-        if query_text.startswith("#") and tab == "all":
-            tab = "tags"
+            # Prefixes suggest a starting category. Respect an explicit All.
+            tab = {"@": "people", "#": "tags"}.get(query_text[:1], "all")
         posts, comments = [], {}
         people, groups, tags, things, style_people = [], [], [], [], []
         with connect(self.db_path) as conn:
@@ -95,7 +92,6 @@ class SearchMixin:
                               viewer["age_band"] if viewer else "18+",
                               viewer_id)).fetchall()
                 if tab in ("all", "tags"):
-                    tag_query = query_text.lstrip("#").lower()
                     tags = conn.execute(
                         "SELECT pt.tag, COUNT(*) AS uses FROM post_tags pt"
                         " JOIN posts p ON p.id = pt.post_id"
@@ -106,7 +102,7 @@ class SearchMixin:
                         " AND u.age_band = '18+' AND u.is_private = 0"
                         " GROUP BY pt.tag"
                         " ORDER BY uses DESC LIMIT 10",
-                        (like_pattern(tag_query),)).fetchall()
+                        (like,)).fetchall()
                 if tab in ("all", "things"):
                     things = conn.execute(
                         "SELECT e.id, e.title, e.minted, e.edition_size,"
@@ -174,7 +170,7 @@ class SearchMixin:
                 f'href="/profile/{quote(person["username"])}">'
                 f'{esc(person["display_name"])}</a> '
                 f'<span class="muted">@{esc(person["username"])} · '
-                f'образ: {esc(person["field"])} / {esc(person["value"])}'
+                f'{self._p("образ")}: {esc(person["field"])} / {esc(person["value"])}'
                 f'</span></div></div>'
                 for person in style_people)
             sections.append(
@@ -205,7 +201,7 @@ class SearchMixin:
                 f'<div class="item-card"><strong>{esc(t["title"])}</strong>'
                 f'<span class="muted">@{esc(t["username"])}'
                 f'{" ✓" if t["business_verified"] else ""} · '
-                f'тираж {t["minted"]}/{t["edition_size"]} · '
+                f'{self._p("тираж")} {t["minted"]}/{t["edition_size"]} · '
                 f'{icon("coin", "icon coin-inline")} {t["price_coins"]}</span>'
                 f'<a href="/marketplace">{self._p('На маркетплейс')}</a></div>'
                 for t in things)
@@ -216,16 +212,16 @@ class SearchMixin:
             sections.append(f"<h2>{self._p('Дописи')}</h2>{cards}")
         if query_text and not sections:
             sections.append(
-                '<section class="card empty"><p>Нічого не знайдено. '
-                'Спробуйте інше слово.</p></section>')
+                '<section class="card empty"><p>'
+                f'{self._p("Нічого не знайдено. Спробуйте інше слово.")}</p></section>')
         tabs_html = ""
         if query_text:
             def tab_link(value, label):
                 cls = "chip selected" if tab == value else "chip"
                 current = ' aria-current="page"' if tab == value else ""
                 return (f'<a class="{cls}" href="/search?q='
-                        f'{quote(query_text)}&tab={value}"{current}>{label}</a>')
-            tabs_html = ('<nav class="feed-tabs" aria-label="Типи результатів">'
+                        f'{quote(query_text)}&tab={value}"{current}>{self._p(label)}</a>')
+            tabs_html = (f'<nav class="feed-tabs" aria-label="{self._p("Типи результатів")}">'
                          + tab_link("all", "Усе")
                          + tab_link("people", "Люди")
                          + tab_link("groups", "Спільноти")
@@ -239,8 +235,8 @@ class SearchMixin:
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}"
                  maxlength="{LIMITS["search"]}" list="search-suggestions"
                  data-search-suggest
-                 placeholder="Люди, спільноти, дописи, теги, речі…"
-                 aria-label="Пошук">
+                 placeholder="{self._p('Ім’я, спільнота, тег…')}"
+                 aria-label="{self._p('Пошук')}">
           <datalist id="search-suggestions"></datalist>
           <button type="submit" class="btn btn-primary">{self._p('Знайти')}</button>
         </form>

@@ -281,6 +281,20 @@
   let hasFitting=false;
   const requestedLook=params.get("look");
   let target=params.get("piece");
+  // A scene uses a full room background. Keep the server icon in its
+  // square until scrolling or filtering brings that card near the viewport.
+  function showRoom(stage) {
+    const room=make("span","room-art");
+    room.dataset.scene=stage.closest(".item-card").dataset.piece;
+    stage.append(room);
+  }
+  const roomPreviews=typeof IntersectionObserver==="function" && new IntersectionObserver((entries,observer)=>{
+    for(const entry of entries) {
+      if(!entry.isIntersecting)continue;
+      observer.unobserve(entry.target);
+      showRoom(entry.target);
+    }
+  },{rootMargin:"240px 0px"});
   rails.forEach((rail, index) => {
     if (headings[index]) rail.previousElementSibling.textContent = headings[index];
     for (const card of [...rail.children].sort((a, b) => rank(a) - rank(b))) {
@@ -291,9 +305,8 @@
       if (!stage || !title || !go || !piece) continue;
       rail.append(card);
       if (card.dataset.slot==="scene") {
-        const room=make("span","room-art");
-        room.dataset.scene=piece;
-        stage.append(room);
+        if(roomPreviews && target!==piece)roomPreviews.observe(stage);
+        else showRoom(stage);
       } else if (typeof addGarmentPicture === "function") addGarmentPicture(stage, piece);
       const original=title.textContent;
       const description=stylePieces.find(([key]) => key===piece);

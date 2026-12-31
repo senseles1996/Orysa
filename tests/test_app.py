@@ -1475,6 +1475,32 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(client.request("POST", "/login", data=login)[0], 303)
         self.assertIn('<html lang="pl"', client.request("GET", "/", headers=headers)[2])
 
+    def test_arrival_language_applies_to_auth_errors(self):
+        client = Client(self.port)
+        login = {"username": "arrival_unknown", "password": "temporary123"}
+        self.assertEqual(client.request("GET", "/language/en")[0], 303)
+        status, _, body = client.request("POST", "/login", data=login)
+        self.assertEqual(status, 401)
+        self.assertIn('id="form-error" tabindex="-1">Incorrect username or password.</p>', body)
+        self.assertNotIn(login["password"], body)
+        signup = dict(login, display_name="Guest", rules_accepted="1", date_of_birth="1990-01-01")
+        for field, value, expected in (
+            ("username", "bad-name", "Use 3–30 letters (A–Z), digits or underscores for your username."),
+            ("password", "xyz", f"Use at least {social_app.LIMITS['password_min']} characters for your password."),
+            ("display_name", "", f"Your name must be 1–{social_app.LIMITS['display_name']} characters long."),
+            ("email", "invalid", "Check your email address."),
+            ("date_of_birth", "", "Enter your date of birth."),
+        ):
+            with self.subTest(field=field):
+                status, _, body = client.request("POST", "/register", data={**signup, field: value})
+                self.assertEqual(status, 400)
+                self.assertIn(f'id="form-error" tabindex="-1">{expected}</p>', body)
+        self.assertEqual(client.request("GET", "/language/uk")[0], 303)
+        status, _, body = client.request("POST", "/login", data=login,
+                                         headers={"Accept-Language": "en-US"})
+        self.assertEqual(status, 401)
+        self.assertIn("Невірне ім&#x27;я користувача або пароль.", body)
+
     def test_language_switching_and_rtl(self):
         user, _ = self.register("lang_user", "Мовний")
         _, _, body = user.request("GET", "/")

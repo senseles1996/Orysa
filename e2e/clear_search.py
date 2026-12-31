@@ -1,6 +1,7 @@
 """Check discovery visibility and single-layer mobile search on a disposable server."""
 from pathlib import Path
 from shutil import which
+import re
 import sys
 import tempfile
 import threading
@@ -30,11 +31,11 @@ def check(port, db):
         conn.commit()
     assert viewer.post_json("/users/followed/follow", {})[0] == 200
     assert viewer.post_json("/groups", {"name": "Лілія", "slug": "lilia-art"})[0] == 201
-    assert viewer.post_json("/posts", {"body": "Квітка #лілія"})[0] == 201
+    assert viewer.post_json("/posts", {"body": "Квітка #лілія #квітка"})[0] == 201
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
         page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
-                                reduced_motion="reduce", service_workers="block")
+                                has_touch=True, reduced_motion="reduce", service_workers="block")
         page.context.add_cookies([{"name": k, "value": v, "url": url}
                                   for k, v in viewer.cookies.items()])
         page.goto(url + "/search")
@@ -104,6 +105,43 @@ def check(port, db):
         else:
             page.locator(".find-back").click()
         expect(faces).to_be_visible()
+        # Prefixes choose the initial tab. Both the All chip and the empty
+        # category shortcut must broaden the search without losing the query.
+        page.set_viewport_size({"width": 320, "height": 650})
+        current = page.locator("main .feed-tabs a[aria-current]")
+        post = page.locator("main article.post")
+        for query, category, action in (
+            ("#лілія", "tags", '.feed-tabs a[href$="tab=all"]'),
+            ("@квітка", "people", ".find-everywhere"),
+        ):
+            field.fill(query)
+            field.press("Enter")
+            expect(current).to_have_attribute("href", re.compile(f"&tab={category}$"))
+            expect(post).to_have_count(0)
+            page.locator(action).tap()
+            expect(current).to_have_attribute("href", re.compile("&tab=all$"))
+            expect(field).to_have_value(query)
+            expect(post).to_contain_text("Квітка")
+            expect(page.locator('main .wardrobe-options a[href^="/tags/"]')).to_contain_text(
+                "#" + query[1:])
+            if category == "tags":
+                expect(match).to_be_visible()
+            page.go_back()
+            expect(current).to_have_attribute("href", re.compile(f"&tab={category}$"))
+            expect(field).to_have_value(query)
+        # The all-category empty state comes from the server. A narrower
+        # category has a separate explanation and a way to widen the search.
+        empty = page.locator(".search-no-results p")
+        page.goto(url + "/search?q=missing456")
+        expect(empty).to_have_text("Нічого не знайдено. Спробуйте інше слово.")
+        assert viewer.post_json("/settings/language", {"language": "en"})[0] == 200
+        page.reload()
+        expect(empty).to_have_text("No results found. Try another word.")
+        expect(field).to_have_attribute("placeholder", "Name, community, tag…")
+        page.locator('.feed-tabs a[href$="tab=people"]').tap()
+        expect(empty).to_have_text("No matches in this category")
+        page.locator(".find-everywhere").tap()
+        expect(empty).to_have_text("No results found. Try another word.")
         browser.close()
 
 
