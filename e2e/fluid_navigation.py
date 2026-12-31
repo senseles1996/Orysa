@@ -84,6 +84,36 @@ def check_scroll_motion(port, browser, user):
         expect(page).to_have_url(base + "/?feed=following")
         page.close()
 
+def check_stalled_tab(page, base):
+    """A stalled browser snapshot must release the whole dock, including Create."""
+    page.set_viewport_size({"width": 393, "height": 852})
+    page.emulate_media(reduced_motion="no-preference")
+    page.goto(base + "/messages")
+    page.add_init_script("""addEventListener("pagereveal", event => {
+      const vt = event.viewTransition;
+      if (!vt || location.pathname !== "/profile/nav_demo") return;
+      vt.ready.then(() => {
+        for (const animation of document.getAnimations()) {
+          if (animation.effect?.pseudoElement?.startsWith("::view-transition")) animation.pause();
+        }
+      }, () => {});
+    })""")
+    page.locator('.bottom-nav a[href="/profile/nav_demo"]').click()
+    page.wait_for_url(base + "/profile/nav_demo", wait_until="domcontentloaded")
+    page.wait_for_function("""() => {
+      const items = document.querySelectorAll('nav.bottom-nav > a, nav.bottom-nav .fluid-plus');
+      return items.length === 5 && [...items].every(item => {
+        const r = item.getBoundingClientRect();
+        return item.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+      });
+    }""", timeout=3000)
+    page.locator(".bottom-nav .fluid-plus").click()
+    expect(page.locator("#fluid-create[open]")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.locator('.bottom-nav a[href="/search"]').click()
+    page.wait_for_url(base + "/search", wait_until="domcontentloaded")
+
+
 def check(port):
     base = f"http://127.0.0.1:{port}"
     user = register(port, "nav_demo")
@@ -174,6 +204,7 @@ def check(port):
         expect(editor.locator('[data-tab="style"]')).to_have_attribute("aria-selected", "true")
         page.goto(base + "/model")
         expect(trigger).to_have_count(0)
+        check_stalled_tab(page, base)
         assert not errors and not writes, (errors, writes)
         check_scroll_motion(port, browser, user)
         browser.close()
