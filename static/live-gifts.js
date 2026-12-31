@@ -196,28 +196,59 @@
     ctx.scale(size*pulse,size*(kind==="bloom"?.25+.75*inT:pulse));
     ctx.translate(-360,-360);
   }
-  function effects(button){
-    let ac,master,meter;
+  function effects(button, update){
+    let ac,master,meter,blocked=false,unlocked=false;
+    let wanted=true;
+    const key="orysa:gift-sound:"+stage.dataset.liveViewer;
+    try{wanted=localStorage.getItem(key)!=="off";}catch{}
     function paint(){
-      const on=ac?.state==="running"&&master?.gain.value>0;
-      button.textContent=on?t("Звук ✓","Sound ✓"):t("Звук","Sound");
-      button.setAttribute("aria-pressed",String(!!on));
+      const on=wanted&&!blocked;
+      button.textContent=on?t("Звук ✓","Sound ✓"):wanted?t("Увімкнути звук","Enable sound"):t("Без звуку","Sound off");
+      button.setAttribute("aria-pressed",String(on));
     }
-    paint();
-    button.onclick=async()=>{
+    function prime(){
+      if(!wanted||document.hidden)return;
       try{
-        if(!ac){
-          ac=new AudioContext();master=ac.createGain();master.gain.value=0;
+        const AC=window.AudioContext||window.webkitAudioContext;
+        if(!ac&&AC){
+          ac=new AC();master=ac.createGain();master.gain.value=0;
           meter=ac.createAnalyser();meter.fftSize=512;
           master.connect(meter);meter.connect(ac.destination);
         }
-        await ac.resume();master.gain.value=master.gain.value?0:.23;paint();
-      }catch{button.textContent=t("Без звуку","Muted")}
+        if(ac){
+          master.gain.value=.23;
+          ac.resume().then(()=>{unlocked=true;paint();}).catch(()=>{});
+        }
+      }catch{}
+    }
+    function gesture(event){
+      if(!event.isTrusted||button.contains(event.target)||!wanted)return;
+      prime();
+      if(blocked){blocked=false;paint();update(true);}
+    }
+    // The first room interaction unlocks queued gift audio. Explicit silence
+    // survives the next room on this account.
+    document.addEventListener("click",gesture,true);
+    button.onclick=()=>{
+      if(wanted&&blocked){blocked=false;prime();}
+      else{
+        wanted=!wanted;
+        blocked=false;
+        if(wanted)prime();
+        else if(master)master.gain.value=0;
+        try{localStorage.setItem(key,wanted?"on":"off");}catch{}
+      }
+      paint();
+      update(wanted);
     };
-    document.addEventListener("visibilitychange",()=>{if(document.hidden&&master){master.gain.value=0;paint()}});
-    window.addEventListener("pagehide",()=>{if(master)master.gain.value=0;paint()});
-    return kind=>{
-      if(!ac||!master.gain.value||ac.state!=="running")return;
+    function suspend(){if(master)master.gain.value=0;ac?.suspend().catch(()=>{});}
+    document.addEventListener("visibilitychange",()=>{
+      if(document.hidden)suspend();else if(wanted&&unlocked)prime();
+    });
+    window.addEventListener("pagehide",suspend);
+    paint();
+    const play=kind=>{
+      if(!wanted||!ac||!master.gain.value||ac.state!=="running")return;
       const base=ac.currentTime;
       function hit(delay,duration,hz,end,vol,noise=false){
         const at=base+delay,amp=ac.createGain();let src;
@@ -242,6 +273,10 @@
       const samples=new Float32Array(meter.fftSize);
       setTimeout(()=>{meter.getFloatTimeDomainData(samples);button.dataset.peak=String(Math.max(...samples.map(Math.abs)))},530)
     };
+    play.wanted=()=>wanted;
+    play.prime=prime;
+    play.blocked=()=>{if(wanted){blocked=true;paint();}};
+    return play;
   }
 
   function jewel(node, kind, thumbnail=false) {
@@ -287,7 +322,7 @@
     const start=performance.now();
     let last=-100;
     function frame(now){
-      if(!node.isConnected)return;
+      if(!node.isConnected||document.hidden)return;
       const t=thumbnail?2.8:Math.max(0,now-start)/1000;
       if(!thumbnail && t<6)requestAnimationFrame(frame);
       if(now-last<32)return;
@@ -330,7 +365,12 @@
     toast.setAttribute("aria-atomic", "true");
     stage.parentElement.append(toast);
     const rail=make("div","honor-rail"), trophy=make("button","honor-open",t("Зал слави","Hall of fame")), sound=make("button","honor-sound");
-    const playFx=effects(sound);
+    const playFx=effects(sound,enabled=>{
+      const player=film;
+      if(!player)return;
+      player.muted=!enabled;
+      if(enabled)player.play().catch(()=>{if(film===player){player.muted=true;player.play().catch(()=>{});playFx.blocked();}});
+    });
     rail.append(trophy,sound);stage.parentElement.append(rail);
     const hall=make("dialog","broadcast-sheet honor-dialog"), close=make("button","honor-close","×"), top=make("div","sheet-head"), ranks=make("div","honor-ranks");
     close.setAttribute("aria-label",t("Закрити","Close"));close.onclick=()=>hall.close();
@@ -693,10 +733,12 @@
         kind==="firebird"?[[0,"ice"],[3,"flight"],[5.9,"storm"],[8.5,"ignition"],[11,"dawn"]]:[[0,"flight"]]);
       const canvas=make("canvas","cinema-fx");
       canvas.setAttribute("aria-hidden","true");
-      canvas.width=800;canvas.height=800;
+      const resolution=Math.min(800,Math.max(400,Math.ceil(innerWidth*1.35)));
+      canvas.width=canvas.height=resolution;
       layer.append(canvas);
       const c=canvas.getContext("2d");
       if(!c)return ()=>{};
+      c.setTransform(resolution/800,0,0,resolution/800,0,0);
       const tau=2*Math.PI;
       const seed=i=>{const n=Math.sin(i*12.9898+78.233)*43758.5453;return n-Math.floor(n)};
       const particles=Array.from({length:60},(_,i)=>[seed(i*4)*800,seed(i*4+1)*800,seed(i*4+2),seed(i*4+3)*tau]);
@@ -767,10 +809,19 @@
           }
         }
       }
-      const frame=setInterval(draw,40);
+      // Schedule extra particles only when a decoded frame changes. Smaller
+      // backing raster on mobile saves GPU uploads while preserving the scene.
+      let frame, timer;
+      const loop=()=>{
+        if(!player.isConnected)return;
+        draw();
+        if(player.requestVideoFrameCallback)frame=player.requestVideoFrameCallback(loop);
+        else timer=setTimeout(loop,40);
+      };
+      timer=setTimeout(loop,40);
       player.addEventListener("seeked",draw);
       draw();
-      return ()=>{clearInterval(frame);player.removeEventListener("seeked",draw);canvas.remove()};
+      return ()=>{clearTimeout(timer);if(frame!==undefined)player.cancelVideoFrameCallback?.(frame);player.removeEventListener("seeked",draw);canvas.remove()};
     }
     let film,clearCues;
     function stopFilm(){
@@ -826,7 +877,7 @@
       // A film can take longer to buffer than its running time. Only expire
       // stalled playback. A retry replaces the element so stale events from
       // a failed network request cannot complete the next gift.
-      let lastTime = gift.position || 0;
+      let lastTime = gift.position || 0, fallbackPlayed=false;
       function arm() {
         clearTimeout(hide);
         hide=setTimeout(recover,25000);
@@ -857,6 +908,11 @@
           lastTime=gift.position=player.currentTime;
           arm();
         }
+        if(!fallbackPlayed && player.currentTime>=1.5 && playFx.wanted() && !player.muted &&
+           (player.audioTracks?.length===0 || player.webkitAudioDecodedByteCount===0)){
+          fallbackPlayed=true;
+          playFx(({dragon:"comet",firebird:"comet",wolf:"wave",orca:"wave",whale:"wave",irbis:"bloom",panther:"comet",lion:"heart",stag:"bloom"})[kind]||"bloom");
+        }
         time.textContent=String(Math.min(Math.round(player.duration),Math.ceil(player.duration-player.currentTime)));
         effect.style.setProperty("--elapsed",(100*player.currentTime/player.duration)+"%");
       };
@@ -868,22 +924,24 @@
         player.muted=true;
         player.play().catch(recover);
       }
-      player.onpause=()=>{if(!player.muted)mutedPlay()};
+      player.onpause=()=>{
+        if(film===player&&!player.muted&&!player.ended&&active()){
+          playFx.blocked();
+          mutedPlay();
+        }
+      };
       toast.replaceChildren(player,effect,sparks,skip);
       player.onended=finishEffect;
       player.onerror=recover;
       player.preload="auto";
-      player.muted=sound.getAttribute("aria-pressed")!=="true";
+      player.muted=!playFx.wanted();
       player.src=filmURL(kind);
       arm();
       player.play().catch(e=>{
-        if(e.name==="NotAllowedError" && !player.muted)mutedPlay();
+        if(e.name==="NotAllowedError" && !player.muted){playFx.blocked();mutedPlay();}
         else recover();
       });
     }
-    new MutationObserver(()=>{
-      if(film)film.muted=sound.getAttribute("aria-pressed")!=="true";
-    }).observe(sound,{attributes:true,attributeFilter:["aria-pressed"]});
     function display(retry) {
       if (!active() || revalidate || hide || (!retry && !batch.length)) return;
       const gift = playingGift = retry || batch.shift();
@@ -1040,12 +1098,13 @@
       const player=make("video","story-sample");
       player.controls=true;
       player.playsInline=true;
-      player.muted=true;
+      player.muted=!playFx.wanted();
+      playFx.prime();
       box.append(player);
       box.onclose=()=>{player.pause();player.removeAttribute("src");player.load();box.remove()};
       box.showModal();
       player.src=filmURL(kind);
-      player.play().catch(()=>{});
+      player.play().catch(()=>{player.muted=true;player.play().catch(()=>{});});
     });
     const sendGift=action("free-submit",t("Надіслати","Send"),sendChoice);
     footer.append(title,preview,sendGift);

@@ -2,6 +2,7 @@
 from http.client import HTTPException
 from html import unescape
 import json
+import radio_library
 import random
 import re
 import threading
@@ -18,6 +19,7 @@ _NOW_PLAYING = "https://radio.midnightradio.cloud/api/nowplaying/midnight-radio"
 _REVIEWED_STREAMS = {station["stream"]: key for key, station in STATIONS.items()}
 _ERRORS = (OSError, HTTPException, ValueError, RecursionError)
 _cache = {}
+_candidates = {}
 _refresh = {key: threading.Lock() for key in (*_REGIONS, "servers", *STATIONS)}
 
 
@@ -87,7 +89,7 @@ def _text(value, limit):
     return value[:limit].strip()
 
 
-def _stations(rows, region):
+def _stations(rows, region, candidates=None):
     if not isinstance(rows, list):
         return []
     result = {}
@@ -118,6 +120,15 @@ def _stations(rows, region):
             if isinstance(candidate, str) and candidate in _REVIEWED_STREAMS:
                 item["station"] = _REVIEWED_STREAMS[candidate]
                 break
+        if "station" not in item and candidates is not None and str(row.get("codec", "")).upper() in {"MP3", "AAC", "AAC+"}:
+            try:
+                direct = radio_library._url(url)
+                radio_library._check_publication(radio_library._name(name[:36]), direct, {})
+            except ValueError:
+                pass
+            else:
+                item["playable"] = True
+                candidates[uid] = {"name": name, "url": direct}
         result[uid] = item
     return list(result.values())
 
@@ -134,8 +145,10 @@ def _search(region):
             rows = _get(f"https://{host}/json/stations/search?{urlencode(params)}", 262144, 5)
         except _ERRORS:
             continue
-        stations = _stations(rows, region)
+        candidates = {}
+        stations = _stations(rows, region, candidates)
         if stations:
+            _candidates[region] = (time.monotonic(), candidates)
             return stations
     raise ValueError
 
@@ -145,6 +158,14 @@ def directory(region):
         raise ValueError
     stations, stale = _cached(region, 600, 86400, lambda: _search(region))
     return {"stations": stations or [], "stale": stale}
+
+
+def private_candidate(uuid):
+    # A mutation never requests the URL, and never trusts a URL supplied by a client.
+    for saved, candidates in list(_candidates.values()):
+        if time.monotonic() - saved < 86400 and uuid in candidates:
+            return candidates[uuid]
+    return None
 
 
 def _sun_title():

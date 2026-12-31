@@ -928,7 +928,12 @@ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){display:flex;
 }
 .incoming-call [role=status]:empty { display:none; }
 @media (prefers-reduced-motion:no-preference) {
-  .incoming-call { animation:ring-in .24s ease-out; }
+  .incoming-call { animation:ring-in .28s cubic-bezier(.2,.75,.24,1); }
+  .incoming-call .incoming-icon { animation:incoming-breathe 2.8s ease-in-out infinite; }
+  @keyframes incoming-breathe {
+    0%,100% { transform:scale(1); box-shadow:0 0 0 0 #9659ff00; }
+    44% { transform:scale(1.06); box-shadow:0 0 0 7px #9659ff32; }
+  }
   @keyframes ring-in { from { opacity:0; transform:translateY(-12px); } }
 }
 

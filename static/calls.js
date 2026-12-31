@@ -9,12 +9,16 @@
   // Acceptance plus live capture is enough. ICE can still be negotiating and
   // the UI must not claim the participants can already hear each other.
   const android = navigator.userAgent?.includes("OrysaAndroid/");
+  const ios = navigator.userAgent?.includes("OrysaIOS/");
   let serviceActive = false, reportService;
   function holdAndroidCall(active) {
-    if (!android || active === serviceActive) return;
+    if ((!android&&!ios) || active === serviceActive) return;
     if (active && !stream?.getAudioTracks().some(track => track.readyState === "live")) return;
     serviceActive = active;
     reportService?.();
+    if(ios)try{
+      window.webkit.messageHandlers.orysaCall.postMessage(active?"connected":"ended");
+    }catch{}
   }
   if (android) {
     window.addEventListener("message", function bindCall(event) {
@@ -263,6 +267,15 @@
       session.addEventListener?.("statechange", changed);
     } catch { /* Standard WebRTC remains available without Audio Session. */ }
   }
+  window.addEventListener("orysa:native-interruption",e=>{
+    if(!serviceActive)return;
+    interrupted=e.detail===true;
+    if(interrupted)rememberMic?.();
+    else {
+      restoreMic?.();
+      window.dispatchEvent(new Event("orysa:native-resume"));
+    }
+  });
   function media(mine) {
     useCallAudio();
     var constraints = mode === "video"
@@ -1161,6 +1174,7 @@
     read();
   }
   function endCall(notify) {
+    window.orysaRingtone?.stop(callId);
     const duration = wasConnected ? clock?.textContent : "";
     updateClock(false,true);
     peerDevices?.close();
@@ -1356,6 +1370,8 @@
             if (isCaller && data.status === "missed") say(uk ? "Немає відповіді." : "No answer.");
             return;
           }
+          if(isCaller&&data.status==="ringing")window.orysaRingtone?.start(callId,false);
+          if(data.status==="accepted")window.orysaRingtone?.stop(callId);
           if (data.status !== "accepted" || !pc) return;
           holdAndroidCall(true);
           if (wasConnected) checkMic(true);
@@ -1435,12 +1451,14 @@
     window.addEventListener("online", restore);
     document.addEventListener("resume", restore);
     document.addEventListener("visibilitychange", restore);
+    window.addEventListener("orysa:native-resume", restore);
     window.addEventListener("orysa:call", checkStatus);
     stopWatching = function () {
       window.removeEventListener("orysa:call", checkStatus);
       window.removeEventListener("online", restore);
       document.removeEventListener("resume", restore);
       document.removeEventListener("visibilitychange", restore);
+      window.removeEventListener("orysa:native-resume", restore);
       window.removeEventListener("pageshow", restore);
       if (inFlight) inFlight.abort();
     };
@@ -1556,6 +1574,7 @@
     if (previous) previous.abort();
   }
   function clearIncoming() {
+    window.orysaRingtone?.stop(callId);
     ringing = accepting = false;
     pauseIncoming();
     card.removeAttribute("data-incoming");
@@ -1575,6 +1594,7 @@
     // The other device may already have answered while this page was away.
     accept.disabled = acceptVoice.disabled = decline.disabled = true;
     if (document.hidden || !navigator.onLine) {
+      window.orysaRingtone?.stop(callId);
       say(uk ? "Очікуємо на зв’язок…" : "Waiting for a connection…");
       // A phone may reconnect without firing online. Only probe while visible.
       if (!document.hidden) ringTimer = setTimeout(readIncoming, 2500);
@@ -1633,6 +1653,7 @@
       accept.disabled = acceptVoice.disabled = decline.disabled = false;
       acceptVoice.hidden = mode !== "video";
       say(T.incoming + labels[mode] + T.acceptQ);
+      window.orysaRingtone?.start(callId);
     }).catch(failRead).finally(finishRead);
   }
   function resumeIncoming() {
@@ -1645,6 +1666,7 @@
   function answerIncoming(action, voiceOnly = false) {
     if (!ringing || busy || accept.disabled) return;
     pauseIncoming();
+    window.orysaRingtone?.stop(callId);
     accepting = action === "accept";
     acceptInterrupted = leftDuringAccept = false;
     setBusy(true);

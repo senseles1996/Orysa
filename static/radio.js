@@ -1,13 +1,13 @@
 // One player per tab. Only an explicit tap can turn private playback into
 // a shared live session in the open conversation.
-// The directory can identify an approved catalog ID, never a playback URL.
+// Directory additions are private and reload into an exact server CSP.
 (() => {
   "use strict";
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const nav = document.querySelector("header.topbar .nav");
   const chat = document.querySelector("body:is(.direct-chat,.group-chat) .conversation-head");
   if (!account || !nav || !window.HTMLDialogElement?.prototype.showModal) return;
-  const key = "orysa:radio:v1";
+  const key = "orysa:radio:v1", addedKey="orysa:radio:directory";
   const t = (uk,en) => document.documentElement.lang === "uk" ? uk : en;
   const label = t("Радіо","Radio");
   const air=window.OrysaStations;
@@ -165,6 +165,12 @@
       selected=fallback;
       if(id===station)clear();
     },
+    onDirectory:(station,listen)=>{
+      // New source requires the authenticated page's updated exact media-src.
+      // Keep only the station ID and account in session storage.
+      try{sessionStorage.setItem(addedKey,JSON.stringify({account,station,listen,at:Date.now()}));}catch{}
+      location.reload();
+    },
     choose:station=>{
       if(station===id&&active())paintStation();
       else play(station);
@@ -313,7 +319,8 @@
     }
     if(!stations.length)return;
     for(const s of stations){
-      const station=typeof s.station==="string"&&air.isLive(s.station)?s.station:null;
+      const privateId="personal_"+String(s.id).replaceAll("-","");
+      const station=air.isLive(privateId)?privateId:typeof s.station==="string"&&air.isLive(s.station)?s.station:null;
       if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(s.id) ||
          ![s.name,s.tags,channels[station]?.name].join(" ").toLocaleLowerCase().includes(term))continue;
       const key=station||s.id;
@@ -471,7 +478,7 @@
       }
     }
     library.paint();
-    const order=shared?air.keys:library.sequence();
+    const order=shared?air.keys.filter(k=>!channels[k].personal):library.sequence();
     number.textContent=String(order.indexOf(selected)+1).padStart(2,"0")+" / "+String(order.length).padStart(2,"0");
     const single=!order.length||(order.length===1&&order[0]===selected);
     next.disabled=prev.disabled=single;
@@ -489,7 +496,8 @@
     systemPlayer();
     strip.hidden=shared&&!sharedMini||!!chat&&!id;
     strip.classList.toggle("radio-with-friend",shared&&sharedMini);
-    share.hidden=shared||!together||!isLive(id);
+    share.hidden=shared||!together||!isLive(id)||!!channels[id]?.personal;
+    if(invite)invite.disabled=!!channels[selected]?.personal;
     dismiss.hidden=!id;
     toggle.hidden=!id;
     remove.hidden=!chat||!id;
@@ -753,6 +761,20 @@
     }catch{}
   });
   function restore(cached=false){
+    let addition;
+    try{
+      addition=JSON.parse(sessionStorage.getItem(addedKey));
+      sessionStorage.removeItem(addedKey);
+    }catch{}
+    if(addition?.account===account && Date.now()-addition.at<30000 && !locked){
+      try{sessionStorage.removeItem(key);}catch{}
+      if(isLive(addition.station)){selected=id=addition.station;state="paused";}
+      else {selected=air.keys.find(k=>!channels[k].personal);id="";state="idle";}
+      library.resumeQueue("favorites");
+      paint();open();
+      if(addition.listen&&id&&!document.hidden)play(id,true);
+      return;
+    }
     let prior;
     try{
       prior=JSON.parse(sessionStorage.getItem(key));
@@ -788,7 +810,7 @@
     },
     get liveTitle(){return isLive(id)&&state==="playing"?titleText||tracks[id][1]:"";},
     playLive(station=selected){
-      if(isLive(station)&&(id!==station||!active()))play(station,false,true);
+      if(isLive(station)&&!channels[station].personal&&(id!==station||!active()))play(station,false,true);
     },
     tuneLive(station,manual=false){
       if(!shared||!isLive(station))return;

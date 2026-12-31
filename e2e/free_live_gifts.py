@@ -1,5 +1,9 @@
 """Check free live effects between three local tabs without charging a wallet."""
 from shutil import which
+import os
+import subprocess
+from pathlib import Path
+from unittest.mock import patch
 import tempfile
 import threading
 
@@ -106,6 +110,34 @@ def check(port, db):
         for page in (h, f, a):
             assert page.evaluate("window.roomEffects.length") == 1
         assert len(posts) == 1 and posts[0].endswith("/gifts"), posts
+        # Actual local MP4 with AAC audio, never use a paid or public gift.
+        # Each phone-shaped context receives and decodes the same private film.
+        with tempfile.TemporaryDirectory() as films:
+            clip = Path(films) / "orysa-firebird-v2.mp4"
+            subprocess.run(["ffmpeg","-y","-v","error","-f","lavfi","-i",
+                "color=c=purple:s=160x160:r=24:d=8","-f","lavfi","-i",
+                "sine=frequency=440:duration=8","-c:v","libx264","-pix_fmt","yuv420p",
+                "-c:a","aac","-shortest","-movflags","+faststart",str(clip)],check=True)
+            with patch.dict(os.environ,{"ORYSA_PRIVATE_GIFTS":films,"ORYSA_GIFT_WEBM":"0"}):
+                h.set_viewport_size({"width":430,"height":932})
+                for phone in (h,f):
+                    expect(phone.locator(".live-applause-pill")).to_have_count(0,timeout=10000)
+                    sound=phone.locator(".honor-sound")
+                    expect(sound).to_have_attribute("aria-pressed","true")
+                    sound.tap()
+                    expect(sound).to_have_attribute("aria-pressed","false")
+                    sound.tap()
+                    expect(sound).to_have_attribute("aria-pressed","true")
+                f.locator(".broadcast-gift").tap()
+                expect(f.locator('.live-free-gift[data-kind="firebird"]')).to_be_visible(timeout=12000)
+                f.locator('.live-free-gift[data-kind="firebird"]').tap()
+                f.locator(".free-submit").tap()
+                for phone in (h,f):
+                    video=phone.locator(".firebird-film")
+                    expect(video).to_have_count(1,timeout=10000)
+                    phone.wait_for_function("""() => {const v=document.querySelector('.firebird-film');
+                      return v && !v.muted && !v.paused && v.webkitAudioDecodedByteCount>0;}""",timeout=10000)
+                print("Two mobile viewports decoded the gift's AAC audio",flush=True)
         host.post_json("/live/stop")
         f.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(f.locator(".live-free-gift")).to_have_count(0)

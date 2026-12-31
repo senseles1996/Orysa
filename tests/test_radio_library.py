@@ -238,6 +238,29 @@ class RadioLibraryHTTPTests(unittest.TestCase):
         self.assertIn("no-store", headers["cache-control"][0])
         return json.loads(body)
 
+    def test_directory_one_tap_private_stream_enters_exact_owner_csp(self):
+        uuid = "01234567-89ab-cdef-0123-456789abcdef"
+        entry = {"name":"Test station", "url":"https://station.example.org/stream.mp3"}
+        payload = {"action":"directory","station":uuid,"url":"https://evil.example.org/stream.mp3"}
+        with patch("radio_directory.private_candidate", return_value=entry), \
+             patch("urllib.request.OpenerDirector.open", side_effect=AssertionError("Network")):
+            status, _, body = self.a.post_json(self.path, payload)
+            self.assertEqual(status, 200)
+            key = json.loads(body)["added"]
+            self.assertEqual(self.get(self.a)["favorites"], [key])
+            self.assertEqual(self.get(self.b), EMPTY)
+            _, headers, page = self.a.request("GET", "/")
+            self.assertIn(entry["url"], headers["content-security-policy"][0])
+            self.assertIn(entry["url"], page)
+            self.assertNotIn(payload["url"], page)
+            self.assertNotIn(entry["url"], self.b.request("GET", "/")[1]["content-security-policy"][0])
+            self.assertIsNone(library.lookup(self.db, key))
+            self.assertEqual(self.a.post_json(self.path, payload)[0], 200)
+            self.assertEqual(self.b.post_json(self.path, dict(action="favorite",station=key,value=True))[0], 400)
+            self.assertEqual(self.a.post_json(self.path, dict(action="favorite",station=key,value=False))[0], 200)
+            self.assertNotIn(entry["url"], self.a.request("GET", "/")[1]["content-security-policy"][0])
+        self.assertEqual(self.a.post_json(self.path,payload)[0], 400)
+
     def test_auth_owner_scope_and_catalog(self):
         guest = Client(self.a.port)
         self.assertEqual(guest.request("GET", self.path, headers={"Accept": "application/json"})[0], 401)

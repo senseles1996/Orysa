@@ -874,6 +874,7 @@
       const choices=el(body,"details","pair-live pair-station-list");
       el(choices,"summary","",t("Усі станції","All stations")).insertAdjacentHTML("beforeend",icon("next"));
       for(const key of air.keys){
+        if(air.stations[key].personal)continue;
         const station=air.stations[key];
         const item=el(choices,"button","pair-pick-station");
         item.dataset.station=key;

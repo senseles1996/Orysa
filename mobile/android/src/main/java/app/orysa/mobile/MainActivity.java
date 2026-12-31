@@ -137,7 +137,7 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         String path = routes.launch(intent.getAction());
-        if (!path.equals("/")) load(routes.origin + path);
+        if (!inCall && !path.equals("/")) load(routes.origin + path);
     }
 
     private void load(String url) {
@@ -348,7 +348,12 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().flush();
         super.onPause();
     }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() {
+        super.onResume();
+        web.onResume();
+        if (routes.trusted(web.getUrl()) && inCall)
+            web.evaluateJavascript("window.dispatchEvent(new Event('orysa:native-resume'))", null);
+    }
     @Override protected void onDestroy() {
         detachCall();
         cancelMedia();

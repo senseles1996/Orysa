@@ -1,8 +1,8 @@
 "use strict";
-// Each account has its own station lists. Only reviewed IDs may reach play().
-// A submitted URL never becomes a media source or clickable link.
+// Each account has its own station lists and eligible directory streams.
+// Only the server can insert a private stream into the page catalog.
 window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,anchor,
-                           account,selected,choose,refresh,homeView,onHide})=>{
+                           account,selected,choose,refresh,homeView,onHide,onDirectory})=>{
   const endpoint="/api/radio/library";
   const favorite=add(dial,"button","radio-favorite");
   const plus=add(close.parentNode,"button","radio-icon radio-add");
@@ -108,11 +108,18 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
     copy.dir="auto";
     const name=station?label(station):item.name;
     add(copy,"strong","",name);
-    const hint=station?t("Зберегти й слухати","Save and listen"):t("Лише закладка · ефір недоступний","Bookmark only · stream unavailable");
+    const eligible=!station&&item.playable===true;
+    const hint=station||eligible?t("Зберегти й слухати","Save and listen"):t("Лише закладка · ефір недоступний","Bookmark only · stream unavailable");
     add(copy,"small","",hint);
     button.setAttribute("aria-label",name+" · "+hint);
-    button.insertAdjacentHTML("beforeend",icon(station?"play":"plus"));
+    button.insertAdjacentHTML("beforeend",icon(station||eligible?"play":"plus"));
     const toggle=star(row,station||item.id,name,!station);
+    if(eligible){
+      const addStation=listen=>save({action:"directory",station:item.id},null,listen);
+      toggle.onclick=()=>addStation(false);
+      button.onclick=()=>{if(!toggle.disabled)addStation(true);};
+      return;
+    }
     button.onclick=()=>{
       if(toggle.disabled)return;
       if(station){
@@ -260,11 +267,11 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
       add(info,"button","radio-lib-new",t("Повторити","Retry")).onclick=load;
     }
   }
-  async function save(payload,from=null){
+  async function save(payload,from=null,listen=false){
     if(saving)return;
     ++request;
     saving=true;
-    const status=["favorite","bookmark"].includes(payload.action)&&home.hidden?root.querySelector(".radio-feedback"):
+    const status=["favorite","bookmark","directory"].includes(payload.action)&&home.hidden?root.querySelector(".radio-feedback"):
       from?.querySelector(".radio-lib-status")||info;
     status.textContent=t("Зберігаємо…","Saving…");
     const submit=from?.querySelector('[type="submit"]');
@@ -279,6 +286,14 @@ window.OrysaRadioLibrary=({air,add,glyph,icon,t,root,home,back,close,title,dial,
       });
       if(!response.ok)throw Error(String(response.status));
       const data=await response.json();
+      if(payload.action==="directory" && typeof data.added==="string"){
+        onDirectory(data.added,listen);
+        return;
+      }
+      if(payload.action==="favorite" && !payload.value && payload.station.startsWith("personal_")){
+        onDirectory("",false);
+        return;
+      }
       consume(data);
       if(["bookmark","favorite"].includes(payload.action)){
         status.textContent=payload.value?t("Додано до улюблених","Added to favorites"):t("Вилучено з улюблених","Removed from favorites");

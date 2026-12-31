@@ -6491,6 +6491,39 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   };
 })();
 
+// One small, lazy-loaded original ringtone. No network or audio work until
+// the server confirms a ring. A blocked autoplay can be retried on a tap.
+window.orysaRingtone?.stop();
+window.orysaRingtone=(()=>{
+  let audio=null,owner=null,blocked=false,attempt=0;
+  const pause=()=>{attempt++;audio?.pause();};
+  function sound(){
+    if(owner===null||document.hidden||!audio||!audio.paused)return;
+    const ticket=++attempt;
+    audio.play().then(()=>{if(ticket===attempt)blocked=false;})
+      .catch(()=>{if(ticket===attempt)blocked=true;});
+  }
+  function stop(id){
+    if(id!==undefined&&owner!==id)return;
+    owner=null;blocked=false;pause();
+    if(audio){audio.removeAttribute("src");audio.load();audio=null;}
+  }
+  function start(id,incoming=true){
+    if(!Number.isSafeInteger(Number(id)))return;
+    id=Number(id);
+    if(owner===id){if(!blocked)sound();return;}
+    stop();
+    owner=id;
+    audio=new Audio("/static/orysa-ring.mp3");
+    audio.loop=true;audio.preload="none";audio.volume=incoming?.65:.28;
+    sound();
+  }
+  document.addEventListener("pointerdown",()=>{if(blocked)sound();},{capture:true});
+  document.addEventListener("visibilitychange",()=>document.hidden?pause():sound());
+  window.addEventListener("pagehide",()=>stop());
+  window.addEventListener("orysa:depart",()=>stop());
+  return {start,stop};
+})();
 // Вхідні дзвінки: банер лише для взаємних підписників (сервер перевіряє).
 (() => {
   if (!document.querySelector('meta[name="csrf-token"]')) return;
@@ -6506,6 +6539,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   });
   function clearBanner() {
     clearTimeout(expiry);
+    if(banner)window.orysaRingtone?.stop(Number(banner.dataset.callId));
     banner?.remove();
     banner = null;
   }
@@ -6566,6 +6600,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     };
     current.append(link, decline, error);
     document.body.append(current);
+    window.orysaRingtone?.start(call.id);
     window.orysaAnnounce?.(title);
     expiry = setTimeout(clearBanner, 60000);
   }
@@ -7602,6 +7637,7 @@ window.orysaCallPlayback = (() => {
     video.removeEventListener("playing", binding.playing);
     video.removeEventListener("pause", binding.paused);
     document.removeEventListener("visibilitychange", binding.visibility);
+    window.removeEventListener("orysa:native-resume", binding.visibility);
     binding.playing();
     video.srcObject = null;
   }
@@ -7624,22 +7660,23 @@ window.orysaCallPlayback = (() => {
       };
     }
     const {button, blocked} = control;
-    let resumeOnReturn = false;
+    let resumeOnReturn = false, hadPlayback=false;
     const binding = {
       visibility() {
         // Only resume playback interrupted in the background. A stream
         // already waiting for a gesture must still wait for that gesture.
         if (document.hidden) {
-          resumeOnReturn = !video.paused && !video.muted && !blocked.has(binding);
+          resumeOnReturn = hadPlayback && !video.muted;
           return;
         }
-        if (!resumeOnReturn) return;
+        if (!resumeOnReturn && !hadPlayback) return;
         resumeOnReturn = false;
         if (video.srcObject === stream && stream.active && video.paused && !video.muted) {
           binding.play();
         }
       },
       playing() {
+        hadPlayback=video.srcObject===stream && !video.paused;
         blocked.delete(binding);
         button.hidden = !blocked.size;
       },
@@ -7659,6 +7696,7 @@ window.orysaCallPlayback = (() => {
     };
     bindings.set(video, binding);
     document.addEventListener("visibilitychange", binding.visibility);
+    window.addEventListener("orysa:native-resume", binding.visibility);
     video.addEventListener("playing", binding.playing);
     video.addEventListener("pause", binding.paused);
     video.autoplay = false;

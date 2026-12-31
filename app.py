@@ -150,7 +150,7 @@ def static_version() -> str:
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", "regional.css", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "orysa-ring.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", "regional.css", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -10037,11 +10037,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         if Path(name).name.lower() in live_gifts.PRIVATE_FILES:
             return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         if ((name.endswith(".mp4") and name[:-4] in studio_films.FILMS)
-                or name in ("ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4")):
+                or name in ("ss27-motion.mp4", "arrival.mp3", "orysa-ring.mp3", "miso-lantern.mp4", "miso-aurora.mp4")):
             clip = STATIC_DIR / name
             if not clip.is_file():
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
-            media_type = "audio/mpeg" if name == "arrival.mp3" else "video/mp4"
+            media_type = "audio/mpeg" if name.endswith(".mp3") else "video/mp4"
             return self._serve_range(clip, media_type, "public, max-age=3600")
         # лише ім'я файлу або models/<ім'я>.glb, без переходів каталогами
         if name.startswith("models/") and name.endswith(".glb"):
@@ -18181,7 +18181,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         try:
             with self.server.page_connection() as conn:
                 row = chat_counts(conn, user)
-                community_radio = radio_library.approved(conn)
+                community_radio = radio_library.approved(conn) | radio_library.private_catalog(conn, user["id"])
             return row["m"], row["n"], row["reminder"], community_radio
         except sqlite3.Error:
             return 0, 0, 0, {}
@@ -27516,6 +27516,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                     radio_library.withdraw_approved(conn, data.get("id"))
                 elif moderate == "dismiss":
                     radio_library.dismiss(conn, data.get("id"))
+                elif data.get("action") == "directory":
+                    uuid = data.get("station")
+                    if not isinstance(uuid, str):
+                        raise ValueError
+                    station = radio_library.add_directory(conn, user["id"], uuid,
+                                                          radio_directory.private_candidate(uuid))
+                    result = dict(radio_library.read(conn, user["id"]), added=station)
                 else:
                     result = radio_library.change(conn, user["id"], data)
         except ValueError:
