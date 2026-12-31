@@ -1442,9 +1442,9 @@ dialog.fluid-thread:not([open]) {display:none!important}
  html:not([data-fluid=off]) .dm-popover[open] .dm-reactions .dm-item {
    animation:orysa-reaction-in var(--fluid-tab,240ms) ease-out backwards;
  }
- .dm-popover[open] .dm-reactions .dm-item:nth-child(2) {animation-delay:18ms}
- .dm-popover[open] .dm-reactions .dm-item:nth-child(3) {animation-delay:36ms}
- .dm-popover[open] .dm-reactions .dm-item:nth-child(n+4) {animation-delay:54ms}
+ .dm-popover[open] .dm-reactions .dm-item:nth-child(2) {animation-delay:calc(var(--fluid-tab,240ms) * 0.075)}
+ .dm-popover[open] .dm-reactions .dm-item:nth-child(3) {animation-delay:calc(var(--fluid-tab,240ms) * 0.15)}
+ .dm-popover[open] .dm-reactions .dm-item:nth-child(n+4) {animation-delay:calc(var(--fluid-tab,240ms) * 0.225)}
  html:not([data-fluid=off]) .dm-popover[open].dm-actions-open .dm-extra {animation:orysa-reaction-in var(--fluid-quick,160ms) ease-out}
  @keyframes orysa-reaction-in {from{opacity:.25}to{opacity:1}}
  html:not([data-fluid=off]) .post-actions :is(.like-btn,.bookmark-btn) .icon {

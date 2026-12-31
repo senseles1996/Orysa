@@ -286,7 +286,7 @@ main.chat-inbox .screen-head .moment-stack svg {width:21px;height:21px}
 .moment-studio [data-a=cancel-delay][hidden],.moment-studio:is(.editing,.recording) :is(.moment-tools,.moment-grid),
 .moment-studio.counting :is(.moment-tools,[data-a=mode],[data-a=gallery],[data-a=flip],[data-a=dual]) {visibility:hidden}
 @media (prefers-reduced-motion:no-preference) {
-  .moment-studio[open] .moment-tools,.moment-studio .moment-grid:not([hidden]) {animation:moment-in .28s ease-out}
+  .moment-studio[open] .moment-tools,.moment-studio .moment-grid:not([hidden]) {animation:moment-in var(--fluid-tab,240ms) ease-out}
   .moment-studio button {transition:transform .16s,background-color .2s,box-shadow .2s}
   .moment-studio button:active {transform:scale(.93)}
   .moment-studio.recording [data-a=shoot] {animation:moment-pulse 1.5s ease-in-out infinite alternate}

@@ -101,8 +101,18 @@ class ProfilePhotoTest(unittest.TestCase):
         self.assertEqual(status, 201)
         comments = f'/posts/{json.loads(body)["id"]}/comments'
         self.assertEqual(self.a.post_json(comments, {"body": "Гарний початок!"})[0], 201)
+        # Suggestions omit accounts we already follow. Explicit name search
+        # must still show the same revocable picture after following them.
+        status, _, suggestions = self.b.request("GET", "/people")
+        self.assertEqual(status, 200)
+        self.assertIn(url, suggestions)
+        self.assertNotIn(url, Client(self.a.port).request("GET", "/people")[2])
         self.assertEqual(self.b.post_json("/users/archive0/follow")[0], 200)
-        pages = [comments, "/?feed=all", "/notifications", "/people",
+        status, _, suggestions = self.b.request("GET", "/people")
+        self.assertEqual(status, 200)
+        self.assertNotIn(url, suggestions)
+        self.assertNotIn('href="/profile/archive0"', suggestions)
+        pages = [comments, "/?feed=all", "/notifications", "/people?q=archive0",
                  "/search?q=archive0", "/connections?tab=following"]
         for path in pages:
             status, _, body = self.b.request("GET", path)
@@ -110,7 +120,7 @@ class ProfilePhotoTest(unittest.TestCase):
             self.assertIn(url, body, path)
             self.assertNotIn(url, Client(self.a.port).request("GET", path)[2], path)
         self.assertEqual(self.a.post_json("/users/archive1/block")[0], 200)
-        for path in pages:
+        for path in [*pages, "/people"]:
             self.assertNotIn(url, self.b.request("GET", path)[2], path)
 
     def test_rejects_wrong_account_tokens_and_bad_image_data(self):

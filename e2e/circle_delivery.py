@@ -149,8 +149,18 @@ def run(port):
         expect(video).to_have_js_property("paused", True)
         play = disc.locator(".note-playback")
         rate = disc.locator(".note-rate")
-        compact = disc.bounding_box()["width"]
-        assert compact < reader.viewport_size["width"] / 2
+        # The incoming bubble can still be animating when the video arrives.
+        # Check the rendered compact width on both sides of playback, allowing
+        # a single CSS pixel for fractional viewport units and device scaling.
+        def expect_compact():
+            reader.wait_for_function("""() => {
+                const disc = document.querySelector('.note-disc:not(.note-active)');
+                return !!disc && Math.abs(disc.getBoundingClientRect().width -
+                    Math.min(innerWidth * .43, 174)) < 1;
+            }""", timeout=5000)
+            assert disc.bounding_box()["width"] < reader.viewport_size["width"] / 2
+
+        expect_compact()
         expect(rate).to_be_hidden()
         play.tap()
         played(video)
@@ -160,7 +170,7 @@ def run(port):
         play.tap()
         expect(video).to_have_js_property("paused", True)
         expect(rate).to_be_hidden()
-        assert disc.bounding_box()["width"] == compact
+        expect_compact()
         # Reopen the player. Long press pauses without collapsing it, so the
         # controls remain available when the actions dialog is dismissed.
         play.tap()
@@ -204,6 +214,7 @@ def run(port):
         expect(video).to_have_js_property("loop", False)
         expect(video).to_have_attribute("data-starts", "1")
         expect(rate).to_be_hidden()
+        expect_compact()
         expect(disc.locator(".note-playback")).to_have_count(1)
         reader.reload()
         expect(reader.locator("video.chat-circle-video")).to_have_count(1)
