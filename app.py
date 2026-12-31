@@ -7987,12 +7987,13 @@ class SocialHandler(BaseHTTPRequestHandler):
         # Make the same four destinations available on first paint and without JS.
         # Do not mark a parent tab as the exact page while visiting a child.
         if section in {"people", "meet", "profile", "trending", "groups", "shop", "marketplace",
-                       "city", "games", "designer", "registry", "ai"}:
+                       "city", "threads", "games", "designer", "registry", "ai"}:
             parent = "/search"
         elif section in {"messages", "chats", "calls"}:
             parent = "/messages"
         elif section in {"model", "avatar", "photo3d", "tryon", "looks", "settings", "wallet", "saved", "connections",
-                         "collections", "missions", "referrals", "analytics", "season", "brand"}:
+                         "collections", "missions", "referrals", "analytics", "season", "brand",
+                         "help", "rules", "trust", "pricing", "beta", "migrate"}:
             parent = profile_url if user is not None else ""
         elif section in {"watch", "posts", "tags", "live", "studio", "drafts", "notifications",
                          "series", "sounds", "highlights", "video-editor"}:
@@ -8024,11 +8025,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                       f' data-people-label="{t("people")}">{tabs}</nav>')
         # Always give a useful way out of secondary views, even on a direct link.
         parent_link = ""
-        if current_path in {"/settings", "/groups", "/notifications", "/saved", "/wallet", "/connections",
+        settings_child = user is not None and current_path in {
+            "/rules", "/trust", "/pricing", "/beta", "/help", "/migrate"}
+        if settings_child or current_path in {"/settings", "/groups", "/notifications", "/saved",
+                            "/wallet", "/connections", "/city",
                             "/live", "/trending", "/collections", "/missions", "/referrals",
                             "/drafts", "/studio", "/looks", "/shop", "/marketplace", "/meet",
                             "/sounds", "/series", "/highlights", "/video-editor"}:
-            destination = {"/drafts": "/studio", "/looks": "/me?tab=wardrobe",
+            destination = "/settings" if settings_child else {"/drafts": "/studio", "/looks": "/me?tab=wardrobe",
                            "/meet": "/people", "/series": "/studio", "/sounds": "/studio",
                            "/highlights": "/studio", "/video-editor": "/studio"}.get(current_path, parent)
             if destination:
@@ -12285,11 +12289,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             '<section class="card empty empty-state">'
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
             '<p>Нікого не знайдено за цим запитом.</p></section>')
+        meet_link = (f'<p class="meet-entry"><a href="/meet">{self._p("Знайомства")}</a></p>'
+                     if viewer is not None and viewer["age_band"] == "18+" else "")
         content = f"""
         <div class="screen-head search-heading">
           <h1>{self._p('Люди')}</h1>
-          {('<p class="meet-entry"><a href="/meet">' + self._p('Знайомства') + '</a></p>')
-           if viewer is not None and viewer["age_band"] == "18+" else ""}
+          {meet_link}
         </div>
         <form method="get" action="/people" class="search-form" role="search">
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}" maxlength="{LIMITS["search"]}"
@@ -12738,9 +12743,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                         (city, viewer["id"], viewer["id"],
                          viewer["id"])).fetchall()
         adult = viewer["age_band"] == "18+"
+        city_heading = f"<h2>{self._p('Моє місто')}</h2>" if city else ""
         city_form = f"""
-        <section class="card">
-          <h2>{self._p('Моє місто')}</h2>
+        <section class="card city-options">
+          {city_heading}
           <p class="muted">Місто обираєте ви самі — точну геолокацію ми
              не збираємо. {'Місто видно іншим дорослим у вашому місті.'
              if adult else 'Для неповнолітніх місто нікому не показується.'}</p>
@@ -33204,7 +33210,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if slug == "3d-studio" else ""
         )
         content = f"""
-        <p><a href="/help">{self._p('← Довідка')}</a></p>
+        <p><a class="help-return" href="/help">{self._p('← Довідка')}</a></p>
         <h1>{esc(title)}</h1>
         <section class="card"><p>{esc(text)}</p>{sources}</section>
         {self._help_contact_form(viewer)}"""
@@ -33412,7 +33418,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             label = row["body"].strip()[:90] or ("Відео" if uk else "Video") + f' #{row["id"]}'
             parts.append(f'<p class="card"><a href="/posts/{row["id"]}/comments">{icon("play")} {esc(label)}</a></p>')
         if not rows:
-            parts.append('<p>' + ("Тут немає відео." if uk else "No videos here.") + '</p>')
+            parts.append(f'<p>{self._p("Тут немає відео.")}</p>')
         if page > 1:
             parts.append(f'<a class="btn btn-secondary" href="/series?page={page-1}">{"Новіші" if uk else "Newer"}</a>')
         if len(rows) > 20 and page < 1000:

@@ -128,17 +128,11 @@
   const localStore=()=>import('./personal-account.js?v=3');
   // Server inventory shared by the owner profile and its studio.
   let wardrobeItems=[];
-  function mount(editor,profile,roomDraft=false) {
-    const inline=!!profile;
-  const cover=inline && collection?.active;
-  const preview=Number(profile?.dataset.previewModel);
-  const saved=preview ? {model:preview,light:1,scene:0,frame:1,motion:0,angle:0} :
-    JSON.parse(roomDraft ? profile.dataset.studio : editor?.dataset.settings || profile?.dataset.portrait || 'null');
-  if(saved)saved.model=studioModelId(saved.model);
-  if(saved && !studioRoster.includes(saved.model))saved.model=studioRoster[0];
-  const owner=profile?.querySelector('.loft-owner');
-  const active=!!saved?.active;
-  if (owner && !roomDraft) {
+  // Profile controls are independent of the local and remote avatar data.
+  // Until the edit action moves into the menu its fallback overlaps Saved.
+  function prepareOwner(profile) {
+    const owner=profile?.querySelector('.loft-owner');
+    if(!owner)return;
     profileTabs(profile);
     const summary=owner.querySelector('[data-edit-profile]');
     const account=document.querySelector('.loft-menu .more-grid');
@@ -175,6 +169,16 @@
     });
     window.addEventListener('pageshow',e=>{if (e.persisted) location.reload();});
   }
+  function mount(editor,profile,roomDraft=false) {
+    const inline=!!profile;
+  const cover=inline && collection?.active;
+  const preview=Number(profile?.dataset.previewModel);
+  const saved=preview ? {model:preview,light:1,scene:0,frame:1,motion:0,angle:0} :
+    JSON.parse(roomDraft ? profile.dataset.studio : editor?.dataset.settings || profile?.dataset.portrait || 'null');
+  if(saved)saved.model=studioModelId(saved.model);
+  if(saved && !studioRoster.includes(saved.model))saved.model=studioRoster[0];
+  const owner=profile?.querySelector('.loft-owner');
+  const active=!!saved?.active;
   if (!saved && !cover) {
     // A private model may be explored in the owner's room. Never replace
     // the public profile, a pinned cover or a device-only active avatar.
@@ -2107,6 +2111,7 @@
     profile?.addEventListener('personal-saved',rememberOutfit);
     // Local storage may be blocked or slow. The public profile must still work.
     pendingCollection=localStore().then(store=>store.listAvatars(key)).catch(()=>null);
+    prepareOwner(profile);
     Promise.race([
       pendingCollection,
       new Promise(resolve=>setTimeout(()=>resolve(null),5000))
@@ -2119,5 +2124,8 @@
       }
       start();
     });
-  } else start();
+  } else {
+    prepareOwner(profile);
+    start();
+  }
 })();

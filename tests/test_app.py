@@ -1541,7 +1541,14 @@ class SocialNetworkTest(unittest.TestCase):
                 self.assertIn(label, body)
             self.assertRegex(body, r'data-countup>1</strong>\s+допис<')
             self.assertRegex(body, r'data-follower-count>1</strong>\s+підписник<')
-            self.assertIn('aria-label="Люди"', page(user, "en", "/"))
+            # The dock now exposes Search and supplies the localized People
+            # label to the discovery view. Check both on this same connection.
+            home = page(user, "en", "/")
+            self.assertIn('data-people-label="Люди"', home)
+            self.assertIn('<span>Пошук</span></a>', home)
+            home = page(visitor, "uk", "/")
+            self.assertIn('data-people-label="People"', home)
+            self.assertIn('<span>Search</span></a>', home)
             body = page(visitor, "uk")
             self.assertIn('lang="en"', body)
             self.assertIn('data-loft-back>Profile', body)

@@ -67,6 +67,14 @@
       toggle.append(make("span", "setting-name", name));
       let note = panel.dataset.settingNote;
       const terms = [...(aliases[key] || [])];
+      if (key === "motion") {
+        // The device preference is applied before this row is built.
+        for (const option of panel.querySelectorAll('.fluid-motion input[name="orysa-fluid"]')) {
+          const caption = option.parentElement.querySelector("span").textContent.trim();
+          terms.push(caption);
+          if (option.checked) note = caption;
+        }
+      }
       if (key === "appearance") {
         for (const link of panel.querySelectorAll('a[href^="/theme/"]')) {
           terms.push(link.textContent.trim());
@@ -152,7 +160,7 @@
   // username note and arbitrary user-entered text must not enter history.
   const owner = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const dock = [...document.querySelectorAll(".bottom-nav a[href]")];
-  const publicLabels = [...main.querySelectorAll(".setting-name, .settings-group > h2"),
+  const publicLabels = [...main.querySelectorAll(".setting-name, .settings-group > h2, .fluid-motion label > span"),
     ...aboutLinks, about?.querySelector("h2")].filter(Boolean)
     .map(node => node.textContent.toLocaleLowerCase().trim());
   const safeQuery = value => {

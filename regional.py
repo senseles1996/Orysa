@@ -222,9 +222,12 @@ def read(h,db,user):
         if review:
             out+=form(mid)+'<button name="thread_action" value="dismiss">Відхилити скаргу</button></form>'
         return out+'</footer></article>'
-    back="/threads?region="+region if topic else "/threads" if review else "/"
+    back="/threads?region="+region if topic else "/threads" if review else "/search"
     title="Скарги" if review else "Обговорення" if topic else "Треди"
-    out=f'<section class="rt"><header><a href="{esc(back)}" aria-label="Назад">‹</a><h1>{title}</h1>'
+    out=(f'<section class="rt"><header><a class="rt-back" href="{esc(back)}" aria-label="Назад">'
+         '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+         'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+         f'<path d="m14 5-7 7 7 7"/></svg></a><h1>{title}</h1>')
     if user["is_admin"] and not review:
         out+='<a href="/threads?review=1">Скарги</a>'
     out+='</header>'
