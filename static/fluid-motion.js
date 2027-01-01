@@ -8,9 +8,7 @@
   }
   window.orysaFluidStill = () => {
     const mode = root.dataset.fluid;
-    if (mode === "off") return true;
-    if (mode === "calm" || mode === "fluid" || mode === "lively") return false;
-    return reduce();
+    return mode === "off" || reduce();
   };
   function apply(mode, persist) {
     const next = modes.includes(mode) ? mode : "system";
@@ -56,6 +54,8 @@
 // One transient cue per visual element. Never delay route, focus or network work.
 (() => {
   const cues = new WeakMap();
+  const running = new Set();
+  const cancelAll = () => { for (const animation of running) animation.cancel(); running.clear(); };
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   window.orysaCueTime = ms => {
     if (reduce.matches || window.orysaFluidStill()) return 0;
@@ -70,8 +70,35 @@
     const animation = el.animate(frames, {duration, delay:window.orysaCueTime(delay),
       easing:'cubic-bezier(.21,.77,.23,1)', fill:'backwards'});
     cues.set(el, animation);
-    const clear = () => { if (cues.get(el) === animation) cues.delete(el); };
+    running.add(animation);
+    const clear = () => { running.delete(animation); if (cues.get(el) === animation) cues.delete(el); };
     animation.finished.then(clear, clear);
     return animation;
+  };
+  window.orysaMotion = Object.freeze({
+    duration: Object.freeze({press:150, panel:260, tab:240, reaction:180, celebration:310}),
+    cue(el, frames, kind, delay=0) {
+      const ms = this.duration[kind];
+      if (Number.isFinite(ms)) return window.orysaCue(el, frames, ms, delay);
+    },
+  });
+  const scope = new AbortController();
+  const {signal} = scope;
+  reduce.addEventListener?.("change", () => { if (reduce.matches) cancelAll(); }, {signal});
+  document.addEventListener("visibilitychange", () => { if (document.hidden) cancelAll(); }, {signal});
+  document.getElementById("motion")?.addEventListener("change", () => {
+    if (window.orysaFluidStill()) cancelAll();
+  }, {signal});
+  window.addEventListener("orysa:depart", () => { cancelAll(); scope.abort(); }, {once:true,signal});
+  // A single device-local haptic gate; supported browsers only, never in the background.
+  let lastHaptic = -Infinity;
+  const pulses = Object.freeze({message:9, reaction:12, hold:10});
+  window.orysaHaptic = kind => {
+    if (!Object.hasOwn(pulses, kind) || document.hidden || window.orysaFluidStill() ||
+        !navigator.vibrate || performance.now() - lastHaptic < 80) return false;
+    try {
+      lastHaptic = performance.now();
+      return navigator.vibrate(pulses[kind]);
+    } catch { return false; }
   };
 })();

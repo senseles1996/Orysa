@@ -151,7 +151,7 @@ def static_version() -> str:
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "orysa-ring.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", "regional.css", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "orysa-ring.mp3", "orysa-message.mp3", "sound-identity.js", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", "regional.css", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -8293,6 +8293,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 {footer}
 {bottom_nav}
 <script src="/static/fluid-motion.js?v={static_version()}" defer></script>
+<script src="/static/sound-identity.js?v={static_version()}" defer></script>
 {before_app}<script src="/static/filters.js?v={static_version()}" defer></script>
 <script src="/static/app.js?v={static_version()}" defer></script>
 <script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
@@ -16133,6 +16134,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             {motion_options}
           </fieldset>
           <div class="fluid-preview" aria-hidden="true"><i></i></div>
+        </section>
+        <section class="card" id="sound-identity">
+          <h2>{icon('bell')} {"Звуки Orysa" if uk_ui else "Orysa sounds"}</h2>
+          <label class="checkbox-row">
+            <input type="checkbox" data-orysa-message-sound>
+            {"Звук нових повідомлень у відкритому чаті" if uk_ui else "New message sound in an open chat"}
+          </label>
+          <button type="button" class="btn btn-secondary" data-orysa-sound-preview>{"Прослухати" if uk_ui else "Preview sound"}</button>
+          <p class="muted">{"Лише на цьому пристрої. Під час дзвінка, запису або відтворення медіа звуку немає." if uk_ui else "On this device only. Silent during calls, recording or media playback."}</p>
         </section>
         <section class="card" id="privacy" data-private="{int(viewer['is_private'])}">
           <h2>{icon('lock')} {self._p('Приватність')}</h2>

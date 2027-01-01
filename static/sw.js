@@ -75,63 +75,82 @@ function offlinePage(request) {
   });
 }
 
-self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.origin !== self.location.origin) {
-    return;
-  }
-  if (event.request.headers.has("Range") ||
-      /\.(?:mp4|webm|mp3|wav|m4a|ogg|usdz|glb)$/i.test(url.pathname) ||
-      url.pathname.startsWith("/static/models/") ||
-      url.pathname === "/static/avatar3d.js") {
-    return;
-  }
-  if (url.pathname.startsWith("/static/")) {
-    // Stale-while-revalidate: одразу з кешу, у фоні — свіжа версія,
-    // щоб оновлення app.js/styles.css доїжджали до користувачів.
-    if (url.searchParams.has("v")) {
-      // Версіонований URL незмінний (immutable на сервері): cache-first
-      // за точним URL, старі версії того ж файла прибираємо, щоб
-      // Cache Storage не ріс на кожен деплой.
-      event.respondWith(
-        caches.match(event.request, { cacheName: CACHE }).then((cached) => cached ||
-          fetch(event.request).then((response) => {
-            if (response.status === 200) {
-              const copy = response.clone();
-              caches.open(CACHE).then((cache) => cache.keys()
-                .then((keys) => Promise.all(keys
-                  .filter((key) => {
-                    const keyUrl = new URL(key.url);
-                    return keyUrl.pathname === url.pathname &&
-                      keyUrl.search !== url.search &&
-                      keyUrl.searchParams.get("v") !== "__SW_VERSION__";
-                  })
-                  .map((key) => cache.delete(key))))
-                .then(() => cache.put(event.request, copy)));
-            }
-            return response;
-          }))
-      );
-      return;
+// Dynamic public shell entries: bounded by transfer size/count, independent
+// of the browser HTTP cache. Keep the offline shell even under a cache quota.
+const MAX_DYNAMIC_ENTRIES = 96;
+const MAX_TRANSFER_BYTES = 2 * 1024 * 1024;
+const pinned = new Set(SHELL.map(path => new URL(path, self.location.origin).href));
+let writes = Promise.resolve();
+function publicStatic(response, versioned) {
+  const control = response.headers.get("Cache-Control") || "";
+  const vary = response.headers.get("Vary") || "";
+  const length = Number(response.headers.get("Content-Length"));
+  return response.status === 200 && !response.redirected &&
+    /(?:^|,)\s*public\s*(?:,|$)/i.test(control) &&
+    !/\b(?:private|no-store|no-cache)\b/i.test(control) &&
+    (!versioned || /\bimmutable\b/i.test(control)) &&
+    (!vary || vary.toLowerCase().trim() === "accept-encoding") &&
+    Number.isSafeInteger(length) && length > 0 && length <= MAX_TRANSFER_BYTES;
+}
+function remember(cache, request, response) {
+  // Serialise pruning/writes so concurrent completed requests cannot overgrow
+  // the limit. Cache errors must never turn a network success into a failure.
+  const work = writes.then(async () => {
+    const keys = await cache.keys();
+    const url = new URL(request.url);
+    for (const key of keys) {
+      const old = new URL(key.url);
+      if (old.pathname === url.pathname && old.search !== url.search && !pinned.has(key.url))
+        await cache.delete(key);
     }
-    event.respondWith(
-      caches.match(url.pathname, { cacheName: CACHE }).then((cached) => {
-        const network = fetch(event.request).then((response) => {
-          if (response.status === 200) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(url.pathname, copy));
-          }
-          return response;
-        }).catch(() => cached);
-        return cached || network;
-      })
-    );
+    const dynamic = (await cache.keys()).filter(key => !pinned.has(key.url) && key.url !== request.url);
+    if (!pinned.has(request.url)) {
+      while (dynamic.length >= MAX_DYNAMIC_ENTRIES) await cache.delete(dynamic.shift());
+    }
+    await cache.put(request, response);
+  });
+  writes = work.catch(() => {});
+  return writes;
+}
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (request.headers.has("Range") || request.headers.has("Authorization") ||
+      /\.(?:mp4|webm|mp3|wav|m4a|ogg|usdz|glb|wasm|m3u8|ts)$/i.test(url.pathname) ||
+      url.pathname.startsWith("/static/models/") ||
+      url.pathname === "/static/avatar3d.js") return;
+  if (url.pathname.startsWith("/static/")) {
+    if (request.cache === "no-store" || request.cache === "reload" ||
+        url.pathname === "/static/sw.js" ||
+        !/\.(?:js|css|json|svg|png|jpe?g|webp|ico|woff2?)$/i.test(url.pathname)) return;
+    // Never collapse arbitrary query parameters or keep a stale revision
+    // under an immutable-looking URL. Only the served shell revision qualifies.
+    const versioned = url.searchParams.has("v");
+    if (url.search && (!versioned || Array.from(url.searchParams).length !== 1 ||
+        url.searchParams.get("v") !== "__SW_VERSION__")) return;
+    const result = (async () => {
+      const cache = await caches.open(CACHE).catch(() => null);
+      const cached = await cache?.match(request).catch(() => null);
+      if (cached && versioned) return {response:cached};
+      const network = fetch(request).then(response => ({
+        response,
+        write: cache && publicStatic(response, versioned)
+          ? remember(cache, request, response.clone()) : undefined
+      }));
+      if (cached) return {response:cached, write:network.then(value => value.write).catch(() => {})};
+      return network;
+    })();
+    event.respondWith(result.then(value => value.response));
+    // SW can be suspended immediately after respondWith settles. Keep cache
+    // maintenance alive without making visible cache hits await the network.
+    event.waitUntil(result.then(value => value.write).catch(() => {}));
     return;
   }
-  if (event.request.mode === "navigate") {
+  if (request.mode === "navigate") {
     // /offline is rendered for a signed-in viewer. Never put its HTML
     // in a shared cache. An empty href retries this GET, including its query.
-    event.respondWith(fetch(event.request).catch(() => offlinePage(event.request)));
+    event.respondWith(fetch(request).catch(() => offlinePage(request)));
   }
 });
 

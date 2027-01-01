@@ -2377,7 +2377,7 @@ function chatMusicCard(content, link, t) {
           {transform:arc(to.left,to.top,.56),opacity:0}],{duration,easing:"ease-in-out"});
         trip.finished.then(()=>{
           flight.remove();
-          window.orysaCue?.(landing,[{opacity:.52},{opacity:1}],170);
+          window.orysaMotion?.cue(landing,[{opacity:.52},{opacity:1}],"reaction");
         },()=>flight.remove());
       });
       reactions.append(button);
