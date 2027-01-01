@@ -1,0 +1,33 @@
+name: Dev panel verified repair
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['static/owner-console.*', 'owner_console.py', 'e2e/owner_repair.py', '.github/workflows/owner-repair.yml']
+  pull_request:
+    paths: ['static/owner-console.*', 'owner_console.py', 'test_owner_console.py', 'e2e/owner_repair.py', '.github/workflows/owner-repair.yml']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m unittest test_owner_console
+      - run: python -m pip install playwright==1.55.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python e2e/owner_repair.py --patch "${{ runner.temp }}/owner.patch"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-layout-candidate
+          path: ${{ runner.temp }}/owner.patch
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Require a clean source tree before release
+        run: test ! -f "${{ runner.temp }}/owner.patch"
