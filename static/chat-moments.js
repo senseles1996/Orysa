@@ -28,7 +28,7 @@
     node.className = "chat-moment moment-" + kind;
     node.setAttribute("aria-hidden", "true");
     host.append(node);
-    setTimeout(() => node.remove(), kind === "peek" ? 4400 : kind === "word" ? 3800 : 3000);
+    setTimeout(() => node.remove(), kind === "peek" ? 4400 : kind === "word" ? 5500 : 3000);
     return node;
   }
 
@@ -136,7 +136,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     rain:'<path fill="#7e62ff" d="M-27 0Q0-40 27 0Z"/><path fill="#f486c9" d="M-12 0Q0-39 12 0Z"/><path fill="none" stroke="#ffd789" stroke-width="4" d="M0 0V14Q0 23 8 16"/>'
   };
   let serial = 0;
-  function draw(host, id) {
+  function draw(host, id, companion, duo=false) {
     const paint = "lw-" + (++serial);
     const fur = `url(#${paint})`;
     const cast = [
@@ -147,7 +147,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       ["hedgehog","#ffbb80","#994d32","angry box"],
       ["cat","#94fff0","#189aaf","cat miss ten seven ball ice"]
     ];
-    const [animal,light,dark] = cast.find(row => row[3].split(" ").includes(id));
+    const [animal,light,dark] = cast.find(row => row[0] === companion) || cast.find(row => row[3].split(" ").includes(id));
     const bunny = animal === "bunny", owl = animal === "owl", spiky = animal === "hedgehog";
     const sad = id === "miss", frown = id === "angry", sleepy = id === "night";
     const badge = {ten:"10",seven:"7",angry:"!",wow:"!",hey:"?",hmm:"?",night:"z",laugh:"ha"}[id];
@@ -182,11 +182,12 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       </g>
       ${sides(`<g class="lw-paw"><ellipse cx="27" cy="71" rx="8" ry="9" fill="${fur}"/><ellipse cx="27" cy="70" rx="4" ry="4" fill="#ffabb5"/></g>`)}
       </g>`;
+    host.dataset.animal = animal;
     host.dataset.scene = id;
     host.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
       <defs><radialGradient id="${paint}" cx=".4" cy=".2" r=".85"><stop stop-color="${light}"/><stop offset="1" stop-color="${dark}"/></radialGradient></defs>
       <ellipse cx="49" cy="91" rx="27" ry="5" fill="#261441" opacity=".15"/>
-      ${id==="hug" ? `<g transform="translate(-5 24) scale(.71)"><g class="lw-close">${face}</g></g><g transform="translate(105 24) scale(-.71 .71)"><g class="lw-close">${face}</g></g>` : face}
+      ${id==="hug" && !duo ? `<g transform="translate(-5 24) scale(.71)"><g class="lw-close">${face}</g></g><g transform="translate(105 24) scale(-.71 .71)"><g class="lw-close">${face}</g></g>` : face}
       <g transform="translate(${x} ${y})"><g class="lw-prop">${props[id] || star}</g></g>
       ${badge ? `<g transform="translate(76 23)"><circle r="16" fill="#34255a"/><text fill="white" x="0" y="7" font-size="20" text-anchor="middle" font-weight="900">${badge}</text></g>` : ""}
       ${[12,86,52].map((cx,i)=>`<g transform="translate(${cx} ${[34,57,18][i]}) scale(.52)"><g class="lw-dust">${id==="rain" ? props.miss : id==="cake" ? `<rect width="10" height="20" fill="${["#fc4684","#66ffe2","#ffca3e"][i]}"/>` : star}</g></g>`).join("")}
@@ -201,40 +202,246 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       {duration:620,easing:"ease-in-out",id:"encore"});
     host.querySelectorAll(".lw-dust").forEach(n => n.getAnimations().forEach(a => {a.currentTime = 0;}));
   }
+  // Keep only the immediately preceding live cue in memory. No transcript or draft scanning.
+  const pairKey = key && box.dataset.inboxId && box.dataset.hidden !== "1" && key + ":pair:" + box.dataset.inboxId;
+  const animals = ["auto","cat","fox","bunny","owl","coon","hedgehog"];
+  let pair = ["auto","auto"];
+  try {
+    const saved = pairKey && JSON.parse(localStorage.getItem(pairKey));
+    if (Array.isArray(saved) && saved.length === 2 && saved.every(x => animals.includes(x))) pair = saved;
+  } catch {}
+  const duets = [
+    ["pass","ball","ball","ball","Пас у ворота","Goal rush","Футбол + гол","Football + goal"],
+    ["loveletter","love","kiss","heart","Повітряний поцілунок","Flying kiss","Люблю + цілую","Love + kiss"],
+    ["comfort","miss","hug","heart","Теплі обійми","Warm embrace","Сумую + обіймаю","Miss you + hugs"],
+    ["dawn","sun","coffee","coffee","Ранкове кафе","Morning café","Добрий ранок + кава","Morning + coffee"],
+    ["eclipse","night","sun","sun","Зміна орбіти","Orbit shift","Добраніч + ранку","Good night + morning"],
+    ["duel","ice","fire","fire","Вогонь і крига","Fire and ice","Холодно + жарко","Cold + hot"],
+    ["disco","dance","fire","dance","Біт удвох","Double beat","Танці + вогонь","Dance + fire"],
+    ["party","cake","thanks","star","Сюрприз","Surprise","З днем народження + дякую","Happy birthday + thanks"],
+    ["rainbow","rain","sun","sun","Після дощу","Sun shower","Дощ + сонце","Rain + sunshine"],
+    ["toast","beer","beer","beer","Будьмо!","Cheers!","Пивко + будьмо","Beer + cheers"],
+    ["victory","flag","cup","cup","Кубок перемоги","Victory lap","Україна + перемога","Ukraine + victory"],
+    ["spell","magic","wow","star","Зоряний фокус","Starlight","Магія + вау","Magic + wow"],
+    ["highfive","wave","wave","star","Дай п’ять","High five","Привіт + привіт","Hi + hello"],
+    ["race","car","run","car","Стартуємо","Take off","BMW + погнали","BMW + let's go"],
+    ["encore","dance","dance","dance","На біс","Encore","Музика + танці","Music + dance"],
+    ["spark","love","love","heart","Взаємність","Together","Люблю + кохаю","Love + love"]
+  ].map(([id,a,b,prop,uk,en,uaCue,enCue]) => ({id,a,b,prop,uk,en,uaCue,enCue}));
+  function combo(a,b) {
+    const sport = id => ["seven","ten"].includes(id) ? "ball" : id;
+    a = sport(a); b = sport(b);
+    return duets.find(d => (d.a === a && d.b === b) || (d.a === b && d.b === a));
+  }
+  function combined(text) {
+    if (mode !== "all") return;
+    const tokens = normalize(text).split(" ");
+    let first;
+    for (let i=0; i<tokens.length; i++) {
+      for (let size=Math.min(longest,tokens.length-i); size; size--) {
+        const hit = index.get(tokens.slice(i,i+size).join(" "));
+        if (!hit) continue;
+        const scene = first && combo(first,hit.id);
+        if (scene) return {scene, a:first, b:hit.id};
+        first = hit.id;
+        i += size-1;
+        break;
+      }
+    }
+  }
+  const uk = document.documentElement.lang === "uk";
+  const pick = (side,id) => {
+    if (mode === "cats") return "cat";
+    if (pair[side] !== "auto") return pair[side];
+    if (!id) return side ? "fox" : "cat";
+  };
+  // The travelling object lives inside the launcher's coordinate space so it scrolls with the rows.
+  function connectActors(one,two,scene) {
+    const actors = [one,two];
+    const token = document.createElement("span");
+    token.className = "lw-token";
+    token.setAttribute("aria-hidden","true");
+    const art = {heart,star,...props};
+    const exchange = {
+      eclipse:[props.night,props.sun], duel:[props.fire,props.ice], rainbow:[props.miss,props.sun],
+      party:[props.cake,heart], dawn:[props.sun,props.coffee], victory:[props.flag,props.cup],
+      comfort:[props.miss,heart], spell:[props.magic,star], race:[props.car,props.fire]
+    }[scene.id];
+    token.innerHTML = `<svg viewBox="-24 -24 48 48">${art[scene.prop]}</svg>`;
+    one.append(token);
+    let turn = 0, flight, taps = 0;
+    function celebrate(n) {
+      const colors = ["#ffd464","#ff96cf","#72fadd","#b7afff"];
+      for (let i=0;i<12;i++) {
+        const dot = document.createElement("i");
+        dot.className = "lw-comet";
+        dot.style.background = colors[i%4];
+        n.append(dot);
+        const angle = i*Math.PI/6;
+        const r = Math.min(n.clientWidth*.47,36);
+        const x = Math.cos(angle)*r, y = Math.sin(angle)*r;
+        const burst = dot.animate([{transform:"scale(.25)",opacity:0},
+          {transform:`translate(${x*.6}px,${y*.6-8}px) scale(1)`,opacity:1,offset:.36},
+          {transform:`translate(${x}px,${y+8}px) scale(.4)`,opacity:0}],
+          {duration:680+(i%3)*90,easing:"ease-out"});
+        burst.onfinish = ()=>dot.remove();
+      }
+    }
+    function send() {
+      if (closed || document.hidden || motion.matches || !actors.every(n=>n.isConnected)) return;
+      const [sender,receiver] = turn++ % 2 ? [two,one] : actors;
+      const a = sender.getBoundingClientRect(), b = receiver.getBoundingClientRect();
+      const origin = one.getBoundingClientRect();
+      const dx = b.left-a.left, dy = b.top-a.top;
+      const x = a.left-origin.left, y = a.top-origin.top;
+      if (!a.width || !b.width) return;
+      const sign = dx < 0 ? -1 : 1;
+      const pass = scene.id === "pass", rhythm = scene.prop === "dance";
+      const duration = pass ? 810 : rhythm ? 720 : 1120;
+      // Wide messages leave no continuous corridor. Teleport between two sparks there.
+      const portal = Math.abs(dy)>95 || (Math.abs(dy)>22 && Math.abs(dx)>49);
+      const vertical = Math.abs(dy)>22;
+      const boost = scene.id==="race" ? 0 : scene.prop==="heart" ? 9 : 4;
+      const points = [];
+      for (let i=0;i<=24;i++) {
+        const t=i/24, arc=Math.sin(Math.PI*t);
+        const rise = vertical ? 0 : rhythm ? Math.abs(Math.sin(2*Math.PI*t))*15 : arc*(pass?24:12+boost);
+        const p = portal ? (t<.5 ? 0 : 1) : t;
+        const spin = pass ? 540*t : scene.prop==="star" ? 180*t : 15*Math.sin(2*Math.PI*t);
+        const scale = .62+.55*arc;
+        const opacity = Math.min(1,arc*5,portal ? Math.max(0,(Math.abs(t-.5)-.09)*5) : 1);
+        points.push({transform:`translate(${x+dx*p}px,${y+dy*p-rise}px) rotate(${sign*spin}deg) scale(${scale})`,opacity});
+      }
+      flight?.cancel();
+      flight = token.animate(points,{duration,easing:"ease-in-out",id:"lw-flight"});
+      actors.forEach(n => n.querySelector("svg").getAnimations().filter(a=>a.id==="lw-catch").forEach(a=>a.cancel()));
+      for (const [n,delay,dir] of [[sender,0,sign],[receiver,duration*.69,-sign]]) {
+        n.querySelector("svg").animate([
+          {transform:"none"},{transform:`translateY(2px) scale(1.08,.86) rotate(${-8*dir}deg)`},
+          {transform:`translateY(-5px) rotate(${11*dir}deg)`},{transform:"none"}
+        ],{duration:470,delay,easing:"ease-in-out",id:"lw-catch"});
+      }
+      if (exchange) token.querySelector("svg").innerHTML = exchange[(turn-1)%2];
+      sender.classList.remove("lw-holding");
+      receiver.classList.remove("lw-holding");
+      flight.onfinish = () => { if (receiver.isConnected) receiver.classList.add("lw-holding"); };
+    }
+    for (const n of actors) {
+      n.dataset.duet = scene.id;
+      if (n===one) n.classList.add("lw-holding");
+      n.setAttribute("aria-label",uk ? scene.uk+" · Передати ще раз" : scene.en+" · Pass again");
+      n.addEventListener("click",e => {
+        e.stopPropagation();
+        if (motion.matches) return;
+        send();
+        if (++taps === 3) actors.forEach(celebrate);
+      });
+    }
+    // Begin after the entrance. User taps take precedence over the automatic return.
+    setTimeout(()=>{ if (!turn) send(); },480);
+    setTimeout(()=>{ if (turn===1 && !taps) send(); },2240);
+  }
+  function paired(host,a,b,scene,side=0) {
+    host.replaceChildren();
+    host.classList.add("lw-pair");
+    const actors = [a,b].map((id,i)=>{
+      const n = document.createElement("span");
+      n.className = "lw-partner";
+      host.append(n);
+      draw(n,id,pick(i ? 1-side : side),true);
+      return n;
+    });
+    connectActors(...actors,scene);
+  }
   let latest = Number(box.dataset.lastId) || 0, nextWord = 0, wordTimer;
-  function onNew(id) {
-    if (!Number.isSafeInteger(id) || id <= latest) return;
-    latest = id;
-    if (quiet() || performance.now() < nextWord) return;
-    const row = document.getElementById("msg-" + id);
-    if (!row?.matches(".bubble-row.bubble-new") || !box.contains(row)) return;
+  let previous, nextDuo = 0;
+  function textBody(row) {
+    if (!row || !box.contains(row) || row.matches(".ob-row,.duel-row,.four-row")) return;
     const bubble = row.querySelector(".bubble");
     const body = bubble?.querySelector(":scope > p");
     if (!body || bubble.querySelector(".forwarded-from,.msg-edited") ||
         body.querySelector("button,a,code,q,img,audio,video") || /https?:|\|\|/i.test(body.textContent)) return;
+    return body;
+  }
+  function space(row) {
+    const body = textBody(row);
+    if (!body) return;
+    const bubble = body.parentElement;
+    const rect = bubble.getBoundingClientRect(), bounds = row.getBoundingClientRect();
+    if (rect.top < portrait.closest(".conversation-head").getBoundingClientRect().bottom ||
+        rect.bottom > editor.form.getBoundingClientRect().top || rect.height < 28) return;
+    const left = rect.left - bounds.left, right = bounds.right - rect.right;
+    if (Math.max(left,right)<50) return;
+    const fromRight = left>right;
+    return {bubble,rect,fromRight,room:Math.max(left,right),start:fromRight?bounds.left:rect.right+4,
+      end:fromRight?rect.left-4:bounds.right};
+  }
+  function actor(place) {
+    const node = effect(place.bubble,"word");
+    node.classList.toggle("from-right",place.fromRight);
+    node.removeAttribute("aria-hidden");
+    node.setAttribute("aria-label",uk ? "Оживити персонажа" : "Animate character");
+    for (const event of ["pointerdown","touchstart","mousedown","dblclick"]) {
+      node.addEventListener(event,e=>e.stopPropagation());
+    }
+    return node;
+  }
+  function onNew(id) {
+    if (!Number.isSafeInteger(id) || id <= latest) return;
+    latest = id;
+    const prior = previous;
+    previous = null;
+    if (quiet()) return;
+    const row = document.getElementById("msg-" + id);
+    if (!row?.matches(".bubble-row.bubble-new")) return;
+    const body = textBody(row);
+    if (!body) return;
     const cue = match(body.textContent);
     if (!cue) return;
+    const now = performance.now(), side = row.matches(".mine") ? 0 : 1;
+    const local = combined(body.textContent);
+    const scene = !local && mode === "all" && prior && prior.side !== side &&
+      now-prior.time < 60000 && combo(prior.id,cue.id);
+    previous = local ? null : {row,side,id:cue.id,time:now};
+    // One reply may finish a live scene during its solo cooldown, never a chain.
+    const duet = now>=nextDuo && scene;
+    if (!duet && now < nextWord) return;
     clearTimeout(wordTimer);
-    // The thread may still be scrolling to the new row.
     wordTimer = setTimeout(() => {
-      if (quiet() || !bubble.isConnected || !box.contains(row) ||
-          row.matches(".ob-row,.duel-row,.four-row") || bubble.querySelector(".msg-edited")) return;
-      const rect = bubble.getBoundingClientRect(), bounds = row.getBoundingClientRect();
-      if (rect.top < portrait.closest(".conversation-head").getBoundingClientRect().bottom ||
-          rect.bottom > editor.form.getBoundingClientRect().top || rect.height < 28) return;
-      const left = rect.left - bounds.left, right = bounds.right - rect.right;
-      if (Math.max(left,right) < 50) return;
-      box.querySelector(".moment-peek")?.remove();
-      const node = effect(bubble,"word");
-      node.classList.toggle("from-right",left > right);
-      node.removeAttribute("aria-hidden");
-      node.setAttribute("aria-label",document.documentElement.lang === "uk" ? "Оживити персонажа" : "Animate character");
-      draw(node,cue.id);
-      for (const event of ["pointerdown","touchstart","mousedown","dblclick"]) {
-        node.addEventListener(event,e => e.stopPropagation());
+      if (quiet()) return;
+      const current = space(row);
+      if (!current) return;
+      const other = duet && space(prior.row);
+      const across = other && current.rect.top >= other.rect.bottom &&
+        current.rect.top-other.rect.bottom < 34;
+      if (!across && performance.now()<nextWord) return;
+      box.querySelectorAll(".moment-peek,.moment-word").forEach(n=>n.remove());
+      const node = actor(current);
+      if (across) {
+        const first = actor(other);
+        draw(first,prior.id,pick(prior.side),true);
+        draw(node,cue.id,pick(side),true);
+        const start = Math.max(current.start,other.start), end = Math.min(current.end,other.end);
+        if (end-start >= 48 && current.rect.top-other.rect.top >= 44) {
+          // Align both actors in the empty lane between opposite bubbles.
+          for (const [n,slot] of [[first,other],[node,current]]) {
+            n.style.right = "auto";
+            const offset = Math.min(23,(end-start-48)/2) * (slot.fromRight?1:-1);
+            n.style.left = ((start+end-46)/2+offset-slot.rect.left)+"px";
+          }
+        }
+        connectActors(first,node,duet);
+      } else if (local) {
+        node.style.width = Math.min(current.room-5,98)+"px";
+        paired(node,local.a,local.b,local.scene,side);
+        node.setAttribute("aria-label",uk ? local.scene.uk : local.scene.en);
+        node.addEventListener("click",e=>{e.stopPropagation();node.firstElementChild.click();});
+      } else {
+        draw(node,cue.id,pick(side,cue.id));
+        node.addEventListener("click",e => { e.stopPropagation(); react(node.firstElementChild); });
       }
-      node.addEventListener("click",e => { e.stopPropagation(); react(node.firstElementChild); });
-      nextWord = performance.now() + intervals[frequency];
+      nextWord = performance.now()+intervals[frequency];
+      if (across || local) nextDuo = nextWord;
     },420);
   }
   box.addEventListener("chatack", () => onNew(Number(box.dataset.lastId)));
@@ -283,13 +490,14 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     if (detail.typing) spark();
   });
 
+  let refreshPair;
   const tools = document.querySelector("dialog.chat-tools");
   if (tools) {
     const t = (uk,en) => document.documentElement.lang === "uk" ? uk : en;
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова · 512","Living Words · 512");
+    title.textContent = t("Живі слова 2.0","Living Words 2.0");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
@@ -305,6 +513,52 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const rate = choice(t("Частота","Frequency"), Object.keys(intervals),
       t(["Рідко","Звичайна","Часто"],["Rarely","Normal","Often"]), frequency);
     rate.disabled = mode === "off";
+    const pairLabels = t(["Авто","Кіт","Лис","Зайчик","Сова","Єнот","Їжак"],
+      ["Auto","Cat","Fox","Bunny","Owl","Raccoon","Hedgehog"]);
+    const mine = choice(t("Мій герой","My companion"),animals,pairLabels,pair[0]);
+    const theirs = choice(t("Співрозмовник","Chat partner"),animals,pairLabels,pair[1]);
+    const deck = document.createElement("section");
+    deck.className = "lw-deck";
+    const demo = document.createElement("button");
+    demo.type = "button";
+    demo.className = "lw-stage";
+    const picker = document.createElement("select");
+    picker.setAttribute("aria-label",t("Дуети","Duets"));
+    duets.forEach(d=>picker.add(new Option(t(d.uk,d.en),d.id)));
+    const info = document.createElement("small");
+    info.textContent = t("Лише в цьому чаті на цьому пристрої. Спробуйте обидві фрази разом або по черзі впродовж хвилини.",
+      "Only in this chat on this device. Try both phrases together or take turns within a minute.");
+    const recipe = document.createElement("strong");
+    const label = document.createElement("span");
+    label.textContent = t("Дуети · 16","Duets · 16");
+    const hintTap = document.createElement("small");
+    hintTap.textContent = t("Три дотики до пари відкривають зорепад","Tap the pair three times for a star shower");
+    deck.append(label,picker,demo,recipe,hintTap,info);
+    settings.append(deck);
+    function showPair() {
+      const active = mode === "all";
+      deck.hidden = !active;
+      mine.disabled = theirs.disabled = !active;
+      demo.replaceChildren();
+      if (!active || !settings.open || !tools.open) return;
+      const d = duets[picker.selectedIndex];
+      demo.setAttribute("aria-label",t("Повернути пас","Pass back"));
+      recipe.textContent = t(d.uaCue,d.enCue);
+      hintTap.hidden = motion.matches;
+      paired(demo,d.a,d.b,d);
+    }
+    picker.addEventListener("change",showPair);
+    demo.addEventListener("click",e=>{
+      if (e.target === demo) demo.firstElementChild?.click();
+    });
+    for (const select of [mine,theirs]) select.addEventListener("change",()=>{
+      pair = [mine.value,theirs.value];
+      try { if (pairKey) localStorage.setItem(pairKey,JSON.stringify(pair)); } catch {}
+      play();
+      refresh();
+    });
+    tools.addEventListener("close",()=>{settings.open=false;demo.replaceChildren();});
+    refreshPair = showPair;
     const studio = document.createElement("div");
     studio.className = "lw-studio";
     const preview = document.createElement("button");
@@ -328,7 +582,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       preview.hidden = list.hidden = !scene;
       hint.hidden = !scene || motion.matches;
       caption.textContent = scene ? scene.words.join(" · ") : t("Збігів немає","No results");
-      if (scene) draw(preview,scene.id);
+      if (scene) draw(preview,scene.id,pick(0,scene.id));
     }
     function filterScenes() {
       const query = normalize(lookup.value);
@@ -374,6 +628,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       react(preview);
     });
     settings.addEventListener("toggle",() => {
+      showPair();
       if (settings.open) filterScenes();
       else {preview.replaceChildren(); lookup.value = "";}
     });
@@ -382,7 +637,9 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       mode = show.value;
       frequency = rate.value;
       rate.disabled = mode === "off";
-      nextWord = 0;
+      nextWord = nextDuo = 0;
+      showPair();
+      play();
       try { if (key) localStorage.setItem(key, JSON.stringify({mode,frequency})); } catch {}
       refresh();
     });
@@ -390,6 +647,11 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   }
 
   function refresh() {
+    previous = null;
+    if (closed || document.hidden || motion.matches) {
+      tools?.querySelector(".lw-stage")?.replaceChildren();
+    }
+    if (!closed && !document.hidden) refreshPair?.();
     clearTimeout(wordTimer);
     clearTimeout(timer);
     stop();

@@ -119,7 +119,7 @@ body.direct-chat .chat-tools .moments-settings {
   .moments-ready .bubble:has(> .moment-word) {overflow:visible}
   .moments-ready .moment-word {
     top:50%; left:calc(100% + 4px); width:46px; height:46px; z-index:2;
-    translate:0 -50%; direction:ltr; animation:lw-arrive 3.8s both;
+    translate:0 -50%; direction:ltr; animation:lw-arrive 5.5s both;
     pointer-events:auto; cursor:pointer; touch-action:pan-y;
   }
   .moment-word.from-right {left:auto;right:calc(100% + 4px)}
@@ -183,8 +183,8 @@ body.direct-chat .lw-studio p {
 }
 @keyframes lw-arrive {
   0%,100% {opacity:0;transform:scale(.4) rotate(-14deg)}
-  9% {opacity:1;transform:scale(1.06) rotate(5deg)}
-  16%,89% {opacity:1;transform:none}
+  5% {opacity:1;transform:scale(1.06) rotate(5deg)}
+  8%,89% {opacity:1;transform:none}
 }
 @keyframes lw-hop {50% {transform:translateY(-5px) scale(.98,1.03)}}
 @keyframes lw-blink {0%,38%,49%,100% {transform:none} 43% {transform:scaleY(.07)}}
@@ -216,3 +216,60 @@ body.direct-chat .bubble button.moment-word {
 .lw-studio .lw-preview {touch-action:none}
 .lw-studio small {grid-column:1/-1;font:600 12px/1.4 system-ui;color:var(--dm-ink)}
 .lw-preview :is(.lw-head,.lw-eyes) {transition:rotate .12s,translate .12s}
+
+/* Duet actors stay attached to their respective bubbles while scrolling. */
+body.direct-chat .lw-deck:not([hidden]) {
+  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;
+  margin:8px 0;padding:12px;border-radius:20px;color:var(--dm-ink);
+  background:linear-gradient(135deg,#a07af52a,#f59aaf1c);
+  border:1px solid #ae96e644;
+}
+.lw-deck > :is(strong,small,button) {grid-column:1/-1;text-align:center}
+.lw-deck small {white-space:normal;font:500 12px/1.4 system-ui;color:var(--dm-muted)}
+.lw-deck strong {font:700 15px/1.4 system-ui}
+.lw-deck select {min-width:0;width:100%}
+body.direct-chat .lw-deck .lw-stage {
+  width:100%;height:114px;display:flex;justify-content:space-between;align-items:center;
+  border:0;border-radius:18px;position:relative;cursor:pointer;padding:6px 4%;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 110%,#6642a1,#29204f 58%,#17122f);
+}
+body.direct-chat .lw-deck .lw-stage::before {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(circle,#fff9 1px,transparent 1.4px) 5px 4px / 39px 43px;
+}
+body.direct-chat .moments-ready .moment-word.lw-pair {display:flex;align-items:center;justify-content:space-between}
+.lw-pair .lw-partner {
+  display:block;position:relative;width:48%;max-width:92px;aspect-ratio:1;line-height:0;
+}
+body.direct-chat .lw-partner > svg {
+  display:block;width:100%;height:100%;overflow:visible;stroke:none;fill:initial;
+  pointer-events:none;filter:drop-shadow(0 2px 2px #27144030);
+}
+body.direct-chat .lw-token,body.direct-chat .lw-comet {
+  position:absolute;left:50%;top:50%;pointer-events:none;z-index:3;opacity:0;
+}
+body.direct-chat .lw-token {width:26px;height:26px;margin:-13px}
+body.direct-chat .lw-stage .lw-token {width:40px;height:40px;margin:-20px}
+body.direct-chat .lw-token > svg {display:block;width:100%;height:100%;stroke:none;overflow:visible}
+body.direct-chat .lw-comet {width:5px;height:5px;border-radius:50%;margin:-2.5px}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .lw-stage g[class] {transform-box:fill-box;transform-origin:center}
+  [data-duet] .lw-prop {opacity:0;animation:none;transition:opacity .15s}
+  [data-duet] .lw-paw {animation:lw-wave 1.1s ease-in-out 4}
+  [data-duet] .lw-head {animation:lw-tilt 1.6s ease-in-out 3}
+  [data-duet] .lw-body {animation:lw-hop 1.1s ease-in-out 4}
+  [data-duet]:last-child .lw-body {animation-delay:-.54s}
+  [data-duet].lw-holding .lw-prop {opacity:1;animation:lw-pulse .54s}
+  :is([data-duet=disco],[data-duet=encore]) .lw-body {animation:lw-groove .74s ease-in-out 6}
+  :is([data-duet=spark],[data-duet=comfort],[data-duet=loveletter]) .lw-head {animation:lw-nuzzle 1.65s ease-in-out 3}
+  .lw-partner:nth-child(2) .lw-head {animation-direction:reverse}
+  [data-duet=highfive] .lw-paw {animation:lw-five .86s ease-in-out 5}
+  [data-duet=race] .lw-body {animation:lw-hop .32s 12}
+  @keyframes lw-groove {
+    22% {transform:translate(-4px,1px) rotate(-13deg) scale(1.05,.93)}
+    63% {transform:translate(4px,-5px) rotate(11deg)}
+    89% {transform:scale(.96,1.06)}
+  }
+  @keyframes lw-nuzzle {24% {transform:rotate(-12deg)} 72% {transform:translateY(3px) rotate(9deg)}}
+  @keyframes lw-five {38%,56% {transform:translate(-14px,-28px) rotate(-30deg)}}
+}
