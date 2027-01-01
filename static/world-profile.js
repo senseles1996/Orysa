@@ -598,8 +598,8 @@
         const labels = open ? [heading, back.querySelector("svg"), root.querySelector(".loft-room-closet svg"),
           root.querySelector(".loft-store svg")] : [heading, stats, actions];
         labels.forEach((el,i)=>{
-          const cue=window.orysaCue?.(el,[{opacity:.24,translate:open?"0 7px":"0 0"},
-            {opacity:1,translate:"0 0"}],220,i*30);
+          const cue=window.orysaMotion?.cue(el,[{opacity:.24,translate:open?"0 7px":"0 0"},
+            {opacity:1,translate:"0 0"}],"roomLabel",i*30);
           if(cue)motion.push(cue);
         });
         if (before?.height && plane.animate) {

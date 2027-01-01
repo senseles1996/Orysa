@@ -151,7 +151,7 @@ def static_version() -> str:
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "orysa-ring.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", "regional.css", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "orysa-ring.mp3", "orysa-message.mp3", "orysa-send.mp3", "orysa-confirm.mp3", "sound-identity.js", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", "fluid-boot.js", "fluid-motion.js", "studio-export.js", "collection-dawn.jpg", "collection-ukraine.jpg", "collection-wave.jpg", "collection-city.jpg", "meet.css", "meet.js", "regional.css", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -8293,6 +8293,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 {footer}
 {bottom_nav}
 <script src="/static/fluid-motion.js?v={static_version()}" defer></script>
+<script src="/static/sound-identity.js?v={static_version()}" defer></script>
 {before_app}<script src="/static/filters.js?v={static_version()}" defer></script>
 <script src="/static/app.js?v={static_version()}" defer></script>
 <script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
@@ -16134,6 +16135,25 @@ class SocialHandler(BaseHTTPRequestHandler):
           </fieldset>
           <div class="fluid-preview" aria-hidden="true"><i></i></div>
         </section>
+        <section class="card" id="sound-identity">
+          <h2>{icon('bell')} {"Звуки Orysa" if uk_ui else "Orysa sounds"}</h2>
+          <label class="checkbox-row">
+            <input type="checkbox" data-orysa-message-sound>
+            {"Звук нових повідомлень у відкритому чаті" if uk_ui else "New message sound in an open chat"}
+          </label>
+          <button type="button" class="btn btn-secondary" data-orysa-sound-preview="message">{"Прослухати" if uk_ui else "Preview sound"}</button>
+          <label class="checkbox-row">
+            <input type="checkbox" data-orysa-send-sound>
+            {"Звук надсилання повідомлення" if uk_ui else "Message sent sound"}
+          </label>
+          <button type="button" class="btn btn-secondary" data-orysa-sound-preview="send">{"Прослухати надсилання" if uk_ui else "Preview sent sound"}</button>
+          <label class="checkbox-row">
+            <input type="checkbox" data-orysa-system-sound>
+            {"Звук підтвердження дії" if uk_ui else "Action confirmation sound"}
+          </label>
+          <button type="button" class="btn btn-secondary" data-orysa-sound-preview="system">{"Прослухати підтвердження" if uk_ui else "Preview confirmation"}</button>
+          <p class="muted">{"Лише на цьому пристрої. Під час дзвінка, запису або відтворення медіа звуку немає." if uk_ui else "On this device only. Silent during calls, recording or media playback."}</p>
+        </section>
         <section class="card" id="privacy" data-private="{int(viewer['is_private'])}">
           <h2>{icon('lock')} {self._p('Приватність')}</h2>
           <p class="muted">Приватний акаунт: дописи бачать лише схвалені
@@ -20722,6 +20742,26 @@ class SocialHandler(BaseHTTPRequestHandler):
             incoming = [r["id"] for r in rows if r["sender_id"] == partner["id"]]
             if incoming:
                 with conn:
+                    # Claim an unread notification before acknowledging the page.
+                    # A silent send never creates a notification. Concurrent
+                    # polls must not both claim the same foreground cue.
+                    conn.execute("BEGIN IMMEDIATE")
+                    if (not chat_organization.state(conn, viewer["id"], partner["id"])[0]
+                            and not conn.execute(
+                                "SELECT 1 FROM dm_preferences WHERE user_id=? AND peer_id=? AND choice='mute'",
+                                (viewer["id"], partner["id"])).fetchone()
+                            and not conn.execute(
+                                "SELECT 1 FROM user_prefs WHERE user_id=? AND notify_messages=0",
+                                (viewer["id"],)).fetchone()
+                            and not self._block_between(conn, viewer["id"], partner["id"])):
+                        placeholders = ",".join("?" for _ in incoming)
+                        sound_ids = [r[0] for r in conn.execute(
+                            f"""SELECT DISTINCT message_id FROM notifications
+                                WHERE user_id=? AND actor_id=? AND kind='message'
+                                AND read_at IS NULL AND message_id IN ({placeholders})""",
+                            (viewer["id"], partner["id"], *incoming))]
+                        if sound_ids:
+                            private_state["sound_ids"] = sound_ids
                     chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], after, incoming[-1], now_iso())
             # A newer read receipt does not acknowledge a skipped earlier page.
             # Emit a contiguous prefix and at most one window of exact exceptions.

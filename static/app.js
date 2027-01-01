@@ -203,9 +203,7 @@ function chatExcerpt(node) {
 }
 
 function chatPulse() {
-  if (navigator.vibrate && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-    try { navigator.vibrate(9); } catch {}
-  }
+  window.orysaHaptic?.("message");
 }
 
 function newMessageId() {
@@ -6708,6 +6706,7 @@ window.orysaRingtone=(()=>{
     id=Number(id);
     if(owner===id){if(!blocked)sound();return;}
     stop();
+    window.orysaSound?.stop();
     owner=id;
     audio=new Audio("/static/orysa-ring.mp3");
     audio.loop=true;audio.preload="none";audio.volume=incoming?.65:.28;
@@ -6717,7 +6716,7 @@ window.orysaRingtone=(()=>{
   document.addEventListener("visibilitychange",()=>document.hidden?pause():sound());
   window.addEventListener("pagehide",()=>stop());
   window.addEventListener("orysa:depart",()=>stop());
-  return {start,stop};
+  return {start,stop,get active(){return owner!==null;}};
 })();
 // Вхідні дзвінки: банер лише для взаємних підписників (сервер перевіряє).
 (() => {
@@ -7140,14 +7139,10 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
    бейдж іконки застосунку з непрочитаних чатів. */
 (() => {
   if (typeof addEventListener !== "function") return;
-  const reduced = typeof matchMedia === "function" &&
-    matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!reduced && navigator.vibrate) {
-    document.addEventListener("click", (e) => {
-      if (e.target.closest("[data-like], .rail-gift, [data-reaction]"))
-        navigator.vibrate(12);
-    }, { passive: true });
-  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-like], .rail-gift, [data-reaction]"))
+      window.orysaHaptic?.("reaction");
+  }, { passive: true });
   let deferredInstall = null;
   const showInstallBar = (ios) => {
     if (orysaNativeShell) return;
@@ -10532,7 +10527,13 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       drag.bubble.classList.remove("reply-ready");
       return;
     }
-    if (reduced?.matches) return;
+    if (window.orysaFluidStill?.() || reduced?.matches) {
+      drag.bubble.style.translate = "";
+      drag.bubble.classList.remove("reply-drag", "reply-ready");
+      drag.cue?.remove();
+      drag.cue = null;
+      return;
+    }
     if (!drag.cue) {
       const cue = document.createElement("span");
       cue.setAttribute("aria-hidden","true");
@@ -10798,6 +10799,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     box.dataset.lastId = String(last);
     const sent = pendingId && last >= pendingId;
     if (sent) pendingId = 0;
+    if (!data.ringing && Array.isArray(data.sound_ids) && incoming.some(id => data.sound_ids.includes(id))) window.orysaSound?.message();
     if (follow || sent) showLatest();
     else rememberIncoming(incoming);
   }
@@ -11155,6 +11157,10 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       }, outgoing.signal);
       if (!form.isConnected) return;
       if (!result.ok || !result.id) throw new Error(T.requestError);
+      if (!result.replayed) {
+        if (result.scheduled) window.orysaSound?.confirm();
+        else window.orysaSound?.sent();
+      }
       markUncertain("");
       if (revision === draftRevision && input.value === body) {
         input.value = "";
@@ -11328,7 +11334,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       setTimeout(function () {
         card.classList.remove("longpress-active");
       }, 450);
-      if (navigator.vibrate) navigator.vibrate(10);
+      window.orysaHaptic?.("hold");
       var summary = menu.querySelector("summary");
       if (summary) summary.focus({ preventScroll: true });
     }, 550);

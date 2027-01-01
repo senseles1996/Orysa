@@ -89,8 +89,12 @@
         if(name==="timber")play("timber",.28,.061,.84);
         if(name==="shutter")play("shutter",.45,.051,.74);
       }
-      if((kind==="strike"||kind==="goal")&&!matchMedia("(prefers-reduced-motion: reduce)").matches)
-        navigator.vibrate?.(kind==="goal"?20:9);
+      if(kind==="strike"||kind==="goal"){
+        if(typeof window!=="undefined" && window.orysaHaptic) window.orysaHaptic(kind);
+        else if(typeof document!=="undefined" && !document.hidden &&
+          document.documentElement.dataset.fluid!=="off" && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+          navigator.vibrate?.(kind==="goal"?20:9);
+      }
     }
     return {play:sound,reset(){buffers.clear();playedAt.clear();}};
   }

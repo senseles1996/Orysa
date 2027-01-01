@@ -24,7 +24,7 @@
     "together-video","video-notes","duel-chat","chat-gallery","chat-table","chat-four","chat-together",
     "sports-core","chat-arena","chat-tower","chat-pool","chat-rally","chat-penalty","chat-live","chat-puzzle","chat-play","chat-practice",
     "chat-sky","chat-catapult","chat-resolve","chat-stickers","chat-boards","chat-cards","chat-fleet","chat-adventures","chat-moments",
-    "story-studio","chat-portraits","orysa-ui","fluid-motion","filters","radio","radio-room",...stable]);
+    "story-studio","chat-portraits","orysa-ui","fluid-motion","sound-identity","filters","radio","radio-room",...stable]);
 
   function validate(doc){
     if(account(doc)!==owner||meta(doc,"csrf-token")!==token||
