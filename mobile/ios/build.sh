@@ -7,7 +7,7 @@ if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
     echo "Expected a positive integer ORYSA_BUILD_NUMBER" >&2
     exit 2
 fi
-python3 -m unittest discover -s . -p test_check_release.py
+python3 -m unittest discover -s . -p "test_*.py"
 # Use the hosted runner's Xcode 26 when its default still targets an older SDK.
 if [[ -z "${DEVELOPER_DIR:-}" && "${GITHUB_ACTIONS:-}" == true &&
       -d /Applications/Xcode_26.3.app/Contents/Developer ]]; then

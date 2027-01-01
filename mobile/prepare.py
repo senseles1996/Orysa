@@ -53,7 +53,9 @@ def ios_info():
         "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)", "CFBundleShortVersionString": "$(MARKETING_VERSION)",
         "CFBundleDevelopmentRegion": "uk", "LSRequiresIPhoneOS": True,
-        "UILaunchScreen": {}, "OrysaHost": HOST,
+        "UILaunchScreen": {"UIColorName": "LaunchInk", "UIImageName": "LaunchMark",
+                           "UIImageRespectsSafeAreaInsets": False},
+        "OrysaHost": HOST,
         "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False,
                                         "UISceneConfigurations": {}},
         "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait",
@@ -81,6 +83,16 @@ def ios():
     original = ROOT / "ios/build/source.png"
     write(original, icon())
     subprocess.run(["sips", "-z", "1024", "1024", str(original), "--out", str(icons / "Orysa.png")], check=True)
+    # Use the same local artwork in the system launch screen and under WebKit.
+    color = {"idiom": "universal", "color": {"color-space": "srgb", "components": {
+        "red": "0.043", "green": "0.031", "blue": "0.098", "alpha": "1.000"}}}
+    write(assets / "LaunchInk.colorset/Contents.json", json.dumps({"colors": [color], "info": info}).encode())
+    mark = assets / "LaunchMark.imageset"
+    images = [{"idiom": "universal", "scale": f"{n}x", "filename": f"Mark{n}x.png"} for n in (1, 2, 3)]
+    write(mark / "Contents.json", json.dumps({"images": images, "info": info}).encode())
+    for n, image in enumerate(images, 1):
+        size = str(96 * n)
+        subprocess.run(["sips", "-z", size, size, str(original), "--out", str(mark / image["filename"])], check=True)
 
 
 if __name__ == "__main__":
