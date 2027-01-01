@@ -1,11 +1,27 @@
 import os
 import plistlib
 import tempfile
+import zipfile
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import testflight as tf
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from prepare import ios_info, APP_ID
+
+
+def fixture(package, build="27", omit=""):
+    info = dict(ios_info(), CFBundleIdentifier=APP_ID, CFBundleSupportedPlatforms=["iPhoneOS"],
+                DTSDKName="iphoneos26.2", CFBundleVersion=build, CFBundleExecutable="Orysa",
+                CFBundleShortVersionString="0.1.0", UIDeviceFamily=[1])
+    with zipfile.ZipFile(package, "w") as ipa:
+        ipa.writestr("Payload/Orysa.app/Info.plist", plistlib.dumps(info))
+        for part in ("Orysa", "Assets.car", "_CodeSignature/CodeResources"):
+            if part != omit:
+                ipa.writestr("Payload/Orysa.app/" + part, b"fixture")
+
 
 
 class TestFlightCommands(unittest.TestCase):
@@ -55,7 +71,7 @@ class TestFlightCommands(unittest.TestCase):
     def test_export_and_upload_are_distinct(self):
         package = self.work / "export/Orysa.ipa"
         package.parent.mkdir()
-        package.write_bytes(b"test fixture")
+        fixture(package)
         for mode in ("export", "upload"):
             tf.main([mode, "--archive", str(self.archive)])
             params = plistlib.loads((self.work / "ExportOptions.plist").read_bytes())
@@ -63,3 +79,16 @@ class TestFlightCommands(unittest.TestCase):
             self.assertEqual(params["method"], "app-store-connect")
             self.assertFalse(params["manageAppVersionAndBuildNumber"])
             self.assertIn("-exportArchive", self.run_xcode.call_args.args)
+
+    def test_invalid_packages(self):
+        package = self.work / "invalid.ipa"
+        package.write_bytes(b"not a package")
+        with self.assertRaises(ValueError):
+            tf.verify_export(package, "27")
+        fixture(package, build="26")
+        with self.assertRaisesRegex(ValueError, "CFBundleVersion"):
+            tf.verify_export(package, "27")
+        for part in ("Orysa", "Assets.car", "_CodeSignature/CodeResources"):
+            fixture(package, omit=part)
+            with self.assertRaisesRegex(ValueError, "component"):
+                tf.verify_export(package, "27")

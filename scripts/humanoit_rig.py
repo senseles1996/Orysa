@@ -170,3 +170,28 @@ def transfer_expression(source, target, weights):
         elif value:
             missing.append(name)
     return {"channels": result, "unsupported_active": missing}
+
+
+def transfer_sequence(source, target, frames):
+    """Map timestamped normalized face frames, in milliseconds, onto a neutral head.
+
+    Exponential smoothing follows elapsed time. Blinks and jaw motion need a
+    shorter response than brows. Reset after a gap instead of replaying stale poses.
+    """
+    import math
+    response = {binding["target"]: (12 if name.startswith("eyeBlink") else
+                                  22 if name == "jawOpen" else 55)
+                for name, binding in target["face_controls"].items()}
+    previous, last = {}, None
+    for at, weights in frames:
+        if type(at) not in (int, float) or not 0 <= at <= 2**53 or (last is not None and at <= last):
+            raise ValueError("expected increasing nonnegative frame timestamps")
+        mapped = transfer_expression(source, target, weights)
+        if last is not None and at - last <= 250:
+            for channel in mapped["channels"]:
+                index = channel["target"]
+                alpha = -math.expm1(-(at - last) / response[index])
+                channel["weight"] = previous[index] + alpha * (channel["weight"] - previous[index])
+        previous = {c["target"]: c["weight"] for c in mapped["channels"]}
+        last = at
+        yield {"time_ms": at, **mapped}

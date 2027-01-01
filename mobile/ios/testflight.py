@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 import check_release
 
@@ -62,6 +63,35 @@ def check_archive(archive, team, build):
     print("Verified archive signature and selected team.")
 
 
+def verify_export(package, build):
+    """Inspect the exported phone package without extracting its contents."""
+    try:
+        with zipfile.ZipFile(package) as ipa:
+            names = ipa.namelist()
+            roots = [n for n in names if re.fullmatch(r"Payload/[^/]+[.]app/Info[.]plist", n)]
+            if len(roots) != 1:
+                raise ValueError("Expected one iPhone application")
+            metadata = ipa.getinfo(roots[0])
+            if metadata.file_size > 2 * 1024 * 1024:
+                raise ValueError("Unexpectedly large Info.plist")
+            info = plistlib.loads(ipa.read(metadata))
+            if not isinstance(info, dict):
+                raise ValueError("Malformed application metadata")
+            check_release.validate(info, build)
+            root = roots[0].rsplit("/", 1)[0]
+            executable = info.get("CFBundleExecutable")
+            if executable != "Orysa":
+                raise ValueError("Unexpected executable")
+            for part in (executable, "Assets.car", "_CodeSignature/CodeResources"):
+                name = root + "/" + part
+                if names.count(name) != 1 or not ipa.getinfo(name).file_size:
+                    raise ValueError("Missing or ambiguous IPA component: " + part)
+            if ipa.testzip() is not None:
+                raise ValueError("Damaged IPA member")
+    except (zipfile.BadZipFile, plistlib.InvalidFileException, TypeError, AttributeError) as exc:
+        raise ValueError("Invalid iPhone export") from exc
+
+
 def output_folder(build):
     folder = ROOT / "build"
     folder.mkdir(exist_ok=True)
@@ -108,6 +138,7 @@ def main(argv=None):
         packages = list((folder / "export").glob("*.ipa"))
         if len(packages) != 1 or not packages[0].stat().st_size:
             raise ValueError("Export did not produce one non-empty IPA")
+        verify_export(packages[0], build)
         print("Exported locally:", packages[0])
     else:
         print("Xcode upload finished. Confirm processing in App Store Connect before enabling testers.")

@@ -75,3 +75,36 @@ class RelayMediaTests(unittest.TestCase):
         for bad in ([float("nan")]*36, [], [1.1]*36):
             with self.assertRaises(ValueError):
                 transfer_expression(a,b,bad)
+
+    def test_temporal_transfer(self):
+        from scripts.humanoit_rig import transfer_sequence
+        root = Path(__file__).resolve().parents[1]/"static"/"models"
+        a,b = [inspect_glb(root/(name+".glb"),rig=True)["rig"] for name in ("marta","denys")]
+        neutral, active = [0.0]*36, [1.0]*36
+        def sample(times):
+            frames = [(0, neutral)] + [(t,active) for t in times]
+            result = list(transfer_sequence(a,b,frames))[-1]
+            return {c["target"]:c["weight"] for c in result["channels"]}
+        single, double = sample([32]), sample([16,32])
+        for index in single:
+            self.assertAlmostEqual(single[index], double[index])
+        self.assertGreater(single[b["face_controls"]["eyeBlinkLeft"]["target"]],
+                           single[b["face_controls"]["browInnerUp"]["target"]])
+        self.assertEqual(set(sample([300]).values()), {1.0})
+        with self.assertRaises(ValueError):
+            sample([40,35])
+
+    def test_turn_check_is_offline_by_default(self):
+        from scripts import turn_check
+        with patch.dict(os.environ, {}, clear=True), patch("builtins.print") as out, \
+                patch.object(turn_check, "issue_turn") as issue:
+            self.assertEqual(turn_check.check(), 2)
+            os.environ.update(CF_TURN_KEY_ID="examplekey", CF_TURN_API_TOKEN="fake-test-token-only")
+            self.assertEqual(turn_check.check(), 0)
+            issue.assert_not_called()
+            issue.return_value = None
+            self.assertEqual(turn_check.check(True), 1)
+            issue.return_value = {"credential":"private-credential"}
+            self.assertEqual(turn_check.check(True), 0)
+            self.assertNotIn("private-credential", str(out.call_args_list))
+            self.assertNotIn("fake-test-token-only", str(out.call_args_list))
