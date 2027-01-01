@@ -1768,6 +1768,8 @@ class SocialNetworkTest(unittest.TestCase):
                                          " AND field='scene' AND value='forest'", (uid,)).fetchone())
 
     def test_group_events_and_contest(self):
+        from datetime import datetime, timedelta, timezone
+        starts_at = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")
         owner, _ = self.register("event_owner", "Організатор")
         member, _ = self.register("event_member", "Учасниця")
         outsider, _ = self.register("event_outsider", "Чужий")
@@ -1776,12 +1778,12 @@ class SocialNetworkTest(unittest.TestCase):
         # Чужий не створює подій
         status, _, _ = outsider.post_json("/groups/modny-klub/events", {
             "kind": "contest", "title": "Спам",
-            "starts_at": "2027-01-01T18:00"})
+            "starts_at": starts_at})
         self.assertEqual(status, 403)
         status, _, body = owner.post_json("/groups/modny-klub/events", {
             "kind": "contest", "title": "Найкращий образ зими",
             "description": "Покажіть свій лук",
-            "starts_at": "2027-01-01T18:00"})
+            "starts_at": starts_at})
         self.assertEqual(status, 201, body)
         event_id = json.loads(body)["id"]
         # RSVP перемикається
