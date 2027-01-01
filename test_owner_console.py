@@ -55,3 +55,22 @@ class OwnerTest(unittest.TestCase):
         self.assertFalse(console.allowed(dict(id=8, is_admin=1), db))
         db.execute(grant, (8,))
         self.assertFalse(console.allowed(owner, db))
+
+    @patch("owner_console.urllib.request.urlopen")
+    def test_provider_errors(self, post):
+        os.environ["OPENAI_API_KEY"] = "test"
+        h = MagicMock()
+        h.current_user.return_value = dict(id=7, is_admin=1)
+        h._read_body.return_value = {"messages": [{"role": "user", "content": "hi"}]}
+        for status, code, fragment in [(429, "insufficient_quota", "квоту"),
+                                       (429, "rate_limit_exceeded", "Забагато"),
+                                       (401, "invalid_api_key", "ключ"),
+                                       (403, "forbidden", "доступі")]:
+            body = console.json.dumps({"error": {"code": code, "message": "private"}})
+            post.side_effect = console.urllib.error.HTTPError(
+                "https://api.openai.com/v1/responses", status, "private", {}, io.BytesIO(body.encode()))
+            with patch("owner_console._next", 0):
+                console.chat(h, MagicMock())
+            message = h._send_json.call_args.args[0]["error"]
+            self.assertIn(fragment, message)
+            self.assertNotIn("private", message)
