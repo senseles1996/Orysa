@@ -2029,6 +2029,17 @@ CREATE TABLE IF NOT EXISTS message_saves (
     message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     PRIMARY KEY(user_id, message_id)
 );
+CREATE TABLE IF NOT EXISTS dm_living_cast (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    peer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hero TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    tap_id INTEGER NOT NULL DEFAULT 0,
+    tap_at REAL NOT NULL DEFAULT 0,
+    tap_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(user_id, peer_id),
+    CHECK(user_id <> peer_id)
+);
 CREATE TABLE IF NOT EXISTS message_reactions (
     message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -6925,6 +6936,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/together", path)
         if method == "GET" and m:
             return self.api_together(m[1].lower())
+        if method == "POST" and (m := re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/living-cast", path)):
+            return self.action_living_cast(m[1])
         m = re.fullmatch(r"/messages/([^/]+)/poll", path)
         if method == "GET" and m:
             self.api_message_poll(unquote(m.group(1)))
@@ -19544,6 +19557,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT choice FROM dm_preferences WHERE user_id=? AND peer_id=?", (uid, pid))}
             around = earlier = later = None
             has_older = False
+            living_cast = None if hidden or partner["is_ai"] else self._living_cast(conn, uid, pid, floor)
             # One visibility condition for ordinary pages, saved items, search
             # and the context opened from a quote or gallery thumbnail.
             scope = chat_organization.PAIR + " AND id>? AND " + chat_organization.VISIBLE
@@ -19928,6 +19942,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-deferred-read="{first_unread if deferred and first_unread else ''}"
                  data-reading="{int(reading)}" data-pending-id="{pending or ''}" data-pending-count="{pending_count}"
                  data-self-photo="{esc(listener_photo)}" data-self-name="{esc(viewer["display_name"])}" data-peer-name="{esc(partner["display_name"])}"
+                 data-living-cast="{esc(json.dumps(living_cast, separators=(',', ':')))}"
                  data-poll-user="{quote(partner["username"])}" data-cat-user="{int(uid)}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
                  data-four-cards="{esc(json.dumps(four_cards, separators=(',', ':')))}"
@@ -20682,6 +20697,74 @@ class SocialHandler(BaseHTTPRequestHandler):
              "my_reaction": selected.get(r["message_id"], ""),
              "reactions": reactions.get(r["message_id"], [])} for r in changes]
 
+    @staticmethod
+    def _living_cast(conn, uid, pid, floor=0):
+        # Independent counters prevent a delayed poll overwriting a newer choice.
+        cast = [["auto", 0], ["auto", 0]]
+        for row in conn.execute(
+                """SELECT user_id, hero, version, tap_id, tap_at, tap_count FROM dm_living_cast
+                   WHERE (user_id=? AND peer_id=?) OR (user_id=? AND peer_id=?)""",
+                (uid, pid, pid, uid)):
+            side = int(row["user_id"] != uid)
+            cast[side] = [row["hero"], row["version"]]
+            if (side and row["tap_id"] > floor and 0 <= time.time() - row["tap_at"] < 5
+                    and not conn.execute("SELECT 1 FROM dm_hides WHERE user_id=? AND message_id=?",
+                                         (uid, row["tap_id"])).fetchone()):
+                cast[side].extend([row["tap_id"], row["tap_count"]])
+        return cast
+
+    def action_living_cast(self, username):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            if "api_token_id" in user.keys() or user["is_ai"]:
+                return self._send_json({"ok": False}, 403)
+            hero, tap = data.get("hero"), data.get("tap")
+            count = data.get("count", 1)
+            fields = set(data) - {"csrf_token"}
+            if fields == {"hero"}:
+                if hero not in ("auto", "cat", "fox", "bunny", "owl", "coon", "hedgehog",
+                                "bruno", "panda", "nova"):
+                    return self._send_json({"ok": False}, 400)
+            elif (fields not in ({"tap"}, {"tap", "count"}) or type(tap) is not int
+                  or not 0 < tap < 2**63 or type(count) is not int or not 1 <= count <= 12):
+                return self._send_json({"ok": False}, 400)
+            conn.execute("BEGIN IMMEDIATE")
+            peer = self._dm_partner(conn, user, username)
+            if not peer or peer["is_ai"]:
+                return self._send_json({"ok": False}, 403)
+            uid, pid = user["id"], peer["id"]
+            hidden, floor = chat_organization.state(conn, uid, pid)
+            if hidden:
+                return self._send_json({"ok": False}, 403)
+            if hero is not None:
+                conn.execute("""INSERT INTO dm_living_cast(user_id,peer_id,hero) VALUES(?,?,?)
+                    ON CONFLICT(user_id,peer_id) DO UPDATE SET hero=excluded.hero,
+                    version=version+1,tap_id=0,tap_at=0,tap_count=0""", (uid, pid, hero))
+            else:
+                cutoff = (datetime.now(timezone.utc)-timedelta(seconds=30)).isoformat(timespec="seconds")
+                if tap <= floor or not conn.execute("""
+                    SELECT 1 FROM messages WHERE id=? AND created_at>=? AND edited_at IS NULL
+                      AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
+                      AND NOT EXISTS(SELECT 1 FROM dm_hides WHERE user_id=? AND message_id=?)""",
+                    (tap, cutoff, uid, pid, pid, uid, uid, tap)).fetchone():
+                    return self._send_json({"ok": False}, 404)
+                now = time.time()
+                updated = conn.execute("""UPDATE dm_living_cast SET tap_id=?, tap_at=?, tap_count=?, version=version+1
+                    WHERE user_id=? AND peer_id=? AND hero!='auto' AND tap_at<? AND (tap_id<>? OR tap_count<?)
+                    AND EXISTS(SELECT 1 FROM dm_living_cast WHERE user_id=? AND peer_id=? AND hero!='auto')""",
+                    (tap, now, count, uid, pid, now-.3, tap, count, pid, uid))
+                if not updated.rowcount:
+                    return self._send_json({"ok": False}, 409)
+            cast = self._living_cast(conn, uid, pid, floor)
+            conn.commit()
+        finally:
+            conn.close()
+        self.server.wakeups.notify(pid, b"m")
+        return self._send_json({"ok": True, "living_cast": cast})
+
     def api_message_poll(self, username: str) -> None:
         """Realtime-легкий poll: лише нові повідомлення пари + typing.
         Учасники лише; read_at оновлюється як на сторінці розмови."""
@@ -20709,6 +20792,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     updates["four_cards"] = chat_four.cards(conn, viewer["id"], partner["id"], ids, floor)
                     updates["board_cards"] = chat_boards.cards(conn, viewer["id"], partner["id"], ids, floor)
                 return self._send_json({**private_state, **updates, "revision": revision, "changes": changes, "messages": []})
+            if not is_hidden and not partner["is_ai"]:
+                private_state["living_cast"] = self._living_cast(conn, viewer["id"], partner["id"], floor)
             if self.deliver_scheduled(conn, now_iso(), (partner["id"], viewer["id"])):
                 self.server.wakeups.notify(partner["id"], b"m")
             after_raw = self.query.get("after", ["0"])[0]

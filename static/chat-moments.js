@@ -28,7 +28,8 @@
     node.className = "chat-moment moment-" + kind;
     node.setAttribute("aria-hidden", "true");
     host.append(node);
-    setTimeout(() => node.remove(), kind === "peek" ? 4400 : kind === "word" ? 5500 : 3000);
+    setTimeout(() => node.remove(), kind === "peek" ? 4400 : kind === "word" ?
+      (node.classList.contains("lw-linked") ? 8500 : 5500) : 3000);
     return node;
   }
 
@@ -273,6 +274,46 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const saved = pairKey && JSON.parse(localStorage.getItem(pairKey));
     if (Array.isArray(saved) && saved.length === 2 && saved.every(x => animals.includes(x))) pair = saved;
   } catch {}
+  const versions = [-1,-1];
+  let shared = false, saving = false, updatePicker, echoTap, waitingTap;
+  const bothChosen = () => shared && pair.every(id=>id!=="auto") && box.dataset.hidden!=="1";
+  function receiveCast(state, allowTap=false) {
+    if (closed || box.dataset.hidden==="1" || !Array.isArray(state) || state.length!==2 ||
+        !state.every(v=>Array.isArray(v) && animals.includes(v[0]) &&
+          Number.isSafeInteger(v[1]) && v[1]>=0)) return;
+    let changed = !shared;
+    shared = true;
+    for (const [i,[hero,version,tap,count]] of state.entries()) {
+      if (version<=versions[i]) continue;
+      versions[i] = version;
+      changed ||= pair[i]!==hero;
+      pair[i] = hero;
+      if (allowTap && i===1 && Number.isSafeInteger(tap) && bothChosen() && !quiet()) {
+        if (Number.isInteger(count) && count>=1 && count<=12 && !echoTap?.(tap,count)) {
+          waitingTap = {tap,count,until:performance.now()+2200};
+        }
+      }
+    }
+    if (changed) updatePicker?.();
+  }
+  try { receiveCast(JSON.parse(box.dataset.livingCast || "null")); } catch {}
+  async function publish(data) {
+    const token = document.querySelector('meta[name="csrf-token"]')?.content;
+    if (!token || closed || !shared || box.dataset.hidden==="1") throw Error();
+    const controller = new AbortController();
+    const timeout = setTimeout(()=>controller.abort(),8000);
+    try {
+      const response = await fetch("/messages/"+encodeURIComponent(box.dataset.pollUser)+"/living-cast", {
+        method:"POST", signal:controller.signal, credentials:"same-origin",
+        headers:{"Content-Type":"application/json","X-CSRF-Token":token,Accept:"application/json"},
+        body:JSON.stringify(data)
+      });
+      if (!response.ok) throw Error();
+      const result = await response.json();
+      if (!result.ok || !result.living_cast) throw Error();
+      receiveCast(result.living_cast,true);
+    } finally { clearTimeout(timeout); }
+  }
   const duets = [
     ["pass","ball","ball","ball","Пас у ворота","Goal rush","Футбол + гол","Football + goal"],
     ["loveletter","love","kiss","heart","Повітряний поцілунок","Flying kiss","Люблю + цілую","Love + kiss"],
@@ -314,6 +355,11 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   }
   // Dialogue rules are directional. Only the current turn and a bounded state are used.
   const stories = [
+    ["acceptCoffee","coffee","wave","coffee","Кава на двох","Coffee for two","Хочеш кави? → Так","Coffee? → Yes"],
+    ["acceptDance","dance","dance","dance","Запрошення на танець","Dance invitation","Потанцюємо? → Залюбки","Shall we dance? → Sure"],
+    ["kickoff","ball","run","ball","Початок гри","Kickoff","Зіграємо у футбол? → Давай","Football? → Sure"],
+    ["acceptHug","hmm","hug","heart","Обійми за згодою","A welcome hug","Можна обійняти? → Так","Can I hug you? → Yes"],
+    ["savour","coffee","thanks","heart","Смачна кава","Delicious","Тримай → Смачно","Here you go → Delicious"],
     ["reunion","miss","hug","heart","Зустріч","Reunion","Сумую → Я теж","Miss you → Me too"],
     ["echo","love","love","heart","Взаємність","Love returned","Люблю тебе → І я тебе","Love you → Me too"],
     ["onway","find","car","car","Вже в дорозі","On my way","Ти де? → Вже їду","Where are you? → On my way"],
@@ -354,28 +400,106 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     ["passed","score","гол|гооол|забив|забила|goal|gol"],
     ["sorry","peace","все добре|усе добре|мир|всё хорошо|it s okay|no worries|w porządku"]
   ];
+  // Resolve an answer only against the other person's recent speech act.
+  // Tokens and message content are discarded after classification.
+  function meaning(line,raw,prior) {
+    const tokens = new Set(line.split(" "));
+    const any = (...words) => words.some(word=>tokens.has(word));
+    const has = terms => terms.split("|").some(term=>(" "+line+" ").includes(" "+term+" "));
+    const asks = raw.includes("?") || has("можна|давай|хочеш|чи хочеш|може|можемо|let s|would you|shall we|можно|хочешь|chcesz");
+    const agree = has("так|давай|згоден|згодна|авжеж|звісно|залюбки|хочу|чому б і ні|yes|sure|sounds good|please do|да|конечно|давай же|tak|jasne");
+    const mutual = has("і я|я теж|я також|мені теж|мені також|взаємно|так само|навзаєм|me too|same here|likewise|я тоже|и я|взаимно|ja też|wzajemnie");
+    const directed = any("тебе","тобою","тобі","тобой","тебя","you","cię","tobą");
+    const coffee = any("кава","каву","кави","кавою","кавусю","еспресо","лате","капучино","coffee","latte","кофе","kawę","kawa");
+    const football = any("футбол","футболу","м'яч","мяч","soccer","football","piłkę") || has("м яч");
+    const hug = any("обійняти","обійму","обійми","обіймів","обіймаю","обіймашки","hug","hugs","обнять","обнимаю","przytulić");
+    const dance = any("потанцюємо","танцювати","потанцювати","танець","танці","dance","dancing","потанцуем","zatańczymy");
+    const care = has("поряд з тобою|я поруч|я поряд|я з тобою|можеш на мене розраховувати|відпочинь|мені можна написати|i m here|i am here|i m with you|i ve got you|я рядом|я с тобой|jestem obok");
+    const delivery = any("лови","тримай","держи","catch","łap") || has("ось тобі|будь ласка ось|готово|here you go|here it is|there you go|вот тебе|proszę");
+    const driving = has("в дорозі|у дорозі|вже близько|за хвилину буду|on my way|almost there|в пути|już jadę") ||
+      any("їду","виїхав","виїхала","підʼїжджаю","підходжу","еду","jadę");
+    const opening = (intent,id) => ({intent,cue:{id}});
+    const answer = (name,intent) => {
+      const scene = storyById.get(name);
+      return {cue:{id:scene.b},intent,scene,depth:prior.depth+1,started:prior.started};
+    };
+    if (has("розійшлися|погано почуваюся|потрібна допомога|небезпека|втрата|траур|досить|залиш мене|дай спокій|відмовляюся|передумав|передумала|іншим разом|облиш|мені боляче|розлучаємося|відчепися|leave me alone|maybe later|отстань|хватит|zostaw mnie")) return {};
+    if (has("він сказав|вона написала|він написав|вона сказала|ти казав|ти казала|he said|she said|you said|он сказал|она сказала")) return {};
+    if (prior && !raw.includes("?")) {
+      const from = prior.intent;
+      if (raw.includes("🙄") || has("жартую|сарказм|just kidding|just joking|шучу|żartuję")) return {};
+      if (from==="where" && driving) return answer("onway","driving");
+      if (from==="driving" && any("чекаю","зустрічаю","жду","waiting","czekam")) return answer("arrived");
+      if (from==="served" && any("гаряча","гаряче","гарячий","пече","hot","горячо","gorąca")) return answer("steam");
+      if (from==="served" && any("смачно","смачна","дякую","спасибі","thanks","delicious","спасибо","dziękuję")) return answer("savour");
+      if (from==="pass" && delivery) return answer("assist","passed");
+      if (from==="passed" && any("гол","гооол","забив","забила","goal","gol")) return answer("score");
+      if (from==="tired" && (care || hug)) return answer("rest");
+      if (from==="cold" && (hug || any("зігрію","ковдру","плед","blanket"))) return answer("blanket");
+      if (from==="sorry" && has("все добре|усе добре|все гаразд|пробачаю|не ображаюсь|мир|it s okay|we re good|всё хорошо|w porządku")) return answer("peace");
+      if (from==="order" && delivery) return answer("serve","served");
+      if (from==="miss" && hug) return answer("reunion");
+      if (from==="love" && has("і я тебе|я тебе теж|love you too|и я тебя")) return answer("echo");
+      // Do not attach an unrelated object to a short agreement.
+      if (tokens.size<=9 && !coffee && !dance && !football && !any("але","зате","but","но","ale","проте","тільки","завтра","tomorrow")) {
+        if (mutual && (from==="miss" || from==="love")) return answer(from==="miss"?"reunion":"echo");
+        if (agree && !any("інше","іншу","додому","спати","пізніше","later")) {
+          if (from==="offerCoffee") return answer("acceptCoffee","order");
+          if (from==="offerDance") return answer("acceptDance");
+          if (from==="offerGame") return answer("kickoff","pass");
+          if (from==="offerHug") return answer("acceptHug");
+        }
+      }
+    }
+    if (prior?.intent==="morning" && coffee) return answer("brew","order");
+    if (has("де ти|ти де|where are you|где ты|ты где|gdzie jesteś")) {
+      if (any("був","була","купив","купила","взяв","знайшов","працюєш","вчора","yesterday")) return {};
+      return opening("where","find");
+    }
+    if (asks && coffee && !any("моя","my","мою","мій","mine","мені","мне")) return opening("offerCoffee","coffee");
+    if (asks && dance) return opening("offerDance","dance");
+    if (asks && football) return opening("offerGame","ball");
+    if (asks && hug) return opening("offerHug","hmm");
+    if (coffee && (asks || any("хочу","зроби","приготуй","want","poproszę"))) return opening("order","coffee");
+    if (any("пасуй","пас","pass","podaj") && !any("boarding","exam","тест","пароль")) return opening("pass","ball");
+    if (asks && (directed || has("чому|why|почему|dlaczego")) && any("люблю","кохаю","love","сумую","miss","скучив","скучила")) return {};
+    if (asks) return;
+    if (driving) return opening("driving","car");
+    if (any("виснажений","виснажена","втомився","втомилася","втомилась","стомився","стомилась","змучився","змучилась","tired","exhausted","устал","устала","zmęczona","zmęczony") ||
+        has("без сил|валюся з ніг|валюсь з ніг|вже сил немає|важкий день|ледве тримаюсь|worn out|long day|с ног валюсь|brak mi sił")) return opening("tired","night");
+    if (any("змерзла","змерз","замерзла","замерз","мерзну","змерзаю","freezing") || has("мені холодно|i m cold|мне холодно|zimno mi")) return opening("cold","ice");
+    if (any("пробач","вибач","вибачай","перепрошую","sorry","прости","извини","przepraszam")) return opening("sorry","hmm");
+    if (directed && any("скучив","скучила","сумую","заскучив","заскучила","бракує","miss","missing","скучаю","tęsknię")) return opening("miss","miss");
+    if (directed && any("люблю","кохаю","обожнюю","love","kocham") && !coffee && !football && !any("як","when","коли","за","якби","если","if")) return opening("love","love");
+  }
   function understand(raw, prior, side, now) {
     if (mode === "off") return {};
-    const line = normalize(raw);
+    const line = normalize(raw.replace(/☕/gu," кава ").replace(/⚽/gu," футбол ")
+      .replace(/🤗/gu," обіймаю ").replace(/👍/gu," так "));
     if (!line || line.length>240 || /[«»“”"]/.test(raw)) return {};
     const has = alternatives => alternatives.split("|").some(s=>(" "+line+" ").includes(" "+s+" "));
     if (has("помер|померла|померли|загинув|загинула|смерть|похорон|лікарні|співчуваю|умер|умерла|died|passed away|funeral|zmarł|zmarła|жалоба|відчепись|припини|стоп|stop")) return {};
     if (mode==="all" && ["не можу заснути","я не можу заснути","не могу уснуть","i can t sleep","nie mogę zasnąć"].includes(line)) {
       return {cue:{id:"night"},intent:"tired"};
     }
-    if (line!=="не вистачає тебе" && has("не|ні|ніколи|нет|никогда|no|not|never|don t|dont|can t|cannot|nie|nigdy")) return {};
+    if (!["не вистачає тебе","мені не вистачає тебе","чому б і ні"].includes(line) && has("не|ні|ніколи|нет|никогда|no|not|never|don t|dont|can t|cannot|nie|nigdy")) return {};
     if (mode === "cats") return {cue:match(raw)};
-    const turn = prior && prior.side!==side && now-prior.time<60000 && now-prior.started<90000;
-    if (turn && prior.depth<3) {
+    const turn = prior && prior.side!==side && now>=prior.time && now-prior.time<60000 && now-prior.started<90000;
+    const read = meaning(line,raw,turn && prior.depth<3 ? prior : null);
+    if (read) return read;
+    if (turn && prior.depth<3 && !raw.includes("?")) {
       const rule = replies.find(([from,,terms])=>from===prior.intent && terms.split("|").includes(line));
       if (rule) {
         const scene = storyById.get(rule[1]);
         return {cue:{id:scene.b},intent:rule[3],scene,depth:prior.depth+1,started:prior.started};
       }
     }
+    if (turn && !prior.bridged && ["секунду","зачекай секундочку","хвилинку","one sec","just a moment","секунду пожалуйста","chwileczkę"].includes(line)) {
+      return {bridge:true};
+    }
     const phrase = phrases.find(([, ,terms])=>terms.split("|").includes(line));
-    const local = !phrase && combined(raw);
-    const cue = phrase ? {id:phrase[1]} : match(raw);
+    const local = !phrase && combined(line);
+    const cue = phrase ? {id:phrase[1]} : match(line);
     if (!phrase && !local && cue?.id==="love" && !index.has(line) &&
         !has("тебе|тебя|you|cię")) return {};
     if (!cue) return {};
@@ -387,6 +511,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   const pick = (side,id) => {
     if (mode === "cats") return "cat";
     if (pair[side] !== "auto") return pair[side];
+    if (shared) return (Number(box.dataset.catUser)<Number(box.dataset.inboxId)) !== !!side ? "cat" : "fox";
     if (!id) return side ? "fox" : "cat";
   };
   // The travelling object lives inside the launcher's coordinate space so it scrolls with the rows.
@@ -477,6 +602,39 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       receiver.classList.remove("lw-holding");
       flight.onfinish = () => { if (receiver.isConnected) receiver.classList.add("lw-holding"); };
     }
+    const anchor = two.closest(".bubble-row");
+    const tapId = Number(anchor?.id.slice(4));
+    let localCount = 0, remoteCount = 0, flushTimer, sentAt = -Infinity;
+    function flush() {
+      if (!bothChosen() || quiet() || !anchor?.isConnected || !two.isConnected) return;
+      sentAt = performance.now();
+      publish({tap:tapId,count:localCount}).catch(()=>{});
+    }
+    function interact(local,count) {
+      if (motion.matches || !actors.every(a=>a.isConnected)) return;
+      send();
+      if (local) localCount++;
+      else remoteCount = count;
+      const total = localCount + remoteCount;
+      token.dataset.passes = String(total);
+      if (taps < 3 && total >= 3) actors.forEach(celebrate);
+      taps = total;
+      if (local && tapId && bothChosen() && localCount<=12) {
+        clearTimeout(flushTimer);
+        flushTimer = setTimeout(flush,Math.max(160,550-(performance.now()-sentAt)));
+      }
+    }
+    if (tapId) {
+      echoTap = (id,count) => {
+        if (id!==tapId || !two.isConnected) return false;
+        if (count>remoteCount) interact(false,count);
+        return true;
+      };
+      if (waitingTap?.tap===tapId && waitingTap.until>performance.now()) {
+        echoTap(tapId,waitingTap.count);
+        waitingTap = null;
+      }
+    }
     for (const n of actors) {
       n.dataset.duet = scene.id;
       if (n===(reverse?two:one)) n.classList.add("lw-holding");
@@ -484,8 +642,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       n.addEventListener("click",e => {
         e.stopPropagation();
         if (motion.matches) return;
-        send();
-        if (++taps === 3) actors.forEach(celebrate);
+        interact(true);
       });
     }
     // Begin after the entrance. User taps take precedence over the automatic return.
@@ -549,16 +706,24 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const body = textBody(row);
     if (!body) return;
     const now = performance.now(), side = row.matches(".mine") ? 0 : 1;
-    const turn = understand(body.textContent,prior && textBody(prior.row) ? prior : null,side,now);
+    // Use the server's message timestamps, not the arrival time of a poll batch.
+    const sent = Date.parse(row.querySelector("time.bubble-time")?.dateTime || "");
+    const clock = Number.isFinite(sent) ? sent : now;
+    const valid = prior && textBody(prior.row) && clock>=prior.time && now-prior.seen<90000;
+    const turn = understand(body.textContent,valid ? prior : null,side,clock);
+    if (turn.bridge) {
+      previous = {...prior,bridged:true};
+      return;
+    }
     const {cue,local,scene} = turn;
     if (!cue) {
       box.querySelectorAll(".moment-word").forEach(n=>n.remove());
       return;
     }
     const continuation = turn.depth>1 && prior?.chain;
-    const duet = (now>=nextDuo || continuation) && scene;
-    const state = {row,side,id:cue.id,time:now,intent:turn.intent,depth:turn.depth||0,
-      started:turn.started??now,chain:!!duet};
+    const duet = (now>=nextDuo || continuation || (bothChosen() && frequency!=="rare")) && scene;
+    const state = {row,side,id:cue.id,time:clock,seen:now,intent:turn.intent,depth:turn.depth||0,
+      started:turn.started??clock,chain:!!duet};
     previous = local || (turn.depth && !turn.intent) ? null : state;
     if (!duet && now < nextWord) return;
     clearTimeout(wordTimer);
@@ -569,11 +734,14 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       const other = duet && space(prior.row);
       const across = other && current.rect.top >= other.rect.bottom &&
         current.rect.top-other.rect.bottom < 34;
-      if (!across && !(duet && turn.depth && textBody(prior.row)) && performance.now()<nextWord) return;
+      if (!across && !(duet && (turn.depth || bothChosen()) && textBody(prior.row)) && performance.now()<nextWord) return;
+      echoTap = null;
       box.querySelectorAll(".moment-peek,.moment-word").forEach(n=>n.remove());
       const node = actor(current);
+      if (bothChosen() && (duet || local)) node.classList.add("lw-linked");
       if (across) {
         const first = actor(other);
+        if (bothChosen()) first.classList.add("lw-linked");
         draw(first,prior.id,pick(prior.side),true);
         draw(node,cue.id,pick(side),true);
         const start = Math.max(current.start,other.start), end = Math.min(current.end,other.end);
@@ -586,7 +754,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
           }
         }
         connectActors(first,node,duet);
-      } else if (duet && turn.depth && textBody(prior.row)) {
+      } else if (duet && (turn.depth || bothChosen()) && textBody(prior.row)) {
         node.style.width = Math.min(current.room-5,98)+"px";
         paired(node,duet.a,duet.b,duet,prior.side);
         node.setAttribute("aria-label",uk ? duet.uk : duet.en);
@@ -606,6 +774,14 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   }
   box.addEventListener("chatack", () => onNew(Number(box.dataset.lastId)));
   box.addEventListener("chatupdate", ({detail}) => {
+    if (shared && box.dataset.hidden==="1") {
+      shared = false;
+      pair = ["auto","auto"];
+      versions.fill(-1);
+      updatePicker?.();
+      refresh();
+    }
+    receiveCast(detail.living_cast,true);
     for (const message of detail.messages || []) onNew(message.id);
   });
 
@@ -661,7 +837,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова 3.0","Living Words 3.0");
+    title.textContent = t("Живі слова 3.1","Living Words 3.1");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
@@ -685,6 +861,15 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const pairLabels = animals.map(id=>names[id]);
     const mine = choice(t("Мій герой","My companion"),animals,pairLabels,pair[0]);
     const theirs = choice(t("Співрозмовник","Chat partner"),animals,pairLabels,pair[1]);
+    const syncStatus = document.createElement("small");
+    syncStatus.className = "lw-sync";
+    syncStatus.setAttribute("role","status");
+    settings.append(syncStatus);
+    const syncLabel = () => shared
+      ? t("Ваш вибір бачить співрозмовник. Коли обоє виберете героя, дотики в дуеті теж передаватимуться.",
+          "Your partner sees your choice. Choose both heroes to share duet taps.")
+      : t("Локально на цьому пристрої","On this device only");
+    syncStatus.textContent = syncLabel();
     const deck = document.createElement("section");
     deck.className = "lw-deck";
     const demo = document.createElement("button");
@@ -697,7 +882,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const info = document.createElement("small");
     const recipe = document.createElement("strong");
     const label = document.createElement("span");
-    label.textContent = t("12 діалогів · 16 дуетів","12 dialogues · 16 duets");
+    label.textContent = t(stories.length+" діалогів · 16 дуетів",stories.length+" dialogues · 16 duets");
     const hintTap = document.createElement("small");
     hintTap.textContent = t("Три дотики до пари відкривають зорепад","Tap the pair three times for a star shower");
     deck.append(label,picker,demo,recipe,hintTap,info);
@@ -705,7 +890,8 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     function showPair() {
       const active = mode === "all";
       deck.hidden = !active;
-      mine.disabled = theirs.disabled = !active;
+      mine.disabled = !active || saving;
+      theirs.disabled = !active || shared;
       demo.replaceChildren();
       if (!active || !settings.open || !tools.open) return;
       const d = repertoire[picker.selectedIndex];
@@ -716,10 +902,11 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       const who = [traits[pair[0]] || mine.selectedOptions[0].text,
         traits[pair[1]] || theirs.selectedOptions[0].text].join("  /  ");
       info.textContent = who + " · " + (storyById.has(d.id)
-        ? t("Відповідайте по черзі протягом хвилини. Лише на цьому пристрої.","Take turns within a minute. On this device only.")
-        : t("Напишіть разом або по черзі. Лише на цьому пристрої.","Type together or take turns. On this device only."));
+        ? t("Відповідайте по черзі протягом хвилини. ","Take turns within a minute.")
+        : t("Напишіть разом або по черзі.","Type together or take turns."));
       demo.setAttribute("aria-label",t("Повернути пас","Pass back"));
       const full = {
+        savour:["Де моя кава? → Тримай → Смачно","My coffee? → Here you go → Delicious"],
         steam:["Де моя кава? → Тримай → Гаряча!","My coffee? → Here you go → Too hot!"],
         score:["Дай пас → Лови → Гол!","Pass it → Catch → Goal!"]
       }[d.id];
@@ -731,7 +918,28 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     demo.addEventListener("click",e=>{
       if (e.target === demo) demo.firstElementChild?.click();
     });
-    for (const select of [mine,theirs]) select.addEventListener("change",()=>{
+    updatePicker = () => {
+      mine.value = pair[0];
+      theirs.value = pair[1];
+      syncStatus.textContent = syncLabel();
+      if (settings.open && tools.open) play();
+      showPair();
+    };
+    for (const select of [mine,theirs]) select.addEventListener("change",async ()=>{
+      if (shared) {
+        if (select!==mine || saving) return updatePicker();
+        const hero = mine.value;
+        saving = true;
+        mine.disabled = true;
+        syncStatus.textContent = t("Зберігаємо…","Saving…");
+        let failed = false;
+        try { await publish({hero}); } catch { failed = true; }
+        saving = false;
+        if (closed) return;
+        updatePicker();
+        if (failed) syncStatus.textContent = t("Не вдалося зберегти. Повтори вибір.","Could not save. Choose again.");
+        return;
+      }
       pair = [mine.value,theirs.value];
       try { if (pairKey) localStorage.setItem(pairKey,JSON.stringify(pair)); } catch {}
       play();
@@ -828,6 +1036,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
 
   function refresh() {
     previous = null;
+    echoTap = waitingTap = null;
     if (closed || document.hidden || motion.matches) {
       tools?.querySelector(".lw-stage")?.replaceChildren();
     }

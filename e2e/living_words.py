@@ -1,4 +1,5 @@
 """Run from the repo root with python e2e/living_words.py after decoding assets."""
+import os
 from pathlib import Path
 from shutil import which
 import tempfile
@@ -13,7 +14,14 @@ def check(port, pw):
     a = register(port, "lilia_demo")
     b = register(port, "maks_demo")
     assert b.post_json("/messages/lilia_demo", {"body": "До зустрічі"})[0] == 201
-    browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
+    path = "/messages/maks_demo/living-cast"
+    assert a.post_json(path, {"hero":"panda"},csrf=False)[0] == 403
+    assert a.post_json(path, {"hero":"panda","peer_id":7})[0] == 400
+    assert a.post_json(path, {"hero":"untrusted"})[0] == 400
+    assert a.post_json(path, {"tap":False})[0] == 400
+    assert a.post_json(path, {"tap":9999999})[0] == 404
+    assert a.post_json("/messages/lilia_demo/living-cast", {"hero":"fox"})[0] == 403
+    browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or which("chromium") or which("google-chrome"))
     page = browser.new_page(viewport={"width": 390, "height": 832}, is_mobile=True,
                             has_touch=True, locale="uk-UA", service_workers="block")
     page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in a.cookies.items()])
@@ -101,8 +109,21 @@ def check(port, pw):
     page.locator(".chat-more").first.tap()
     page.locator(".moments-settings summary").tap()
     choices = page.locator(".moments-settings label select")
+    peer = browser.new_page(viewport={"width": 430, "height": 900}, is_mobile=True,
+                            has_touch=True, locale="uk-UA", service_workers="block")
+    peer.context.add_cookies([{"name": k, "value": v, "url": base} for k,v in b.cookies.items()])
+    peer.on("pageerror", lambda e: errors.append(str(e)))
+    peer.goto(base + "/messages/lilia_demo")
+    peer.locator(".chat-more").first.tap()
+    peer.locator(".moments-settings summary").tap()
+    other = peer.locator(".moments-settings label select")
+    expect(choices.nth(3)).to_be_disabled()
+    expect(other.nth(3)).to_be_disabled()
     choices.nth(2).select_option("bunny")
-    choices.nth(3).select_option("owl")
+    other.nth(2).select_option("owl")
+    expect(choices.nth(3)).to_have_value("owl", timeout=15000)
+    expect(other.nth(3)).to_have_value("bunny", timeout=15000)
+    peer.keyboard.press("Escape")
     stage = page.locator(".lw-stage")
     expect(stage.locator("[data-animal=bunny]")).to_have_count(1)
     expect(stage.locator("[data-animal=owl]")).to_have_count(1)
@@ -116,17 +137,44 @@ def check(port, pw):
     editor.fill("Футбол")
     send.tap()
     expect(page.locator(".moment-word[data-animal=bunny]")).to_be_visible()
-    assert b.post_json("/messages/lilia_demo", {"body":"Гол!"})[0] == 201
+    expect(peer.locator(".bubble").last).to_contain_text("Футбол",timeout=15000)
+    peer.locator("#reply-box").fill("Гол!")
+    peer.locator(".message-form button[type=submit]").tap()
     duo = page.locator(".moment-word[data-duet=pass]")
     expect(duo).to_have_count(2, timeout=15000)
     expect(duo.last).to_have_attribute("data-animal","owl")
+    opposite = peer.locator(".moment-word[data-duet=pass]")
+    expect(opposite).to_have_count(2,timeout=10000)
+    expect(opposite.first).to_have_attribute("data-animal","bunny")
+    expect(opposite.last).to_have_attribute("data-animal","owl")
     page.wait_for_function("""() => document.querySelector('.moment-word .lw-token')
         ?.getAnimations().some(a=>a.id==='lw-flight')""")
     for i in range(3):
         duo.nth(i%2).tap()
     expect(page.locator(".moment-word .lw-comet")).to_have_count(24)
+    expect(peer.locator(".moment-word .lw-token")).to_have_attribute("data-passes","3",timeout=6500)
     page.reload()
+    peer.reload()
     expect(page.locator(".moment-word")).to_have_count(0)
+    expect(other.nth(2)).to_have_value("owl")
+    expect(other.nth(3)).to_have_value("bunny")
+    # A delayed initial poll must not erase either choice.
+    page.evaluate("""() => document.querySelector('.conversation').dispatchEvent(
+        new CustomEvent('chatupdate',{detail:{living_cast:[['auto',0],['auto',0]],messages:[]}}))""")
+    expect(choices.nth(2)).to_have_value("bunny")
+    expect(choices.nth(3)).to_have_value("owl")
+    editor.fill("Хочеш кави?")
+    send.tap()
+    expect(peer.locator(".bubble").last).to_contain_text("Хочеш кави?",timeout=15000)
+    peer.locator("#reply-box").fill("Так!")
+    peer.locator(".message-form button[type=submit]").tap()
+    for client in (page, peer):
+        expect(client.locator(".moment-word[data-duet=acceptCoffee]")).to_have_count(2,timeout=15000)
+    editor.fill("Тримай")
+    send.tap()
+    for client in (page, peer):
+        expect(client.locator(".moment-word[data-duet=serve]")).to_have_count(2,timeout=15000)
+    page.reload()
     editor.fill("Сумую, обіймаю")
     send.tap()
     expect(page.locator(".moment-word [data-duet=comfort]")).to_have_count(2)
