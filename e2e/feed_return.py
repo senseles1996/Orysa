@@ -51,11 +51,11 @@ def check(port, database):
             }""")
             return post.get_attribute("id")
 
-        def restored(ident):
-            page.wait_for_function("""id => {
+        def restored(ident, offset=130):
+            page.wait_for_function("""({id,offset}) => {
               const post = document.getElementById(id);
-              return post && Math.abs(post.getBoundingClientRect().top - 130) < 4;
-            }""",arg=ident)
+              return post && Math.abs(post.getBoundingClientRect().top - offset) < 4;
+            }""",arg={"id":ident, "offset":offset})
             expect(page.locator('.home-filters [aria-current]')).to_have_attribute("href", "/?feed=following")
 
         first = position(5)
@@ -99,7 +99,30 @@ def check(port, database):
         # if the old close callback runs while this new sheet is open.
         path = comment.get_attribute("href")
         page.route("**"+path, lambda route: route.abort(), times=1)
-        comment.tap()
+        # Locator.tap may scroll its target just before dispatching input.
+        # Measure the actual, settled reading position of a hittable link,
+        # then tap the screen coordinates without another automatic scroll.
+        comment.scroll_into_view_if_needed()
+        point = comment.evaluate("""async link => {
+          let previous, stable = 0;
+          for(let i=0;i<120;i++){
+            const r = link.getBoundingClientRect();
+            const next = {x:r.x+r.width/2, y:r.y+r.height/2,
+              top:link.closest('article.post').getBoundingClientRect().top};
+            const hit = document.elementFromPoint(next.x,next.y);
+            if (!hit || !link.contains(hit)) {
+              stable = 0;
+              link.scrollIntoView({block:'center',behavior:'instant'});
+            } else if (previous && ['x','y','top'].every(k=>Math.abs(previous[k]-next[k])<1)) {
+              if (++stable>=5) return next;
+            } else stable = 0;
+            previous = next;
+            await new Promise(requestAnimationFrame);
+          }
+          throw Error("Comment link did not settle at a hittable position");
+        }""")
+        expected_offset = point["top"]
+        page.touchscreen.tap(point["x"], point["y"])
         fallback = page.locator(".fluid-thread[open] a")
         expect(fallback).to_be_visible()
         page.evaluate("()=>window.finishPreviousThread()")
@@ -109,8 +132,68 @@ def check(port, database):
         page.wait_for_url(base+path)
         reading = page.evaluate("()=>JSON.parse(sessionStorage.getItem('orysa:reading'))")
         assert reading["post"] == later and reading["page"] == 2, reading
+        assert abs(reading["offset"] - expected_offset) < 4, (reading, point)
+        # Simulate a preceding card getting its final height after the old
+        # 650 ms restore window. Disable native scroll anchoring so this
+        # actually exercises Orysa's correction rather than the browser's.
+        # Python Playwright accepts a script string here, not a callable.
+        # Invoke the initializer explicitly before the page consumes reading.
+        page.add_init_script("""(() => {
+          if (location.pathname !== '/') return;
+          const reading = JSON.parse(sessionStorage.getItem('orysa:reading') || 'null');
+          if (!reading || reading.pending !== location.pathname + location.search) return;
+          window.addEventListener('DOMContentLoaded', () => {
+            setTimeout(() => {
+              const post = document.getElementById(reading.post);
+              if (!post) throw Error('Missing delayed-layout test post');
+              document.documentElement.style.overflowAnchor = 'none';
+              document.body.style.overflowAnchor = 'none';
+              // An independent in-flow box has no Orysa card transitions or
+              // logical margin overrides. It models delayed content above.
+              const top = post.getBoundingClientRect().top + scrollY;
+              const spacer = document.createElement('div');
+              spacer.id = 'feed-return-test-spacer';
+              spacer.setAttribute('aria-hidden','true');
+              spacer.style.cssText = 'all:initial;display:block;position:static;'+
+                'height:96px;min-height:96px;flex:0 0 96px;grid-column:1/-1;visibility:hidden';
+              post.before(spacer);
+              window.lateFeedShift = post.getBoundingClientRect().top + scrollY - top;
+            }, 900);
+          }, {once:true});
+        })();""")
         page.locator('main .thread-card + p > a[href="/"]').tap()
-        restored(later)
+        restored(later, expected_offset)
+        page.wait_for_function("()=>Number.isFinite(window.lateFeedShift)")
+        displacement = page.evaluate("()=>window.lateFeedShift")
+        assert displacement >= 90, ("The delayed layout fixture did not shift the post", displacement)
+        restored(later, expected_offset)
+        # Once the reader interacts again, layout must not pull them back.
+        page.mouse.wheel(0, 190)
+        page.wait_for_function("""({id,offset}) => Math.abs(
+            document.getElementById(id).getBoundingClientRect().top - offset) > 30""",
+            arg={"id":later,"offset":expected_offset})
+        before = page.evaluate("""async () => {
+          let last = scrollY, stable = 0;
+          for (let i=0;i<60 && stable<5;i++) {
+            await new Promise(requestAnimationFrame);
+            stable = Math.abs(scrollY-last) < 1 ? stable+1 : 0;
+            last = scrollY;
+          }
+          return last;
+        }""")
+        shifted = page.locator(f"#{later}").evaluate("""post => {
+          const before = post.getBoundingClientRect().top + scrollY;
+          // Insert a second independent block so that no pending transition
+          // or stale intrinsic sizing of the first box can absorb the change.
+          const next = document.getElementById('feed-return-test-spacer').cloneNode(false);
+          next.removeAttribute('id');
+          post.before(next);
+          return post.getBoundingClientRect().top + scrollY - before;
+        }""")
+        assert shifted >= 90, ("Second layout shift did not occur", shifted)
+        page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+        assert abs(page.evaluate("()=>scrollY") - before) < 4
+
         # Reproduce a late focus scroll between closing and reopening, even
         # when Chromium happens to restore the link without moving the page.
         comment.tap()

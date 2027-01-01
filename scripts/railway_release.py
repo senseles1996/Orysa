@@ -89,7 +89,7 @@ def client_bytes(path):
     # Docker decoder reconstructs the exact final GLBs from the validated
     # appendix; compare those bytes, not the old models or local leftovers.
     for actor in ACTORS:
-        if path == f"static/models/{actor}-closet.glb" and DIRECTORY.is_dir():
+        if path == f"static/models/{actor}-closet.glb" and DIRECTORY.exists():
             with Appendix(Path(".")) as pack:
                 return pack.reconstruct(actor)
     source = Path("assets-b64") / (path + ".b64")

@@ -16112,7 +16112,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </label>
             <button type="submit" class="btn btn-secondary">{self._p('Зберегти')}</button>
           </form>
-          <p class="muted">Orysa+, сезонний пропуск, 70% авторам.</p>
+          <p class="muted">{self._p("Orysa+, сезонний пропуск, 70% авторам.")}</p>
         </section>
         <section class="card" id="install-app">
           <h2>{icon('install')} {"Встановити Orysa" if self._language(viewer) == "uk" else "Install Orysa"}</h2>
@@ -27844,8 +27844,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         items = "".join(
             f'<li class="call-history-row" data-at="{esc(r["created_at"])}" '
             f'data-answered="{esc(r["answered_at"] or "")}" data-ended="{esc(r["ended_at"] or "")}">'
-            f'<span>{icon("phone")} <a href="/profile/'
-            f'{quote(r["username"])}">{self._chat_face(r, portraits)}{esc(r["display_name"])}</a>'
+            f'<span class="call-person">{icon("phone")} <a class="call-person-link" href="/profile/'
+            f'{quote(r["username"])}">{self._chat_face(r, portraits)}'
+            f'<span class="call-person-name">{esc(r["display_name"])}</span></a>'
             f' <span class="muted">{"вихідний" if r["caller_id"] == viewer["id"] else "вхідний"}'
             f' · {modes.get(r["mode"], r["mode"])}'
             f' · {labels.get(r["status"], r["status"])}</span></span>'

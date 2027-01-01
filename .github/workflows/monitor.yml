@@ -8,6 +8,12 @@ on:
       - .github/workflows/monitor.yml
       - scripts/monitor.py
       - tests/test_monitor.py
+      - scripts/railway_release.py
+      - scripts/wardrobe_appendix.py
+      - scripts/decode_assets.py
+      - tests/test_railway_release*.py
+      - assets-b64/wardrobe-appendix/**
+      - assets-b64/static/models/*-closet.glb.b64.part*
 
 permissions:
   contents: read
@@ -22,6 +28,9 @@ jobs:
           persist-credentials: false
       - name: Check health and storage logic offline
         run: python3 -m unittest discover -s tests -p test_monitor.py
+      - name: Verify production client bytes and wardrobe release offline
+        if: github.event_name == 'pull_request'
+        run: python3 -m unittest discover -s tests -p 'test_railway_release*.py'
       - name: Read public Railway health and readiness
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
