@@ -298,3 +298,11 @@ body.direct-chat .lw-comet {width:5px;height:5px;border-radius:50%;margin:-2.5px
 body.direct-chat .lw-deck > :is(span,select) {grid-column:1/-1}
 body.direct-chat .lw-deck > span {text-align:center;letter-spacing:.02em}
 body.direct-chat .lw-deck > select {padding-inline:10px}
+
+.moments-settings .lw-sync {
+  display:block; margin:5px 0 10px; color:var(--dm-muted);
+  font:500 12px/1.45 system-ui; white-space:normal;
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .moments-ready .moment-word.lw-linked {animation-duration:8.5s}
+}
