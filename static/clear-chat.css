@@ -2434,3 +2434,5 @@ main.calls-log .personal-call .call-person-name {display:block;overflow-wrap:any
 main.calls-log .personal-call .call-person-link .chat-face {
   --chat-face-size:44px;width:44px;height:44px;flex:0 0 44px;border-radius:50%;
 }
+/* Keep WebKit from deferring the first paint of recent call controls. */
+main.calls-log .call-history-row {content-visibility:visible;contain-intrinsic-size:none}

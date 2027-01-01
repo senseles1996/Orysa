@@ -5213,15 +5213,15 @@ def miso_journal_sync(conn, uid, stamp, companion="miso"):
     # missing or stale row, recheck it inside BEGIN IMMEDIATE before writing.
     cursor = _journal_cursor(conn, uid, companion)
     if cursor is not None and stamp - cursor < MISO_JOURNAL_INTERVAL:
-        return
+        return cursor
     with immediate(conn):
-        _advance_miso_journal(conn, uid, stamp, companion)
+        return _advance_miso_journal(conn, uid, stamp, companion)
 
 
 def _advance_miso_journal(conn, uid, stamp, companion="miso"):
     start = _journal_cursor(conn, uid, companion)
     if start is None and companion != "miso":
-        return  # No history is invented before the first adoption.
+        return stamp  # No history is invented before the first adoption.
     if start is None:
         # Перший облік: якір — момент останньої дії догляду (історія до
         # початку обліку не вигадується), а далі у цьому ж виклику журнал
@@ -5235,7 +5235,7 @@ def _advance_miso_journal(conn, uid, stamp, companion="miso"):
             " VALUES(?,?)", (uid, anchor))
         start = anchor
     if stamp - start < MISO_JOURNAL_INTERVAL:
-        return
+        return start
     origin = start  # Якір відсутності — до обрізки вікна (див. нижче).
     start = max(start, stamp - 3 * 86400)
     row = _companion_row(conn, uid, companion)
@@ -5268,6 +5268,7 @@ def _advance_miso_journal(conn, uid, stamp, companion="miso"):
         " (SELECT id FROM world_miso_journal WHERE user_id=? AND companion=?"
         "  ORDER BY at DESC, id DESC LIMIT ?)",
         (uid, companion, uid, companion, MISO_JOURNAL_KEEP))
+    return origin
 
 
 def miso_journal_list(conn, uid, limit=20, companion="miso"):
@@ -5629,19 +5630,12 @@ def care_for_miso(conn, uid, pet, action, stamp, gained=0):
 def daily_state(conn, uid, day, stamp=None):
     if stamp is None:
         stamp = int(datetime.fromisoformat(now_iso()).timestamp())
-    # Якір відсутності фіксуємо ДО синхронізації журналу: синхронізація
-    # посуває generated_until до stamp, і welcome-активність повернення
-    # інакше ніколи не встигла б показатись.
     selected = conn.execute("SELECT companion,revision FROM world_companion_selection"
                             " WHERE user_id=?", (uid,)).fetchone()
     companion = selected["companion"] if selected and selected["companion"] in COMPANIONS else "miso"
-    anchor = _journal_cursor(conn, uid, companion)
-    if anchor is None:
-        miso_row = _companion_row(conn, uid, companion)
-        anchor = miso_row["updated_at"] if miso_row else stamp
-    # Повернення власника — момент, коли сервер «прокручує» життя Місо
-    # без гравця в журнал. Дешевий no-op, доки не минуло 30 хв.
-    miso_journal_sync(conn, uid, stamp, companion)
+    # Only the request that actually advances the journal gets the old
+    # activity anchor. Concurrent readers see the new watermark instead.
+    anchor = miso_journal_sync(conn, uid, stamp, companion)
     row = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
     today = row and row["day"] == day
     days = row["care_days"] if row else 0
@@ -7771,6 +7765,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             " AND (s.last_seen_at = '' OR s.last_seen_at > ?)",
             (_token_hash(token), now_iso(), idle_limit),
         ).fetchone()
+        if row is not None and row["banned_until"] and row["banned_until"] > now_iso():
+            self._viewer_id = None
+            return None
         # Resolve preferences lazily, even for labels built before _page().
         self._viewer_id = row["id"] if row is not None else None
         if row is None:
@@ -18343,6 +18340,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                          post_id=post_id)
 
     def page_notifications(self) -> None:
+        raw = self.query.get("before", [""])[0]
+        before = int(raw) if raw.isdecimal() and len(raw) <= 18 else 0
         with self.server.page_connection() as conn:
             viewer = self.current_user(conn)
             if viewer is None:
@@ -18369,15 +18368,22 @@ class SocialHandler(BaseHTTPRequestHandler):
                       (b.blocker_id = n.user_id AND b.blocked_id = n.actor_id)
                       OR (b.blocker_id = n.actor_id
                           AND b.blocked_id = n.user_id))
-                ORDER BY n.id DESC LIMIT 100
+                  AND (? = 0 OR n.id < ?)
+                ORDER BY n.id DESC LIMIT 101
                 """,
-                self._incoming_params(viewer)).fetchall()
+                (*self._incoming_params(viewer), before, before)).fetchall()
+            more = len(rows) > 100
+            rows = rows[:100]
             self._picture_urls(conn, viewer["id"], [r["username"] for r in rows])
-            with conn:
-                conn.execute(
-                    "UPDATE notifications SET read_at = ?"
-                    " WHERE user_id = ? AND read_at IS NULL",
-                    (now_iso(), viewer["id"]))
+            # A newer arrival, a hidden alert or an older page was not displayed.
+            unread = [row["id"] for row in rows if row["read_at"] is None]
+            if unread:
+                placeholders = ",".join("?" for _ in unread)
+                with conn:
+                    conn.execute(
+                        "UPDATE notifications SET read_at = ?"
+                        f" WHERE user_id = ? AND read_at IS NULL AND id IN ({placeholders})",
+                        (now_iso(), viewer["id"], *unread))
         texts = {
             "like": "вподобав(ла) ваш допис",
             "comment": "прокоментував(ла) ваш допис",
@@ -18459,6 +18465,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             'повідомлення зʼявляться тут.</p>')
         content = (f'<h1>{self._p('Сповіщення')}</h1>'
                    f'<section class="card people-list">{listing}</section>')
+        if before:
+            latest = "До найновіших" if self._language(viewer) == "uk" else "Back to latest"
+            content += f'<a class="btn btn-secondary" href="/notifications">{latest}</a>'
+        if more:
+            label = "Раніші сповіщення" if self._language(viewer) == "uk" else "Older notifications"
+            content += f'<a class="btn btn-secondary" rel="next" href="/notifications?before={rows[-1]["id"]}">{label}</a>'
         self._send_html(self._page("Сповіщення", content, viewer))
 
     def page_saved_messages(self) -> None:
@@ -22240,6 +22252,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     password, user["password_hash"]):
                 return self._error("Невірні облікові дані.",
                                    HTTPStatus.UNAUTHORIZED)
+            if user["banned_until"] and user["banned_until"] > now_iso():
+                return self._error("Акаунт заблоковано за порушення правил.",
+                                   HTTPStatus.FORBIDDEN)
             if user["totp_enabled_at"]:
                 code = str(data.get("totp_code") or "").strip()
                 counter = totp_verify(user["totp_secret"], code,
@@ -22267,8 +22282,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         token = str(data.get("refresh_token") or "")
         with connect(self.db_path) as conn:
             row = conn.execute(
-                "SELECT * FROM api_tokens WHERE token_hash = ?"
-                " AND kind = 'refresh'", (_token_hash(token),)).fetchone()
+                "SELECT t.*, u.banned_until FROM api_tokens t JOIN users u ON u.id=t.user_id"
+                " WHERE t.token_hash = ? AND t.kind = 'refresh'", (_token_hash(token),)).fetchone()
             if row is None:
                 return self._error("Refresh-токен недійсний.",
                                    HTTPStatus.UNAUTHORIZED)
@@ -22284,6 +22299,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._error(
                     "Refresh-токен уже використано; сесію пристрою відкликано.",
                     HTTPStatus.UNAUTHORIZED)
+            if row["banned_until"] and row["banned_until"] > now_iso():
+                return self._error("Акаунт заблоковано за порушення правил.",
+                                   HTTPStatus.FORBIDDEN)
             with conn:
                 conn.execute(
                     "UPDATE api_tokens SET revoked_at = ? WHERE id = ?",
@@ -27775,6 +27793,24 @@ class SocialHandler(BaseHTTPRequestHandler):
         self.server.wakeups.notify(other_id, b"c")
         self._send_json({"ok": True, "id": call_id, "status": status})
 
+    @staticmethod
+    def _claim_webrtc_signals(conn, rows):
+        # Empty polls stay read-only. Concurrent tabs may have selected the
+        # same candidates, but only the first update can claim each signal.
+        if not rows:
+            return []
+        stamp = now_iso()
+        claimed = []
+        with conn:
+            for row in rows:
+                changed = conn.execute(
+                    "UPDATE webrtc_signals SET delivered_at = ?"
+                    " WHERE id = ? AND recipient_id = ? AND delivered_at IS NULL",
+                    (stamp, row["id"], row["recipient_id"]))
+                if changed.rowcount == 1:
+                    claimed.append(row)
+        return claimed
+
     def api_call_signal_poll(self) -> None:
         with connect(self.db_path) as conn:
             user = self._require_user(conn)
@@ -27790,12 +27826,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "  OR (b.blocker_id = s.sender_id AND b.blocked_id = ?))"
                 " ORDER BY s.id ASC LIMIT 50",
                 (user["id"], user["id"], user["id"])).fetchall()
-            if rows:
-                with conn:
-                    conn.executemany(
-                        "UPDATE webrtc_signals SET delivered_at = ?"
-                        " WHERE id = ?",
-                        [(now_iso(), row["id"]) for row in rows])
+            rows = self._claim_webrtc_signals(conn, rows)
         self._send_json({"signals": [
             {"id": row["id"], "call_id": row["call_id"],
              "from": row["sender_username"], "kind": row["kind"],
@@ -28478,12 +28509,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "  OR (b.blocker_id = s.sender_id AND b.blocked_id = ?))"
                 " ORDER BY s.id ASC LIMIT 100",
                 (user["id"], room_id, user["id"], user["id"])).fetchall()
-            if rows:
-                with conn:
-                    conn.executemany(
-                        "UPDATE webrtc_signals SET delivered_at = ?"
-                        " WHERE id = ?",
-                        [(now_iso(), row["id"]) for row in rows])
+            rows = self._claim_webrtc_signals(conn, rows)
         self._send_json({"signals": [{
             "id": row["id"], "group_call_id": row["group_call_id"],
             "from": row["sender_username"], "from_id": row["sender_id"],
@@ -28564,12 +28590,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                       OR (b.blocker_id = s.sender_id AND b.blocked_id = ?))
                 ORDER BY s.id ASC LIMIT 50
                 """, (user["id"], user["id"], user["id"])).fetchall()
-            if rows:
-                with conn:
-                    conn.executemany(
-                        "UPDATE webrtc_signals SET delivered_at = ?"
-                        " WHERE id = ?",
-                        [(now_iso(), row["id"]) for row in rows])
+            rows = self._claim_webrtc_signals(conn, rows)
         self._send_json({"signals": [
             {"id": row["id"], "from": row["sender_username"],
              "kind": row["kind"], "payload": json.loads(row["payload"])}

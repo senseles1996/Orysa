@@ -74,10 +74,19 @@ def test():
                 page.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base+"/") else r.abort())
                 page.context.add_cookies([{"name":k,"value":v,"url":base} for k,v in me.cookies.items()]+[{"name":"orysa_theme","value":"dark","url":base}])
                 page.set_default_timeout(6000)
+                page.set_default_navigation_timeout(30000)
                 for screen,path in SCREENS:
                     response=page.goto(base+path,wait_until="domcontentloaded")
                     page.evaluate("document.fonts.ready")
                     page.wait_for_timeout(250)
+                    if screen=="Calls":
+                        # WebKit can take a frame to relayout the hydrated history.
+                        page.wait_for_function("""() => {
+                            const el = document.querySelector('.call-person-link .chat-face');
+                            const r = el?.getBoundingClientRect();
+                            return el?.classList.contains('face-ready') && r.width>=44 && r.height>=44
+                                && Math.abs(r.width-r.height)<=1;
+                        }""",timeout=10000)
                     if screen=="Room":
                         page.locator(".miso-floor").wait_for(state="visible")
                         assert "room=aura" not in page.url
@@ -107,8 +116,13 @@ def test():
                         page.screenshot(path=OUT/f"{screen}-{dev}.png",animations="disabled",caret="hide",timeout=30000)
                     if screen=="Calls":
                         face=page.locator(".call-person-link .chat-face").first
-                        if not face.count() or face.evaluate("e=>Math.abs(e.getBoundingClientRect().width-e.getBoundingClientRect().height)>1"):
-                            result["problems"].append("missing or non-circular call portrait")
+                        if not face.count() or face.evaluate("""e=>{
+                            const row=e.closest('.call-history-row');
+                            const r=e.getBoundingClientRect();
+                            return !row || getComputedStyle(row).contentVisibility==='auto' ||
+                                Math.abs(r.width-r.height)>1 || r.width<44 || r.height<44;
+                        }"""):
+                            result["problems"].append("deferred, missing or non-circular call portrait")
                         else:
                             page.wait_for_function("e => e.classList.contains('face-ready') && e.querySelector('img')?.naturalWidth>0",
                                                    arg=face.element_handle(),timeout=10000)

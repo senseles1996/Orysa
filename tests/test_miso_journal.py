@@ -128,12 +128,13 @@ class MisoJournalSyncTests(unittest.TestCase):
                         writers.wait()
                 conn.set_trace_callback(before_write)
                 state = social_app.daily_state(conn, self.uid, "2031-01-05", stamp)
-                return state["journal"]
+                return state["journal"], state["pet"]["activity"]["kind"]
 
         with ThreadPoolExecutor(2) as pool:
             for stamp in (self.stamp, self.stamp + 5 * 3600):
                 writers = threading.Barrier(2, timeout=5)
-                first, second = pool.map(fetch, (stamp, stamp))
+                (first, kind_a), (second, kind_b) = pool.map(fetch, (stamp, stamp))
+                self.assertEqual((kind_a, kind_b).count("welcome"), int(stamp > self.stamp))
                 self.assertFalse(writers.broken)
                 self.assertEqual(first, second)
                 self.assertEqual(bool(first), stamp > self.stamp)
