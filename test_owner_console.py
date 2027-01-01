@@ -39,3 +39,19 @@ class OwnerTest(unittest.TestCase):
         console.chat(h, MagicMock())
         self.assertEqual(h._send_json.call_args.args[-1], 429)
         post.assert_called_once()
+
+    def test_owner_binding(self):
+        import sqlite3
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE audit_log(user_id, action, detail)")
+        owner = dict(id=7, is_admin=1)
+        os.environ["ORYSA_DEVELOPER_USER_ID"] = "bootstrap"
+        os.environ["ORYSA_BOOTSTRAP_OWNER"] = "1"
+        self.assertFalse(console.allowed(owner, db))
+        grant = "INSERT INTO audit_log VALUES (?, 'admin_grant', 'operator:bootstrap-no-admin')"
+        db.execute(grant, (7,))
+        self.assertTrue(console.allowed(owner, db))
+        self.assertFalse(console.allowed(dict(id=8, is_admin=1), db))
+        db.execute(grant, (8,))
+        self.assertFalse(console.allowed(owner, db))
