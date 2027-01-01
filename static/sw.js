@@ -2,10 +2,11 @@
    Статика — stale-while-revalidate (оновлення доїжджають),
    сторінки — network-first з офлайн-заглушкою.
    Приватні дані (повідомлення, налаштування) свідомо не кешуємо. */
-const CACHE = "orysa-shell-v7";
+// The root worker is rendered for the same revision as the served HTML.
+const CACHE = "orysa-shell-__SW_VERSION__";
 const SHELL = [
-  "/static/styles.css",
-  "/static/app.js",
+  "/static/styles.css?v=__SW_VERSION__",
+  "/static/app.js?v=__SW_VERSION__",
   "/static/manifest.json",
   "/static/icon-192.png",
   "/static/icon-512.png",
@@ -16,8 +17,11 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
       // Не addAll: один недоступний файл не має вбивати весь SW.
+      // cache:"reload": оболонка тягнеться повз HTTP-кеш, інакше в новий
+      // кеш могла потрапити вчорашня копія файла з max-age.
       .then((cache) => Promise.all(
-        SHELL.map((path) => cache.add(path).catch(() => {}))))
+        SHELL.map((path) => cache.add(
+          new Request(path, { cache: "reload" })).catch(() => {}))))
       .then(() => self.skipWaiting())
   );
 });
@@ -90,7 +94,7 @@ self.addEventListener("fetch", (event) => {
       // за точним URL, старі версії того ж файла прибираємо, щоб
       // Cache Storage не ріс на кожен деплой.
       event.respondWith(
-        caches.match(event.request).then((cached) => cached ||
+        caches.match(event.request, { cacheName: CACHE }).then((cached) => cached ||
           fetch(event.request).then((response) => {
             if (response.status === 200) {
               const copy = response.clone();
@@ -99,7 +103,8 @@ self.addEventListener("fetch", (event) => {
                   .filter((key) => {
                     const keyUrl = new URL(key.url);
                     return keyUrl.pathname === url.pathname &&
-                      keyUrl.search !== url.search;
+                      keyUrl.search !== url.search &&
+                      keyUrl.searchParams.get("v") !== "__SW_VERSION__";
                   })
                   .map((key) => cache.delete(key))))
                 .then(() => cache.put(event.request, copy)));
@@ -110,7 +115,7 @@ self.addEventListener("fetch", (event) => {
       return;
     }
     event.respondWith(
-      caches.match(url.pathname).then((cached) => {
+      caches.match(url.pathname, { cacheName: CACHE }).then((cached) => {
         const network = fetch(event.request).then((response) => {
           if (response.status === 200) {
             const copy = response.clone();

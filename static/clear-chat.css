@@ -1147,7 +1147,7 @@ body.group-chat .bubble-mine .bubble-quote {border-color:white;}
 }
 .conversation .forwarded-caption {min-width:0;overflow:hidden;text-overflow:ellipsis}
 .conversation .forwarded-avatar {
-  position:relative;display:grid;place-items:center;flex:none;width:32px;height:32px;
+  position:relative;display:grid;place-items:center;flex:none;width:22px;height:22px;
   overflow:hidden;border-radius:50%;background:linear-gradient(135deg,#a9edff,#d6b8ff);
   box-shadow:0 0 0 1px #ffffff4a,0 1px 3px #17093630;
   color:#291b50;font-size:.9rem;font-weight:730;line-height:1;
@@ -2420,3 +2420,19 @@ main.calls-log .contact-calls h2 {overflow-wrap:anywhere}
 body.direct-chat .chat-sheet .voice-form .voice-mic-meter {
   display:block;flex:0 0 100%;width:100%;min-width:0;height:44px;pointer-events:none
 }
+
+/* Keep the conversation frozen even if the native dialog interrupts an
+   existing gesture. Only scrollable content inside the dialog can move. */
+html:has(dialog.dm-popover[open]),
+body:is(.direct-chat,.group-chat):has(dialog.dm-popover[open]) {overscroll-behavior:none}
+dialog.dm-popover::backdrop {touch-action:none;overscroll-behavior:none}
+main.calls-log .personal-call .call-person {flex:1;min-width:0}
+main.calls-log .personal-call .call-person-link {
+  display:flex;align-items:center;gap:9px;min-width:0;min-height:50px;
+}
+main.calls-log .personal-call .call-person-name {display:block;overflow-wrap:anywhere;line-height:1.25}
+main.calls-log .personal-call .call-person-link .chat-face {
+  --chat-face-size:44px;width:44px;height:44px;flex:0 0 44px;border-radius:50%;
+}
+/* Keep WebKit from deferring the first paint of recent call controls. */
+main.calls-log .call-history-row {content-visibility:visible;contain-intrinsic-size:none}

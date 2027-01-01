@@ -8016,7 +8016,7 @@ window.orysaCallPeer = function (turn) {
     const outcome = unanswered ? (uk ? "Без відповіді" : "No answer") : translate(status);
     detail.textContent = [translate(direction), translate(mode), outcome].join(" · ");
     const handle = phone.pathname.slice("/calls/".length);
-    const identity = profile.textContent + " (@" + handle + ")";
+    const identity = (profile.querySelector(".call-person-name")?.textContent || profile.textContent) + " (@" + handle + ")";
     const message = document.createElement("a");
     message.className = "chat-icon";
     message.href = "/messages/" + handle;
@@ -11969,6 +11969,17 @@ bindPostPhotos(document);
   const otp = form.elements.totp_code;
   if (!otp) return;
   otp.placeholder = uk ? "Якщо 2FA увімкнено" : "If 2FA is enabled";
+  const factor = otp.closest("details");
+  if (factor) {
+    // Preserve the server's challenge and reveal codes supplied by autofill.
+    const revealCode = () => { if (otp.value) factor.open = true; };
+    const clearHiddenCode = () => { if (!factor.open) otp.value = ""; };
+    revealCode();
+    otp.addEventListener("input", revealCode);
+    factor.addEventListener("toggle", clearHiddenCode);
+    // The toggle event can arrive after a same-turn form submission.
+    form.addEventListener("submit", clearHiddenCode);
+  }
   const switchCode = fieldWithButton(otp, "auth-code");
   const heading = otp.closest("label").firstChild;
   const initial = heading.textContent;

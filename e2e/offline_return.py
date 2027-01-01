@@ -47,6 +47,11 @@ def check(browser, db, locale, scheme):
         }""")
         names = page.evaluate("caches.keys()")
         assert 'keep-unrelated' in names and 'orysa-shell-v5' not in names
+        version = social_app.static_version()
+        assert 'orysa-shell-' + version in names
+        for resource in ('app.js', 'styles.css'):
+            path = f'/static/{resource}?v={version}'
+            assert page.evaluate("url => caches.match(url).then(r => !!r)", path), path
         assert page.evaluate("caches.match('/offline').then(r => !r)")
         assert page.evaluate("caches.match('/static/orysa-infinity.svg').then(r => !!r)")
         stop(server)

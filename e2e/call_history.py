@@ -54,6 +54,11 @@ def check(port):
         page.reload()
         rows = page.locator(".personal-call:visible")
         expect(rows).to_have_count(3)
+        expect(rows.locator(".call-person-link .chat-face")).to_have_count(3)
+        expect(rows.first.locator(".call-person-link .chat-face")).to_have_css("border-radius", "50%")
+        expect(rows.first.locator(".call-person-link .chat-face")).to_have_css("width", "44px")
+        assert rows.first.locator(".call-person-link .chat-face").evaluate(
+            "e=>e.classList.contains('face-ready') || getComputedStyle(e,'::before').content !== 'none'"), "empty portrait fallback"
         expect(rows.last).to_contain_text("Без відповіді")
         expect(rows.locator(".chat-face")).to_have_count(3)
         rows.first.locator(".call-details").click()

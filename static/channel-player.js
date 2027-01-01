@@ -63,12 +63,25 @@
   let selected, items = [], topic = "all";
   let mood = new URLSearchParams(location.search).get("mood");
   const defaults = {calm:"nature", energy:"music", curious:"science", inspired:"culture"};
+  let secondary = "";
   function current() {
     const matches = items.filter(c => topic === "all" || (topic === "uk" ? c.lang === "uk" : c.topic === topic));
     if (live || !Object.hasOwn(defaults, mood)) return matches;
     // Keep the original editorial order for ties. Topic filters always win.
-    const score = item => (item.moods?.includes(mood) ? 2 : 0) + Number(item.topic === defaults[mood]);
-    return matches.sort((a,b) => score(b) - score(a));
+    const score = (item, key) => (item.moods?.includes(key) ? 2 : 0) + Number(item.topic === defaults[key]);
+    const ordered = key => [...matches].sort((a,b) => score(b,key) - score(a,key));
+    const first = ordered(mood);
+    if (!secondary) return first;
+    const queues = [first, ordered(secondary)].map((rows,i) =>
+      rows.filter(item => score(item, i ? secondary : mood)).reverse());
+    const used = new Set();
+    while (queues[0].length || queues[1].length) {
+      for (const queue of queues) {
+        while (queue.length && used.has(queue.at(-1))) queue.pop();
+        if (queue.length) used.add(queue.pop());
+      }
+    }
+    return [...used, ...matches.filter(item => !used.has(item))];
   }
   function openPlayer() {
     if (!dialog.showModal || innerWidth < 224 || innerHeight < 245) return false;
@@ -196,7 +209,7 @@
     }
     notice.textContent = visible.length ? "" : pending ? t("Завантажуємо відео…","Loading videos…") :
       t("Поки немає нових відео. Спробуй іншу тему.","No recent videos here. Try another topic.");
-    for (const chip of filters.querySelectorAll(".channel-chip")) chip.setAttribute("aria-pressed", String(chip.dataset.topic === topic));
+    for (const chip of filters.querySelectorAll(".channel-chip[data-topic]")) chip.setAttribute("aria-pressed", String(chip.dataset.topic === topic));
   }
   for (const [key, name] of Object.entries(topics)) {
     const chip = button("channel-chip",name);
@@ -212,8 +225,32 @@
     };
     filters.append(chip);
   }
+  // Temporary mix for this local queue only. Never change the member feed.
+  const mix = make("select", "channel-chip channel-mix");
+  mix.setAttribute("aria-label", t("Другий настрій", "Second mood"));
+  const labels = {calm:t("Спокій","Calm"), energy:t("Драйв","Energy"),
+    curious:t("Цікавість","Curiosity"), inspired:t("Натхнення","Inspiration")};
+  function resetMix() {
+    secondary = "";
+    mix.remove();
+    if (!Object.hasOwn(defaults, mood)) return;
+    mix.replaceChildren(new Option(t("+ Настрій", "+ Mood"), ""));
+    for (const [key,label] of Object.entries(labels)) {
+      if (key !== mood) mix.add(new Option("+ " + label, key));
+    }
+    const opener = filters.querySelector(".mood-open");
+    if (opener) opener.after(mix);
+    else filters.prepend(mix);
+  }
+  mix.onchange = () => {
+    secondary = mix.value;
+    draw();
+    root.scrollTop = 0;
+  };
+  resetMix();
   document.addEventListener("orysa:channel-mood", () => {
     mood = new URLSearchParams(location.search).get("mood");
+    resetMix();
     draw();
     root.scrollTop = 0;
   });

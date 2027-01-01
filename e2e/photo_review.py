@@ -52,10 +52,12 @@ def check_photo(port):
         notice.locator("summary").click()
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width": width, "height": 844})
+            page.wait_for_function("w => innerWidth === w", arg=width)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert angles.evaluate_all("""buttons => buttons.every(b =>
                 b.clientWidth >= 44 && b.clientHeight >= 44 && b.scrollWidth <= b.clientWidth)""")
             if width == 1280:
+                page.wait_for_function("() => document.querySelector('#photo3d-preview').getBoundingClientRect().width > 380", timeout=3000)
                 assert canvas.bounding_box()["width"] > 380
                 assert consent.bounding_box()["x"] > canvas.bounding_box()["x"] + canvas.bounding_box()["width"]
         page.set_viewport_size({"width": 390, "height": 844})
@@ -84,7 +86,8 @@ def check_photo(port):
         with page.expect_file_chooser() as picker:
             choose.click()
         picker.value.set_files(photo)
-        expect(form).to_be_visible(timeout=12000)
+        # The real model can take up to 24 s, plus script loading and native fallback.
+        expect(form).to_be_visible(timeout=32000)
         expect(choose).to_have_text("Змінити фото")
         expect(angles.last).to_have_attribute("aria-pressed", "true")
         angles.first.click()
@@ -169,6 +172,7 @@ def check_photo(port):
         expect(submit).to_be_enabled()
         for width in (390, 320):
             page.set_viewport_size({"width": width, "height": 844})
+            page.wait_for_function("w => innerWidth === w", arg=width)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert form.locator("[data-photo3d-variant]").evaluate_all("""buttons =>
                 buttons.every(b => b.scrollWidth <= b.clientWidth && b.offsetHeight >= 44)""")
@@ -203,9 +207,9 @@ def check_photo(port):
         expect(form).to_be_hidden()
         assert not posts, posts
         consent.check()
-        # No response from the optional detector. Only local estimation proceeds.
+        # The optional detector has a 24 s timeout. Only local estimation proceeds.
         upload.set_input_files(photo)
-        expect(form).to_be_visible(timeout=10000)
+        expect(form).to_be_visible(timeout=32000)
         expect(cancel).to_be_hidden()
         expect(undo).to_be_disabled()
         expect(redo).to_be_disabled()
@@ -218,7 +222,23 @@ def check_photo(port):
         expect(form).to_be_hidden()
         expect(choose).to_have_text("Вибрати фото")
         assert not posts
+        # A multi-face result from the primary detector must not fall
+        # through to native detection or a synthetic one-person estimate.
         page.evaluate("""() => {
+          window.FaceDetector=undefined;
+          window.nClosed = 0;
+          window.OrysaFaceLandmarker.createSession = () => ({
+            detect() { throw Error("many"); }, close() { window.nClosed++; }
+          });
+        }""")
+        upload.set_input_files(photo)
+        expect(page.locator("#photo3d-status")).to_contain_text("кілька облич")
+        expect(form).to_be_hidden()
+        expect(cancel).to_be_hidden()
+        assert page.evaluate("window.nClosed") == 1
+        assert not posts
+        page.evaluate("""() => {
+          delete window.OrysaFaceLandmarker.createSession;
           window.OrysaFaceLandmarker.detect=()=>null;
           window.FaceDetector=class { detect() {return [{},{}]} };
         }""")
