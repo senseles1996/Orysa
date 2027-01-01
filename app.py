@@ -7988,8 +7988,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             nav = (f'<a href="/notifications" aria-label="{notif_label}">'
                    f'{icon("bell")}{notif_badge}</a>')
             csrf_meta = f'<meta name="csrf-token" content="{esc(user["csrf_token"])}">'
-            if owner_console.allowed(user):
-                csrf_meta += '<script defer src="/static/owner-console.js"></script>'
+            if owner_console.show(user, connect, self.db_path):
+                csrf_meta += ('<link rel="stylesheet" href="/static/owner-repair.css">'
+                              '<script defer src="/static/owner-console.js"></script>')
             if diagnostics.enabled():
                 csrf_meta += '<meta name="orysa-diagnostics" content="1">'
             if self.server.wakeups.enabled:
