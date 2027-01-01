@@ -10284,8 +10284,13954 @@ class SocialHandler(BaseHTTPRequestHandler):
             if stored is None:
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         content_type = {".png": "image/png", ".jpg": "image/jpeg",
-                
-... 802748 bytes omitted ...
+                        ".gif": "image/gif", ".webp": "image/webp",
+                        ".mp4": "video/mp4", ".webm": "video/webm",
+                        ".ogg": "audio/ogg", ".wav": "audio/wav",
+                        ".m4a": "audio/mp4",
+                        ".mp3": "audio/mpeg", ".m3u8": "application/vnd.apple.mpegurl",
+                        ".ts": "video/mp2t"}.get(
+                            target.suffix, "application/octet-stream")
+        # Не читаємо весь файл у пам'ять заради Range: велике відео
+        # віддаємо лише потрібним зрізом через seek.
+        # private, не public: серед медіа є голосові DM, історії й
+        # дописи близьких друзів — спільні проксі не мають їх зберігати.
+        # Браузер власника кешує так само довго (immutable).
+        media_cache = ("private, no-store" if media_sensitive else
+                       "private, max-age=31536000, immutable")
+        if stored is not None:
+            return self._serve_range(stored, content_type, "private, no-store")
+        return self._serve_range(target, content_type, media_cache)
+
+    def _serve_range(self, target: Path | media_bucket.StoredVideo | sqlite3.Blob, content_type: str,
+                     media_cache: str) -> None:
+        if isinstance(target, sqlite3.Blob):
+            size = len(target)
+        elif isinstance(target, media_bucket.StoredVideo):
+            size = target.size
+        else:
+            try:
+                size = target.stat().st_size
+            except FileNotFoundError:
+                # A verified upload can switch to private storage between is_file and stat.
+                stored = media_bucket.lookup(target)
+                if stored is None:
+                    return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+                target, size, media_cache = stored, stored.size, "private, no-store"
+        headers = [("Cache-Control", media_cache),
+                   ("Content-Disposition", "inline"),
+                   ("Accept-Ranges", "bytes")]
+        range_header = self.headers.get("Range") or ""
+        match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
+        if match and (match.group(1) or match.group(2)):
+            start = int(match.group(1)) if match.group(1) else 0
+            end = int(match.group(2)) if match.group(2) else size - 1
+            if not match.group(1) and match.group(2):
+                start = max(0, size - int(match.group(2)))
+                end = size - 1
+            if start > end or start >= size:
+                return self._send_bytes(
+                    b"", content_type, HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
+                    headers + [("Content-Range", f"bytes */{size}")])
+            end = min(end, size - 1)
+            headers.append(("Content-Range",
+                            f"bytes {start}-{end}/{size}"))
+            return self._send_file_slice(
+                target, start, end - start + 1, content_type,
+                HTTPStatus.PARTIAL_CONTENT, headers)
+        # Великі файли (відео) віддаємо потоком шматками, а не цілком
+        # у пам'ять: клієнт міг попросити Range на весь файл.
+        self._send_file_slice(target, 0, size, content_type,
+                              HTTPStatus.OK, headers)
+
+    def _send_file_slice(self, target: Path | media_bucket.StoredVideo | sqlite3.Blob, start: int,
+                         length: int, content_type: str, status: int,
+                         headers: list[tuple[str, str]]) -> None:
+        remote = isinstance(target, media_bucket.StoredVideo)
+        stream = None
+        if self.command != "HEAD":
+            try:
+                stream = (target if isinstance(target, sqlite3.Blob) else
+                          target.open_slice(start, length) if remote else target.open("rb"))
+            except Exception:
+                if remote:
+                    return self._error("Відео тимчасово недоступне.", HTTPStatus.SERVICE_UNAVAILABLE)
+                stored = media_bucket.lookup(target)
+                if stored is not None:
+                    return self._serve_range(stored, content_type, "private, no-store")
+                return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(length))
+            self._security_headers()
+            for key, value in headers:
+                self.send_header(key, value)
+            self.end_headers()
+            if stream is None:
+                return
+            if not remote:
+                stream.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = stream.read(min(65536, remaining))
+                if not chunk:
+                    self.close_connection = True
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except Exception:
+            # Headers have already been sent. Never append an error page to video.
+            self.close_connection = True
+            if not remote:
+                raise
+        finally:
+            if stream is not None and not isinstance(target, sqlite3.Blob):
+                stream.close()
+
+    def page_offline(self) -> None:
+        content = """
+        <section class="card empty">
+          <h1>Ви офлайн</h1>
+          <p>Orysa не може з'єднатися з мережею. Перевірте інтернет і
+             спробуйте ще раз — ваші дані на місці.</p>
+          <p><a class="btn btn-primary" href="/">Спробувати знову</a></p>
+        </section>"""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+        self._send_html(self._page("Офлайн", content, viewer))
+
+
+    @staticmethod
+    def _suggested_groups(conn, viewer, limit: int):
+        """Однакові межі видимості добірок на старті й у пошуку."""
+        vid = viewer["id"] if viewer else 0
+        return conn.execute(
+            "SELECT g.slug, g.name,"
+            " (SELECT COUNT(*) FROM group_members gm"
+            "  WHERE gm.group_id = g.id) AS member_count"
+            " FROM groups g JOIN users o ON o.id = g.owner_id"
+            " WHERE g.privacy = 'public' AND o.age_band = ?"
+            " AND NOT EXISTS (SELECT 1 FROM blocks b WHERE"
+            " (b.blocker_id = ? AND b.blocked_id = o.id)"
+            " OR (b.blocker_id = o.id AND b.blocked_id = ?))"
+            " ORDER BY member_count DESC, g.id DESC LIMIT ?",
+            (viewer["age_band"] if viewer else "18+", vid, vid, limit)
+        ).fetchall()
+
+    def _search_rails(self, conn, viewer) -> str:
+        """Лише публічні спільноти й агреговані тренди в порожньому пошуку."""
+        rails = []
+        lang = self._language(viewer)
+        groups = self._suggested_groups(conn, viewer, 12)
+        if groups:
+            cards = "".join(
+                f'<a class="rail-card" href="/groups/{quote(g["slug"])}">'
+                f'<span class="rail-card-icon">{icon("users")}</span>'
+                f'<strong>{esc(g["name"])}</strong>'
+                f'<span>{g["member_count"]} '
+                f'{esc(i18n.plural_word(lang, g["member_count"], "members"))}'
+                f'</span></a>' for g in groups)
+            rails.append(
+                f'<section class="h-rail-wrap" aria-label="Спільноти">'
+                f'<div class="h-rail-head"><h2>{self._p("Спільноти")}</h2>'
+                f'<a href="/groups">{self._p("Усі")}</a></div>'
+                f'<div class="h-rail">{cards}</div></section>')
+        tags = self._trending_tags(conn, limit=12)
+        if tags:
+            chips = "".join(
+                f'<a class="rail-chip" href="/tags/{quote(t["tag"])}">'
+                f'<strong>#{esc(t["tag"])}</strong>'
+                f'<span>{t["people"]} '
+                f'{esc(i18n.plural_word(lang, t["people"], "people"))}'
+                f'</span></a>' for t in tags)
+            rails.append(
+                f'<section class="h-rail-wrap" aria-label="Тренди">'
+                f'<div class="h-rail-head"><h2>{self._p("Тренди тижня")}</h2>'
+                f'<a href="/trending">{self._p("Усі")}</a></div>'
+                f'<div class="h-rail">{chips}</div></section>')
+        return "".join(rails)
+
+    def _home_rails(self, conn, viewer) -> str:
+        """Після останнього допису, лише для повнолітніх."""
+        rails = []
+        if viewer is not None and viewer["age_band"] == "18+":
+            live = conn.execute(
+                "SELECT ls.id, ls.title, u.username, u.display_name,"
+                " u.avatar_config, u.is_ai FROM live_sessions ls"
+                " JOIN users u ON u.id = ls.host_id"
+                " WHERE ls.ended_at IS NULL AND u.age_band = '18+'"
+                " AND u.is_private = 0"
+                " AND NOT EXISTS(SELECT 1 FROM blocks b"
+                "  WHERE (b.blocker_id = ? AND b.blocked_id = u.id)"
+                "     OR (b.blocker_id = u.id AND b.blocked_id = ?))"
+                " ORDER BY ls.id DESC LIMIT 12",
+                (viewer["id"], viewer["id"])).fetchall()
+            if live:
+                self._picture_urls(conn, viewer["id"], [r["username"] for r in live])
+                cards = "".join(
+                    f'<a class="rail-card rail-live" href="/live/{quote(r["username"])}">'
+                    f'{self._mini_avatar(r)}'
+                    f'<span class="live-badge">LIVE</span>'
+                    f'<strong>{esc(r["title"] or r["display_name"])}</strong>'
+                    f'<span>@{esc(r["username"])}'
+                    f'{" · ШІ" if r["is_ai"] else ""}</span></a>'
+                    for r in live)
+                rails.append(
+                    f'<section class="h-rail-wrap" aria-label="Live">'
+                    f'<div class="h-rail-head"><h2>Live</h2>'
+                    f'<a href="/live">{self._p("Усі")}</a></div>'
+                    f'<div class="h-rail">{cards}</div></section>')
+            items = conn.execute(
+                "SELECT e.id, e.title, e.field, e.value, e.price_coins"
+                " FROM limited_editions e"
+                f" WHERE e.minted < e.edition_size AND {_ACTIVE_EDITION}"
+                " ORDER BY e.id DESC LIMIT 12").fetchall()
+            if items:
+                cards = "".join(
+                    f'<a class="rail-card rail-item" href="/marketplace">'
+                    f'<span class="rail-card-icon">{icon("sparkles")}</span>'
+                    f'<strong>{esc(r["title"])}</strong>'
+                    f'<span>{icon("coin", "icon")} {r["price_coins"]}</span></a>'
+                    for r in items)
+                rails.append(
+                    f'<section class="h-rail-wrap" aria-label="Маркетплейс">'
+                    f'<div class="h-rail-head">'
+                    f'<h2>{self._p("Нові речі")}</h2>'
+                    f'<a href="/marketplace">{self._p("Усі")}</a></div>'
+                    f'<div class="h-rail">{cards}</div></section>')
+        return "".join(rails)
+
+    def page_install(self) -> None:
+        """Public, shareable setup page. No token or account link in the QR."""
+        with connect(self.db_path) as conn:
+            self.current_user(conn)
+        uk = self._language() == "uk"
+
+        def label(ua, en):
+            return ua if uk else en
+
+        title = label("Встановити Orysa", "Install Orysa")
+        content = f"""
+        <div class="intro">
+          <div class="app-mark"><img src="/static/icon-192.png" width="88" height="88" alt=""></div>
+          <h1>Orysa</h1>
+          <p id="tag">{label("Стрічка, чати й ефіри в один дотик", "Feed, chats and live streams in one tap")}</p>
+          <figure id="scan" hidden>
+            <img src="/static/install-qr.svg" width="164" height="164" alt="{esc(title)}">
+            <figcaption>{label("Скануй камерою телефона", "Scan with your phone camera")}</figcaption>
+          </figure>
+        </div>
+        <div class="steps">
+          <section id="guide">
+            <h2>{label("На початковий екран", "Add to Home Screen")}</h2>
+            <div id="choice" role="group" aria-label="{label("Пристрій", "Device")}" hidden>
+              <button type="button" aria-controls="ios">iPhone / iPad</button>
+              <button type="button" aria-controls="android">Android</button>
+            </div>
+            <div id="ios">
+              <h3>Safari</h3>
+              <ol>
+                <li>{icon("globe")}<span>{label("Відкрий цю сторінку в", "Open this page in")} <b>Safari</b>.</span></li>
+                <li>{icon("share")}<span>{label("Натисни", "Tap")} <b>{label("«Поширити»", "Share")}</b> {label("на панелі або в меню браузера.", "in the toolbar or browser menu.")}</span></li>
+                <li>{icon("plus")}<span>{label("Вибери", "Choose")} <b>{label("«На Початковий екран»", "Add to Home Screen")}</b> {label("і натисни «Додати».", "and tap Add.")}</span></li>
+              </ol>
+              <details><summary>{label("Немає цього пункту?", "Can’t find the option?")}</summary>
+                <p>{label("Унизу меню «Поширити» відкрий «Редагувати дії» й додай «На Початковий екран». Якщо є перемикач «Відкрити як вебпрограму», увімкни його.", "At the bottom of the Share menu, tap Edit Actions and add Add to Home Screen. If you see Open as Web App, turn it on.")}</p>
+              </details>
+            </div>
+            <div id="android">
+              <h3>Chrome</h3>
+              <ol>
+                <li>{icon("globe")}<span>{label("Відкрий цю сторінку в", "Open this page in")} <b>Chrome</b>.</span></li>
+                <li>{icon("dots")}<span>{label("У меню браузера вибери «На головний екран» або «Установити й створити ярлик».", "In the browser menu, choose Add to Home screen or Install and create shortcut.")}</span></li>
+                <li>{icon("check")}<span>{label("Підтвердь встановлення Orysa.", "Confirm installation of Orysa.")}</span></li>
+              </ol>
+            </div>
+          </section>
+          <div class="actions">
+            <button type="button" id="prompt" class="primary" hidden>{icon("install")}{title}</button>
+            <a href="/" id="open" class="primary">{label("Відкрити Orysa", "Open Orysa")}</a>
+            <button type="button" id="send" hidden>{icon("share")}{label("Поділитися", "Share")}</button>
+            <button type="button" id="copy" hidden>{icon("chain")}{label("Копіювати лінк", "Copy link")}</button>
+          </div>
+          <input type="url" id="manual" readonly hidden aria-label="{label("Посилання", "Link")}">
+          <p id="notice" role="status"></p>
+        </div>"""
+        self._send_html(self._page(title, content, body_class="install-page"))
+
+    def _arrival(self, lang: str) -> str:
+        first, second, browse, sound, automatic = i18n.ARRIVAL.get(lang, i18n.ARRIVAL["en"])
+        device = i18n.negotiate(self.headers.get("Accept-Language"))
+        options = []
+        for code in dict.fromkeys((lang, device, "uk", "en", *i18n.LOCALES)):
+            marker = ' aria-current="true"' if code == lang else ""
+            options.append(f'<a href="/language/{code}"{marker} lang="{code}">'
+                           f'<bdi>{esc(i18n.native_name(code))}</bdi>'
+                           f'{icon("check") if code == lang else ""}</a>')
+        short = "УКР" if lang == "uk" else lang.upper()
+        version = static_version()
+        return f"""
+<section id="arrival" aria-labelledby="arrival-title">
+  <div class="arrival-sky" aria-hidden="true">
+    <picture>
+      <source media="(min-aspect-ratio: 5/6)" srcset="/static/arrival-wide.webp?v={version}">
+      <img src="/static/arrival.webp?v={version}" fetchpriority="high" alt="">
+    </picture>
+    <canvas aria-hidden="true"></canvas>
+  </div>
+  <div class="arrival-top">
+    <span dir="ltr"><img src="/static/orbit.svg" width="52" height="27" alt="">{esc(APP_NAME)}</span>
+    <div class="arrival-tools">
+      <button type="button" class="sound" aria-label="{esc(sound)}" title="{esc(sound)}"
+              data-src="/static/arrival.mp3?v={version}" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/>
+          <path class="silent" d="m16 10 5 5m0-5-5 5"/>
+          <path class="audible" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg>
+      </button>
+      <details class="languages">
+        <summary aria-label="{self._t('language', lang)} · {esc(i18n.native_name(lang))}">
+          {icon("globe")}<bdi>{short}</bdi>
+        </summary>
+        <div class="language-list">
+          <strong>{self._t("language", lang)}</strong>
+          <a href="/language/auto">{esc(automatic)} <bdi>{esc(i18n.native_name(device))}</bdi></a>
+          {"".join(options)}
+        </div>
+      </details>
+      <a class="arrival-login" href="/login">{self._t("login", lang)}</a>
+    </div>
+  </div>
+  <div class="arrival-content">
+    <h1 id="arrival-title">{esc(first)} <span>{esc(second)}</span></h1>
+    <a class="arrival-create" href="/register">{self._t("create_account", lang)}
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
+    <div class="arrival-links">
+      <a class="arrival-browse" href="/?feed=all">{esc(browse)}</a>
+      <a class="arrival-install" href="/install">{icon('install')}{"Встановити" if lang == "uk" else "Install"}</a>
+    </div>
+  </div>
+</section>
+"""
+
+    def _starter_looks(self, lang: str, selected: str) -> str:
+        """Вибір аватара під час реєстрації без WebGL і JS."""
+        options = []
+        chosen, outfit = starter_selection(selected)
+        # Two invitation outfits share Denys. Keep the alternative through
+        # the form round trip without offering the retired model as a choice.
+        if outfit and outfit not in STARTER_MODELS:
+            options.append(f'<input type="hidden" name="starter_outfit" value="{outfit}">')
+        for number, name in STARTER_MODELS.values():
+            name = _STARTER_UK[name] if lang == "uk" else name
+            key = f"model-{number}"
+            src = f"/static/portrait-{number}.webp?v={static_version()}"
+            checked = " checked" if chosen == number else ""
+            options.append(
+                f'<label title="{name}"><input type="radio" name="starter_look" '
+                f'value="{key}" aria-label="{name}"{checked}>'
+                f'<img class="starter-thumb" src="{src}" alt="" width="44" height="44"></label>')
+        return (f'<fieldset class="starter-looks"><legend>{esc(i18n.phrase("Обери 3D-аватар", lang))}</legend>'
+                f'{"".join(options)}</fieldset>')
+
+    def _post_composer(self, viewer, lang, *, editing=False, profile_post=False):
+        t = lambda key: self._t(key, lang)
+        return f"""
+            <details class="card composer composer-collapsed{' studio-compose' if editing else ''}"{" open" if editing else ""}>
+              <summary class="composer-open">{self._mini_avatar(viewer, "avatar-mini-sm")}
+                <span class="composer-prompt">{t("whats_new")}?</span>
+                {icon("camera", "icon composer-cam")}</summary>
+              <p class="muted composer-hint">{self._p('Ідея дня')}:
+                {self._day1_hint(lang)}</p>
+              <div class="composer-row">
+                {self._mini_avatar(viewer)}
+                <form method="post" action="/posts" class="composer-form"
+                      enctype="multipart/form-data">
+                  <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                  <textarea name="body" rows="3" maxlength="{LIMITS["post"]}"
+                            placeholder="{t("whats_new")}, {esc(viewer["display_name"])}?"
+                            aria-label="{t("post_text")}" data-counter="post-counter"></textarea>
+                  <div class="composer-media">
+                    <label class="btn btn-secondary file-btn">{(icon("camera") + ("Галерея" if lang=="uk" else "Gallery")) if profile_post else ("З галереї" if lang=="uk" else "Gallery") if editing else t("photo_video")}
+                      <input type="file" name="image" accept="{'video/mp4,video/webm' if editing else 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm'}"
+                             data-image-preview="composer-preview">
+                    </label>
+                    {"" if profile_post else '<button type="button" class="btn btn-secondary" data-record-video>Записати відео</button>'}
+                    <input type="text" name="image_alt" maxlength="{LIMITS["image_alt"]}"
+                           placeholder="{("Опис фото" if lang=="uk" else "Photo description") if profile_post else t("image_alt_placeholder")}"
+                           aria-label="{t("image_alt_label")}">
+                  </div>
+                  <img id="composer-preview" class="composer-preview" alt="" hidden>
+                  <details class="poll-composer">
+                    <summary>{("Опитування" if lang=="uk" else "Poll") if profile_post else t("add_poll")}</summary>
+                    <input type="text" name="poll_question" maxlength="200"
+                           placeholder="{t("poll_question")}" aria-label="{t("poll_question")}">
+                    <input type="text" name="poll_option_1" maxlength="80"
+                           placeholder="{t("poll_option")} 1" aria-label="{t("poll_option")} 1">
+                    <input type="text" name="poll_option_2" maxlength="80"
+                           placeholder="{t("poll_option")} 2" aria-label="{t("poll_option")} 2">
+                    <input type="text" name="poll_option_3" maxlength="80"
+                           placeholder="{t("poll_option")} 3 ({t("optional")})" aria-label="{t("poll_option")} 3">
+                    <input type="text" name="poll_option_4" maxlength="80"
+                           placeholder="{t("poll_option")} 4 ({t("optional")})" aria-label="{t("poll_option")} 4">
+                  </details>
+                  <details class="composer-more">
+                    <summary>{("Аудиторія й час" if lang=="uk" else "Audience and timing") if profile_post else self._p('Ще можливості')}</summary>
+                  <label class="checkbox-row">
+                    <input type="checkbox" name="duets_allowed" value="1" checked>
+                    Дозволити дуети з моїм відео
+                  </label>
+                  <label>Субтитри / транскрипт відео
+                    <textarea name="captions" rows="2" maxlength="4000"
+                              placeholder="Текстова розшифровка мовлення у відео"></textarea>
+                  </label>
+                  <label>Коли публікувати
+                    <select name="status">
+                      <option value="published">Зараз</option>
+                      <option value="draft">Чернетка</option>
+                      <option value="scheduled">За розкладом</option>
+                    </select>
+                  </label>
+                  <label>Час публікації (для розкладу)
+                    <input type="datetime-local" name="publish_at">
+                  </label>
+                  <label>Аудиторія
+                    <select name="audience">
+                      <option value="public">Для всіх</option>
+                      <option value="close">Лише близькі друзі</option>
+                    </select>
+                  </label>
+                  </details>
+                  <div class="composer-actions">
+                    <span class="muted" id="post-counter">0 / {LIMITS["post"]}</span>
+                    <button type="submit" class="btn btn-primary">{t("publish")}</button>
+                  </div>
+                </form>
+              </div>
+            </details>"""
+
+    def _feed_tabs(self, feed_mode: str, lang: str, *, guest: bool = False, adult: bool = False) -> str:
+        uk = lang == "uk"
+        def tab(value: str, label: str) -> str:
+            cls = "chip selected" if feed_mode == value else "chip"
+            current = ' aria-current="page"' if feed_mode == value else ""
+            return f'<a class="{cls}" href="/?feed={value}"{current}>{label}</a>'
+        latest = tab("all", "Нові" if uk else "Latest")
+        links = latest if guest else (
+            tab("foryou", self._t("for_you", lang)) + latest
+            + tab("following", "Підписки" if uk else self._t("following_tab", lang)))
+        links += tab("news", "Новини" if uk else "News")
+        watch = "Відео" if uk else "Watch"
+        vertical = self._t("vertical_feed", lang).lstrip("▶ ").strip()
+        hints = {
+            "foryou": ("Спершу інтереси, якість і свіжість. Один автор — не частіше двох дописів із десяти. Бачене опускається вниз.",
+                       "Interests, quality and freshness first. One author, at most two posts in ten. Seen posts sink."),
+            "all": ("Від найновішого. Без підбору за інтересами.",
+                    "Newest first. No interest ranking."),
+            "following": ("Спершу свіжі дописи близьких і тих, кому ви відгукуєтесь. Чужі автори сюди не входять.",
+                          "Fresh posts from close friends and people you respond to, first. No one you don’t follow."),
+            "news": ("Окрема добірка новин, не рейтинг дописів.",
+                     "A separate news edition, not a post ranking."),
+        }
+        if feed_mode == "following" and getattr(self, "_following_arm", None) != "b":
+            hints["following"] = (
+                "Від найновішого серед людей, на яких ви підписані.",
+                "Newest first, only from people you follow.")
+        hint = hints.get(feed_mode, hints["all"])[0 if uk else 1]
+        return (f'<nav class="feed-tabs" aria-label="{"Стрічка і відео" if uk else "Feed and video"}">'
+                + links + f'<a class="chip chip-watch" href="/watch" aria-label="{vertical}">'
+                + f'{icon("play")}<span>{watch}</span></a></nav>'
+                + f'<p class="tab-meaning muted">{hint}</p>')
+
+    def _story_authors(self, conn, _vid):
+        return conn.execute(
+                """
+                SELECT u.username, u.display_name, u.avatar_config,
+                       COUNT(s.id) AS story_count
+                FROM stories s JOIN users u ON u.id = s.user_id
+                WHERE s.expires_at > ?
+                  AND (s.user_id = ?
+                       OR (s.audience = 'public' AND u.is_private = 0
+                           AND u.age_band = '18+')
+                       OR (s.audience = 'public' AND ? != 0
+                           AND (u.age_band = '18+') = (
+                             SELECT age_band = '18+' FROM users
+                             WHERE id = ?)
+                           AND u.age_band != '18+')
+                       OR (EXISTS(SELECT 1 FROM close_friends cf
+                                 WHERE cf.owner_id = s.user_id
+                                   AND cf.friend_id = ?)
+                           AND ? != 0
+                           AND (u.age_band = '18+') = (
+                             SELECT age_band = '18+' FROM users
+                             WHERE id = ?)))
+                  AND NOT EXISTS(SELECT 1 FROM blocks b
+                                 WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
+                                    OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                GROUP BY u.id ORDER BY MAX(s.created_at) DESC LIMIT 30
+                """, (now_iso(), _vid, _vid, _vid, _vid, _vid, _vid,
+                      _vid, _vid)).fetchall()
+
+    def page_feed(self) -> None:
+        feed_mode = self.query.get("feed", ["all"])[0]
+        if feed_mode not in ("all", "following", "foryou", "news"):
+            feed_mode = "all"
+        page = self._page_number()
+        per_page = 20
+        with self.server.page_connection() as conn:
+            viewer = self.current_user(conn)
+            # An alert names one post, which may be older than any loaded
+            # feed page. Resolve it directly using the existing post ACL.
+            if "notice_post" in self.query:
+                if viewer is None:
+                    return self._redirect("/login")
+                raw = (self.query["notice_post"] or [""])[0]
+                post_id = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 18 else 0
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
+                allowed = self._post_visible(conn, viewer["id"], post_id) if post_id else None
+                posts, comments = (self._posts_by_ids(conn, viewer["id"], [post_id])
+                                   if allowed and allowed["status"] == "published" and not allowed["held"]
+                                   else ([], {}))
+                title = self._p("Допис")
+                if not posts:
+                    content = (f'<h1>{title}</h1><section class="card empty">'
+                               f'<p>{self._p("Допис не знайдено.")}</p></section>')
+                    return self._send_html(self._page(title, content, viewer, body_class="notice-post"),
+                                           HTTPStatus.NOT_FOUND)
+                # Populate the reaction strip for this exact visible post,
+                # just as the timeline does. Do not reuse handler state.
+                self._reactions = self._attach_reactions(conn, posts, viewer["id"])
+                content = (f'<h1 class="visually-hidden">{title}</h1>'
+                           + self._post_card(posts[0], comments.get(post_id, []), viewer))
+                return self._send_html(self._page(title, content, viewer, body_class="notice-post"))
+            # No feed queries, media or navigation until a guest chooses to explore.
+            if (viewer is None and self.query.get("world") != ["sofia"]
+                    and not {"before", "page", "feed"} & self.query.keys()):
+                return self._send_html(self._page(APP_NAME, "", body_class="arrival-page"))
+            if feed_mode == "news":
+                # This view has its own cache. Do not query posts, stories or recommendations.
+                lang = self._language(viewer)
+                title = "Новини" if lang == "uk" else "News"
+                loading = "Завантажуємо новини…" if lang == "uk" else "Loading news…"
+                self._news_embeds = True
+                initial = json.dumps(discovery.edition(), ensure_ascii=False, separators=(",", ":"))
+                content = (self._feed_tabs(feed_mode, lang, guest=viewer is None, adult=viewer is not None and viewer["age_band"]=="18+")
+                           + f'<section id="news-feed" aria-labelledby="news-heading" data-edition="{esc(initial)}">'
+                           + f'<h1 id="news-heading" class="visually-hidden">{title}</h1>'
+                           + f'<nav class="news-modes" aria-label="{title}">'
+                           + f'<button type="button" data-topic="all" aria-pressed="true">{"Усі новини" if lang == "uk" else "All news"}</button>'
+                           + f'<button type="button" data-topic="full" aria-pressed="false">{"Статті" if lang == "uk" else "Full stories"}</button>'
+                           + f'<button type="button" data-topic="video" aria-pressed="false">{"Відео" if lang == "uk" else "Videos"}</button>'
+                           + f'<a href="/live">{"Ефіри" if lang == "uk" else "Live"}</a></nav>'
+                           + '<div class="news-notice"><button class="news-update" type="button" hidden></button></div>'
+                           + '<div class="news-list"></div>'
+                           + f'<p class="news-state" role="status">{loading}</p></section>')
+                return self._send_html(self._page(title, content, viewer, body_class="news-page"))
+            if feed_mode == "following" and viewer is None:
+                return self._redirect("/login")
+            mode = {"all": "latest", "following": "following",
+                    "foryou": "foryou"}[feed_mode]
+            before_raw = self.query.get("before", [""])[0]
+            before_id = int(before_raw) if before_raw.isdigit() else None
+            opened_at = now_iso()
+            posts, comments = self._fetch_posts(
+                conn, viewer["id"] if viewer else None,
+                limit=per_page + 1,
+                offset=0 if before_id else (page - 1) * per_page,
+                mode=mode, before_id=before_id, lookahead=True)
+            _vid = viewer["id"] if viewer else 0
+            story_authors = self._story_authors(conn, _vid)
+            self._picture_urls(conn, _vid, [r["username"] for r in story_authors])
+            # The pager appends incoming posts before itself. Keep secondary
+            # links after it, never inside the timeline or on the empty card.
+            rails = self._home_rails(conn, viewer) if posts and page == 1 and not before_id else ""
+        has_next = len(posts) > per_page
+        posts = posts[:per_page]
+        lang = self._language(viewer)
+        t = lambda key: self._t(key, lang)  # noqa: E731
+        if viewer is not None:
+            composer = self._post_composer(viewer, lang)
+            heading = f'<h1 class="visually-hidden">{t("feed")}</h1>'
+        else:
+            composer = f'<h1 class="visually-hidden guest-feed-title">{t("feed")}</h1>'
+            heading = f"<h2>{t('latest_posts')}</h2>" if posts else ""
+        # Prioritize only the first visible card on initial entry. Appended
+        # pages and older posts must not contend with an on-screen image.
+        opening = viewer is not None and page == 1 and not before_id
+        cards = [self._post_card(p, comments[p["id"]], viewer, priority_image=opening and i == 0)
+                 for i, p in enumerate(posts)]
+        if not cards:
+            title = t("feed_empty")
+            if mode == "following" and lang in ("uk", "en"):
+                title = "У підписках поки тихо" if lang == "uk" else "No posts from people you follow yet"
+            discover = ("Знайти людей і спільноти" if lang == "uk" else
+                        "Find people and communities" if lang == "en" else self._p("Пошук"))
+            cards = [f'<section class="card empty-state feed-start">'
+                     f'<h2 class="empty-title">{title}</h2>'
+                     f'<a class="btn btn-primary" href="/search">{discover}</a></section>']
+        tabs = self._feed_tabs(feed_mode, lang, adult=viewer["age_band"]=="18+") if viewer is not None else ""
+        if viewer and page == 1 and not before_id and mode in ("latest", "following"):
+            first = posts[0] if posts else {"created_at": opened_at, "id": 0}
+            tabs += (f'<div class="feed-arrivals" data-stream="{mode}" '
+                     f'data-since="{esc(first["created_at"])}" data-last="{first["id"]}"></div>')
+        pager = '<nav class="pager" aria-label="Сторінки стрічки">'
+        if page > 1:
+            pager += f'<a class="btn btn-secondary" href="/?feed={feed_mode}&page={page - 1}">{t("newer")}</a>'
+        if has_next:
+            pager += (f'<a class="btn btn-secondary" data-infinite-next '
+                      f'href="/?feed={feed_mode}&page={page + 1}">{t("older")}</a>')
+        pager += "</nav>"
+        story_items = "".join(
+            f'<a class="story-ring" href="/stories/{quote(a["username"])}">'
+            f'{self._mini_avatar(a)}<span>{esc(a["display_name"])}</span></a>'
+            for a in story_authors)
+        stories_row = ""
+        if viewer is not None:
+            stories_row = f"""
+        <section class="card stories-row" aria-label="{t("stories")}">
+          <div class="stories-list">
+            <form method="post" action="/stories" enctype="multipart/form-data"
+                  class="story-add">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <label class="story-ring story-add-label">
+                <span class="story-face">{self._mini_avatar(viewer)}
+                  <span class="story-plus" aria-hidden="true">{icon("plus")}</span></span>
+                <span>{t("your_story")}</span>
+                <input type="file" name="image" required
+                       accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
+                       data-autosubmit-form>
+              </label>
+            </form>
+            {story_items}
+          </div>
+        </section>"""
+        elif story_items:
+            stories_row = (f'<section class="card stories-row" aria-label="{t("stories")}">'
+                           f'<div class="stories-list">{story_items}</div></section>')
+        body = heading + tabs + stories_row + composer if viewer else composer + stories_row + heading
+        self._send_html(self._page(i18n.translate("feed", lang),
+                                   body + "".join(cards) + pager + rails, viewer))
+
+    def _auth_page(self, mode: str, error: str = "", values: dict | None = None) -> str:
+        values = values or {}
+        lang = self._language()
+        t = lambda key: self._t(key, lang)  # noqa: E731
+        error_html = f'<p class="alert" role="alert" id="form-error" tabindex="-1">{self._p(error)}</p>' if error else ""
+        starter = ""
+        if mode == "register":
+            title = i18n.translate("sign_up_title", lang)
+            heading, action, submit = t("create_account"), "/register", t("register")
+            acquisition_source = pricing.normalize_acquisition_source(
+                values.get("acquisition_source")
+                or self.query.get("source", [""])[0]
+                or self.query.get("utm_source", [""])[0])
+            ref_code = (values.get("ref")
+                        or self.query.get("ref", [""])[0]).strip()[:32]
+            selected = values.get("starter_look", self.query.get("starter_look", [""])[0])
+            starter = self._starter_looks(lang, selected)
+            extra_fields = f"""
+              <input type="hidden" name="acquisition_source"
+                     value="{esc(acquisition_source)}">
+              <input type="hidden" name="ref" value="{esc(ref_code)}">
+              <label>{t("display_name_label")}
+                <input type="text" name="display_name" maxlength="{LIMITS["display_name"]}" required
+                       value="{esc(values.get("display_name", ""))}" autocomplete="name">
+              </label>
+              <label>Email <span class="muted">({t("email_optional")})</span>
+                <input type="email" name="email" maxlength="{EMAIL_MAX}"
+                       value="{esc(values.get("email", ""))}" autocomplete="email" autocapitalize="none" spellcheck="false">
+              </label>
+              <label>Дата народження
+                <input type="date" name="date_of_birth" required
+                       autocomplete="bday">
+                <span class="field-hint">Лише щоб визначити вікову групу й захистити дітей. Сама дата не зберігається.</span>
+              </label>
+              {"""<label>Код запрошення закритої бети
+                <input type="password" name="invite_code" maxlength="256"
+                       autocomplete="off" autocapitalize="none"
+                       spellcheck="false" placeholder="ORYSA-…">
+                <span class="muted">Перший акаунт власника: сюди код bootstrap із сервера.
+                Немає коду? <a href="/beta">Заявка на участь</a></span>
+              </label>""" if os.environ.get("REGISTRATION_MODE", "").strip().lower() == "invite" else ""}
+              <label class="checkbox-row">
+                <input type="checkbox" name="rules_accepted" value="1" required>
+                Я приймаю <a href="/rules" target="_blank" rel="noopener">{self._p('правила спільноти')}</a>
+              </label>"""
+            switch = (f'<p class="muted">{t("have_account")} '
+                      f'<a href="/login">{t("login")}</a></p>')
+        else:
+            title = i18n.translate("sign_in_title", lang)
+            heading, action, submit = t("login"), "/login", t("login")
+            extra_fields = ""
+            switch = (f'<p class="muted">{t("no_account")} '
+                      f'<a href="/register">{t("register")}</a></p>')
+        content = f"""
+        <section class="card auth-card">
+          <h1>{heading}</h1>
+          {error_html}
+          <form method="post" action="{action}" class="form">
+            {starter}
+            <label>{t("username") if mode == "register" else t("username_or_email")}
+              <input type="text" name="username" required
+                     maxlength="{30 if mode == "register" else EMAIL_MAX}"
+                     {('pattern="[A-Za-z0-9_]{3,30}" title="3–30 символів: латинські літери, цифри або _"' if mode == "register" else "")}
+                     value="{esc(values.get("username", ""))}" autocomplete="username" autocapitalize="none" spellcheck="false">
+              {"""<span class="field-hint">3–30 символів: латинські літери, цифри або _</span>""" if mode == "register" else ""}
+            </label>
+            <label>{t("password")}
+              <input type="password" name="password" required
+                     minlength="{LIMITS["password_min"]}" maxlength="{LIMITS["password_max"]}"
+                     autocomplete="{"new-password" if mode == "register" else "current-password"}">
+              {f'<span class="field-hint">Щонайменше {LIMITS["password_min"]} символів</span>' if mode == "register" else ""}
+            </label>
+            {extra_fields}
+            {f"""<div class="entry-help">
+              <details{" open" if values.get("requires_2fa") else ""}>
+                <summary>2FA</summary>
+                <label>Код 2FA <span class="muted">(якщо увімкнено)</span>
+                  <input type="text" name="totp_code" maxlength="20"
+                         inputmode="numeric" autocomplete="one-time-code">
+                </label>
+              </details>
+              <a href="/forgot-password">{t("forgot_password")}</a>
+            </div>""" if mode == "login" else ""}
+            <button type="submit" class="btn btn-primary btn-block" data-testid="auth-submit">{submit}</button>
+          </form>
+          {f"""<button type="button" id="passkey-login" data-testid="passkey-login" hidden
+              class="btn btn-secondary btn-block">Увійти з ключем доступу</button>
+          <p id="passkey-status" class="muted" role="status"></p>
+          <script src="/static/passkeys.js?v={static_version()}" defer></script>""" if mode == "login" else ""}
+          {switch}
+        </section>"""
+        return self._page(title, content, body_class="entry-page")
+
+    def page_login(self) -> None:
+        with connect(self.db_path) as conn:
+            if self.current_user(conn) is not None:
+                return self._redirect("/")
+        self._send_html(self._auth_page("login"))
+
+    def page_register(self) -> None:
+        with connect(self.db_path) as conn:
+            if self.current_user(conn) is not None:
+                return self._redirect("/")
+        self._send_html(self._auth_page("register"))
+
+    def page_forgot_password(self, message: str = "") -> None:
+        notice = f'<p class="alert" role="status">{esc(message)}</p>' if message else ""
+        content = f"""
+        <section class="card auth-card">
+          <h1>{self._p('Відновлення пароля')}</h1>
+          {notice}
+          {"""<p class="muted">У закритій беті пошта ще не підключена, тож
+             лист не прийде. Напишіть команді бети з того самого каналу,
+             куди отримали запрошення, — скинемо пароль вручну після
+             перевірки, що це ви.</p>"""
+            if not os.environ.get("RESEND_API_KEY") else
+            """<p class="muted">Вкажіть підтверджений email вашого акаунта —
+             надішлемо одноразове посилання для нового пароля.</p>"""}
+          <form method="post" action="/forgot-password" class="form">
+            <label>Email
+              <input type="email" name="email" maxlength="{EMAIL_MAX}" required
+                     autocomplete="email" autocapitalize="none" spellcheck="false">
+            </label>
+            <button type="submit" class="btn btn-primary btn-block">
+              Надіслати посилання</button>
+          </form>
+          <p class="muted"><a href="/login">{self._p('Повернутися до входу')}</a></p>
+        </section>"""
+        self._send_html(self._page("Відновлення пароля", content, body_class="entry-page"))
+
+    def page_reset_password(self, error: str = "") -> None:
+        token = self.query.get("token", [""])[0]
+        with connect(self.db_path) as conn:
+            valid = find_auth_token(conn, token, "reset_password") is not None
+        if not valid:
+            content = ('<section class="card auth-card"><h1>Посилання недійсне</h1>'
+                       '<p>Воно могло застаріти або вже було використане.</p>'
+                       '<p><a class="btn btn-primary" href="/forgot-password">'
+                       'Запросити нове</a></p></section>')
+            return self._send_html(self._page("Скидання пароля", content, body_class="entry-page"),
+                                   HTTPStatus.BAD_REQUEST)
+        error_html = f'<p class="alert" role="alert" id="form-error" tabindex="-1">{esc(error)}</p>' if error else ""
+        content = f"""
+        <section class="card auth-card">
+          <h1>{self._p('Новий пароль')}</h1>
+          {error_html}
+          <form method="post" action="/reset-password" class="form">
+            <input type="hidden" name="token" value="{esc(token)}">
+            <label>Новий пароль
+              <input type="password" name="password" required
+                     minlength="{LIMITS["password_min"]}"
+                     maxlength="{LIMITS["password_max"]}"
+                     autocomplete="new-password">
+            </label>
+            <button type="submit" class="btn btn-primary btn-block">
+              Зберегти пароль</button>
+          </form>
+        </section>"""
+        self._send_html(self._page("Скидання пароля", content, body_class="entry-page"))
+
+    def page_verify_email(self) -> None:
+        token = self.query.get("token", [""])[0]
+        with connect(self.db_path) as conn:
+            row = find_auth_token(conn, token, "verify_email")
+            if row is not None:
+                try:
+                    with immediate(conn):
+                        cursor = conn.execute(
+                            "UPDATE auth_tokens SET used_at = ?"
+                            " WHERE token_hash = ? AND used_at IS NULL"
+                            " AND expires_at > ?",
+                            (now_iso(), row["token_hash"], now_iso()))
+                        if cursor.rowcount != 1:
+                            raise _RaceLost
+                        conn.execute(
+                            "UPDATE users SET email_verified_at = ?"
+                            " WHERE id = ? AND email = ?",
+                            (now_iso(), row["user_id"], row["email"]))
+                        scrub_mail_tokens(conn, token)
+                except _RaceLost:
+                    row = None
+        if row is None:
+            content = ('<section class="card auth-card"><h1>Посилання недійсне</h1>'
+                       '<p>Воно могло застаріти або вже було використане. '
+                       'Новий лист можна запросити в налаштуваннях.</p>'
+                       '<p><a class="btn btn-primary" href="/settings">'
+                       'До налаштувань</a></p></section>')
+            return self._send_html(self._page("Підтвердження email", content),
+                                   HTTPStatus.BAD_REQUEST)
+        content = ('<section class="card auth-card"><h1>Email підтверджено ✓</h1>'
+                   '<p>Тепер цю адресу можна використовувати для входу '
+                   'та відновлення пароля.</p>'
+                   '<p><a class="btn btn-primary" href="/">До стрічки</a></p></section>')
+        self._send_html(self._page("Підтвердження email", content))
+
+    @staticmethod
+    def _watch_controls(uk: bool) -> str:
+        return (f'<button hidden type="button" class="watch-play" '
+                f'aria-label="{"Відтворити" if uk else "Play"}">{icon("play")}</button>'
+                f'<button hidden type="button" class="watch-sound" '
+                f'aria-label="{"Звук" if uk else "Sound"}" '
+                f'aria-pressed="false">{icon("mute")}</button>')
+
+    def page_watch(self) -> None:
+        """Вертикальна стрічка відео з гортанням по одному ролику."""
+        clip_ids = parse_qs(urlparse(self.path).query, keep_blank_values=True).get("clip")
+        if clip_ids is not None and self.query.get("play") != ["1"]:
+            return self.page_watch_link(clip_ids)
+        mode = self.query.get("mode", ["foryou"])[0]
+        if mode not in ("foryou", "following", "latest", "channels"):
+            mode = "foryou"
+        mood = self.query.get("mood", [""])[0]
+        if mode not in ("foryou", "channels") or mood not in reco.MOODS:
+            mood = ""
+        suffix = f"&amp;mood={mood}" if mood else ""
+        page = self._page_number()
+        per_page = 10
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            posts, learn = [], False
+            pair = self.query.get("duo", [""])[0]
+            if pair:
+                if not viewer or not re.fullmatch("[A-Za-z0-9_]{3,30}", pair):
+                    return self._error("Сеанс недоступний.", HTTPStatus.FORBIDDEN)
+                conn.execute("BEGIN")
+                peer = self._together_partner(conn, viewer, pair, "together")
+                state = self._duo_state(conn, viewer, peer)
+                if not state or self.query.get("pair") != [str(state["id"])]:
+                    return self._error("Сеанс недоступний.", HTTPStatus.FORBIDDEN)
+                mode, mood, page, clip_ids = "foryou", "", 1, None
+                ids = duo_feed.playlist(self, conn, viewer, peer, state)
+                per_page = len(ids) + 1
+                posts, _ = self._posts_by_ids(conn, viewer["id"], ids)
+                posts = sorted(posts, key=lambda row:ids.index(row["id"]))
+            elif clip_ids is not None:
+                # Re-evaluate public visibility on playback as well as on the
+                # cover. Never substitute a recommended post when access changes.
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
+                number = clip_ids[0] if len(clip_ids) == 1 else ""
+                if not self._public_clip_author(conn, "post:" + number, viewer):
+                    return self._error("Відео недоступне.", HTTPStatus.NOT_FOUND)
+                posts, _ = self._posts_by_ids(conn, viewer["id"] if viewer else None, [int(number)])
+                mode, page, mood = "latest", 1, ""
+            elif mode == "following" and viewer is None:
+                return self._redirect("/login")
+            elif mode != "channels":
+                posts, _ = self._fetch_posts(
+                    conn, viewer["id"] if viewer else None,
+                    limit=per_page + 1, offset=(page - 1) * per_page, mode=mode,
+                    video_only=True, lookahead=True, mood=mood)
+                learn = viewer is not None and self._personalizes(conn, viewer["id"])
+            # Gate the avatar and gift action separately for shared group posts.
+            authors = sorted({row["author_id"] for row in posts[:per_page]})
+            visible_profiles = set()
+            public_authors = set()
+            if authors:
+                marks = ",".join("?" for _ in authors)
+                profiles = conn.execute(
+                    f"SELECT id, is_private, age_band FROM users WHERE id IN ({marks})",
+                    authors).fetchall()
+                public_authors = {row["id"] for row in profiles if not row["is_private"]}
+                visible_profiles = {row["id"] for row in profiles
+                         if self._profile_full_visible(conn, viewer, row)}
+        has_next = len(posts) > per_page
+        posts = posts[:per_page]
+        if mood and not viewer:
+            # Guests have no impression history. Keep pagination boundaries.
+            posts.sort(key=lambda p: not reco.mood_match(mood, p["body"] or p["orig_body"]))
+
+        def tab(value: str, label: str) -> str:
+            cls = "chip selected" if mode == value else "chip"
+            current = ' aria-current="page"' if mode == value else ""
+            query = suffix if value in ("foryou", "channels") else ""
+            return f'<a class="{cls}" href="/watch?mode={value}{query}"{current}>{label}</a>'
+
+        lang = self._language(viewer)
+        t = lambda key: self._t(key, lang)  # noqa: E731
+        uk = lang == "uk"
+        tabs = ('<nav class="feed-tabs watch-tabs" aria-label="'
+                + ("Стрічка" if uk else "Feed mode") + '">'
+                + f'<a class="watch-exit" href="/?feed=all" aria-label="{"Стрічка" if uk else "Feed"}">'
+                + '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                  'stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m15 5-7 7 7 7"/></svg></a>'
+                + tab("foryou", t("for_you"))
+                + (tab("following", "Підписки" if uk else t("following_tab")) if viewer else "")
+                + tab("latest", "Нові" if uk else t("latest"))
+                + tab("channels", "Канали" if uk else "Channels")
+                + f'<a class="watch-live" href="/live" aria-label="{"Ефіри" if uk else "Live"}">'
+                + '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" '
+                  'stroke-width="1.8"><circle cx="12" cy="12" r="2" fill="currentColor"/>'
+                  '<path d="M7.8 7.8a6 6 0 0 0 0 8.4m8.4 0a6 6 0 0 0 0-8.4M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14"/></svg>'
+                + f'<span>{"Ефіри" if uk else "Live"}</span></a></nav>')
+        if mode == "channels":
+            self._channel_thumbs = True
+            title = "Відеоканали" if uk else "Video channels"
+            content = tabs + f"""
+              <section class="channels" data-channel-list>
+                <h1 class="visually-hidden">{title}</h1>
+                <div class="channel-topics" role="group" aria-label="{"Теми" if uk else "Topics"}"></div>
+                <div class="channel-cards"></div>
+                <div class="channel-status" role="status">{"Завантажуємо відео…" if uk else "Loading videos…"}</div>
+                <button class="channel-retry" type="button" hidden>{"Спробувати ще" if uk else "Try again"}</button>
+                <noscript><a href="/?feed=news">{"Новини" if uk else "News"}</a></noscript>
+              </section>"""
+            return self._send_html(self._page(title, content, viewer, body_class="watch-page"))
+        slides = []
+        for post in posts:
+            hue = avatar_hue(post["username"])
+            liked = bool(post["liked_by_me"])
+            if viewer is not None:
+                like_button = (
+                    f'<button type="button" class="rail-btn{" liked" if liked else ""}" '
+                    f'data-like="{post["id"]}" aria-pressed="{"true" if liked else "false"}" '
+                    f'aria-label="{t("like")}"><span data-like-icon>{icon("heart")}</span>'
+                    f'<span data-like-count>{post["like_count"]}</span></button>')
+            else:
+                like_button = (f'<a class="rail-btn" href="/login" aria-label="{t("like")}">'
+                               f'<span>{icon("heart")}</span><span>{post["like_count"]}</span></a>')
+            profile = "/profile/" + quote(post["username"])
+            permalink = f'/posts/{post["id"]}/comments'
+            share_url = f'/watch?clip={post["id"]}' if clip_ids is not None else permalink
+            name = esc(post["display_name"] or post["username"])
+            gift, portrait = "", ""
+            media = self._group_media_login(post, viewer) or self._post_image(post, autoplay=True)
+            caption = post["body"]
+            source = ""
+            # _fetch_posts already redacts inaccessible originals. Never look
+            # up or link an original by ID unless its visible row survived.
+            if post["repost_of_id"] and post["orig_username"]:
+                source = (f'<a class="watch-source" href="/posts/{post["repost_of_id"]}/comments">'
+                          f'{icon("repost")} @{esc(post["orig_username"])}</a>')
+                if not media and post["orig_image_name"]:
+                    original = {field: post["orig_" + field] for field in (
+                        "username", "image_name", "image_alt", "media_kind", "edit_graph",
+                        "captions", "captions_en", "media_width", "media_height")}
+                    original["id"] = post["repost_of_id"]
+                    media = self._post_image(original, autoplay=True)
+                caption = caption or post["orig_body"]
+            if re.search(r"<\s*video\b", media, re.I) is None:
+                continue
+            mood_line = ""
+            if mood and reco.mood_match(mood, caption or ""):
+                mood_label = {
+                    "calm": "Спокій" if uk else "Calm",
+                    "energy": "Драйв" if uk else "Energy",
+                    "curious": "Цікавість" if uk else "Curiosity",
+                    "inspired": "Натхнення" if uk else "Inspiration",
+                }[mood]
+                mood_line = f'<p class="watch-mood">{esc(mood_label)}</p>'
+            follow_action = ""
+            if post["author_id"] in visible_profiles:
+                if (viewer and post["author_id"] != viewer["id"]
+                        and post["author_id"] in public_authors and not post["author_followed"]):
+                    follow_action = (
+                        f'<button type="button" class="chip watch-follow" '
+                        f'data-follow="{esc(post["username"])}" data-following="0" '
+                        f'aria-label="{"Підписатися на" if uk else "Follow"} @{esc(post["username"])}">'
+                        f'{"Підписатися" if uk else "Follow"}</button>')
+                gift = (f'<a class="watch-gift" href="{profile}#gifts" '
+                        f'aria-label="{"Подарувати" if uk else "Send a gift"}">{icon("gift")}</a>')
+                portrait = self._mini_avatar(post)
+            playback = self._watch_controls(uk)
+            if viewer:
+                saved = bool(post["saved_by_me"])
+                bookmark = (f'<button type="button" class="rail-btn watch-save" '
+                            f'data-bookmark="{post["id"]}" aria-pressed="{str(saved).lower()}" '
+                            f'aria-label="{t("unsave_post" if saved else "save_post")}">'
+                            f'{icon("bookmark")}</button>')
+            else:
+                bookmark = (f'<a class="rail-btn watch-save" href="/login" '
+                            f'aria-label="{t("save_post")}">{icon("bookmark")}</a>')
+            signal = ' data-learn-watch' if learn and post["author_id"] != viewer["id"] else ''
+            slides.append(f"""
+            <section class="slide" data-hue="{hue}" id="slide-{post["id"]}"{signal}{self._feed_view_attr(post["id"])}>
+              {media}{playback}
+              <div class="slide-info">
+                <div class="watch-byline">
+                  <a class="author-name" href="{profile}">{portrait}
+                    <span class="watch-identity"><bdi>{name}</bdi>
+                    <span class="slide-meta"><bdi>@{esc(post["username"])}</bdi> · {esc(relative_time(post["created_at"], lang))}</span></span></a>
+                  {follow_action}{gift}
+                </div>
+                {source}
+                {mood_line}
+                <p class="slide-body">{linkify_hashtags(caption or "")}</p>
+              </div>
+              <div class="slide-rail">
+                {like_button}
+                <a class="rail-btn" href="{permalink}" aria-label="{t("comments")}">
+                  <span>{icon("comment")}</span><span data-comment-count>{post["comment_count"]}</span></a>
+                <a class="rail-btn watch-share" href="{share_url}" aria-label="{"Поділитися" if uk else "Share"}">{icon("send")}</a>
+                {bookmark}
+              </div>
+            </section>""")
+        # Small communities start with the studio reel. Keep subscriptions and
+        # chronological results personal, never interleave a synthetic post.
+        if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query or pair):
+            first = {"calm": "northern-lights", "energy": "solar-pulse",
+                     "curious": "lunar-passage", "inspired": "sofia-feed"}.get(mood)
+            for clip, film in studio_films.FILMS.items():
+                if not (STATIC_DIR / (clip + ".mp4")).is_file():
+                    continue
+                title = esc(film.uk if uk else film.en)
+                author = esc(film.author)
+                cover = (f' poster="/static/{clip}-cover.webp"'
+                         if _media_derived_exists(STATIC_DIR / (clip + "-cover.webp")) else "")
+                credit = (f'<a class="film-credit" href="{esc(film.source)}" '
+                          f'target="_blank" rel="noopener noreferrer external">{author} ↗</a>'
+                          if film.source else f'<span class="film-credit">{author}</span>')
+                slides.append(f"""
+                <section class="slide" id="slide-orysa-{clip}" data-studio-film>
+                  <video class="post-image post-video" playsinline muted loop preload="none"
+                         aria-label="{title}" data-autoplay-video src="/static/{clip}.mp4"{cover}></video>
+                  {self._watch_controls(uk)}
+                  <div class="slide-info">
+                    {credit}
+                    <p class="slide-body">{title}</p>
+                  </div>
+                  <div class="slide-rail">
+                    <a class="rail-btn watch-share" href="/watch?studio=1#slide-orysa-{clip}"
+                       aria-label="{"Поділитися" if uk else "Share"}">{icon("send")}</a>
+                  </div>
+                </section>""")
+                if first == clip and not (posts and reco.mood_match(mood, posts[0]["body"] or posts[0]["orig_body"])):
+                    slides.insert(0, slides.pop())
+        if not slides:
+            slides.append('<section class="slide"><div class="slide-info">'
+                          f'<p class="slide-body">{t("watch_empty")}</p>'
+                          '</div></section>')
+        pager = '<nav class="pager" aria-label="Сторінки">'
+        if page > 1:
+            pager += f'<a class="btn btn-secondary" href="/watch?mode={mode}&page={page - 1}{suffix}">{t("back")}</a>'
+        if has_next:
+            pager += f'<a class="btn btn-primary" data-infinite-next href="/watch?mode={mode}&page={page + 1}{suffix}">{t("next")}</a>'
+        pager += "</nav>"
+        if pair:
+            # The two-person controller is the only autoplay owner here.
+            slides = [slide.replace("data-autoplay-video", "data-duo-video") for slide in slides]
+        else:
+            # Apply priority after the mood queue has put its opening film first.
+            # preload=none does not defer a poster request in mobile browsers.
+            slides[1:] = [slide.replace(' poster="/', ' data-watch-poster="/', 1)
+                          for slide in slides[1:]]
+        content = (f'<h1 class="visually-hidden">{t("vertical_feed")}</h1>'
+                   + tabs + '<div class="watch-feed">' + "".join(slides)
+                   + "</div>" + pager)
+        self._send_html(self._page(i18n.translate("watch", lang), content, viewer,
+                                   body_class="watch-page"))
+
+    _trends_cache: dict = {}
+
+    @staticmethod
+    def refresh_trend_aggregates(conn: sqlite3.Connection) -> int:
+        """Офлайн-агрегати трендів (№19): важкий скан — не на запит.
+
+        Рахує вагу тем за 7 днів (унікальні люди + осмислені дії),
+        зливає аліаси мовами в канонічну тему й пише trend_aggregates.
+        Викликається scripts/refresh_trends.py за розкладом оператора;
+        сторінка трендів лише читає готові рядки.
+        """
+        rows = conn.execute(
+            """
+            SELECT pt.tag, COUNT(*) AS uses,
+                   COUNT(DISTINCT p.author_id) AS people,
+                   (SELECT COUNT(DISTINCT c.author_id) FROM comments c
+                    JOIN post_tags pt2 ON pt2.post_id = c.post_id
+                    JOIN posts p2 ON p2.id = c.post_id
+                    JOIN users u2 ON u2.id = p2.author_id
+                    WHERE pt2.tag = pt.tag
+                      AND p2.status = 'published' AND p2.held = 0
+                      AND p2.audience = 'public' AND p2.group_id IS NULL
+                      AND u2.age_band = '18+' AND u2.is_private = 0
+                      AND c.created_at >= datetime('now', '-7 days')
+                      AND c.author_id <> p2.author_id)
+                       AS commenters,
+                   (SELECT COUNT(DISTINCT bm.user_id) FROM bookmarks bm
+                    JOIN post_tags pt3 ON pt3.post_id = bm.post_id
+                    JOIN posts p3 ON p3.id = bm.post_id
+                    JOIN users u3 ON u3.id = p3.author_id
+                    WHERE pt3.tag = pt.tag
+                      AND p3.status = 'published' AND p3.held = 0
+                      AND p3.audience = 'public' AND p3.group_id IS NULL
+                      AND u3.age_band = '18+' AND u3.is_private = 0
+                      AND bm.created_at >= datetime('now', '-7 days')
+                      AND bm.user_id <> p3.author_id)
+                       AS savers
+            FROM post_tags pt
+            JOIN posts p ON p.id = pt.post_id
+            JOIN users u ON u.id = p.author_id
+            WHERE p.created_at >= datetime('now', '-7 days')
+              AND p.status = 'published' AND p.held = 0
+              -- Тренди бачать усі, включно з гостями: лише публічні
+              -- дорослі дописи поза групами. Теги приватних акаунтів,
+              -- неповнолітніх, close-friends і груп не витікають назовні.
+              AND p.audience = 'public' AND p.group_id IS NULL
+              AND u.age_band = '18+' AND u.is_private = 0
+              AND (u.banned_until IS NULL OR u.banned_until <= datetime('now'))
+            GROUP BY pt.tag
+            """).fetchall()
+        merged: dict[str, dict] = {}
+        for row in rows:
+            canonical = canonical_tag(row["tag"])
+            slot = merged.setdefault(canonical, {
+                "tag": canonical, "uses": 0, "people": 0,
+                "commenters": 0, "savers": 0})
+            for field in ("uses", "people", "commenters", "savers"):
+                slot[field] += row[field]
+        computed_at = now_iso()
+        with conn:
+            conn.execute("DELETE FROM trend_aggregates")
+            conn.executemany(
+                "INSERT INTO trend_aggregates"
+                " (tag, uses, people, commenters, savers, score,"
+                "  computed_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(r["tag"], r["uses"], r["people"], r["commenters"],
+                  r["savers"],
+                  r["people"] + r["commenters"] * 2 + r["savers"] * 2,
+                  computed_at) for r in merged.values()])
+        SocialHandler._trends_cache.clear()
+        return len(merged)
+
+    def _trending_tags(self, conn: sqlite3.Connection, limit: int = 20) -> list:
+        # Ключ із db_path: кеш класовий, а баз у процесі може бути
+        # кілька (тести, воркери) — чужі тренди не мають протікати.
+        cache_key = (self.db_path, limit)
+        cached = self._trends_cache.get(cache_key)
+        if cached and time.time() - cached[0] < 60:
+            return cached[1]
+        # Свіжі агрегати читаємо як є; якщо їх ще немає або вони
+        # старші за годину — перераховуємо один раз (далі це робить
+        # офлайн-скрипт за розкладом, а не кожен запит).
+        fresh = conn.execute(
+            "SELECT COUNT(*) FROM trend_aggregates"
+            " WHERE computed_at >= datetime('now', '-1 hour')"
+            " AND computed_at > COALESCE((SELECT MAX(created_at)"
+            "  FROM posts WHERE status = 'published' AND held = 0),"
+            "  computed_at)").fetchone()[0]
+        if not fresh:
+            self.refresh_trend_aggregates(conn)
+        rows = [dict(row) for row in conn.execute(
+            "SELECT tag, uses, people, commenters, savers, score"
+            " FROM trend_aggregates ORDER BY score DESC, tag ASC"
+            " LIMIT ?", (limit,)).fetchall()]
+        self._trends_cache[cache_key] = (time.time(), rows)
+        return rows
+
+    def page_trending(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            tags = self._trending_tags(conn)
+        items = "".join(
+            f'<a class="chip" href="/tags/{quote(t["tag"])}">#{esc(t["tag"])}'
+            f' <span class="muted">· {t["people"]} '
+            f'{plural_uk(t["people"], ("людина", "люди", "людей"))}</span></a>'
+            for t in tags)
+        content = f"""
+        <h1>{self._p('Тренди тижня')}</h1>
+        <form method="get" action="/search" class="search-form" role="search">
+          <input type="search" name="q" enterkeyhint="search" maxlength="{LIMITS["search"]}"
+                 placeholder="Пошук дописів…" aria-label="Пошук дописів">
+          <button type="submit" class="btn btn-primary">{self._p('Знайти')}</button>
+        </form>
+        <section class="card"><div class="wardrobe-options">
+          {items or '<p class="muted">Поки що жодних хештегів. Додайте #тег до допису!</p>'}
+        </div>
+        <p class="muted">Як рахуються тренди: за унікальними людьми й
+           осмисленими діями (коментарі, збереження) за 7 днів.
+           Один автор не може накрутити тему сам.</p></section>"""
+        self._send_html(self._page("Тренди", content, viewer))
+
+    def page_tag(self, tag: str) -> None:
+        # Аліас мовою веде на канонічну тему з дописами всіх мов.
+        aliases = topic_tags(tag)
+        tag = aliases[0]
+        marks = ",".join("?" * len(aliases))
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            hidden = ()
+            if viewer is not None:
+                hidden = (
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    " (b.blocker_id = ? AND b.blocked_id = p.author_id)"
+                    " OR (b.blocker_id = p.author_id AND b.blocked_id = ?))",
+                    (viewer["id"], viewer["id"]))
+            block_sql, block_params = hidden or ("", ())
+            post_ids = [row["id"] for row in conn.execute(
+                f"""SELECT p.id FROM posts p
+                    JOIN users u ON u.id = p.author_id
+                    WHERE p.id IN (SELECT post_id FROM post_tags
+                                   WHERE tag IN ({marks}))
+                      AND p.status = 'published' AND p.held = 0
+                      AND p.audience = 'public' AND p.group_id IS NULL
+                      AND u.is_private = 0
+                      AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                      {block_sql}
+                    ORDER BY p.id DESC LIMIT 50""",
+                (*aliases, now_iso(), *block_params)).fetchall()]
+            posts, comments = self._posts_by_ids(
+                conn, viewer["id"] if viewer else None, post_ids)
+            # Споріднені теми: теги, що зустрічаються в тих самих
+            # публічних дописах; вага — унікальні автори, аліаси
+            # зливаються в канонічну тему, власна тема виключається.
+            related_rows = conn.execute(
+                f"SELECT pt.tag, COUNT(DISTINCT p.author_id) AS people"
+                f" FROM post_tags pt"
+                f" JOIN posts p ON p.id = pt.post_id"
+                f" JOIN users u ON u.id = p.author_id"
+                f" WHERE pt.post_id IN (SELECT post_id FROM post_tags"
+                f"                       WHERE tag IN ({marks}))"
+                f" AND pt.tag NOT IN ({marks})"
+                " AND p.status = 'published' AND p.held = 0"
+                " AND p.audience = 'public' AND p.group_id IS NULL"
+                " AND u.age_band = '18+' AND u.is_private = 0"
+                f"{block_sql}"
+                " GROUP BY pt.tag",
+                (*aliases, *aliases, *block_params)).fetchall()
+        related: dict[str, int] = {}
+        for row in related_rows:
+            canon = canonical_tag(row["tag"])
+            if canon == tag:
+                continue
+            related[canon] = related.get(canon, 0) + row["people"]
+        related_chips = ""
+        if related:
+            top = sorted(related.items(),
+                         key=lambda kv: (-kv[1], kv[0]))[:8]
+            related_chips = (
+                '<p class="muted">' + self._p("Споріднені теми:") + " "
+                + " ".join(
+                    f'<a class="chip" href="/tags/{quote(name)}">'
+                    f"#{esc(name)}</a>" for name, _ in top) + "</p>")
+        cards = "".join(self._post_card(p, comments[p["id"]], viewer) for p in posts)
+        if not cards:
+            cards = ('<section class="card empty"><p>Дописів із цим тегом '
+                     'ще немає або вони недоступні.</p></section>')
+        follow_block = ""
+        if viewer is not None:
+            with connect(self.db_path) as conn:
+                following = conn.execute(
+                    f"SELECT 1 FROM tag_follows WHERE user_id = ?"
+                    f" AND tag IN ({marks})",
+                    (viewer["id"], *aliases)).fetchone()
+                followers = conn.execute(
+                    f"SELECT COUNT(DISTINCT user_id) FROM tag_follows"
+                    f" WHERE tag IN ({marks})", aliases).fetchone()[0]
+            follow_block = f"""
+            <form method="post" action="/tags/{quote(tag)}/follow">
+              <input type="hidden" name="csrf_token"
+                     value="{esc(viewer['csrf_token'])}">
+              <button type="submit" class="btn btn-primary">
+                {'Відписатися від теми' if following else 'Стежити за темою'}
+              </button>
+              <span class="muted">{followers} підписників теми</span>
+            </form>"""
+        alias_chips = ""
+        if len(aliases) > 1:
+            alias_chips = ('<p class="muted">'
+                           + self._p("Тема всіма мовами:")
+                           + " " + " ".join(
+                               f"#{esc(a)}" for a in aliases[1:]) + "</p>")
+        content = (f"<h1>#{esc(tag)}</h1>" + alias_chips + related_chips
+                   + follow_block + cards)
+        self._send_html(self._page(f"#{tag}", content, viewer))
+
+    def action_follow_tag(self, tag: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        aliases = topic_tags(tag.lstrip("#")[:50])
+        tag = aliases[0]
+        marks = ",".join("?" * len(aliases))
+        existing = conn.execute(
+            f"SELECT 1 FROM tag_follows WHERE user_id = ?"
+            f" AND tag IN ({marks})", (user["id"], *aliases)).fetchone()
+        with conn:
+            if existing:
+                conn.execute(
+                    f"DELETE FROM tag_follows WHERE user_id = ?"
+                    f" AND tag IN ({marks})", (user["id"], *aliases))
+            else:
+                conn.execute(
+                    "INSERT OR IGNORE INTO tag_follows"
+                    " (user_id, tag, created_at) VALUES (?, ?, ?)",
+                    (user["id"], tag, now_iso()))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "following": not existing})
+        else:
+            self._redirect(f"/tags/{quote(tag)}")
+
+    def action_starter_pack(self, key: str) -> None:
+        """Starter pack (ідея Bluesky MIT, власна реалізація):
+        підписка на добірку людей в один тап, лише видимі глядачу,
+        без блоків і неповнолітніх для дорослих."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        order = {
+            "creators": "(SELECT COUNT(*) FROM posts p"
+                        " WHERE p.author_id = u.id) DESC",
+            "video": "(SELECT COUNT(*) FROM posts p"
+                     " WHERE p.author_id = u.id AND p.media_kind = 'video')"
+                     " DESC",
+            "communities": "(SELECT COUNT(*) FROM groups g"
+                           " WHERE g.owner_id = u.id) DESC",
+        }[key]
+        vis_sql, vis_params = self._people_visibility(user)
+        rows = conn.execute(
+            f"""SELECT u.id FROM users u
+                WHERE u.id <> ? AND {vis_sql}
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                      (b.blocker_id = ? AND b.blocked_id = u.id)
+                      OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                  AND NOT EXISTS(SELECT 1 FROM follows f WHERE
+                      f.follower_id = ? AND f.following_id = u.id)
+                ORDER BY {order}, u.id DESC LIMIT 10""",
+            (user["id"], *vis_params, user["id"], user["id"],
+             user["id"])).fetchall()
+        with conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO follows"
+                " (follower_id, following_id, created_at) VALUES (?, ?, ?)",
+                [(user["id"], r["id"], now_iso()) for r in rows])
+            for r in rows:
+                self._notify(conn, r["id"], user["id"], "follow")
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "followed": len(rows)})
+        else:
+            self._back("/people")
+
+    @staticmethod
+    def _people_visibility(viewer) -> tuple[str, tuple]:
+        """№90/91: дорослий/гість бачить лише публічних 18+;
+        неповнолітній — публічних однолітків і взаємних. Себе — завжди.
+        Фрагмент для аліаса u, параметри — viewer_id тричі."""
+        vid = viewer["id"] if viewer else 0
+        if viewer is not None and viewer["age_band"] != "18+":
+            sql = ("(u.id = ? OR (u.is_private = 0 AND u.age_band != '18+')"
+                   " OR EXISTS(SELECT 1 FROM follows f1 WHERE"
+                   "  f1.follower_id = ? AND f1.following_id = u.id"
+                   "  AND EXISTS(SELECT 1 FROM follows f2 WHERE"
+                   "   f2.follower_id = u.id AND f2.following_id = ?)))")
+        else:
+            sql = ("(u.id = ? OR (u.is_private = 0 AND u.age_band = '18+')"
+                   " AND ? >= 0 AND ? >= 0)")
+        # Блок — межа на всіх поверхнях людей (ігри/учасники/пошук):
+        # заблокований в обидва боки не бачить і не бачиться.
+        sql += (" AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                " (b.blocker_id = ? AND b.blocked_id = u.id)"
+                " OR (b.blocker_id = u.id AND b.blocked_id = ?))")
+        return sql, (vid, vid, vid, vid, vid)
+
+    def api_username_available(self) -> None:
+        """Жива перевірка імені при реєстрації: вільне/зайняте/зарезервоване
+        + вільні варіанти. Точний збіг лише (як сама реєстрація), rate-limit."""
+        if self._rate_limited("username_check", self._client_ip()):
+            return self._send_json({"ok": False, "error": "rate"},
+                                   HTTPStatus.TOO_MANY_REQUESTS)
+        name = (self.query.get("u", [""])[0] or "").strip()
+        if not USERNAME_RE.fullmatch(name):
+            return self._send_json({"ok": True, "available": False,
+                                    "reason": "format", "suggestions": []})
+        reserved = {n.strip().lower() for n in
+                    os.environ.get("ADMIN_USERNAMES", "").split(",") if n.strip()}
+        def taken(candidate: str) -> bool:
+            if candidate.lower() in RESERVED_USERNAMES | reserved:
+                return True
+            with connect(self.db_path) as conn:
+                return conn.execute(
+                    "SELECT 1 FROM users WHERE username = ? COLLATE NOCASE",
+                    (candidate,)).fetchone() is not None
+        if not taken(name):
+            return self._send_json({"ok": True, "available": True,
+                                    "suggestions": []})
+        suggestions = []
+        for suffix in ("_orysa", ".look", "_world", "_live", "_style"):
+            cand = (name[:30 - len(suffix)] + suffix)
+            if USERNAME_RE.fullmatch(cand) and not taken(cand):
+                suggestions.append(cand)
+            if len(suggestions) >= 3:
+                break
+        return self._send_json({"ok": True, "available": False,
+                                "reason": "taken",
+                                "suggestions": suggestions})
+
+    def api_search_suggest(self) -> None:
+        """Автодоповнення пошуку: люди, спільноти, теги, речі брендів."""
+        query_text = (self.query.get("q", [""])[0] or "").strip()[:50]
+        if len(query_text) < 2:
+            return self._send_json({"ok": True, "suggestions": []})
+        like = like_pattern(query_text.lstrip("@#"))
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            viewer_id = viewer["id"] if viewer else 0
+            vis_sql, vis_params = self._people_visibility(viewer)
+            suggestions = []
+            for row in conn.execute(
+                    "SELECT username, display_name FROM users u"
+                    " WHERE (ulower(username) LIKE ulower(?) ESCAPE '\\'"
+                    " OR ulower(display_name) LIKE ulower(?) ESCAPE '\\')"
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b"
+                    "  WHERE (b.blocker_id = ? AND b.blocked_id = u.id)"
+                    "  OR (b.blocker_id = u.id AND b.blocked_id = ?))"
+                    f" AND {vis_sql}"
+                    " ORDER BY username = ? COLLATE NOCASE DESC, id LIMIT 5",
+                    (like, like, viewer_id, viewer_id, *vis_params,
+                     query_text.lstrip("@"))):
+                suggestions.append({
+                    "type": "user", "label": f"@{row['username']}",
+                    "hint": row["display_name"],
+                    "url": f"/profile/{quote(row['username'])}"})
+            for row in conn.execute(
+                    "SELECT g.slug, g.name FROM groups g"
+                    " JOIN users gu ON gu.id = g.owner_id"
+                    " WHERE g.privacy = 'public'"
+                    " AND (gu.age_band = '18+') = (? = 1)"
+                    " AND (ulower(g.name) LIKE ulower(?) ESCAPE '\\'"
+                    " OR ulower(g.slug) LIKE ulower(?) ESCAPE '\\') LIMIT 3",
+                    (1 if (viewer is None
+                           or viewer["age_band"] == "18+") else 0,
+                     like, like)):
+                suggestions.append({
+                    "type": "group", "label": row["name"],
+                    "hint": f"/{row['slug']}",
+                    "url": f"/groups/{quote(row['slug'])}"})
+            tag_prefix = escape_like(
+                query_text.lstrip("#").lower()) + "%"
+            for row in conn.execute(
+                    "SELECT pt.tag, COUNT(*) AS uses FROM post_tags pt"
+                    " JOIN posts p ON p.id = pt.post_id"
+                    " JOIN users u ON u.id = p.author_id"
+                    " WHERE pt.tag LIKE ? ESCAPE '\\'"
+                    " AND p.status = 'published' AND p.held = 0"
+                    " AND p.audience = 'public' AND p.group_id IS NULL"
+                    " AND u.age_band = '18+' AND u.is_private = 0"
+                    " GROUP BY pt.tag ORDER BY uses DESC LIMIT 3",
+                    (tag_prefix,)):
+                suggestions.append({
+                    "type": "tag", "label": f"#{row['tag']}",
+                    "hint": f"{row['uses']}",
+                    "url": f"/tags/{quote(row['tag'])}"})
+            for row in conn.execute(
+                    "SELECT e.id, e.title, u.username FROM limited_editions e"
+                    " JOIN users u ON u.id = e.creator_id"
+                    " WHERE ulower(e.title) LIKE ulower(?) ESCAPE '\\'"
+                    f" AND {_ACTIVE_EDITION} LIMIT 3", (like,)):
+                suggestions.append({
+                    "type": "thing", "label": row["title"],
+                    "hint": f"@{row['username']}", "url": "/marketplace"})
+        self._send_json({"ok": True, "suggestions": suggestions})
+
+    def page_search(self) -> None:
+        query_text = (self.query.get("q", [""])[0] or "").strip()[:LIMITS["search"]]
+        tab = self.query.get("tab", [""])[0]
+        if tab not in ("all", "people", "groups", "tags", "posts",
+                       "things", "style"):
+            # Prefixes suggest a starting category. Respect an explicit All.
+            tab = {"@": "people", "#": "tags"}.get(query_text[:1], "all")
+        posts, comments = [], {}
+        people, groups, tags, things, style_people = [], [], [], [], []
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            viewer_id = viewer["id"] if viewer else 0
+            vis_sql, vis_params = self._people_visibility(viewer)
+            # Discovery uses the same age and block boundary as People. Never
+            # recommend a private profile, the viewer, or an existing follow.
+            hero_people = []
+            rails = ""
+            if not query_text:
+                hero_people = conn.execute(
+                    f"""SELECT u.id, u.username, u.display_name, u.follower_count
+                        FROM users u WHERE u.id <> ? AND u.is_private = 0
+                          AND u.is_ai = 0 AND u.is_assistant = 0 AND {vis_sql}
+                          AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                          AND NOT EXISTS(SELECT 1 FROM follows f
+                            WHERE f.follower_id = ? AND f.following_id = u.id)
+                        ORDER BY u.id DESC LIMIT 8""",
+                    (viewer_id, *vis_params, now_iso(), viewer_id)).fetchall()
+                rails = self._search_rails(conn, viewer)
+            if query_text:
+                like = like_pattern(query_text.lstrip("@#"))
+                if tab in ("all", "posts"):
+                    post_ids = []
+                    fts_query = " ".join(
+                        '"' + token.replace('"', '""') + '"*'
+                        for token in re.findall(r"[\w]+", query_text,
+                                                flags=re.UNICODE))
+                    if fts_query:
+                        try:
+                            post_ids = [row["id"] for row in conn.execute(
+                                "SELECT rowid AS id FROM posts_fts"
+                                " WHERE posts_fts MATCH ?"
+                                " ORDER BY rowid DESC LIMIT 50",
+                                (fts_query,)).fetchall()]
+                        except sqlite3.Error:
+                            post_ids = []
+                    if not post_ids:
+                        post_ids = [row["id"] for row in conn.execute(
+                            "SELECT id FROM posts"
+                            " WHERE ulower(body) LIKE ulower(?) ESCAPE '\\'"
+                            " ORDER BY id DESC LIMIT 50", (like,)).fetchall()]
+                    posts, comments = self._posts_by_ids(
+                        conn, viewer_id or None, post_ids)
+                if tab in ("all", "people"):
+                    people = conn.execute(
+                        f"""
+                        SELECT u.username, u.display_name, u.bio, u.avatar_config, u.is_ai,
+                               u.follower_count AS follower_count
+                        FROM users u
+                        WHERE (ulower(u.username) LIKE ulower(?) ESCAPE '\\'
+                               OR ulower(u.display_name) LIKE ulower(?) ESCAPE '\\'
+                               OR ulower(u.bio) LIKE ulower(?) ESCAPE '\\')
+                          AND NOT EXISTS(SELECT 1 FROM blocks b
+                                         WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
+                                            OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                          AND {vis_sql}
+                        ORDER BY follower_count DESC, u.id DESC LIMIT 10
+                        """, (like, like, like, viewer_id, viewer_id,
+                              *vis_params)).fetchall()
+                if tab in ("all", "groups"):
+                    groups = conn.execute(
+                        """
+                        SELECT g.slug, g.name, g.description,
+                               (SELECT COUNT(*) FROM group_members gm
+                                WHERE gm.group_id = g.id) AS member_count
+                        FROM groups g
+                        JOIN users o ON o.id = g.owner_id
+                        WHERE (ulower(g.name) LIKE ulower(?) ESCAPE '\\'
+                               OR ulower(g.description) LIKE ulower(?) ESCAPE '\\'
+                               OR ulower(g.slug) LIKE ulower(?) ESCAPE '\\')
+                          AND (g.privacy = 'public' OR EXISTS(
+                               SELECT 1 FROM group_members gm
+                               WHERE gm.group_id = g.id AND gm.user_id = ?))
+                          AND ((o.age_band = '18+') = (? = '18+')
+                               OR EXISTS(SELECT 1 FROM group_members gm
+                                         WHERE gm.group_id = g.id
+                                           AND gm.user_id = ?))
+                        ORDER BY member_count DESC LIMIT 10
+                        """, (like, like, like, viewer_id,
+                              viewer["age_band"] if viewer else "18+",
+                              viewer_id)).fetchall()
+                if tab in ("all", "tags"):
+                    tags = conn.execute(
+                        "SELECT pt.tag, COUNT(*) AS uses FROM post_tags pt"
+                        " JOIN posts p ON p.id = pt.post_id"
+                        " JOIN users u ON u.id = p.author_id"
+                        " WHERE ulower(pt.tag) LIKE ulower(?) ESCAPE '\\'"
+                        " AND p.status = 'published' AND p.held = 0"
+                        " AND p.audience = 'public' AND p.group_id IS NULL"
+                        " AND u.age_band = '18+' AND u.is_private = 0"
+                        " GROUP BY pt.tag"
+                        " ORDER BY uses DESC LIMIT 10",
+                        (like,)).fetchall()
+                if tab in ("all", "things"):
+                    things = conn.execute(
+                        "SELECT e.id, e.title, e.minted, e.edition_size,"
+                        " e.price_coins, u.username, u.business_verified"
+                        " FROM limited_editions e"
+                        " JOIN users u ON u.id = e.creator_id"
+                        f" WHERE {_ACTIVE_EDITION}"
+                        " AND (ulower(e.title) LIKE ulower(?) ESCAPE '\\'"
+                        " OR ulower(u.business_name) LIKE ulower(?) ESCAPE '\\')"
+                        " ORDER BY e.id DESC LIMIT 10",
+                        (like, like)).fetchall()
+                if tab == "style":
+                    style_people = conn.execute(
+                        "SELECT DISTINCT u.username, u.display_name,"
+                        " u.avatar_config, i.field, i.value FROM inventory i"
+                        " JOIN users u ON u.id = i.user_id"
+                        " WHERE u.is_private = 0 AND i.field != 'pet_outfit'"
+                        f" AND {_ACTIVE_INVENTORY}"
+                        f" AND {vis_sql}"
+                        " AND (ulower(i.value) LIKE ulower(?) ESCAPE '\\'"
+                        " OR ulower(i.field) LIKE ulower(?) ESCAPE '\\')"
+                        " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                        "  (b.blocker_id = ? AND b.blocked_id = u.id)"
+                        "  OR (b.blocker_id = u.id AND b.blocked_id = ?))"
+                        " ORDER BY u.id DESC LIMIT 20",
+                        (*vis_params, like, like, viewer_id, viewer_id)).fetchall()
+            self._picture_urls(conn, viewer_id, [p["username"] for p in hero_people + people + style_people])
+            portraits = self._public_portraits(conn, hero_people)
+        cards = "".join(self._post_card(p, comments[p["id"]], viewer) for p in posts)
+        sections = []
+        lang = self._language(viewer)
+        if hero_people:
+            hp_cards = "".join(
+                f'<article class="hero-person">'
+                f'<a class="hero-person-photo hue-{sum(p["username"].encode()) % 6}"'
+                f' href="/profile/{quote(p["username"])}"'
+                f' aria-label="{esc(p["display_name"])}">'
+                f'<canvas width="432" height="540" {self._picture_attrs(p["username"])}'
+                f' data-studio-preview="{portraits.get(p["username"], 0)}"'
+                f' data-initials="{esc(initials(p["display_name"], p["username"]))}"'
+                f' aria-hidden="true"></canvas>'
+                f'<span class="person-overlay">'
+                f'<span class="author-name">{esc(p["display_name"])}</span>'
+                f'<span class="person-sub">@{esc(p["username"])} · '
+                f'{p["follower_count"]} '
+                f'{esc(i18n.plural_word(lang, p["follower_count"], "followers"))}</span>'
+                f'</span></a>'
+                f'{self._follow_button(viewer, p, False)}'
+                f'</article>' for p in hero_people)
+            sections.append(
+                f'<section class="hero-people" aria-label="{self._p("Люди")}">'
+                f'<div class="hero-people-head"><h2>{self._p("Люди")}</h2>'
+                f'<a href="/people">{self._p("Усі")}</a></div>'
+                f'<div class="hero-people-rail search-faces">{hp_cards}</div></section>')
+        if rails:
+            sections.append(rails)
+        if tab in ("all", "people") and people:
+            items = "".join(
+                f'<div class="person">{self._mini_avatar(person)}'
+                f'<div class="person-meta"><a class="author-name" '
+                f'href="/profile/{quote(person["username"])}">'
+                f'{esc(person["display_name"])}</a>{self._ai_badge(person)} '
+                f'<span class="muted">@{esc(person["username"])} · '
+                f'{person["follower_count"]} '
+                f'{esc(i18n.plural_word(lang, person["follower_count"], "followers"))}'
+                f'</span></div></div>'
+                for person in people)
+            sections.append(
+                f'<section class="card"><h2>{self._p('Люди')}</h2>'
+                f'<div class="people-list">{items}</div></section>')
+        if tab == "style" and style_people:
+            items = "".join(
+                f'<div class="person">{self._mini_avatar(person)}'
+                f'<div class="person-meta"><a class="author-name" '
+                f'href="/profile/{quote(person["username"])}">'
+                f'{esc(person["display_name"])}</a> '
+                f'<span class="muted">@{esc(person["username"])} · '
+                f'{self._p("образ")}: {esc(person["field"])} / {esc(person["value"])}'
+                f'</span></div></div>'
+                for person in style_people)
+            sections.append(
+                f'<section class="card"><h2>{self._p('Образи за стилем')}</h2>'
+                f'<div class="people-list">{items}</div></section>')
+        if tab in ("all", "groups") and groups:
+            items = "".join(
+                f'<div class="person"><span class="avatar" aria-hidden="true">{icon('users')}</span>'
+                f'<div class="person-meta"><a class="author-name" '
+                f'href="/groups/{quote(g["slug"])}">{esc(g["name"])}</a> '
+                f'<span class="muted">/{esc(g["slug"])} · {g["member_count"]} '
+                f'{esc(i18n.plural_word(lang, g["member_count"], "members"))}'
+                f'</span></div></div>'
+                for g in groups)
+            sections.append(
+                f'<section class="card"><h2>{self._p('Спільноти')}</h2>'
+                f'<div class="people-list">{items}</div></section>')
+        if tab in ("all", "tags") and tags:
+            chips = "".join(
+                f'<a class="chip" href="/tags/{quote(tag["tag"])}">'
+                f'#{esc(tag["tag"])} · {tag["uses"]}</a>'
+                for tag in tags)
+            sections.append(
+                f'<section class="card"><h2>{self._p('Теги')}</h2>'
+                f'<div class="wardrobe-options">{chips}</div></section>')
+        if tab in ("all", "things") and things:
+            items = "".join(
+                f'<div class="item-card"><strong>{esc(t["title"])}</strong>'
+                f'<span class="muted">@{esc(t["username"])}'
+                f'{" ✓" if t["business_verified"] else ""} · '
+                f'{self._p("тираж")} {t["minted"]}/{t["edition_size"]} · '
+                f'{icon("coin", "icon coin-inline")} {t["price_coins"]}</span>'
+                f'<a href="/marketplace">{self._p('На маркетплейс')}</a></div>'
+                for t in things)
+            sections.append(
+                f'<section class="card"><h2>{self._p('Речі й бренди')}</h2>'
+                f'<div class="item-grid">{items}</div></section>')
+        if tab in ("all", "posts") and cards:
+            sections.append(f"<h2>{self._p('Дописи')}</h2>{cards}")
+        if query_text and not sections:
+            sections.append(
+                '<section class="card empty"><p>'
+                f'{self._p("Нічого не знайдено. Спробуйте інше слово.")}</p></section>')
+        tabs_html = ""
+        if query_text:
+            def tab_link(value, label):
+                cls = "chip selected" if tab == value else "chip"
+                current = ' aria-current="page"' if tab == value else ""
+                return (f'<a class="{cls}" href="/search?q='
+                        f'{quote(query_text)}&tab={value}"{current}>{self._p(label)}</a>')
+            tabs_html = (f'<nav class="feed-tabs" aria-label="{self._p("Типи результатів")}">'
+                         + tab_link("all", "Усе")
+                         + tab_link("people", "Люди")
+                         + tab_link("groups", "Спільноти")
+                         + tab_link("tags", "Теги")
+                         + tab_link("posts", "Дописи")
+                         + tab_link("things", "Речі й бренди")
+                         + tab_link("style", "Стиль") + "</nav>")
+        content = f"""
+        <div class="screen-head search-heading">
+          <h1>{self._p('Пошук')}</h1>
+          {regional.links(lang == "uk", False) if viewer and not query_text else ""}
+        </div>
+        <form method="get" action="/search" class="search-form" role="search">
+          <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}"
+                 maxlength="{LIMITS["search"]}" list="search-suggestions"
+                 data-search-suggest
+                 placeholder="{self._p('Ім’я, спільнота, тег…')}"
+                 aria-label="{self._p('Пошук')}">
+          <datalist id="search-suggestions"></datalist>
+          <button type="submit" class="btn btn-primary">{self._p('Знайти')}</button>
+        </form>
+        <noscript><nav class="feed-tabs" aria-label="{self._p('Пошук')}">
+          <a href="/people">{self._p('Люди')}</a>
+          <a href="/trending">{self._p('Тренди')}</a>
+          <a href="/groups">{self._p('Спільноти')}</a>
+        </nav></noscript>
+        {tabs_html}
+        {''.join(sections)}"""
+        self._send_html(self._page("Пошук", content, viewer))
+
+    def _posts_by_ids(self, conn: sqlite3.Connection, viewer_id: int | None,
+                      post_ids: list[int]) -> tuple[list, dict]:
+        if not post_ids:
+            return [], {}
+        placeholders = ",".join("?" for _ in post_ids)
+        block_filter = (
+            " AND (p.status = 'published' OR p.author_id = ?)"
+            " AND (p.held = 0 OR p.author_id = ?)"
+            " AND (p.audience = 'public' OR p.author_id = ?"
+            " OR EXISTS(SELECT 1 FROM close_friends cf"
+            " WHERE cf.owner_id = p.author_id AND cf.friend_id = ?))"
+            " AND (u.is_private = 0 OR p.author_id = ?"
+            " OR EXISTS(SELECT 1 FROM follows pf"
+            "  WHERE pf.follower_id = ? AND pf.following_id = p.author_id))"
+            " AND (p.author_id = ? OR u.age_band = '18+'"
+            " OR EXISTS(SELECT 1 FROM users v WHERE v.id = ?"
+            "  AND v.age_band != '18+'))"
+            " AND (p.group_id IS NULL OR p.author_id = ? OR EXISTS("
+            "SELECT 1 FROM groups gg WHERE gg.id = p.group_id AND"
+            " (gg.privacy = 'public' OR EXISTS(SELECT 1 FROM group_members gm"
+            "  WHERE gm.group_id = gg.id AND gm.user_id = ?))))")
+        # Порядок ? у SQL: SELECT (лайк/підписка/закладка), IN (...), фільтри.
+        params: list = [viewer_id or 0, viewer_id or 0, viewer_id or 0]
+        params.extend(post_ids)
+        params.extend([viewer_id or 0] * 10)
+        if viewer_id:
+            block_filter += (
+                " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                " (b.blocker_id = ? AND b.blocked_id = p.author_id)"
+                " OR (b.blocker_id = p.author_id AND b.blocked_id = ?))")
+            params.extend([viewer_id, viewer_id])
+        rows = conn.execute(
+            f"""
+            SELECT p.*, u.username, u.display_name, u.avatar_config, u.is_ai AS author_is_ai,
+                   g.slug AS group_slug, g.name AS group_name,
+                   EXISTS(SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = ?)
+                       AS liked_by_me,
+                   EXISTS(SELECT 1 FROM follows f
+                          WHERE f.follower_id = ? AND f.following_id = p.author_id)
+                       AS author_followed,
+                   EXISTS(SELECT 1 FROM bookmarks bm
+                          WHERE bm.post_id = p.id AND bm.user_id = ?)
+                       AS saved_by_me,
+                   op.body AS orig_body, op.image_name AS orig_image_name,
+                   op.image_alt AS orig_image_alt,
+                   op.media_kind AS orig_media_kind, op.edit_graph AS orig_edit_graph,
+                   (op.captions != '') AS orig_captions, (op.captions_en != '') AS orig_captions_en,
+                   op.media_width AS orig_media_width,
+                   op.media_height AS orig_media_height,
+                   ou.username AS orig_username,
+                   ou.display_name AS orig_display_name,
+                   dp.image_name AS duet_image_name,
+                   dp.image_alt AS duet_image_alt,
+                   du.username AS duet_username,
+                   du.display_name AS duet_display_name
+            FROM posts p JOIN users u ON u.id = p.author_id
+            LEFT JOIN groups g ON g.id = p.group_id
+            LEFT JOIN posts op ON op.id = p.repost_of_id
+            LEFT JOIN users ou ON ou.id = op.author_id
+            LEFT JOIN posts dp ON dp.id = p.duet_of_id
+            LEFT JOIN users du ON du.id = dp.author_id
+            WHERE p.id IN ({placeholders}){block_filter}
+            """, params).fetchall()
+        by_id = {row["id"]: row for row in rows}
+        posts = [by_id[i] for i in post_ids if i in by_id]
+        comments_by_post: dict[int, list] = {p["id"]: [] for p in posts}
+        if posts:
+            ph = ",".join("?" for _ in posts)
+            for row in conn.execute(
+                    f"""
+                    SELECT * FROM (
+                        SELECT c.*, u.username, u.display_name,
+                               u.avatar_config,
+                               EXISTS(SELECT 1 FROM comment_videos cv WHERE cv.comment_id=c.id) AS has_clip,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY c.post_id ORDER BY c.id DESC
+                               ) AS rn
+                        FROM comments c JOIN users u ON u.id = c.author_id
+                        WHERE c.post_id IN ({ph})
+                          AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                              (b.blocker_id = ? AND b.blocked_id = c.author_id)
+                              OR (b.blocker_id = c.author_id
+                                  AND b.blocked_id = ?))
+                    ) WHERE rn <= 3 ORDER BY post_id, id ASC
+                    """, [p["id"] for p in posts]
+                    + [viewer_id or 0, viewer_id or 0]).fetchall():
+                comments_by_post[row["post_id"]].append(row)
+        posts = self._hide_blocked_embeds(conn, posts, viewer_id)
+        self._polls = self._attach_polls(conn, posts, viewer_id)
+        self._post_pictures(conn, viewer_id, posts, comments_by_post)
+        return posts, comments_by_post
+
+    # The inbox, badge, settings and decision endpoint use the same visibility
+    # rules. Recheck them inside the write transaction before adding a follower.
+    _incoming_from = """
+        FROM follow_requests f JOIN users u ON u.id = f.requester_id
+        WHERE f.target_id = ? AND (u.age_band = '18+') = ?
+          AND (u.banned_until IS NULL OR u.banned_until <= ?)
+          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+              (b.blocker_id = f.target_id AND b.blocked_id = u.id)
+              OR (b.blocker_id = u.id AND b.blocked_id = f.target_id))
+          AND NOT EXISTS (SELECT 1 FROM follows a
+              WHERE a.follower_id = u.id AND a.following_id = f.target_id)
+        """
+
+    @staticmethod
+    def _incoming_params(viewer):
+        return (viewer["id"], viewer["age_band"] == "18+", now_iso())
+
+    def page_connections(self) -> None:
+        """Signed-in viewer's own relationships and incoming requests only."""
+        tab = self.query.get("tab", ["followers"])[0]
+        if tab not in ("followers", "following", "mutual", "requests"):
+            return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
+        query = self.query.get("q", [""])[0].strip()[:LIMITS["search"]]
+        term = query.removeprefix("@").strip()
+        page, limit = self._page_number(), 30
+        with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            uid = viewer["id"]
+            visibility = self._incoming_params(viewer)
+            pending = conn.execute("SELECT count(*) " + self._incoming_from, visibility).fetchone()[0]
+            if tab == "requests":
+                source = "SELECT f.id, u.username, u.display_name, u.is_ai, 0 AS mutual " + self._incoming_from
+                args = visibility
+            else:
+                mine, peer = (("following_id", "follower_id") if tab == "followers"
+                              else ("follower_id", "following_id"))
+                mutual = "JOIN" if tab == "mutual" else "LEFT JOIN"
+                source = f"""
+                    SELECT u.username, u.display_name, u.is_ai, r.follower_id IS NOT NULL AS mutual
+                    FROM follows f JOIN users u ON u.id = f.{peer}
+                    {mutual} follows r ON r.follower_id = f.following_id AND r.following_id = f.follower_id
+                    WHERE f.{mine} = ? AND (u.age_band = '18+') = ?
+                      AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+                          (b.blocker_id = ? AND b.blocked_id = u.id)
+                          OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                    """
+                args = (*visibility, uid, uid)
+            pattern = like_pattern(term)
+            people = conn.execute(source + """
+                  AND (? = '' OR u.username LIKE ? ESCAPE '\\'
+                       OR ulower(u.display_name) LIKE ulower(?) ESCAPE '\\')
+                ORDER BY f.created_at DESC, u.id DESC LIMIT ? OFFSET ?
+                """, (*args, term, pattern, pattern, limit + 1, (page - 1) * limit)).fetchall()
+            more = len(people) > limit and page < 1000
+            people = people[:limit]
+            self._picture_urls(conn, uid, [p["username"] for p in people])
+            portraits = self._public_portraits(conn, people)
+
+        uk = self._language(viewer) == "uk"
+
+        def t(ua, en):
+            return ua if uk else en
+
+        def link(which, number=1, search=query):
+            params = {"tab": which}
+            if search:
+                params["q"] = search
+            if number > 1:
+                params["page"] = number
+            return "/connections?" + urlencode(params)
+
+        if tab == "requests" and not people and page > 1:
+            # A plain form submission may have cleared the last page.
+            return self._redirect(link(tab))
+
+        labels = {"followers": t("Підписники", "Followers"), "following": t("Підписки", "Following"),
+                  "mutual": t("Взаємні", "Mutuals"), "requests": t("Запити", "Requests")}
+        if pending:
+            labels["requests"] += f' <span class="cx-count">{pending if pending < 100 else "99+"}</span>'
+        tabs = "".join(
+            f'<a href="{esc(link(key))}"{" aria-current=\"page\"" if key == tab else ""}>{value}</a>'
+            for key, value in labels.items())
+
+        def decisions(request_id, username):
+            buttons = []
+            for decision, label in (("approve", t("Прийняти", "Accept")), ("reject", t("Відхилити", "Decline"))):
+                buttons.append(f"""
+                    <form method="post" action="/follow-requests/{request_id}/{decision}">
+                      <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                      <input type="hidden" name="source" value="connections">
+                      <input type="hidden" name="q" value="{esc(query)}">
+                      <input type="hidden" name="page" value="{page}">
+                      <button type="submit" class="cx-{decision}" aria-label="{label} @{esc(username)}">{label}</button>
+                    </form>""")
+            return '<div class="cx-decisions">' + "".join(buttons) + '</div>'
+
+        rows = []
+        for person in people:
+            name = person["display_name"]
+            handle = person["username"]
+            photo = (f'<canvas width="112" height="112" aria-hidden="true" '
+                     f'{self._picture_attrs(handle)}'
+                     f'data-studio-preview="{portraits.get(handle, 0)}" '
+                     f'data-initials="{esc(initials(name, handle))}"></canvas>')
+            badge = (f'<small>{t("Взаємна підписка", "Mutual")}</small>'
+                     if person["mutual"] and tab != "mutual" else "")
+            controls = ""
+            if tab == "requests":
+                controls = decisions(person["id"], handle)
+            elif not person["is_ai"]:
+                controls = (f'<a class="cx-chat" href="/messages/{quote(handle)}" '
+                            f'aria-label="{t("Написати", "Message")} @{esc(handle)}">{icon("comment")}</a>')
+            rows.append(f"""<li><a class="cx-person" href="/profile/{quote(handle)}">{photo}
+                <span><strong dir="auto">{esc(name)}{self._ai_badge(person)}</strong>
+                <bdi dir="ltr">@{esc(handle)}</bdi>{badge}</span></a>{controls}</li>""")
+        if rows:
+            listing = '<ul class="cx-list">' + "".join(rows) + '</ul>'
+        else:
+            empty = {"followers": t("Підписників ще немає", "No followers yet"),
+                     "following": t("Ви ще ні на кого не підписані", "You’re not following anyone yet"),
+                     "mutual": t("Взаємних підписок ще немає", "No mutual follows yet"),
+                     "requests": t("Нових запитів немає", "No pending requests")}
+            if query or page > 1:
+                message = t("Нікого не знайдено", "No results")
+                action, url = t("Показати всіх", "Show all"), link(tab, search="")
+            else:
+                message = empty[tab]
+                if tab == "requests":
+                    action, url = t("Налаштування приватності", "Privacy settings"), "/settings#privacy"
+                else:
+                    action, url = t("Знайти людей", "Find people"), "/people"
+            listing = (f'<div class="cx-empty">{icon("users")}<p>{message}</p>'
+                       f'<a href="{url}">{action}</a></div>')
+        pager = ""
+        if page > 1 or more:
+            prev = f'<a href="{esc(link(tab, page-1))}">{t("Назад", "Previous")}</a>' if page > 1 else ""
+            nxt = f'<a href="{esc(link(tab, page+1))}">{t("Далі", "Next")}</a>' if more else ""
+            pager = f'<nav class="cx-pages" aria-label="{t("Сторінки", "Pages")}">{prev}<span>{page}</span>{nxt}</nav>'
+        title = t("Мої зв’язки", "My connections")
+        search = t("Ім’я або @нік", "Name or @username")
+        content = f"""
+        <section class="cx-directory">
+          <h1>{title}</h1>
+          <form role="search" method="get" action="/connections">
+            <input type="hidden" name="tab" value="{tab}">
+            <input type="search" name="q" aria-label="{search}" placeholder="{search}" autocomplete="off"
+                   maxlength="{LIMITS["search"]}" enterkeyhint="search" value="{esc(query)}">
+            <button type="submit" aria-label="{t("Знайти", "Search")}">{icon("search")}</button>
+          </form>
+          <div class="cx-status" role="status"></div>
+          <div class="cx-results">
+            <nav class="cx-tabs" aria-label="{title}">{tabs}</nav>
+            {listing}{pager}
+          </div>
+        </section>"""
+        self._send_html(self._page(title, content, viewer, body_class="connections-page"))
+
+    def page_people(self) -> None:
+        query_text = (self.query.get("q", [""])[0] or "").strip()[:LIMITS["search"]]
+        query_text = query_text.removeprefix("@")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            viewer_id = viewer["id"] if viewer else 0
+            like = like_pattern(query_text)
+            vis_sql, vis_params = self._people_visibility(viewer)
+            people = conn.execute(
+                f"""
+                SELECT u.id, u.username, u.display_name, u.bio, u.is_ai,
+                       u.avatar_config, u.created_at,
+                       u.follower_count AS follower_count,
+                       EXISTS(SELECT 1 FROM follows f
+                              WHERE f.follower_id = ? AND f.following_id = u.id)
+                           AS is_following
+                FROM users u
+                WHERE (? = '' OR u.username LIKE ? ESCAPE '\\'
+                       OR ulower(u.display_name) LIKE ulower(?) ESCAPE '\\')
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                      (b.blocker_id = ? AND b.blocked_id = u.id)
+                      OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                  AND (? <> '' OR (u.id <> ? AND NOT EXISTS(
+                      SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.following_id = u.id)))
+                  AND {vis_sql}
+                ORDER BY (u.created_at >= date('now', '-7 days')) DESC,
+                         follower_count DESC, u.id DESC
+                LIMIT 100
+                """,
+                (viewer_id, query_text, like, like, viewer_id, viewer_id,
+                 query_text, viewer_id, viewer_id, *vis_params),
+            ).fetchall()
+            self._picture_urls(conn, viewer_id, [p["username"] for p in people])
+            portraits = self._public_portraits(conn, people)
+        items = []
+        lang = self._language(viewer)
+        for person in people:
+            followers = person["follower_count"]
+            items.append(f"""
+            <article class="person-card">
+              <a class="person-photo hue-{sum(person["username"].encode()) % 6}" href="/profile/{quote(person["username"])}"
+                 aria-label="{esc(person["display_name"])}">
+                <canvas width="432" height="540" {self._picture_attrs(person["username"])}
+                        data-studio-preview="{portraits.get(person["username"], 0)}"
+                        data-initials="{esc(initials(person["display_name"], person["username"]))}"
+                        aria-hidden="true"></canvas>
+                <span class="person-overlay">
+                  <span class="author-name">{esc(person["display_name"])}</span>{self._ai_badge(person)}
+                  <span class="person-sub">@{esc(person["username"])} ·
+                    {followers} {esc(i18n.plural_word(lang, followers, "followers"))}</span>
+                  {f'<span class="person-bio">{esc(person["bio"])}</span>' if person["bio"] else ""}
+                </span>
+              </a>
+              {self._follow_button(viewer, person, bool(person["is_following"]))}
+            </article>""")
+        packs = ""
+        if viewer is not None and not query_text:
+            pack_defs = (("creators", "Творці образів"),
+                         ("video", "Відео й танці"),
+                         ("communities", "Лідери спільнот"))
+            packs = ('<section class="starter-packs" aria-label="Добірки">'
+                     + "".join(
+                         f'<form method="post" class="pack-card" '
+                         f'action="/people/starter-pack/{key}">'
+                         f'<input type="hidden" name="csrf_token" '
+                         f'value="{esc(viewer["csrf_token"])}">'
+                         f'<strong>{self._p(label)}</strong>'
+                         f'<span class="muted">Підписка на добірку в один дотик</span>'
+                         f'<button type="submit" class="btn btn-secondary">'
+                         f'Підписатися</button></form>'
+                         for key, label in pack_defs) + "</section>")
+        listing = "".join(items) or (
+            '<section class="card empty empty-state">'
+            f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
+            '<p>Нікого не знайдено за цим запитом.</p></section>')
+        meet_link = (f'<p class="meet-entry"><a href="/meet">{self._p("Знайомства")}</a></p>'
+                     if viewer is not None and viewer["age_band"] == "18+" else "")
+        content = f"""
+        <div class="screen-head search-heading">
+          <h1>{self._p('Люди')}</h1>
+          {meet_link}
+        </div>
+        <form method="get" action="/people" class="search-form" role="search">
+          <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}" maxlength="{LIMITS["search"]}"
+                 placeholder="Імʼя або @username" aria-label="Пошук людей">
+          <button type="submit" class="btn btn-primary">{self._p('Знайти')}</button>
+        </form>
+        {packs}
+        <section class="discover-grid">{listing}</section>"""
+        self._send_html(self._page("Люди", content, viewer))
+
+    def page_meet(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login?next=/meet")
+            adult = viewer["age_band"] == "18+"
+            opted = None
+            cards, first_user = "", ""
+            pairs = ""
+            if adult:
+                preferences = regional.preferences(conn, viewer)
+                opted = conn.execute(
+                    "SELECT open FROM meet_opt_in WHERE user_id = ?",
+                    (viewer["id"],)).fetchone()
+                pairs = self._meet_pairs(conn, viewer)
+                if opted and opted["open"]:
+                    cards, first_user = self._meet_cards(conn, viewer)
+        if not adult:
+            body = ('<section class="card empty"><p>'
+                    + self._p("Знайомства за виглядом доступні з 18 років.")
+                    + '</p><p><a class="btn" href="/people">'
+                    + self._p("До людей") + '</a></p></section>')
+        elif not opted or not opted["open"]:
+            body = pairs + f"""
+            <section class="card meet-gate">
+              <div class="meet-cover">
+                <img src="/static/arrival-wide.webp" alt="">
+                <span>18+</span>
+                <h2>{self._p("Знайдіть своїх")}</h2>
+              </div>
+              <p>{self._p("Вас побачать лише люди від 18 років, які теж увімкнули знайомства. Місто береться з профілю, геолокацію не читаємо.")}</p>
+              <form method="post" action="/meet">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <input type="hidden" name="choice" value="open">{regional.intent_options("any")}
+                <button type="submit" class="btn btn-primary">{self._p("Почати й показувати мене")}</button>
+              </form>
+              <p class="muted meet-hint">{self._p("Додайте хештеги до опису профілю, щоб бачити спільні інтереси.")}</p>
+            </section>"""
+        else:
+            body = f"""<div class="meet-options">{preferences}
+            <form method="post" action="/meet" class="meet-hide">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <input type="hidden" name="choice" value="close">
+              <button type="submit" aria-label="{self._p("Більше не показувати мене")}">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>{self._p("Пауза")}
+              </button>
+            </form></div>{pairs}
+            <div class="meet-stage" aria-live="polite">{cards or
+                '<section class="card empty meet-empty"><p>' + self._p("Поки нікого нового.") + '</p></section>'}</div>
+            <div class="meet-actions">
+              <form method="post" action="/meet">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <input type="hidden" name="username" value="{esc(first_user)}">
+                <button type="submit" name="choice" value="pass" class="meet-pass"{'' if cards else ' disabled'}>{self._p("Ні")}</button>
+                <button type="submit" name="choice" value="undo" class="meet-undo">{self._p("Повернути")}</button>
+                <button type="submit" name="choice" value="like" class="meet-like"{'' if cards else ' disabled'}>{self._p("Так")}</button>
+              </form>
+            </div>
+            <p class="muted meet-note" role="status">{self._p("Фото на бал не впливає. Симпатія видима лише за взаємності.")}</p>
+            <dialog class="meet-match">
+              <p>{self._p("Це взаємно")}</p>
+              <p class="meet-match-name"></p>
+              <a class="btn btn-primary" href="/messages">{self._p("Написати")}</a>
+              <button type="button" class="btn meet-next">{self._p("Далі")}</button>
+            </dialog>"""
+        content = (f'<div class="screen-head"><h1>{self._p("Знайомства")}</h1></div>'
+                   + body)
+        self._send_html(self._page("Знайомства", content, viewer, body_class="meet-page"))
+
+    def _meet_cards(self, conn: sqlite3.Connection, viewer) -> tuple[str, str]:
+        rows = conn.execute(
+            """
+            SELECT u.id, u.username, u.display_name, u.bio, u.city, u.avatar_config,
+                   CASE WHEN pic.user_id IS NULL THEN 0 ELSE 1 END AS has_photo
+            , COALESCE(pref.intent,'any') AS intent
+            FROM meet_opt_in m
+            LEFT JOIN meet_intent pref ON pref.user_id=m.user_id
+            JOIN users u ON u.id = m.user_id
+            LEFT JOIN profile_photos pic ON pic.user_id = u.id
+            WHERE m.open = 1
+              AND (COALESCE(pref.intent,'any')='any' OR COALESCE((SELECT intent FROM meet_intent WHERE user_id=?),'any') IN ('any',pref.intent))
+              AND u.age_band = '18+' AND u.is_ai = 0 AND u.is_private = 0
+              AND u.id <> ?
+              AND (u.banned_until IS NULL OR u.banned_until <= ?)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = ? AND b.blocked_id = u.id)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = u.id AND b.blocked_id = ?)
+              AND NOT EXISTS(SELECT 1 FROM meet_swipes s
+                  WHERE s.viewer_id = ? AND s.target_id = u.id)
+            ORDER BY m.user_id DESC
+            LIMIT 40
+            """,
+            (viewer["id"], viewer["id"], now_iso(), viewer["id"], viewer["id"], viewer["id"]),
+        ).fetchall()
+        signals = self._meet_signals(conn, int(viewer["id"]), [int(row["id"]) for row in rows])
+        viewer_look = avatar_config_of(viewer)
+        ranked = []
+        for row in rows:
+            score, reasons = meet_compatibility(
+                viewer["city"], viewer_look, row["city"], avatar_config_of(row),
+                signals.get(int(row["id"])))
+            ranked.append((score, int(row["has_photo"]), int(row["id"]), row, reasons))
+        ranked.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        self._picture_urls(conn, viewer["id"], [item[3]["username"] for item in ranked[:12]])
+        # Only name topics people wrote in their bios. Follow and group signals stay aggregate.
+        topics = {canonical_tag(tag): tag for tag in extract_hashtags(viewer["bio"] or "")}
+        cards = []
+        for index, (score, _photo, _id, person, reasons) in enumerate(ranked[:12]):
+            photo = self._profile_pictures.get(person["username"])
+            monogram = esc(initials(person["display_name"], person["username"]))
+            visual = f'<span class="meet-initials" aria-hidden="true">{monogram}</span>'
+            if photo:
+                loading = "eager" if index < 2 else "lazy"
+                visual += f'<img src="{esc(photo)}" alt="" loading="{loading}" decoding="async" draggable="false">'
+            city = f' · {esc(person["city"])}' if person["city"] else ""
+            theirs = {canonical_tag(tag) for tag in extract_hashtags(person["bio"] or "")}
+            shared = [tag for topic, tag in topics.items() if topic in theirs][:3]
+            interests = ""
+            if shared:
+                chips = "".join(f'<span>#{esc(tag)}</span>' for tag in shared)
+                interests = f'<p class="meet-interests"><b>{self._p("Спільні інтереси")}</b>{chips}</p>'
+            fit = (f'<p class="meet-fit"><b>Сумісність {score}</b> · {esc(" · ".join(reasons))}</p>'
+                   if reasons else "")
+            bio = (f'<p class="meet-bio">{esc(person["bio"])}</p>' if person["bio"] else "")
+            details = f'<div class="meet-details">{interests}{bio}{fit}</div>' if interests or bio or fit else ""
+            cards.append(
+                f'<article class="meet-card" data-user="{esc(person["username"])}" '
+                f'data-name="{esc(person["display_name"])}" data-score="{score}" data-index="{index}">'
+                f'<div class="meet-frame">{visual}{regional.badge(person["intent"])}'
+                f'<p class="meet-caption"><strong>{esc(person["display_name"])}</strong>'
+                f'<span>@{esc(person["username"])}{city}</span></p></div>{details}</article>')
+        return "".join(cards), (ranked[0][3]["username"] if ranked else "")
+
+    def _meet_signals(self, conn: sqlite3.Connection, viewer_id: int, ids: list[int]) -> dict[int, dict]:
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        found: dict[int, dict] = {person_id: {"follows": 0, "tags": 0, "groups": 0, "linked": False}
+                                  for person_id in ids}
+
+        def fill(sql: str, key: str) -> None:
+            for row in conn.execute(sql, (viewer_id, *ids)):
+                bucket = found.get(int(row["id"]))
+                if bucket is not None:
+                    bucket[key] = int(row["n"])
+
+        fill(f"""
+            SELECT other.follower_id AS id, COUNT(*) AS n
+            FROM follows mine
+            JOIN follows other ON other.following_id = mine.following_id
+            WHERE mine.follower_id = ? AND other.follower_id IN ({marks})
+              AND other.following_id <> mine.follower_id
+            GROUP BY other.follower_id
+            """, "follows")
+        fill(f"""
+            SELECT theirs.user_id AS id, COUNT(*) AS n
+            FROM tag_follows mine
+            JOIN tag_follows theirs ON theirs.tag = mine.tag
+            WHERE mine.user_id = ? AND theirs.user_id IN ({marks})
+            GROUP BY theirs.user_id
+            """, "tags")
+        fill(f"""
+            SELECT theirs.user_id AS id, COUNT(*) AS n
+            FROM group_members mine
+            JOIN group_members theirs ON theirs.group_id = mine.group_id
+            WHERE mine.user_id = ? AND theirs.user_id IN ({marks})
+            GROUP BY theirs.user_id
+            """, "groups")
+        for row in conn.execute(
+                f"SELECT following_id AS id FROM follows WHERE follower_id = ? AND following_id IN ({marks})",
+                (viewer_id, *ids)):
+            found[int(row["id"])]["linked"] = True
+        for row in conn.execute(
+                f"SELECT follower_id AS id FROM follows WHERE following_id = ? AND follower_id IN ({marks})",
+                (viewer_id, *ids)):
+            found[int(row["id"])]["linked"] = True
+        return found
+
+    def _meet_pairs(self, conn: sqlite3.Connection, viewer) -> str:
+        """Лише взаємний інтерес. Односторонній жест нікому не показуємо."""
+        rows = conn.execute(
+            """
+            SELECT u.username, u.display_name
+            FROM (
+                SELECT user_high AS other_id, created_at FROM meet_pairs
+                WHERE user_low = ? AND ended_at IS NULL
+                UNION ALL
+                SELECT user_low, created_at FROM meet_pairs
+                WHERE user_high = ? AND ended_at IS NULL
+            ) p
+            JOIN users u ON u.id = p.other_id
+            WHERE u.age_band = '18+' AND u.is_ai = 0
+              AND (u.banned_until IS NULL OR u.banned_until <= ?)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = ? AND b.blocked_id = u.id)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = u.id AND b.blocked_id = ?)
+            ORDER BY p.created_at DESC, u.id DESC
+            LIMIT 30
+            """,
+            (viewer["id"], viewer["id"], now_iso(), viewer["id"], viewer["id"]),
+        ).fetchall()
+        if not rows:
+            return ""
+        items = []
+        for person in rows:
+            items.append(
+                f'<li class="meet-pair" data-user="{esc(person["username"])}">'
+                f'<a class="meet-pair-name" href="/profile/{quote(person["username"])}">'
+                f'{esc(person["display_name"])}</a>'
+                f'<a href="/messages/{quote(person["username"])}">{self._p("Написати")}</a>'
+                f'<form method="post" action="/meet">'
+                f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+                f'<input type="hidden" name="choice" value="unmatch">'
+                f'<input type="hidden" name="username" value="{esc(person["username"])}">'
+                f'<button type="submit">{self._p("Прибрати пару")}</button></form></li>')
+        return ('<section class="meet-pairs" aria-label="' + self._p("Пари") + '">'
+                f'<h2>{self._p("Пари")}</h2><ul>{"".join(items)}</ul></section>')
+
+    def _meet_target(self, conn, viewer, username: str):
+        if not regional.compatible(conn,viewer["id"],username):
+            return None
+        return conn.execute(
+            """
+            SELECT u.id, u.username, u.display_name FROM users u
+            JOIN meet_opt_in m ON m.user_id = u.id AND m.open = 1
+            WHERE lower(u.username) = lower(?) AND u.age_band = '18+'
+              AND u.is_ai = 0 AND u.is_private = 0 AND u.id <> ?
+              AND (u.banned_until IS NULL OR u.banned_until <= ?)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = ? AND b.blocked_id = u.id)
+              AND NOT EXISTS(SELECT 1 FROM blocks b
+                  WHERE b.blocker_id = u.id AND b.blocked_id = ?)
+            """,
+            (username, viewer["id"], now_iso(), viewer["id"], viewer["id"]),
+        ).fetchone()
+
+    def action_meet(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if user["age_band"] != "18+":
+            conn.close()
+            self._error("Знайомства за виглядом доступні з 18 років.", HTTPStatus.FORBIDDEN)
+            return
+        choice = str(data.get("choice") or "")
+        if choice in ("open", "close"):
+            if choice=="open" and str(data.get("intent","any")) not in regional.INTENTS:
+                conn.close()
+                return self._error("Оберіть мету", 400)
+            with conn:
+                if choice=="open":
+                    regional.set_intent(conn,user["id"],str(data.get("intent","any")))
+                conn.execute(
+                    "INSERT INTO meet_opt_in (user_id, open, created_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(user_id) DO UPDATE SET open = excluded.open",
+                    (user["id"], 1 if choice == "open" else 0, now_iso()))
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "open": choice == "open"})
+            else:
+                self._redirect("/meet")
+            return
+        if choice == "undo":
+            row = conn.execute(
+                "SELECT target_id FROM meet_swipes WHERE viewer_id = ? "
+                "ORDER BY created_at DESC, target_id DESC LIMIT 1",
+                (user["id"],)).fetchone()
+            if row and data.get("expected") and not conn.execute(
+                    "SELECT 1 FROM users WHERE id=? AND username=? COLLATE NOCASE",
+                    (row["target_id"], str(data["expected"]))).fetchone():
+                row = None  # Another tab may have changed the last choice.
+            if row:
+                with conn:
+                    conn.execute(
+                        "DELETE FROM meet_swipes WHERE viewer_id = ? AND target_id = ?",
+                        (user["id"], row["target_id"]))
+                    save_meet_pair(conn, user["id"], int(row["target_id"]), now_iso())
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "undone": bool(row)})
+            else:
+                self._redirect("/meet")
+            return
+        if choice == "unmatch":
+            target = conn.execute(
+                """
+                SELECT u.id, u.username FROM users u
+                WHERE lower(u.username) = lower(?) AND u.id <> ?
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                      (b.blocker_id = ? AND b.blocked_id = u.id)
+                      OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                """,
+                (str(data.get("username") or "")[:32], user["id"],
+                 user["id"], user["id"])).fetchone()
+            removed = False
+            if target is not None:
+                with conn:
+                    cur = conn.execute(
+                        "UPDATE meet_swipes SET liked = 0 "
+                        "WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+                        (user["id"], target["id"]))
+                    removed = cur.rowcount > 0
+                    if removed:
+                        save_meet_pair(conn, user["id"], int(target["id"]), now_iso())
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "removed": removed})
+            else:
+                self._redirect("/meet")
+            return
+        if choice not in ("like", "pass"):
+            conn.close()
+            self._error("Невідомий вибір.", HTTPStatus.BAD_REQUEST)
+            return
+        target = self._meet_target(conn, user, str(data.get("username") or "")[:32])
+        if target is None:
+            conn.close()
+            self._error("Цю людину вже не можна обрати.", HTTPStatus.NOT_FOUND)
+            return
+        liked = 1 if choice == "like" else 0
+        with conn:
+            conn.execute(
+                "INSERT INTO meet_swipes (viewer_id, target_id, liked, created_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(viewer_id, target_id) DO UPDATE "
+                "SET liked = excluded.liked, created_at = excluded.created_at",
+                (user["id"], target["id"], liked, datetime.now(timezone.utc).isoformat(timespec="microseconds")))
+            mutual = liked and conn.execute(
+                "SELECT 1 FROM meet_swipes WHERE viewer_id = ? AND target_id = ? AND liked = 1",
+                (target["id"], user["id"])).fetchone()
+            save_meet_pair(conn, user["id"], int(target["id"]), now_iso())
+        conn.close()
+        if self._wants_json():
+            self._send_json({
+                "ok": True, "match": bool(mutual),
+                "username": target["username"], "name": target["display_name"],
+            })
+        else:
+            self._redirect("/meet")
+
+    def _group_row(self, conn: sqlite3.Connection, slug: str,
+                   viewer_id: int | None) -> sqlite3.Row | None:
+        return conn.execute(
+            """
+            SELECT g.*, u.username AS owner_username,
+                   u.display_name AS owner_name,
+                   u.age_band AS owner_age_band,
+                   (SELECT revision FROM group_covers WHERE group_id=g.id) AS cover_revision,
+                   (SELECT COUNT(*) FROM group_members gm
+                    WHERE gm.group_id = g.id) AS member_count,
+                   (SELECT COUNT(*) FROM posts p WHERE p.group_id = g.id)
+                       AS post_count,
+                   (SELECT role FROM group_members gm
+                    WHERE gm.group_id = g.id AND gm.user_id = ?) AS my_role
+            FROM groups g JOIN users u ON u.id = g.owner_id
+            WHERE g.slug = ?
+            """, (viewer_id or 0, slug)).fetchone()
+
+    # -- міста й локальні події (№57) ---------------------------------------
+    # Місто обирає сама людина (без геолокації). Офлайн-події лише 18+,
+    # лише публічні місця, список учасників бачить тільки організатор.
+
+    def page_city(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            city = (self.query.get("city", [""])[0] or "").strip()[:60] \
+                or (viewer["city"] or "")
+            posts, comments = [], {}
+            groups, events, people = [], [], []
+            if city:
+                ids = [row["id"] for row in conn.execute(
+                    "SELECT p.id FROM posts p JOIN users u"
+                    " ON u.id = p.author_id"
+                    " WHERE ulower(u.city) = ulower(?)"
+                    " AND p.status = 'published' AND p.held = 0"
+                    " AND p.audience = 'public' AND p.group_id IS NULL"
+                    " AND u.is_private = 0 AND u.age_band = '18+'"
+                    " AND (u.banned_until IS NULL OR u.banned_until <= ?)"
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    "  (b.blocker_id = ? AND b.blocked_id = p.author_id)"
+                    "  OR (b.blocker_id = p.author_id AND b.blocked_id = ?))"
+                    " ORDER BY p.id DESC LIMIT 30",
+                    (city, now_iso(), viewer["id"], viewer["id"])).fetchall()]
+                posts, comments = self._posts_by_ids(
+                    conn, viewer["id"], ids)
+                groups = conn.execute(
+                    "SELECT g.slug, g.name, g.city FROM groups g"
+                    " JOIN users o ON o.id = g.owner_id"
+                    " WHERE ulower(g.city) = ulower(?)"
+                    " AND g.privacy = 'public'"
+                    " AND (o.age_band = '18+') = (? = 1)"
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    "  (b.blocker_id = ? AND b.blocked_id = g.owner_id)"
+                    "  OR (b.blocker_id = g.owner_id AND b.blocked_id = ?))"
+                    " ORDER BY g.id DESC LIMIT 20",
+                    (city, 1 if viewer["age_band"] == "18+" else 0,
+                     viewer["id"], viewer["id"])
+                ).fetchall()
+                events = conn.execute(
+                    "SELECT e.*, u.username AS organizer_username,"
+                    " (SELECT COUNT(*) FROM city_event_rsvps r"
+                    "  WHERE r.event_id = e.id) AS rsvp_count,"
+                    " EXISTS(SELECT 1 FROM city_event_rsvps r"
+                    "  WHERE r.event_id = e.id AND r.user_id = ?)"
+                    "  AS rsvped"
+                    " FROM city_events e JOIN users u"
+                    " ON u.id = e.organizer_id"
+                    " WHERE ulower(e.city) = ulower(?)"
+                    " AND ? = 1 AND u.age_band = '18+'"
+                    " AND e.starts_at > ? AND e.status = 'open'"
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    "  (b.blocker_id = ? AND b.blocked_id = e.organizer_id)"
+                    "  OR (b.blocker_id = e.organizer_id"
+                    "      AND b.blocked_id = ?))"
+                    " ORDER BY e.starts_at LIMIT 20",
+                    (viewer["id"], city,
+                     1 if viewer["age_band"] == "18+" else 0, now_iso(),
+                     viewer["id"], viewer["id"])).fetchall()
+                if viewer["age_band"] == "18+":
+                    people = conn.execute(
+                        "SELECT username, display_name FROM users"
+                        " WHERE ulower(city) = ulower(?)"
+                        " AND age_band = '18+' AND is_private = 0"
+                        " AND is_ai = 0 AND id <> ?"
+                        " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                        "  (b.blocker_id = ? AND b.blocked_id = users.id)"
+                        "  OR (b.blocker_id = users.id"
+                        "      AND b.blocked_id = ?))"
+                        " ORDER BY follower_count DESC LIMIT 20",
+                        (city, viewer["id"], viewer["id"],
+                         viewer["id"])).fetchall()
+        adult = viewer["age_band"] == "18+"
+        city_heading = f"<h2>{self._p('Моє місто')}</h2>" if city else ""
+        city_form = f"""
+        <section class="card city-options">
+          {city_heading}
+          <p class="muted">Місто обираєте ви самі — точну геолокацію ми
+             не збираємо. {'Місто видно іншим дорослим у вашому місті.'
+             if adult else 'Для неповнолітніх місто нікому не показується.'}</p>
+          <form method="post" action="/settings/city" class="form">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer['csrf_token'])}">
+            <label>Місто <input type="text" name="city" maxlength="60"
+                   value="{esc(viewer['city'] or '')}"
+                   placeholder="Наприклад: Київ"></label>
+            <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
+          </form>
+          <form method="get" action="/city" class="form">
+            <label>Переглянути інше місто
+              <input type="text" name="city" maxlength="60"
+                     value="{esc(city)}"></label>
+            <button type="submit" class="btn btn-secondary">{self._p('Показати')}</button>
+          </form>
+        </section>"""
+        if not city:
+            content = f"<h1>{self._p('Моє місто')}</h1>{city_form}"
+            return self._send_html(self._page("Моє місто", content, viewer))
+        event_items = "".join(
+            f'<li><strong>{esc(e["title"])}</strong> · '
+            f'{esc(format_datetime(e["starts_at"]))} · '
+            f'{icon("pin")} {esc(e["place"])} · організатор '
+            f'<a href="/u/{esc(e["organizer_username"])}">'
+            f'@{esc(e["organizer_username"])}</a> · '
+            f'йдуть: {e["rsvp_count"]}'
+            + (f'<form method="post" class="inline-form" '
+               f'action="/city/events/{e["id"]}/rsvp">'
+               f'<input type="hidden" name="csrf_token" '
+               f'value="{esc(viewer["csrf_token"])}">'
+               f'<button type="submit" class="btn btn-secondary">'
+               f'{"Не йду" if e["rsvped"] else "Йду"}</button></form>'
+               if adult else "")
+            + (f' · квиток {icon("coin", "icon coin-inline")} {e["price_coins"]} '
+               f'(організатор отримає '
+               f'{recipient_split(e["price_coins"], 10)[0]})'
+               + (f'<form method="post" class="inline-form" '
+                  f'action="/city/events/{e["id"]}/ticket">'
+                  f'<input type="hidden" name="csrf_token" '
+                  f'value="{esc(viewer["csrf_token"])}">'
+                  f'<button type="submit" class="btn btn-primary">'
+                  f'Купити квиток</button></form>' if adult else "")
+               if e["price_coins"] else "")
+            + (f'<p class="muted">{esc(e["description"])}</p>'
+               if e["description"] else "")
+            + "</li>"
+            for e in events) or '<li class="muted">Подій поки немає.</li>'
+        create_event = f"""
+          <form method="post" action="/city/events" class="form">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer['csrf_token'])}">
+            <input type="hidden" name="city" value="{esc(city)}">
+            <label>Назва <input type="text" name="title" maxlength="120"
+                   required></label>
+            <label>Публічне місце (кавʼярня, парк, площа)
+              <input type="text" name="place" maxlength="120" required></label>
+            <label>Коли <input type="datetime-local" name="starts_at"
+                   required></label>
+            <label>Опис <textarea name="description" maxlength="500"
+                   rows="2"></textarea></label>
+            <label>Квиток, монет (0 — безкоштовно; організатор отримає
+              90%, платформа 10%) <input type="number" name="price_coins"
+              min="0" max="100000" value="0"></label>
+            <button type="submit" class="btn btn-primary">
+              Створити подію</button>
+          </form>""" if adult else (
+            '<p class="muted">Офлайн-події доступні лише дорослим.</p>')
+        content = f"""
+        <h1>{icon("pin")} {esc(city)}</h1>
+        {city_form}
+        <section class="card">
+          <h2>{self._p('Події міста')}</h2>
+          <p class="muted">Зустрічайтеся лише в публічних місцях, розкажіть
+             близьким про план і ніколи не надсилайте гроші незнайомцям.
+             Список учасників бачить тільки організатор.</p>
+          <ul>{event_items}</ul>
+          {create_event}
+        </section>
+        <section class="card">
+          <h2>{self._p('Спільноти міста')}</h2>
+          <ul>{''.join(
+              f'<li><a href="/groups/{esc(g["slug"])}">{esc(g["name"])}</a></li>'
+              for g in groups) or '<li class="muted">Поки немає.</li>'}</ul>
+        </section>
+        {f'''<section class="card"><h2>{self._p('Люди міста')}</h2><ul>{''.join(
+            f'<li><a href="/u/{esc(p["username"])}">'
+            f'{esc(p["display_name"])}</a> @{esc(p["username"])}</li>'
+            for p in people) or '<li class="muted">Поки нікого.</li>'}</ul>
+        </section>''' if adult else ""}
+        <h2>{self._p('Стрічка міста')}</h2>
+        {''.join(self._post_card(p, comments.get(p["id"], []), viewer)
+                 for p in posts)
+         or '<p class="muted">Дописів із цього міста поки немає.</p>'}"""
+        self._send_html(self._page(f"Місто {city}", content, viewer))
+
+    def action_confirm_age(self) -> None:
+        """Перехід 13-15→16-17→18+: смуга лише вгору, DOB не зберігається."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if not verify_password(str(data.get("password") or ""),
+                               user["password_hash"]):
+            conn.close()
+            return self._error("Невірний пароль.", HTTPStatus.FORBIDDEN)
+        try:
+            dob = datetime.strptime(
+                str(data.get("date_of_birth") or "").strip(),
+                "%Y-%m-%d").date()
+        except ValueError:
+            conn.close()
+            return self._error("Невірна дата народження.",
+                               HTTPStatus.BAD_REQUEST)
+        today = datetime.now(timezone.utc).date()
+        age = today.year - dob.year - (
+            (today.month, today.day) < (dob.month, dob.day))
+        band = "18+" if age >= 18 else "16-17" if age >= 16 else "13-15"
+        order = {"13-15": 0, "16-17": 1, "18+": 2}
+        if age < 13 or order[band] <= order[user["age_band"]]:
+            conn.close()
+            return self._error(
+                "Вікова смуга не змінюється за цією датою.",
+                HTTPStatus.BAD_REQUEST)
+        with conn:
+            conn.execute("UPDATE users SET age_band = ? WHERE id = ?",
+                         (band, user["id"]))
+            # sec-fresh4 P0-1: перехід смуги розриває звʼязки, що стали
+            # несумісними (дорослий↔неповнолітній, 13-15↔16-17): підписки,
+            # близькі друзі, запити, групові чати й спільноти не переживають
+            # зміну смуги — інакше самодекларація «відмивала» вік.
+            if band == "18+":
+                other = "u.age_band != '18+'"
+            else:  # 13-15 -> 16-17
+                other = "u.age_band = '13-15'"
+            uid = user["id"]
+            conn.execute(
+                "DELETE FROM follows WHERE (follower_id = ? AND following_id"
+                " IN (SELECT id FROM users u WHERE " + other + ")) OR"
+                " (following_id = ? AND follower_id IN"
+                " (SELECT id FROM users u WHERE " + other + "))", (uid, uid))
+            conn.execute(
+                "DELETE FROM close_friends WHERE (owner_id = ? AND friend_id"
+                " IN (SELECT id FROM users u WHERE " + other + ")) OR"
+                " (friend_id = ? AND owner_id IN"
+                " (SELECT id FROM users u WHERE " + other + "))", (uid, uid))
+            conn.execute(
+                "DELETE FROM follow_requests WHERE (requester_id = ? AND"
+                " target_id IN (SELECT id FROM users u WHERE " + other + "))"
+                " OR (target_id = ? AND requester_id IN"
+                " (SELECT id FROM users u WHERE " + other + "))", (uid, uid))
+            incompatible = conn.execute(
+                "SELECT DISTINCT me.chat_id FROM chat_group_members me"
+                " JOIN chat_group_members m ON m.chat_id=me.chat_id"
+                " JOIN users u ON u.id=m.user_id WHERE me.user_id=? AND m.user_id!=?"
+                " AND " + other, (uid, uid)).fetchall()
+            for chat in incompatible:
+                chat_spaces.leave(conn, chat["chat_id"], uid)
+            conn.execute(
+                "DELETE FROM group_members WHERE (user_id = ? AND group_id IN"
+                " (SELECT g.id FROM groups g JOIN users u"
+                " ON u.id = g.owner_id WHERE " + other + ")) OR (group_id IN"
+                " (SELECT id FROM groups WHERE owner_id = ?) AND user_id IN"
+                " (SELECT id FROM users u WHERE " + other + "))", (uid, uid))
+            conn.execute(
+                "INSERT INTO audit_log (user_id, action, detail, created_at)"
+                " VALUES (?, 'age_band_up', ?, ?)",
+                (user["id"], f"{user['age_band']}->{band}", now_iso()))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "age_band": band})
+        else:
+            self._redirect("/settings?age=1")
+
+    def action_student_badge(self) -> None:
+        """Бейдж студента (№68): зберігаємо лише домен пошти, не адресу."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if data.get("remove"):
+            with conn:
+                conn.execute(
+                    "UPDATE users SET student_domain = '' WHERE id = ?",
+                    (user["id"],))
+            conn.close()
+            return self._redirect("/settings?student=removed") \
+                if not self._wants_json() else self._send_json(
+                    {"ok": True, "student_domain": ""})
+        email = normalize_email(data.get("student_email"))
+        domain = email.rsplit("@", 1)[-1] if "@" in email else ""
+        academic = (domain.endswith((".edu", ".ac.uk", ".edu.ua"))
+                    or ".edu." in domain or domain.endswith(".ac"))
+        if not is_valid_email(email) or not academic:
+            conn.close()
+            return self._error(
+                "Потрібна університетська пошта (домен .edu / .ac).",
+                HTTPStatus.BAD_REQUEST)
+        with conn:
+            conn.execute(
+                "UPDATE users SET student_domain = ? WHERE id = ?",
+                (domain[:80], user["id"]))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "student_domain": domain})
+        else:
+            self._redirect("/settings?student=1")
+
+    def action_set_city(self) -> None:
+        data = self._read_body()
+        with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            if not self._check_csrf(viewer, data):
+                return
+            city = str(data.get("city") or "").strip()[:60]
+            if city and moderation.classify_text(city)["action"] == "hold":
+                return self._error("Назва міста неприйнятна.",
+                                   HTTPStatus.BAD_REQUEST)
+            with conn:
+                conn.execute("UPDATE users SET city = ? WHERE id = ?",
+                             (city, viewer["id"]))
+        self._redirect("/city")
+
+    def action_create_city_event(self) -> None:
+        data = self._read_body()
+        with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            if not self._check_csrf(viewer, data):
+                return
+            if viewer["age_band"] != "18+" or viewer["is_ai"]:
+                return self._error(
+                    "Офлайн-події створюють лише дорослі.",
+                    HTTPStatus.FORBIDDEN)
+            city = str(data.get("city") or "").strip()[:60]
+            title = str(data.get("title") or "").strip()[:120]
+            place = str(data.get("place") or "").strip()[:120]
+            description = str(data.get("description") or "").strip()[:500]
+            starts_raw = str(data.get("starts_at") or "").strip()
+            try:
+                starts = datetime.fromisoformat(starts_raw)
+                if starts.tzinfo is None:
+                    starts = starts.replace(tzinfo=timezone.utc)
+            except ValueError:
+                return self._error("Вкажіть дату й час події.",
+                                   HTTPStatus.BAD_REQUEST)
+            if not city or not title or not place:
+                return self._error("Заповніть місто, назву й місце.",
+                                   HTTPStatus.BAD_REQUEST)
+            if starts <= datetime.now(timezone.utc):
+                return self._error("Подія має бути в майбутньому.",
+                                   HTTPStatus.BAD_REQUEST)
+            if moderation.classify_text(title + " " + description)["action"] == "hold":
+                return self._error("Опис події неприйнятний.",
+                                   HTTPStatus.BAD_REQUEST)
+            try:
+                price = min(100000, max(0, int(data.get("price_coins") or 0)))
+            except (TypeError, ValueError):
+                price = 0
+            with conn:
+                cur = conn.execute(
+                    "INSERT INTO city_events (organizer_id, city, title,"
+                    " place, description, starts_at, price_coins, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (viewer["id"], city, title, place, description,
+                     starts.astimezone(timezone.utc).isoformat(
+                         timespec="seconds"), price, now_iso()))
+                event_id = cur.lastrowid
+        if self._wants_json():
+            return self._send_json({"ok": True, "id": event_id,
+                                    "price_coins": price},
+                                   HTTPStatus.CREATED)
+        self._redirect(f"/city?city={quote(city)}")
+
+    def action_city_event_rsvp(self, event_id: int) -> None:
+        data = self._read_body()
+        with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            if not self._check_csrf(viewer, data):
+                return
+            if viewer["age_band"] != "18+":
+                return self._error("Офлайн-події лише для дорослих.",
+                                   HTTPStatus.FORBIDDEN)
+            event = conn.execute(
+                "SELECT * FROM city_events WHERE id = ? AND status = 'open'"
+                " AND starts_at > ?", (event_id, now_iso())).fetchone()
+            if event is None:
+                return self._error("Подію не знайдено.",
+                                   HTTPStatus.NOT_FOUND)
+            blocked = conn.execute(
+                "SELECT 1 FROM blocks WHERE"
+                " (blocker_id = ? AND blocked_id = ?)"
+                " OR (blocker_id = ? AND blocked_id = ?)",
+                (viewer["id"], event["organizer_id"],
+                 event["organizer_id"], viewer["id"])).fetchone()
+            if blocked:
+                return self._error("Подія недоступна.", HTTPStatus.FORBIDDEN)
+            existing = conn.execute(
+                "SELECT 1 FROM city_event_rsvps WHERE event_id = ?"
+                " AND user_id = ?", (event_id, viewer["id"])).fetchone()
+            if (not existing and event["price_coins"]
+                    and event["organizer_id"] != viewer["id"]
+                    and conn.execute(
+                        "SELECT 1 FROM event_tickets WHERE event_id = ?"
+                        " AND user_id = ?",
+                        (event_id, viewer["id"])).fetchone() is None):
+                return self._error(
+                    "Подія платна: спочатку купіть квиток.",
+                    HTTPStatus.FORBIDDEN)
+            with conn:
+                if existing:
+                    conn.execute(
+                        "DELETE FROM city_event_rsvps WHERE event_id = ?"
+                        " AND user_id = ?", (event_id, viewer["id"]))
+                else:
+                    conn.execute(
+                        "INSERT INTO city_event_rsvps (event_id, user_id,"
+                        " created_at) VALUES (?, ?, ?)",
+                        (event_id, viewer["id"], now_iso()))
+        self._redirect(f"/city?city={quote(event['city'])}")
+
+    def serve_group_cover(self, slug: str, revision: str) -> None:
+        # A copied URL never grants membership. Recheck even for a previously public photo.
+        headers = [("Cache-Control", "private, no-store"), ("Vary", "Cookie")]
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            viewer_id = viewer["id"] if viewer else 0
+            adult = viewer is None or viewer["age_band"] == "18+"
+            row = conn.execute(
+                """SELECT c.photo FROM group_covers c
+                   JOIN groups g ON g.id=c.group_id JOIN users u ON u.id=g.owner_id
+                   WHERE g.slug=? AND c.revision=? AND ((u.age_band='18+')=(?=1))
+                     AND (g.privacy='public' OR EXISTS (
+                         SELECT 1 FROM group_members WHERE group_id=g.id AND user_id=?))
+                     AND NOT EXISTS (SELECT 1 FROM blocks
+                         WHERE (blocker_id=u.id AND blocked_id=?) OR
+                               (blocker_id=? AND blocked_id=u.id))""",
+                (slug, revision, int(adult), viewer_id, viewer_id, viewer_id)).fetchone()
+        if not row:
+            return self._send_bytes(b"", "image/jpeg", HTTPStatus.NOT_FOUND, headers)
+        self._send_bytes(bytes(row["photo"]), "image/jpeg", extra_headers=headers)
+
+    @staticmethod
+    def _group_fields(viewer, group=None):
+        privacy = group["privacy"] if group else "public"
+        description = esc(group["description"]) if group else ""
+        remove = ('<label class="community-check"><input type="checkbox" name="remove_cover" '
+                  'value="1">Прибрати обкладинку</label>' if group and group["cover_revision"] else "")
+        public = ""
+        if viewer["age_band"] == "18+":
+            public = f'<option value="public"{" selected" if privacy == "public" else ""}>Публічна</option>'
+        return f"""
+            <label>Фото обкладинки
+              <input name="cover" type="file" accept="image/jpeg,image/png,image/webp">
+              <small class="muted">JPEG, PNG або WebP до 5 МБ. Фото обрізається до пропорцій 2:1.</small>
+            </label>
+            {remove}
+            <label>Опис
+              <textarea name="description" rows="2" maxlength="{LIMITS['group_description']}">{description}</textarea>
+            </label>
+            <label>Доступ
+              <select name="privacy">{public}
+                <option value="private"{" selected" if privacy == "private" else ""}>Приватна (вступ за схваленням)</option>
+              </select>
+            </label>"""
+
+    def page_groups(self) -> None:
+        query_text = (self.query.get("q", [""])[0] or "").strip()[:LIMITS["search"]]
+        lang_filter = (self.query.get("lang", [""])[0] or "").strip().lower()[:10]
+        city_filter = (self.query.get("city", [""])[0] or "").strip()[:60]
+        kind_filter = (self.query.get("kind", [""])[0] or "").strip().lower()
+        if kind_filter not in ("community", "campus"):
+            kind_filter = ""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            like = like_pattern(query_text)
+            groups = conn.execute(
+                """
+                SELECT g.*,
+                       (SELECT COUNT(*) FROM group_members gm
+                        WHERE gm.group_id = g.id) AS member_count,
+                       (SELECT COUNT(*) FROM posts p WHERE p.group_id = g.id)
+                           AS post_count,
+                       (SELECT COUNT(*) FROM posts p WHERE p.group_id = g.id
+                         AND substr(p.created_at, 1, 10) >= date('now', '-30 days'))
+                           AS recent_posts,
+                       EXISTS(SELECT 1 FROM group_members gm
+                              WHERE gm.group_id = g.id AND gm.user_id = ?)
+                           AS is_member
+                FROM groups g JOIN users gu ON gu.id = g.owner_id
+                WHERE (g.privacy = 'public' OR EXISTS(
+                        SELECT 1 FROM group_members gm2
+                        WHERE gm2.group_id = g.id AND gm2.user_id = ?))
+                  AND ((gu.age_band = '18+') = (? = 1)
+                       OR EXISTS(SELECT 1 FROM group_members gm3
+                                 WHERE gm3.group_id = g.id
+                                   AND gm3.user_id = ?))
+                  AND (? = '' OR g.name LIKE ? ESCAPE '\\' OR g.description LIKE ? ESCAPE '\\'
+                       OR g.slug LIKE ? ESCAPE '\\')
+                  AND (? = '' OR g.language = ?)
+                  AND (? = '' OR ulower(g.city) = ulower(?))
+                  AND (? = '' OR g.kind = ?)
+                ORDER BY (recent_posts * 3 + post_count * 0.1
+                          + member_count * 0.05) DESC, g.created_at ASC
+                LIMIT 100
+                """,
+                (viewer["id"] if viewer else 0,
+                 viewer["id"] if viewer else 0,
+                 1 if (viewer is None or viewer["age_band"] == "18+") else 0,
+                 viewer["id"] if viewer else 0,
+                 query_text, like, like, like,
+                 lang_filter, lang_filter, city_filter, city_filter,
+                 kind_filter, kind_filter),
+            ).fetchall()
+        items = []
+        for group in groups:
+            members = group["member_count"]
+            items.append(f"""
+            <div class="person">
+              <span class="avatar" aria-hidden="true">{icon('users')}</span>
+              <div class="person-meta">
+                <a class="author-name" href="/groups/{quote(group["slug"])}">{esc(group["name"])}</a>
+                <span class="muted">/{esc(group["slug"])} ·
+                  {members} {plural_uk(members, ("учасник", "учасники", "учасників"))} ·
+                  {group["post_count"]} {plural_uk(group["post_count"], ("допис", "дописи", "дописів"))}
+                  {"· ви учасник" if group["is_member"] else ""}
+                  {f' · {icon("globe")} {esc(group["language"])}' if group["language"] else ""}
+                  {f' · {icon("pin")} {esc(group["city"])}' if group["city"] else ""}
+                  {f' · {esc(group["category"])}' if group["category"] else ""}
+                  {f' · {icon("cap")} кампус' if group["kind"] == 'campus' else ''}</span>
+                {f'<p class="person-bio">{esc(group["description"])}</p>' if group["description"] else ""}
+              </div>
+            </div>""")
+        listing = "".join(items) or (
+            '<p class="muted">Спільнот ще немає. Створіть першу!</p>'
+            if not query_text else
+            '<p class="muted">Нічого не знайдено за цим запитом.</p>')
+        create_form = ""
+        if viewer is not None:
+            create_form = f"""
+        <details class="create-community" id="new-community">
+          <summary>{icon('plus')} {self._p('Створити спільноту')}</summary>
+          <form method="post" action="/groups" class="form" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <label>Назва
+              <input type="text" name="name" maxlength="{LIMITS["group_name"]}" required
+                     placeholder="Наприклад: Український стріт-стайл">
+            </label>
+            {self._group_fields(viewer)}
+            <details><summary>Додаткові налаштування</summary>
+            <label>Адреса <span class="muted">(необов'язково, латиниця й дефіси)</span>
+              <input type="text" name="slug" maxlength="40"
+                     pattern="[a-z0-9][a-z0-9-]{{2,39}}"
+                     placeholder="street-style-ua">
+            </label>
+            <label>Мова <span class="muted">(код, наприклад uk)</span>
+              <input type="text" name="language" maxlength="10"></label>
+            <label>Місто <input type="text" name="city" maxlength="60"></label>
+            <label>Категорія <input type="text" name="category" maxlength="40"
+              placeholder="стиль, танці, місто…"></label>
+            <label>Тип <select name="kind">
+              <option value="community">Спільнота</option>
+              <option value="campus">Кампус університету</option>
+            </select></label>
+            <p class="muted">Кампус — сцена всередині відкритої мережі.
+            Не публікуйте адреси гуртожитків і розклади.</p>
+            </details>
+            <button type="submit" class="btn btn-primary">{self._p('Створити')}</button>
+          </form>
+        </details>"""
+        content = f"""
+        <h1>{self._p('Спільноти')}</h1>
+        <form method="get" action="/groups" class="search-form" role="search">
+          <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}"
+                 maxlength="{LIMITS["search"]}" placeholder="Пошук спільнот"
+                 aria-label="Пошук спільнот">
+          <button type="submit" class="btn btn-primary" aria-label="{self._p('Знайти')}">{icon('search')}</button>
+          <details class="group-filters"{" open" if lang_filter or city_filter else ""}>
+            <summary>{self._p('Мова')} · {self._p('Місто')}</summary>
+            <div>
+              <label>{self._p('Мова')}<input type="text" name="lang" value="{esc(lang_filter)}" maxlength="10"
+                     placeholder="uk" aria-label="Мова спільноти"></label>
+              <label>{self._p('Місто')}<input type="text" name="city" value="{esc(city_filter)}" maxlength="60"
+                     placeholder="{self._p('Місто')}" aria-label="Місто спільноти"></label>
+              <button type="submit" class="btn btn-secondary">{self._p('Знайти')}</button>
+              <a class="btn" href="/groups">{self._p('Скинути')}</a>
+            </div>
+          </details>
+        </form>
+        {create_form}
+        <section class="card people-list">{listing}</section>"""
+        self._send_html(self._page("Спільноти", content, viewer))
+
+    def page_group(self, slug: str) -> None:
+        page = self._page_number()
+        per_page = 20
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            group = self._group_row(conn, slug, viewer["id"] if viewer else None)
+            if group is None:
+                return self._error("Спільноту не знайдено.", HTTPStatus.NOT_FOUND)
+            owner_adult = group["owner_age_band"] == "18+"
+            viewer_adult = viewer is not None and viewer["age_band"] == "18+"
+            viewer_minor = viewer is not None and not viewer_adult
+            if (not owner_adult and not viewer_minor) or \
+                    (owner_adult and viewer_minor):
+                return self._error("Спільноту не знайдено.",
+                                   HTTPStatus.NOT_FOUND)
+            if group["privacy"] == "private" and not group["my_role"]:
+                requested = False
+                if viewer is not None:
+                    requested = conn.execute(
+                        "SELECT 1 FROM group_join_requests"
+                        " WHERE group_id = ? AND user_id = ?",
+                        (group["id"], viewer["id"])).fetchone() is not None
+                join_block = ""
+                if viewer is not None:
+                    join_block = (
+                        '<p class="muted">Запит на вступ надіслано.</p>'
+                        if requested else f"""
+                        <form method="post" action="/groups/{quote(slug)}/join">
+                          <input type="hidden" name="csrf_token"
+                                 value="{esc(viewer['csrf_token'])}">
+                          <button type="submit" class="btn btn-primary">
+                            Запросити вступ</button>
+                        </form>""")
+                content = f"""
+                <section class="card profile-card">
+                  <span class="avatar avatar-lg" aria-hidden="true">{icon('lock')}</span>
+                  <h1>{esc(group['name'])}</h1>
+                  <p class="muted">Приватна спільнота ·
+                    {group['member_count']} учасників</p>
+                  {f"<p>{esc(group['description'])}</p>" if group['description'] else ''}
+                  {f"<h2>{self._p('Правила')}</h2><p>{esc(group['rules'])}</p>" if group['rules'] else ''}
+                  {join_block}
+                </section>"""
+                return self._send_html(
+                    self._page(group["name"], content, viewer))
+            if self.query.get("tab") == ["drops"]:
+                return self._group_drops(conn, slug, group, viewer)
+            has_drops = conn.execute(
+                f"SELECT 1 FROM limited_editions WHERE group_id=? AND {_ACTIVE_ITEM} LIMIT 1",
+                (group["id"],)).fetchone()
+            posts, comments = self._fetch_posts(
+                conn, viewer["id"] if viewer else None,
+                limit=per_page + 1, offset=(page - 1) * per_page,
+                group_id=group["id"], lookahead=True)
+            vis_sql, vis_params = self._people_visibility(viewer)
+            members = conn.execute(
+                f"""
+                SELECT u.username, u.display_name, u.avatar_config, gm.role
+                FROM group_members gm JOIN users u ON u.id = gm.user_id
+                WHERE gm.group_id = ? AND {vis_sql}
+                ORDER BY gm.role = 'owner' DESC, gm.joined_at ASC
+                LIMIT 50
+                """, (group["id"],) + vis_params).fetchall()
+            channels = conn.execute(
+                "SELECT c.*, (SELECT COUNT(*) FROM channel_messages cm"
+                " WHERE cm.channel_id = c.id) AS message_count"
+                " FROM group_channels c WHERE c.group_id = ?"
+                " ORDER BY c.id ASC LIMIT 100", (group["id"],)).fetchall()
+            viewer_id = viewer["id"] if viewer else 0
+            self._picture_urls(conn, viewer_id, [p["username"] for p in members])
+            self._finalize_due_contests(conn)
+            events = [] if not group["my_role"] else conn.execute(
+                """
+                SELECT e.*,
+                       (SELECT COUNT(*) FROM event_rsvps r
+                        WHERE r.event_id = e.id) AS rsvp_count,
+                       EXISTS(SELECT 1 FROM event_rsvps r
+                              WHERE r.event_id = e.id AND r.user_id = ?)
+                           AS i_rsvp
+                FROM group_events e WHERE e.group_id = ?
+                ORDER BY e.starts_at ASC LIMIT 20
+                """, (viewer_id, group["id"])).fetchall()
+            entries_by_event: dict[int, list] = {}
+            if events:
+                event_ids = [e["id"] for e in events]
+                ph = ",".join("?" for _ in event_ids)
+                for row in conn.execute(
+                        f"""
+                        SELECT ce.*, u.username, u.display_name,
+                               (SELECT COUNT(*) FROM contest_votes v
+                                WHERE v.entry_id = ce.id) AS vote_count,
+                               EXISTS(SELECT 1 FROM contest_votes v
+                                      WHERE v.entry_id = ce.id AND v.user_id = ?)
+                                   AS i_voted
+                        FROM contest_entries ce
+                        JOIN users u ON u.id = ce.user_id
+                        WHERE ce.event_id IN ({ph})
+                        ORDER BY vote_count DESC, ce.id ASC
+                        """, [viewer_id] + event_ids).fetchall():
+                    # Стеля 50 на подію, як у «Битви образів»: запит
+                    # іде за голосами, тож лишаються найсильніші роботи,
+                    # а сторінка спільноти не росте безмежно.
+                    bucket = entries_by_event.setdefault(row["event_id"], [])
+                    if len(bucket) < 50:
+                        bucket.append(row)
+        has_next = len(posts) > per_page
+        posts = posts[:per_page]
+        my_role = group["my_role"]
+        delete_form = ""
+        if viewer is None:
+            membership = '<a class="btn btn-primary" href="/login">Увійти, щоб долучитися</a>'
+        elif my_role == "owner":
+            membership = '<span class="muted">Ви власник спільноти</span>'
+            delete_form = f"""
+            <details class="community-danger">
+              <summary>{self._p('Видалити спільноту')}</summary>
+              <p>Дописи учасників залишаться у стрічці. Цю дію неможливо скасувати.</p>
+            <form method="post" action="/groups/{quote(slug)}/delete"
+                  data-confirm="Видалити спільноту? Дописи учасників лишаться у стрічці.">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <button type="submit" class="btn btn-danger">{self._p('Видалити спільноту')}</button>
+            </form></details>"""
+        elif my_role in ("member", "moderator"):
+            membership = f"""
+            <form method="post" action="/groups/{quote(slug)}/leave" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <button type="submit" class="btn btn-secondary">{self._p('Покинути спільноту')}</button>
+            </form>"""
+        else:
+            membership = f"""
+            <form method="post" action="/groups/{quote(slug)}/join" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <button type="submit" class="btn btn-primary">{self._p('Долучитися')}</button>
+            </form>"""
+        composer = ""
+        if viewer is not None and my_role:
+            composer = f"""
+            <details class="card composer">
+              <summary>{self._p('Створити допис')}</summary>
+              <form method="post" action="/posts" class="composer-form"
+                    enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <input type="hidden" name="group_slug" value="{esc(slug)}">
+                <textarea name="body" rows="3" maxlength="{LIMITS["post"]}"
+                          placeholder="Допис у спільноті «{esc(group["name"])}»…"
+                          aria-label="Текст допису"></textarea>
+                <div class="composer-actions">
+                  <label class="btn btn-secondary file-btn">Фото/відео
+                    <input type="file" name="image"
+                           accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm">
+                  </label>
+                  <button type="submit" class="btn btn-primary">{self._p('Опублікувати')}</button>
+                </div>
+              </form>
+            </details>"""
+        report_group = ""
+        if viewer is not None and group["owner_id"] != viewer["id"]:
+            report_group = self._report_form(
+                viewer, "group", group["id"], "Поскаржитися на спільноту")
+        def member_row(member, manage=False):
+            name = quote(member["username"])
+            role = member["role"]
+            label = {"owner": " · власник", "moderator": " · модератор"}.get(role, "")
+            buttons = []
+            if manage and role != "owner":
+                def action(key, title, confirm=""):
+                    ask = f' data-confirm="{esc(confirm)}"' if confirm else ""
+                    return (f'<form method="post" action="/groups/{quote(slug)}/members/{name}/{key}"{ask}>'
+                            f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+                            f'<button type="submit" class="btn btn-secondary">{title}</button></form>')
+                if my_role == "owner":
+                    buttons.append(action("demote", "Зняти роль модератора") if role == "moderator"
+                                   else action("promote", "Зробити модератором"))
+                if my_role == "owner" or role == "member":
+                    buttons.append(action("remove", "Вилучити", f"Вилучити @{name} зі спільноти?"))
+            return (f'<div class="person">{self._mini_avatar(member, "avatar-mini-sm")}'
+                    f'<div class="person-meta"><a class="author-name" href="/profile/{name}">'
+                    f'{esc(member["display_name"])}</a> <span class="muted">@{esc(name)}{label}</span>'
+                    f'{"".join(buttons)}</div></div>')
+
+        member_items = "".join(member_row(m) for m in members)
+        cards = "".join(self._post_card(p, comments[p["id"]], viewer)
+                        for p in posts)
+        if not cards:
+            cards = ('<section class="card empty"><p>У спільноті ще немає '
+                     'дописів.</p></section>')
+        pager = '<nav class="pager" aria-label="Сторінки">'
+        if page > 1:
+            pager += f'<a class="btn btn-secondary" href="/groups/{quote(slug)}?page={page - 1}">← Новіші</a>'
+        if has_next:
+            pager += f'<a class="btn btn-secondary" data-infinite-next href="/groups/{quote(slug)}?page={page + 1}">Старіші →</a>'
+        pager += "</nav>"
+        event_items = []
+        for event in events:
+            kind_label = ("Турнір образів" if event["kind"] == "contest"
+                          else "Подія")
+            actions = ""
+            if viewer is not None and my_role:
+                actions += f"""
+                <form method="post" action="/events/{event["id"]}/rsvp" class="inline-form">
+                  <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                  <button type="submit" class="btn btn-secondary">
+                    {"✓ Ви йдете" if event["i_rsvp"] else "Я йду"}</button>
+                </form>"""
+                if event["kind"] == "contest":
+                    actions += f"""
+                <form method="post" action="/events/{event["id"]}/enter" class="inline-form">
+                  <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                  <button type="submit" class="btn btn-primary">{self._p('Подати свій образ')}</button>
+                </form>"""
+            entries_html = ""
+            for entry in entries_by_event.get(event["id"], []):
+                entry_config = avatar_config_of(entry)
+                vote_form = ""
+                if viewer is not None and viewer["id"] != entry["user_id"]:
+                    vote_form = f"""
+                    <form method="post" action="/contest-entries/{entry["id"]}/vote" class="inline-form">
+                      <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                      <button type="submit" class="btn btn-secondary"
+                        aria-pressed="{"true" if entry["i_voted"] else "false"}"
+                        aria-label="{self._p('Голос за образ')} @{esc(entry["username"])}">
+                        {icon("heart", "icon liked" if entry["i_voted"] else "icon")} {entry["vote_count"]}</button>
+                    </form>"""
+                else:
+                    vote_form = f'<span class="muted">{icon("heart")} {entry["vote_count"]}</span>'
+                entries_html += f"""
+                <div class="contest-entry">
+                  <canvas class="avatar-mini" width="96" height="96"
+                          data-avatar-mini="{esc(json.dumps(entry_config))}"
+                          aria-hidden="true"></canvas>
+                  <a class="author-name" href="/profile/{quote(entry["username"])}">{esc(entry["display_name"])}</a>
+                  {vote_form}
+                </div>"""
+            winner_html = ""
+            if event["status"] == "finished":
+                winner_entry = next(
+                    (e for e in entries_by_event.get(event["id"], [])
+                     if e["id"] == event["winner_entry_id"]), None)
+                winner_html = (
+                    f'<p>{icon("trophy")} Переможець: <strong>'
+                    f'{esc(winner_entry["display_name"])}</strong> '
+                    f'(@{esc(winner_entry["username"])}) — '
+                    f'{winner_entry["vote_count"]} голосів. '
+                    f'Нагорода: нагородний ящик.</p>'
+                    if winner_entry else
+                    '<p class="muted">Турнір завершено без учасників.</p>')
+            event_items.append(f"""
+            <article class="event-card">
+              <h3>{kind_label}: {esc(event["title"])}</h3>
+              {winner_html}
+              <p class="muted">{esc(format_datetime(event["starts_at"]))} ·
+                {event["rsvp_count"]} {plural_uk(event["rsvp_count"], ("учасник", "учасники", "учасників"))}</p>
+              {f'<p>{esc(event["description"])}</p>' if event["description"] else ""}
+              <div class="profile-actions">{actions}</div>
+              {f'<div class="contest-entries">{entries_html}</div>' if entries_html else ""}
+            </article>""")
+        create_event = ""
+        if viewer is not None and my_role:
+            create_event = f"""
+          <details>
+            <summary>{self._p('Створити подію або турнір образів')}</summary>
+            <form method="post" action="/groups/{quote(slug)}/events" class="form">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <label>Тип
+                <select name="kind">
+                  <option value="meetup">Подія / зустріч</option>
+                  <option value="contest">Турнір образів</option>
+                </select>
+              </label>
+              <label>Назва
+                <input type="text" name="title" maxlength="80" required>
+              </label>
+              <label>Опис
+                <textarea name="description" rows="2" maxlength="300"></textarea>
+              </label>
+              <label>Дата й час
+                <input type="datetime-local" name="starts_at" required>
+              </label>
+              <button type="submit" class="btn btn-primary">{self._p('Створити')}</button>
+            </form>
+          </details>"""
+        events_section = f"""
+        <details class="card community-events">
+          <summary>{self._p('Події та турніри')}</summary>
+          {''.join(event_items) or '<p class="muted">Подій ще немає.</p>'}
+          {create_event}
+        </details>"""
+        members_count = group["member_count"]
+        requests_section = settings_form = roles_section = ""
+        if viewer is not None and my_role in ("owner", "moderator"):
+            with connect(self.db_path) as conn:
+                requests = conn.execute(
+                    "SELECT u.id, u.username, u.display_name"
+                    " FROM group_join_requests r"
+                    " JOIN users u ON u.id = r.user_id"
+                    " WHERE r.group_id = ? ORDER BY r.created_at LIMIT 100",
+                    (group["id"],)).fetchall()
+            request_items = "".join(f"""
+              <p>{esc(r['display_name'])} (@{esc(r['username'])})
+                <form method="post" class="inline-form"
+                      action="/groups/{quote(slug)}/requests/{r['id']}/approve">
+                  <input type="hidden" name="csrf_token"
+                         value="{esc(viewer['csrf_token'])}">
+                  <button type="submit" class="btn btn-primary">{self._p('Схвалити')}</button>
+                </form>
+                <form method="post" class="inline-form"
+                      action="/groups/{quote(slug)}/requests/{r['id']}/reject">
+                  <input type="hidden" name="csrf_token"
+                         value="{esc(viewer['csrf_token'])}">
+                  <button type="submit" class="btn btn-secondary">{self._p('Відхилити')}</button>
+                </form></p>""" for r in requests)
+            requests_section = f"""
+            <details><summary>Запити на вступ · {len(requests)}</summary>
+              {request_items or '<p class="muted">Запитів на вступ немає.</p>'}
+            </details>"""
+            roles_section = f"""
+            <details class="community-roles"><summary>Учасники та ролі</summary>
+              {''.join(member_row(m, manage=True) for m in members)}
+            </details>"""
+            if my_role == "owner":
+                settings_form = f"""
+              <form method="post" action="/groups/{quote(slug)}/settings"
+                    enctype="multipart/form-data" class="form">
+                <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+                {self._group_fields(viewer, group)}
+                <label>Правила спільноти
+                  <textarea name="rules" rows="3" maxlength="1000"
+                    placeholder="Що тут прийнято, а що ні">{esc(group['rules'])}</textarea></label>
+                <button type="submit" class="btn btn-primary">Зберегти налаштування</button>
+              </form>"""
+        scene = "".join(
+            f'<a class="scene-person" href="/profile/{quote(m["username"])}">'
+            f'{self._mini_avatar(m)}<span>{esc(m["display_name"])}</span></a>'
+            for m in members[:12])
+        channel_items = "".join(
+            f'<li><a href="/groups/{quote(slug)}/channels/{c["id"]}">'
+            f'# {esc(c["name"])}</a> <span class="muted">'
+            f'{esc(c["kind"])} · {c["message_count"]}</span></li>'
+            for c in channels)
+        staff_section = ""
+        if viewer is not None and my_role in ("owner", "moderator"):
+            staff_section = f"""
+            <details class="card community-manage">
+              <summary>{icon("gear")} Керувати</summary>
+              {settings_form}
+              {requests_section}
+              {roles_section}
+              <details><summary>{self._p('Створити канал')}</summary>
+            <form method="post" action="/groups/{quote(slug)}/channels" class="form">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <label>Новий канал <input name="name" maxlength="60" required></label>
+              <label>Тип <select name="kind">
+                <option value="chat">Розмова</option>
+                <option value="announce">Оголошення</option>
+                <option value="looks">Образи</option></select></label>
+              <label>Ціна доступу, монет (0 — безкоштовно; власник отримає
+                90%, платформа 10%) <input type="number" name="price_coins"
+                min="0" max="100000" value="0"></label>
+              <button type="submit" class="btn btn-secondary" data-testid="channel-create">{self._p('Створити канал')}</button>
+            </form></details>
+            {delete_form}
+            </details>"""
+        channels_section = f"""
+        <details class="card community-channels">
+          <summary>{self._p('Канали')}</summary>
+          <ul class="channel-list">{channel_items or '<li class="muted">Каналів ще немає.</li>'}</ul>
+        </details>"""
+        rules_section = ""
+        if group["rules"]:
+            rules_section = f"""
+            <details><summary>{self._p('Правила спільноти')}</summary>
+              <p>{esc(group['rules'])}</p></details>"""
+        cover = "/static/studio-horizon.webp"
+        if group["cover_revision"]:
+            cover = f'/groups/{quote(slug)}/cover/{group["cover_revision"]}.jpg'
+        drops_link = (f'<p><a href="/groups/{quote(slug)}?tab=drops">{self._p("Дропи спільноти")}</a></p>'
+                      if has_drops else "")
+        content = f"""
+        <section class="card community-intro">
+          <img class="community-cover" src="{esc(cover)}" alt="" width="960" height="480">
+          <h1>{esc(group["name"])}</h1>
+          {f'<p>{esc(group["description"])}</p>' if group["description"] else ""}
+          <p class="muted">{"Приватна" if group["privacy"] == "private" else "Публічна"} ·
+            /{esc(group["slug"])} · власник
+            <a href="/profile/{quote(group["owner_username"])}">{esc(group["owner_name"])}</a></p>
+          <div class="profile-actions">{membership}</div>
+          <div class="community-scene" aria-label="{self._p('Сцена спільноти')}">{scene}</div>
+          <details>
+            <summary>{members_count} {plural_uk(members_count, ("учасник", "учасники", "учасників"))}</summary>
+            <div class="people-list">{member_items}</div>
+          </details>
+          {rules_section}
+        </section>
+        {staff_section}
+        {events_section}
+        {channels_section}
+        <h2>{self._p("Дописи")}</h2>
+        {composer}
+        {cards}
+        {pager}
+        {report_group}
+        {drops_link}"""
+        self._send_html(self._page(group["name"], content, viewer, body_class="community-page"))
+
+    def _group_drops(self, conn, slug, group, viewer):
+        drops = conn.execute(
+                f"SELECT * FROM limited_editions WHERE group_id = ? AND {_ACTIVE_ITEM}"
+                " ORDER BY id DESC LIMIT 20", (group["id"],)).fetchall()
+        drop_items = "".join(
+            f'<div class="person"><div class="person-meta">'
+            f'<strong>{esc(d["title"])}</strong> '
+            f'<span class="muted">тираж {d["minted"]}/{d["edition_size"]} · '
+            f'{icon("coin", "icon coin-inline")} {d["price_coins"]} · спільноті '
+            f'{d["community_share_percent"]}%</span></div>'
+            + (f'<form method="post" action="/marketplace/editions/{d["id"]}/buy">'
+               f'<input type="hidden" name="csrf_token" '
+               f'value="{esc(viewer["csrf_token"])}">'
+               f'<input type="hidden" name="idem" '
+               f'value="{secrets.token_urlsafe(12)}">'
+               f'<button class="btn btn-primary" type="submit">{self._p('Купити')}</button></form>'
+               if viewer is not None and group["my_role"] else "")
+            + "</div>" for d in drops)
+        drops_section = (f'<section class="card"><h2>{self._p('Дропи спільноти')}</h2>'
+                         f'{drop_items}</section>') if drops else ""
+        back = f'<a href="/groups/{quote(slug)}">← {esc(group["name"])}</a>'
+        self._send_html(self._page("Дропи спільноти", back + drops_section, viewer))
+
+    def page_group_channel(self, slug: str, channel_id: int) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            group = self._group_row(conn, slug, viewer["id"])
+            if group is None or (group["privacy"] == "private"
+                                 and not group["my_role"]):
+                return self._error("Спільноту не знайдено.", HTTPStatus.NOT_FOUND)
+            channel = conn.execute(
+                "SELECT * FROM group_channels WHERE id = ? AND group_id = ?",
+                (channel_id, group["id"])).fetchone()
+            if channel is None:
+                return self._error("Канал не знайдено.", HTTPStatus.NOT_FOUND)
+            if not group["my_role"]:
+                return self._error("Канал доступний лише учасникам спільноти.",
+                                   HTTPStatus.FORBIDDEN)
+            has_access = (
+                not channel["price_coins"]
+                or group["my_role"] in ("owner", "moderator")
+                or conn.execute(
+                    "SELECT 1 FROM channel_access WHERE channel_id = ?"
+                    " AND user_id = ?",
+                    (channel_id, viewer["id"])).fetchone() is not None)
+            if not has_access:
+                price = channel["price_coins"]
+                owner_share = recipient_split(price, 10)[0]
+                content = f"""
+                <p><a href="/groups/{quote(slug)}">← {esc(group["name"])}</a></p>
+                <h1># {esc(channel["name"])}</h1>
+                <section class="card">
+                  <p>Платний канал спільноти: <strong>{icon("coin", "icon coin-inline")} {price}</strong>.
+                  Власник спільноти отримає {owner_share} монет (90%),
+                  платформа — {price - owner_share} (10%). Доступ
+                  постійний, без підписки й автопродовження.</p>
+                  <form method="post"
+                    action="/groups/{quote(slug)}/channels/{channel_id}/buy">
+                    <input type="hidden" name="csrf_token"
+                      value="{esc(viewer["csrf_token"])}">
+                    <button class="btn btn-primary" type="submit">
+                      Купити доступ за {price} монет</button>
+                  </form>
+                </section>"""
+                return self._send_html(
+                    self._page(channel["name"], content, viewer))
+            # Найновіші 100 у хронологічному порядку — той самий
+            # підзапит, що й у DM: прямий ASC LIMIT 100 назавжди
+            # заморожував канал на першій сотні повідомлень.
+            messages = conn.execute(
+                "SELECT cm.*, u.username, u.display_name, u.avatar_config"
+                " FROM (SELECT * FROM channel_messages"
+                "       WHERE channel_id = ?"
+                "       ORDER BY id DESC LIMIT 100) cm"
+                " JOIN users u ON u.id = cm.author_id"
+                " ORDER BY cm.id ASC",
+                (channel_id,)).fetchall()
+            active_call = conn.execute(
+                "SELECT r.id, COUNT(p.user_id) AS participants"
+                " FROM group_call_rooms r"
+                " LEFT JOIN group_call_participants p"
+                "  ON p.room_id = r.id AND p.left_at IS NULL"
+                "  AND p.kicked_at IS NULL"
+                " WHERE r.channel_id = ? AND r.status = 'active'"
+                " GROUP BY r.id", (channel_id,)).fetchone()
+            self._picture_urls(conn, viewer["id"], [m["username"] for m in messages])
+        items = "".join(
+            f'<div class="person">{self._mini_avatar(m, "avatar-mini-sm")}'
+            f'<div><strong>{esc(m["display_name"])}</strong> '
+            f'<span class="muted">@{esc(m["username"])}</span>'
+            f'<p>{esc(m["body"])}</p></div></div>' for m in messages)
+        form = ""
+        if group["my_role"] and (channel["kind"] != "announce"
+                                 or group["my_role"] in ("owner", "moderator")):
+            form = f"""
+            <form method="post" action="/groups/{quote(slug)}/channels/{channel_id}/messages" class="form">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <label>Повідомлення <textarea name="body" maxlength="1000" required></textarea></label>
+              <button type="submit" class="btn btn-primary" data-testid="channel-send">{self._p('Надіслати')}</button>
+            </form>"""
+        call_section = ""
+        if group["my_role"]:
+            call_label = (
+                f"{icon('phone')} {self._p('Долучитися до дзвінка · ')}"
+                f'{active_call["participants"]}/8'
+                if active_call else self._p("Груповий дзвінок каналу"))
+            call_section = f"""
+            <section class="card">
+              <h2>{self._p('Груповий дзвінок')}</h2>
+              <p class="muted">{self._p('Голос, відео або аватар-режим для всіх учасників. Камера й мікрофон — лише після вашого дотику.')}</p>
+              <a class="btn btn-primary" data-testid="group-call-open"
+                 href="/groups/{quote(slug)}/channels/{channel_id}/call">
+                 {call_label}</a>
+            </section>"""
+        content = (f'<p><a href="/groups/{quote(slug)}">← {esc(group["name"])}</a></p>'
+                   f'<h1># {esc(channel["name"])}</h1>{call_section}'
+                   f'<section class="card" aria-live="polite">{items or "<p class=muted>Тихо поки.</p>"}</section>{form}')
+        self._send_html(self._page(channel["name"], content, viewer))
+
+    def action_create_channel(self, slug: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        group = self._group_row(conn, slug, user["id"])
+        if group is None or group["my_role"] not in ("owner", "moderator"):
+            conn.close()
+            return self._error("Канали створюють власник і модератори.",
+                               HTTPStatus.FORBIDDEN)
+        name = str(data.get("name") or "").strip()[:60]
+        kind = str(data.get("kind") or "chat")
+        if not name or kind not in ("chat", "announce", "looks"):
+            conn.close()
+            return self._error("Вкажіть назву й тип каналу.", HTTPStatus.BAD_REQUEST)
+        try:
+            price = min(100000, max(0, int(data.get("price_coins") or 0)))
+        except (TypeError, ValueError):
+            price = 0
+        if price and user["age_band"] != "18+":
+            conn.close()
+            return self._error("Платні канали створюють лише дорослі.",
+                               HTTPStatus.FORBIDDEN)
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO group_channels (group_id, name, kind, created_by,"
+                " price_coins, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (group["id"], name, kind, user["id"], price, now_iso()))
+            channel_id = cur.lastrowid
+        if self._wants_json():
+            conn.close()
+            return self._send_json({"ok": True, "id": channel_id,
+                                    "price_coins": price},
+                                   HTTPStatus.CREATED)
+        conn.close()
+        self._back(f"/groups/{quote(slug)}")
+
+    def action_buy_channel(self, slug: str, channel_id: int) -> None:
+        """Платний канал спільноти (№69): 90% власнику, 10% платформі."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        group = self._group_row(conn, slug, user["id"])
+        channel = None
+        if group is not None:
+            channel = conn.execute(
+                "SELECT * FROM group_channels WHERE id = ? AND group_id = ?",
+                (channel_id, group["id"])).fetchone()
+        if group is None or channel is None or not channel["price_coins"] \
+                or not group["my_role"]:
+            conn.close()
+            return self._error("Платний канал не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        if group["owner_id"] == user["id"]:
+            conn.close()
+            return self._error("Власник уже має доступ до свого каналу.",
+                               HTTPStatus.BAD_REQUEST)
+        if self._block_between(conn, user["id"], group["owner_id"]):
+            conn.close()
+            return self._error("Канал недоступний.", HTTPStatus.FORBIDDEN)
+        price = channel["price_coins"]
+        try:
+            with immediate(conn):
+                conn.execute(
+                    "INSERT INTO channel_access (channel_id, user_id,"
+                    " price_coins, created_at) VALUES (?, ?, ?, ?)",
+                    (channel_id, user["id"], price, now_iso()))
+                owner_share, platform_share = pay_split(
+                    conn, user["id"], group["owner_id"], price,
+                    "community_channel", channel_id,
+                    pricing.COMMISSIONS["community_channel_percent"])
+        except (_RaceLost, sqlite3.IntegrityError):
+            conn.close()
+            return self._error("Не вистачає монет або доступ уже куплено.",
+                               HTTPStatus.BAD_REQUEST)
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "price": price,
+                             "owner_share": owner_share,
+                             "platform_share": platform_share})
+        else:
+            self._redirect(f"/groups/{quote(slug)}/channels/{channel_id}")
+
+    def action_buy_event_ticket(self, event_id: int) -> None:
+        """Квиток на подію міста (№69): 90% організатору, 10% платформі."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        event = conn.execute(
+            "SELECT * FROM city_events WHERE id = ? AND status = 'open'"
+            " AND starts_at > ?", (event_id, now_iso())).fetchone()
+        if event is None or not event["price_coins"]:
+            conn.close()
+            return self._error("Платну подію не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        if event["organizer_id"] == user["id"]:
+            conn.close()
+            return self._error("Організатор не купує квиток на власну подію.",
+                               HTTPStatus.BAD_REQUEST)
+        if self._block_between(conn, user["id"], event["organizer_id"]):
+            conn.close()
+            return self._error("Подія недоступна.", HTTPStatus.FORBIDDEN)
+        price = event["price_coins"]
+        try:
+            with immediate(conn):
+                conn.execute(
+                    "INSERT INTO event_tickets (event_id, user_id,"
+                    " price_coins, created_at) VALUES (?, ?, ?, ?)",
+                    (event_id, user["id"], price, now_iso()))
+                organizer_share, platform_share = pay_split(
+                    conn, user["id"], event["organizer_id"], price,
+                    "event_ticket", event_id,
+                    pricing.COMMISSIONS["event_ticket_percent"])
+                conn.execute(
+                    "INSERT OR IGNORE INTO city_event_rsvps"
+                    " (event_id, user_id, created_at) VALUES (?, ?, ?)",
+                    (event_id, user["id"], now_iso()))
+        except (_RaceLost, sqlite3.IntegrityError):
+            conn.close()
+            return self._error("Не вистачає монет або квиток уже куплено.",
+                               HTTPStatus.BAD_REQUEST)
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "price": price,
+                             "organizer_share": organizer_share,
+                             "platform_share": platform_share})
+        else:
+            self._redirect(f"/city?city={quote(event['city'])}")
+
+    def action_channel_message(self, slug: str, channel_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        group = self._group_row(conn, slug, user["id"])
+        channel = None
+        if group is not None:
+            channel = conn.execute(
+                "SELECT * FROM group_channels WHERE id = ? AND group_id = ?",
+                (channel_id, group["id"])).fetchone()
+        if group is None or channel is None or not group["my_role"]:
+            conn.close()
+            return self._error("Канал недоступний.", HTTPStatus.FORBIDDEN)
+        owner_age = conn.execute(
+            "SELECT age_band FROM users WHERE id = ?",
+            (group["owner_id"],)).fetchone()
+        if owner_age is not None and (owner_age["age_band"] == "18+") != \
+                (user["age_band"] == "18+"):
+            conn.close()
+            return self._error(
+                "Спільноти дорослих і неповнолітніх розділені.",
+                HTTPStatus.FORBIDDEN)
+        if channel["price_coins"] and group["my_role"] not in (
+                "owner", "moderator") and conn.execute(
+                "SELECT 1 FROM channel_access WHERE channel_id = ?"
+                " AND user_id = ?", (channel_id, user["id"])).fetchone() is None:
+            conn.close()
+            return self._error("Спочатку купіть доступ до каналу.",
+                               HTTPStatus.FORBIDDEN)
+        if channel["kind"] == "announce" and group["my_role"] not in (
+                "owner", "moderator"):
+            conn.close()
+            return self._error("Оголошення пишуть власник і модератори.",
+                               HTTPStatus.FORBIDDEN)
+        body = str(data.get("body") or "").strip()[:1000]
+        if not body:
+            conn.close()
+            return self._error("Повідомлення порожнє.", HTTPStatus.BAD_REQUEST)
+        with conn:
+            conn.execute(
+                "INSERT INTO channel_messages (channel_id, author_id, body,"
+                " created_at) VALUES (?, ?, ?, ?)",
+                (channel_id, user["id"], body, now_iso()))
+        conn.close()
+        self._back(f"/groups/{quote(slug)}/channels/{channel_id}")
+
+    def _profile_full_visible(self, conn, viewer, profile) -> bool:
+        """Повний профіль: свій, публічний 18+, публічний одноліток
+        або підписник приватного дорослого. Решті — мінімальна картка
+        без bio/гардероба/подарунків (аудит audit-sec2 P0)."""
+        if viewer is not None and viewer["id"] == profile["id"]:
+            return True
+        if self._block_between(conn, viewer["id"] if viewer else 0,
+                               profile["id"]):
+            return False
+        if not profile["is_private"] and profile["age_band"] == "18+":
+            return True
+        if viewer is None:
+            return False
+        if (not profile["is_private"] and viewer["age_band"] != "18+"
+                and profile["age_band"] != "18+"):
+            return True
+        if profile["age_band"] == "18+" and conn.execute(
+                "SELECT 1 FROM follows WHERE follower_id = ?"
+                " AND following_id = ?",
+                (viewer["id"], profile["id"])).fetchone():
+            return True
+        return False
+
+    def page_my_profile(self) -> None:
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+        tab = self.query.get("tab", [""])[0]
+        fragment = {"studio": "#studio", "world": "#world-room", "wardrobe": "#wardrobe"}.get(tab, "")
+        if tab == "wardrobe":
+            piece = self.query.get("piece", [""])[0]
+            outfit = self.query.get("runway", [""])[0]
+            if re.fullmatch(r"[a-z0-9_]{1,48}", piece):
+                fragment = "#piece=" + piece
+                if runway.look_for(piece, outfit):
+                    fragment += "&runway=" + outfit
+            elif outfit in {str(n+1) for n in range(len(runway.LOOKS))}:
+                fragment = "#outfit=" + outfit
+        if not user:
+            return self._redirect("/login" + (fragment if tab == "wardrobe" else ""))
+        look = self.query.get("look", [""])[0]
+        room = self.query.get("room", [""])[0]
+        if tab == "world" and room in ("riviera", "penthouse"):
+            fragment = "?room=" + room + fragment
+        if tab == "world" and self.query.get("pet", [""])[0] == "miso":
+            fragment = "?pet=miso#world-room"
+        if tab == "studio":
+            options = {}
+            if re.fullmatch(r"[1-9][0-9]?", look):
+                number = model_studio.RETIRED_MODELS.get(int(look), int(look))
+                if number in model_studio.ACTIVE_MODELS:
+                    options["look"] = number
+                    style = self.query.get("hairStyle", [""])[0]
+                    if number in (model_studio.MARTA, model_studio.DENYS, model_studio.SOLOMIIA,
+                                  model_studio.MAKSYM) and re.fullmatch("[0-3]", style):
+                        options["hairStyle"] = style
+            move = self.query.get("move", [""])[0]
+            if move in ("Living", "Step", "Still", "Nod", "Glance", "Smile", "HipHop", "Salsa",
+                        "Waving", "Waving-Gesture", "Idle", "Walking-InPlace", "Peace", "ThumbsUp", "Salute", "Clapping", "Talking", "Samba", "ArmWave", "RunningMan", "Charleston", "Bboy"):
+                options["move"] = move
+            if options:
+                fragment = "?" + urlencode(options) + fragment
+        destination = "/profile/" + quote(user["username"]) + fragment
+        if self.headers.get("X-Orysa-Resolve") == "profile":
+            # A fetch following a redirect cannot recover a #wardrobe fragment.
+            return self._send_json({"profile": destination})
+        self._redirect(destination)
+
+    def page_model(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            settings, revision = (model_studio.load(conn, viewer["id"]) if viewer
+                                  else (model_studio.DEFAULT.copy(), 0))
+            wardrobe = []
+            if viewer and viewer["age_band"] == "18+" and not viewer["is_ai"]:
+                wardrobe = [[field, value, "", True] for field, value in sorted(owned_items(conn, viewer["id"]))
+                            if field in runway.SLOTS]
+            if viewer and not revision:
+                current_avatar = avatar_config_of(viewer)
+                if current_avatar != DEFAULT_AVATAR:
+                    settings = model_studio.initial(current_avatar)
+        uk = self._language(viewer) == "uk"
+        title = "3D-студія" if uk else "3D Studio"
+        back = "/profile/" + quote(viewer["username"]) if viewer else "/"
+        scan = viewer["id"] if viewer and viewer["age_band"]=="18+" and not viewer["is_ai"] else ""
+        content = f"""
+        <section id="portrait-editor" data-scan="{scan}" data-settings="{esc(json.dumps(settings))}"
+                 data-wardrobe="{esc(json.dumps(wardrobe))}" data-revision="{revision}" data-back="{esc(back)}">
+          <h1>{title}</h1>
+          <noscript>Для перегляду 3D увімкніть JavaScript. <a href="/me?tab=wardrobe">{"Гардероб" if uk else "Wardrobe"}</a></noscript>
+        </section>"""
+        self._send_html(self._page(title, content, viewer, "portrait-page"),
+                        extra_headers=[("Cache-Control", "private, no-store")])
+
+    def serve_profile_photo(self, revision: str) -> None:
+        # Private, versioned URLs must stop working immediately on replacement,
+        # removal, a block or an audience change. Never pass via /media or SW.
+        headers = [("Cache-Control", "private, no-store"), ("Vary", "Cookie")]
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn) if self._session_cookie_value() else None
+            if viewer and "session_last_seen" in viewer.keys():
+                conn.execute("BEGIN")
+                profile = conn.execute(
+                    "SELECT u.id,u.age_band,u.is_private,p.photo FROM profile_photos p "
+                    "JOIN users u ON u.id=p.user_id WHERE u.is_ai=0 AND p.revision=?",
+                    (revision,)).fetchone()
+                if profile and self._profile_full_visible(conn, viewer, profile):
+                    return self._send_bytes(profile["photo"], "image/jpeg", extra_headers=headers)
+        self._send_bytes(b"", "image/jpeg", HTTPStatus.NOT_FOUND, headers)
+
+    def action_profile_photo(self, remove: bool) -> None:
+        """Save only a freshly decoded, re-encoded square. No original, post or face scan."""
+        def reject(code, reason):
+            self.close_connection = True
+            self._send_json({"error": reason}, code, [("Connection", "close")])
+
+        if self.headers.get("Authorization") or not self._session_cookie_value():
+            return reject(401, "session")
+        if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) > 1:
+            return reject(400, "length")
+        try:
+            length = self._content_length(512 * 1024)
+        except _TooLarge:
+            return reject(413, "size")
+        except _BadRequest:
+            return reject(400, "length")
+        if remove == bool(length):
+            return reject(400, "length")
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+            if not user or "session_last_seen" not in user.keys():
+                return reject(401, "session")
+            csrf = self.headers.get("X-CSRF-Token", "")
+            if (not csrf or not csrf.isascii() or not hmac.compare_digest(csrf, user["csrf_token"]) or
+                    self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin" or user["is_ai"] or
+                    (not remove and self._is_restricted(user))):
+                return reject(403, "permission")
+            uid = user["id"]
+            if not self.rate_limiter.allow(f"profile_photo:{uid}", *self.rate_limits["profile_photo"])[0]:
+                return reject(429, "rate")
+            expected = self.headers.get("X-Photo-Revision", "")
+            if expected != "new" and not re.fullmatch("[a-f0-9]{32}", expected):
+                return reject(409, "stale")
+            if not remove:
+                if self.headers.get_content_type() != "image/jpeg":
+                    return reject(415, "type")
+                raw = self._read_exactly(length)
+                if inspect_image(raw) != ("jpg", "image/jpeg", 512, 512) or not raw.endswith(b"\xff\xd9"):
+                    return reject(400, "image")
+                import subprocess
+                try:
+                    # Decode from a bounded pipe with an explicit still-image
+                    # codec. Signed-in users cannot select a filename or URL.
+                    photo = subprocess.run([
+                        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "1",
+                        "-max_pixels", "262144", "-protocol_whitelist", "pipe",
+                        "-f", "mjpeg", "-i", "pipe:0", "-map_metadata", "-1", "-frames:v", "1",
+                        "-threads", "1", "-pix_fmt", "yuvj420p", "-q:v", "3", "-f", "mjpeg", "pipe:1"
+                    ], input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                       check=True, timeout=5).stdout
+                except subprocess.CalledProcessError:
+                    return reject(400, "image")
+                except (OSError, subprocess.TimeoutExpired):
+                    return reject(503, "unavailable")
+                photo = strip_media_metadata(photo, "jpg")
+                if len(photo) > 262144 or inspect_image(photo) != ("jpg", "image/jpeg", 512, 512):
+                    return reject(400, "image")
+                if self._media_guard(conn, user, len(photo), replacing_photo=True):
+                    return reject(507, "quota")
+            with immediate(conn):
+                session = conn.execute("SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?",
+                    (_token_hash(self._session_cookie_value()), uid, now_iso())).fetchone()
+                if not session:
+                    return reject(401, "session")
+                prior = conn.execute("SELECT revision FROM profile_photos WHERE user_id=?", (uid,)).fetchone()
+                if expected != (prior[0] if prior else "new"):
+                    return reject(409, "stale")
+                revision = "new"
+                if remove:
+                    conn.execute("DELETE FROM profile_photos WHERE user_id=?", (uid,))
+                else:
+                    revision = secrets.token_hex(16)
+                    conn.execute("INSERT INTO profile_photos(user_id,revision,photo) VALUES(?,?,?) "
+                                 "ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision, photo=excluded.photo",
+                                 (uid, revision, photo))
+        self._send_json({"ok": True, "revision": revision})
+
+    def api_personal_avatar(self, action: str) -> None:
+        """Owner-only 3D sync. A bearer token or partner key cannot read these files."""
+        write = action in ("save", "view", "clear")
+
+        def reject(status, reason):
+            # Never interpret an unread upload as another request on this socket.
+            self.close_connection = True
+            self._send_json({"error": reason}, status, [("Connection", "close")])
+
+        if self.headers.get("Authorization") or not self._session_cookie_value():
+            return reject(401, "session")
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+            if not user or not user["csrf_token"]:
+                return reject(401, "session")
+            uid = user["id"]
+            if (user["age_band"] != "18+" or user["is_ai"] or self._is_restricted(user)
+                    or self.headers.get("X-Avatar-Owner") != str(uid)
+                    or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+                return reject(403, "owner")
+            if write:
+                supplied = self.headers.get("X-CSRF-Token", "")
+                if not supplied.isascii() or not hmac.compare_digest(supplied, user["csrf_token"]):
+                    return reject(403, "csrf")
+            if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) > 1:
+                return reject(400, "length")
+            try:
+                length = self._content_length(personal_avatar.MAX_BYTES)
+            except _BadRequest:
+                return reject(400, "length")
+            except _TooLarge:
+                return reject(413, "size")
+            if (action == "save") != bool(length):
+                return reject(400, "length")
+            bucket = "portrait_" + action
+            if not self.rate_limiter.allow(f"{bucket}:{uid}", *self.rate_limits[bucket])[0]:
+                return reject(429, "rate")
+            expected = self.headers.get("X-Avatar-Revision", "")
+            if action == "info":
+                return self._send_json(personal_avatar.metadata(conn, uid))
+            if action == "file":
+                row = conn.execute(
+                    "SELECT model FROM personal_avatar_files JOIN personal_avatars USING(user_id)"
+                    " WHERE user_id = ? AND revision = ?", (uid, expected)).fetchone()
+                if not row:
+                    return reject(409, "stale")
+                # Bypass the static GLB gzip cache, even on a shared worker.
+                return self._send_bytes(row[0], "model/gltf-binary", extra_headers=[
+                    ("Cache-Control", "private, no-store"), ("Content-Encoding", "identity"),
+                    ("Content-Disposition", 'attachment; filename="avatar.glb"')])
+            if not expected:
+                return reject(409, "stale")
+            raw = config = None
+            try:
+                if action != "clear":
+                    config = personal_avatar.settings(
+                        self.headers.get("X-Avatar-Config", ""), owned_items(conn, uid))
+                if action == "save":
+                    if self.headers.get_content_type() != "model/gltf-binary":
+                        return reject(415, "type")
+                    if self._media_guard(conn, user, length):
+                        return reject(507, "quota")
+                    raw = self._read_exactly(length)
+                    personal_avatar.validate_file(raw, config["active"]["id"])
+            except (_BadRequest, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                return reject(400, "invalid")
+
+            # Do not take the writer lock while a phone is uploading. Re-check
+            # session revocation and revision under the lock before committing.
+            with immediate(conn):
+                valid = conn.execute(
+                    "SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?",
+                    (_token_hash(self._session_cookie_value()), uid, now_iso())).fetchone()
+                result = personal_avatar.save(conn, uid, expected, config, raw) if valid else None
+            if not valid:
+                return reject(401, "session")
+            if result is None:
+                return reject(409, "stale")
+            self._send_json(result)
+
+    def action_model_save(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            revision, settings = data.get("revision"), data.get("settings")
+            if (type(revision) is not int or revision < 0 or not model_studio.is_model(settings)):
+                return self._error("Перевірте параметри моделі.", HTTPStatus.BAD_REQUEST)
+            if ("features" in settings or "emotes" in settings) and (user["age_band"]!="18+" or user["is_ai"]):
+                return self._error("Створення образу зі сканування доступне з 18 років.", HTTPStatus.FORBIDDEN)
+            with immediate(conn):
+                saved = model_studio.save(conn, user["id"], revision, settings)
+            if not saved:
+                return self._error("Модель змінилася в іншій вкладці. Оновіть сторінку.",
+                                   HTTPStatus.CONFLICT)
+            self._send_json({"ok": True, "revision": revision + 1})
+        finally:
+            conn.close()
+
+    def page_profile(self, username: str) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            profile = conn.execute(
+                """
+                SELECT u.*,
+                       u.follower_count AS follower_count,
+                       (SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id)
+                           AS following_count,
+                       EXISTS(SELECT 1 FROM follows f
+                              WHERE f.follower_id = ? AND f.following_id = u.id) AS is_following,
+                       EXISTS(SELECT 1 FROM blocks b
+                              WHERE b.blocker_id = ? AND b.blocked_id = u.id) AS i_blocked
+                FROM users u WHERE u.username = ?
+                """,
+                (viewer["id"] if viewer else 0, viewer["id"] if viewer else 0,
+                 username),
+            ).fetchone()
+            if profile is None:
+                self._send_html(
+                    self._page("Користувача не знайдено",
+                               "<h1>Користувача не знайдено</h1>"
+                               "<p><a href=\"/people\">Переглянути всіх людей</a></p>", viewer),
+                    HTTPStatus.NOT_FOUND)
+                return
+            if not self._profile_full_visible(conn, viewer, profile):
+                is_own_min = False
+                requested = bool(viewer and profile["is_private"] and conn.execute(
+                    "SELECT 1 FROM follow_requests WHERE requester_id = ? AND target_id = ?",
+                    (viewer["id"], profile["id"])).fetchone())
+                content = f"""
+        <section class="card profile-head">
+          <div class="profile-meta">
+            <h1>{esc(profile["display_name"])}{self._ai_badge(profile)}</h1>
+            <p class="muted">@{esc(profile["username"])}</p>
+            <p class="muted">{self._p('Приватний профіль')}</p>
+          </div>
+          <div class="profile-actions">
+            {self._follow_button(viewer, profile, bool(profile["is_following"]), requested)}
+            {self._profile_safety_controls(viewer, profile, is_own_min)}
+          </div>
+        </section>"""
+                self._send_html(self._page(
+                    profile["display_name"], content, viewer))
+                return
+            posts, comments = self._fetch_posts(
+                conn, viewer["id"] if viewer else None, author_id=profile["id"])
+            badges = self._badges(conn, profile["id"])
+            self._picture_urls(conn, viewer["id"] if viewer else None, [profile["username"]])
+            portrait, portrait_revision = model_studio.load(conn, profile["id"])
+            # Only the public garment goes to visitors, never private progress.
+            award = conn.execute("SELECT wear FROM world_awards WHERE user_id=?", (profile["id"],)).fetchone()
+            public_wear = award["wear"] if award else ""
+            is_own = viewer is not None and viewer["id"] == profile["id"]
+            if is_own:
+                # This payload is only present on the owner's own profile.
+                inventory = owned_items(conn, viewer["id"])
+                closet = {
+                    "daily": (daily_state(conn, viewer["id"], now_iso()[:10])
+                              if viewer["age_band"] == "18+" and not viewer["is_ai"] else None),
+                    "handle": profile["username"],
+                    "outfit": avatar_config_of(profile),
+                    "colors": GARMENT_COLORS,
+                    "balance": coin_balance(conn, viewer["id"]),
+                    "canPurchase": viewer["age_band"] == "18+" and not viewer["is_ai"],
+                    "prices": {value: SHOP_PRICES.get(tier, 0) for rows in WARDROBE_CATALOG.values()
+                               for value, _, tier in rows},
+                    "atelier": ATELIER_LOOKS,
+                    "lookNames": [look[0] for look in runway.LOOKS],
+                    "items": [[key, value, label, (key, value) in inventory]
+                              for key, rows in WARDROBE_CATALOG.items() for value, label, _ in rows],
+                    "looks": [runway.outfit(i) for i in range(len(runway.LOOKS))],
+                    "models": {**{k: {"src": "/static/models/" + filename, "color": color,
+                                   "rim": rim, "accent": BASIC_3D_FINISH[k][0], "finish": BASIC_3D_FINISH[k][1]}
+                               for k, _, category, filename, color, rim in BASIC_3D_ITEMS if category == "items"},
+                               **brand_3d_payload()},
+                    "favorite": dict(conn.execute("SELECT item,value FROM world_choices WHERE user_id=?",
+                                                  (viewer["id"],))).get("coat"),
+                }
+            received_gifts = conn.execute(
+                """
+                SELECT ag.*, u.username AS sender_username,
+                       u.display_name AS sender_name
+                FROM animated_gifts ag JOIN users u ON u.id = ag.sender_id
+                WHERE ag.recipient_id = ? ORDER BY ag.id DESC LIMIT 24
+                """, (profile["id"],)).fetchall()
+            gift_balance = (coin_balance(conn, viewer["id"])
+                            if viewer is not None else 0)
+
+        uk = self._language(viewer) == "uk"
+        edit_form = ""
+        if is_own:
+            edit_form = f"""
+            <details class="card more-details">
+              <summary>{self._p('Редагувати профіль')}</summary>
+              <form method="post" action="/profile/edit" class="form">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <label>{"Ім’я" if uk else "Display name"}
+                  <input type="text" name="display_name" maxlength="{LIMITS["display_name"]}"
+                         required value="{esc(profile["display_name"])}">
+                </label>
+                <label>{"Про себе" if uk else "Bio"}
+                  <textarea name="bio" rows="3" maxlength="{LIMITS["bio"]}"
+                            placeholder="{"Кілька слів про себе…" if uk else "A few words about you…"}">{esc(profile["bio"])}</textarea>
+                </label>
+                <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
+              </form>
+            </details>"""
+
+        photo_url = self._profile_pictures.get(profile["username"], "")
+        photo_button = ""
+        if (is_own and not profile["is_ai"]) or photo_url:
+            letters = initials(profile["display_name"], profile["username"])
+            description = (("Змінити фото профілю" if photo_url else "Додати фото профілю") if uk
+                           else ("Change profile photo" if photo_url else "Add profile photo")) if is_own else (
+                           "Переглянути фото профілю" if uk else "View profile photo")
+            camera = icon("camera") if is_own else ""
+            img = f'<img src="{esc(photo_url)}" alt="">' if photo_url else ""
+            photo_button = (f'<button type="button" class="profile-picture" aria-haspopup="dialog" '
+                            f'data-initials="{esc(letters)}" aria-label="{esc(description)}" '
+                            f'data-person="{esc(profile["username"])}">{img}{camera}</button>')
+        followers, following = profile["follower_count"], profile["following_count"]
+        post_count = posts[0]["profile_total"] if posts else 0
+        avatar_cfg = avatar_config_of(profile)
+        studio_data = ""
+        if is_own:
+            draft = owner_portrait(portrait, portrait_revision, avatar_cfg)
+            scan = viewer["id"] if viewer["age_band"]=="18+" and not viewer["is_ai"] else ""
+            studio_data = (f'data-collection="{esc(json.dumps(closet))}" data-scan="{scan}" data-studio="{esc(json.dumps(draft))}" '
+                           f'data-revision="{portrait_revision}"')
+        # The public room never falls back to the outfit editor's mannequin.
+        # Pinned media or the chosen portrait can cover this initial state.
+        choose_model = ('<a class="loft-choose" href="#wardrobe">'
+                        + ("Обрати 3D-модель" if uk else "Choose a 3D model")
+                        + '</a>') if is_own and not portrait["active"] else ""
+        scene_label = dict(AVATAR_OPTIONS["scene"]).get(
+            avatar_cfg.get("scene", "studio"), "Студія")
+        customize_link = ('<p><a class="btn btn-primary world-customize" href="#wardrobe">'
+                          + self._p('Налаштувати кімнату') + '</a></p>') if is_own else ""
+        world_title = self._p('Мій світ') if is_own else self._p('Світ людини')
+        # Only choose from the same filtered result set as the visitor's feed.
+        # Never promote a collaborator's photo, held media or a scheduled post.
+        available = [post for post in posts if post["status"] == "published" and not post["held"]]
+        cover_ids = [str(post["id"]) for post in available
+                     if post["author_id"] == profile["id"] and not post["repost_of_id"]
+                     and (viewer is not None or not post["group_id"])
+                     and post["media_kind"] != "video"
+                     and self._photo_available(post["image_name"])]
+        cover = next((post for post in available
+                      if post["pinned"] and str(post["id"]) in cover_ids), None)
+        cover_html = (f'<img class="loft-cover" src="/media/{esc(cover["image_name"])}" '
+                      f'alt="{esc(cover["image_alt"] or "")}" fetchpriority="high">') if cover else ""
+        follower_tag = 'a href="/connections?tab=followers"' if is_own else 'span'
+        following_tag = 'a href="/connections?tab=following"' if is_own else 'span'
+        end_tag = 'a' if is_own else 'span'
+        following_label = ({"one": "підписка", "few": "підписки"}.get(
+            i18n.plural_category("uk", following), "підписок")
+            if uk else self._tr("following_tab", viewer))
+        header = f"""
+        <div class="screen-head world-head"><p class="world-title">{world_title}</p>
+          <span class="balance-pill">{icon("sparkles", "icon")}{esc(scene_label)}</span></div>
+        <nav class="world-tabs" aria-label="{world_title}">
+          <a class="chip chip-active" aria-current="true" href="#world-room">{self._p('Кімната')}</a>
+          <a class="chip" href="#world-wardrobe">{self._p('Гардероб')}</a>
+          <a class="chip" href="#world-posts">{self._p('Дописи')}</a>
+        </nav>
+        <section class="card profile-head" id="world-room" {studio_data} data-journey-wear="{esc(public_wear)}"
+                 data-portrait="{esc(json.dumps(portrait)) if portrait["active"] else ''}"
+                 data-cover-options="{' '.join(cover_ids) if is_own else ''}"
+                 data-cover-id="{cover['id'] if cover else ''}" data-world-title="{world_title}">
+          {cover_html}
+          <div class="profile-avatar world-room" data-scene="{esc(avatar_cfg["scene"])}">
+            <img class="world-skyline" src="/static/world-loft.webp" alt="" draggable="false">
+            <div class="loft-identity">
+              <span aria-hidden="true">{esc(initials(profile["display_name"], profile["username"]))}</span>
+              {choose_model}
+            </div>
+            {customize_link}
+          </div>
+          {'<section class="loft-closet" hidden></section>' if is_own else ''}
+          <template id="loft-tools">
+            <div class="loft-actions">
+              <a href="#world-room">{icon("globe")}{world_title}</a>
+            </div>
+            <div class="loft-top">
+              <button type="button" data-share-profile aria-label="{"Поділитися" if uk else "Share"}">{icon("share")}</button>
+              <span data-menu-icon>{icon("dots")}</span>
+            </div>
+            <div class="loft-filters">
+              <button type="button" data-kind="all" aria-pressed="true" aria-label="{self._p('Дописи')}">{icon("doc")}</button>
+              <button type="button" data-kind="video" aria-pressed="false" aria-label="{"Відео" if uk else "Videos"}">{icon("video")}</button>
+              {f'<a href="/saved" aria-label="{self._p("Збережене")}">{icon("bookmark")}</a>' if is_own else ''}
+            </div>
+            <button type="button" data-edit-profile aria-label="{self._p("Редагувати профіль")}">{icon("pen")}</button>
+            <button type="button" data-loft-back>{self._p("Профіль")}</button>
+            <button type="button" data-cover-select>{icon("camera")}{"Обкладинка" if uk else "Cover"}</button>
+          </template>
+          <div class="profile-meta">
+            {photo_button}
+            <h1>{esc(profile["display_name"])}{self._ai_badge(profile)}
+              {self._profile_badges(profile)}</h1>
+            {f'<p class="ai-label">{icon("sparkles", "icon coin-inline")} ШІ-персонаж, не реальна людина. {esc(profile["ai_disclosure"])}</p>' if profile["is_ai"] else ""}
+            {f'<p class="muted">{icon("building", "icon coin-inline")} {esc(profile["business_name"])}'
+             f' · {esc(profile["business_category"])}</p>'
+             if profile["is_business"] and profile["business_name"] else ""}
+            {f'<p class="muted">{icon("cap", "icon coin-inline")} Студент · {esc(profile["student_domain"])}</p>'
+             if profile["student_domain"] else ""}
+            <p class="muted">@{esc(profile["username"])} · з нами з {esc(format_date(profile["created_at"]))}</p>
+            {f'<p class="profile-bio">{esc(profile["bio"])}</p>' if profile["bio"] else ""}
+            <p class="profile-stats">
+              <span><strong data-countup>{post_count}</strong>
+                {esc(i18n.plural_word(self._language(), post_count, "posts"))}</span>
+              <{follower_tag}><strong data-follower-count>{followers}</strong>
+                {esc(i18n.plural_word(self._language(), followers, "followers"))}</{end_tag}>
+              <{following_tag}><strong data-countup>{following}</strong> {following_label}</{end_tag}>
+            </p>
+          </div>
+          <div class="profile-actions">
+            {self._follow_button(viewer, profile, bool(profile["is_following"]))}
+            {f'<a class="btn btn-secondary" href="/messages/{quote(profile["username"])}">{"Написати" if uk else "Message"}</a>'
+             if viewer is not None and not is_own and not profile["is_ai"] else ""}
+            {f'<a class="profile-call" href="/calls/{quote(profile["username"])}">{icon("phone")} {self._p("Дзвінок")}</a>'
+             if viewer is not None and not is_own and not profile["is_ai"] else ""}
+            {self._profile_safety_controls(viewer, profile, is_own)}
+          </div>
+        </section>"""
+        cards = "".join(self._post_card(p, comments[p["id"]], viewer) for p in posts)
+        if not cards:
+            cards = '<section class="card empty"><p>Цей користувач ще нічого не публікував.</p></section>'
+        def _badge_html(b):
+            return (
+                f'<span class="badge{" earned" if b["earned"] else " locked"}" '
+                f'title="{esc(b["detail"])}">{icon(b["icon"], "icon badge-icon")} {esc(b["label"])}'
+                f'{" " + icon("check", "icon badge-check") if b["earned"] else ""}</span>')
+        earned_items = "".join(_badge_html(b) for b in badges if b["earned"])
+        locked_items = "".join(
+            _badge_html(b) for b in badges if not b["earned"])
+        earned_count = sum(1 for b in badges if b["earned"])
+        badges_section = f"""
+        <section class="card">
+          <h2>Бейджі <span class="muted">({earned_count} з {len(badges)})</span></h2>
+          <div class="badges">{earned_items or '<span class="muted">Перший бейдж — за перший допис.</span>'}</div>
+          {f'<details class="more-details"><summary>Ще {len(badges) - earned_count} попереду</summary><div class="badges">{locked_items}</div></details>' if locked_items else ''}
+        </section>"""
+        gift_items = []
+        for gift in received_gifts:
+            catalog = GIFT_CATALOG.get(gift["gift_key"], {})
+            rarity = catalog.get("rarity", "common")
+            gift_items.append(f"""
+            <div class="gift-card gift-{rarity}" title="{esc(catalog.get("label", ""))} від {esc(gift["sender_name"])}">
+              {icon("gift", "icon gift-icon")}
+              <span class="gift-sender">@{esc(gift["sender_username"])}</span>
+              {f'<span class="gift-message">{esc(gift["message"])}</span>' if gift["message"] else ""}
+            </div>""")
+        send_gift = ""
+        if viewer is not None and not is_own and not profile["is_ai"]:
+            options = "".join(
+                f'<optgroup label="{esc(RARITY_LABELS[rarity])}">'
+                + "".join(
+                    f'<option value="{key}">{item["emoji"]} {esc(item["label"])}'
+                    f' — {item["price"]} (автору '
+                    f'{creator_share(item["price"])})</option>'
+                    for key, item in GIFT_CATALOG.items()
+                    if item["rarity"] == rarity)
+                + "</optgroup>"
+                for rarity in ("common", "rare", "epic", "legendary", "mythic"))
+            send_gift = f"""
+          <form method="post" action="/users/{quote(profile["username"])}/gift" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <input type="hidden" name="idem" value="{secrets.token_urlsafe(12)}">
+            <label>Подарунок <span class="muted">(ваш баланс: {icon("coin", "icon coin-inline")} {gift_balance})</span>
+              <select name="gift_key">{options}</select>
+            </label>
+            <input type="text" name="message" maxlength="200"
+                   placeholder="Повідомлення (необов'язково)"
+                   aria-label="Повідомлення до подарунка">
+            <button type="submit" class="btn btn-primary">{icon('gift')} {self._p('Надіслати подарунок')}</button>
+          </form>"""
+        gifts_section = f"""
+        <section class="card" id="gifts">
+          <h2>{self._p('Подарунки')} {icon('gift')}</h2>
+          {f'<div class="gift-wall">{"".join(gift_items)}</div>' if gift_items else '<p class="muted">Подарунків ще немає.</p>'}
+          {send_gift}
+        </section>"""
+        looks_section = ""
+        if viewer is not None and not profile["is_ai"]:
+            with connect(self.db_path) as conn:
+                look_inventory = owned_items(conn, viewer["id"])
+                if is_own:
+                    profile_looks = conn.execute(
+                        "SELECT l.*, u.username FROM saved_looks l"
+                        " JOIN users u ON u.id = l.user_id"
+                        " WHERE l.user_id = ? ORDER BY l.id DESC LIMIT 12",
+                        (profile["id"],)).fetchall()
+                elif not profile["is_private"] \
+                        and profile["age_band"] == "18+":
+                    profile_looks = conn.execute(
+                        "SELECT l.*, u.username FROM saved_looks l"
+                        " JOIN users u ON u.id = l.user_id"
+                        " WHERE l.user_id = ? AND l.is_public = 1"
+                        " ORDER BY l.uses DESC, l.id DESC LIMIT 12",
+                        (profile["id"],)).fetchall()
+                else:
+                    profile_looks = []
+            if profile_looks:
+                looks_section = (
+                    f"<h2 id=\"world-looks\">{self._p('Образи автора')}</h2>"
+                    + "".join(self._look_card(viewer, look, is_own, look_inventory)
+                              for look in profile_looks))
+        # Публічна картка Місо (Етап 5): ім'я, стадія, характер і
+        # настрій словом — лише якщо власник дозволив гостей; точних
+        # чисел потреб картка не показує нікому.
+        pet_card_section = ""
+        if not profile["is_ai"] and miso_pet_card_visible(conn, profile, viewer):
+            _stamp = int(datetime.fromisoformat(now_iso()).timestamp())
+            _selection = conn.execute(
+                "SELECT companion FROM world_companion_selection WHERE user_id=?",
+                (profile["id"],)).fetchone() if is_own else None
+            _active_pet = _selection["companion"] if _selection and _selection["companion"] in COMPANIONS else "miso"
+            _pet = miso_state(conn, profile["id"], _stamp, companion=_active_pet)
+            _mood_ua, _mood_en = miso_mood_word(_pet["mood"])
+            _uk = self._language(viewer) == "uk"
+            _stage = _pet["stage"]["ua"] if _uk else _pet["stage"]["en"]
+            _character = (_pet["character"]["ua"] if _uk
+                          else _pet["character"]["en"])
+            _mood = _mood_ua if _uk else _mood_en
+            _visit = ("" if is_own else
+                      f'<a class="btn btn-secondary" href="/world/visit/'
+                      f'{quote(profile["username"])}">'
+                      f'{"В гості" if _uk else "Visit"}</a>')
+            pet_card_section = f"""
+        <section class="card miso-pet-card">
+          <h2>{"Улюбленець" if _uk else "Pet"}</h2>
+          <p class="miso-pet-line"><strong>{esc(COMPANIONS[_active_pet][0 if _uk else 1])}</strong> · {esc(_stage)} ·
+            {esc(_character)}</p>
+          <p class="muted">{"Настрій" if _uk else "Mood"}: {esc(_mood)}</p>
+          {_visit}
+        </section>"""
+        ratings_section = self._profile_ratings(profile)
+        more_section = ""
+        if viewer is not None and is_own:
+            more_section = f"""
+            <section class="card">
+              <h2>{self._p('Ще')}</h2>
+              <nav class="more-grid" aria-label="{"Обліковий запис" if uk else "Account"}">
+                <a href="#wardrobe" data-profile-closet>{icon('person')} {self._p('Гардероб')}</a>
+                <a href="/studio">{icon('play')} {"Студія автора" if uk else "Creator studio"}</a>
+                <a href="/play">{icon('target')} {"Ігровий зал" if uk else "Game room"}</a>
+                <a href="/model">{icon('person')} {"3D-студія" if uk else "3D studio"}</a>
+                <a href="/settings">{icon('gear')} {self._p('Налаштування')}</a>
+                <a href="/settings#privacy">{icon('lock')} {"Приватність" if uk else "Privacy"}</a>
+                <a href="/saved">{icon('bookmark')} {self._p('Збережене')}</a>
+                <a href="/missions">{icon('target')} {self._p('Місії')}</a>
+                <a href="/wallet">{icon('wallet')} {self._p('Гаманець')}</a>
+              </nav>
+              <form method="post" action="/logout">
+                <input type="hidden" name="csrf_token"
+                       value="{esc(viewer['csrf_token'])}">
+                <button type="submit" class="btn btn-secondary">
+                  {self._tr("logout", viewer)}</button>
+              </form>
+            </section>"""
+        publish_panel = ""
+        if is_own and not profile["is_ai"]:
+            publish_panel = f"""
+            <dialog id="profile-publish" aria-labelledby="publish-title">
+              <header><strong id="publish-title" tabindex="-1" autofocus>{self._p('Новий допис')}</strong>
+              <a href="/drafts">{self._p('Чернетки')}</a>
+              <button type="button" aria-label="{self._p('Закрити')}">×</button></header>
+              {self._post_composer(viewer, self._language(viewer), profile_post=True)}
+            </dialog>
+            <form id="profile-story" method="post" action="/stories" enctype="multipart/form-data">
+              <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+              <input hidden type="file" name="image" required data-autosubmit-form
+                     accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm">
+            </form>"""
+        self._send_html(self._page(
+            profile["display_name"],
+            header + more_section + pet_card_section + looks_section + ratings_section
+            + badges_section
+            + gifts_section + edit_form + '<h2 id="world-posts">Дописи</h2>' + cards + publish_panel,
+            viewer, body_class="world-profile"))
+
+    def _profile_ratings(self, profile: sqlite3.Row) -> str:
+        uid = profile["id"]
+        with connect(self.db_path) as conn:
+            likes = conn.execute(
+                "SELECT COUNT(*) FROM likes l JOIN posts p"
+                " ON p.id = l.post_id WHERE p.author_id = ?",
+                (uid,)).fetchone()[0]
+            saves = conn.execute(
+                "SELECT COUNT(*) FROM bookmarks b JOIN posts p"
+                " ON p.id = b.post_id WHERE p.author_id = ?",
+                (uid,)).fetchone()[0]
+            items = conn.execute(
+                "SELECT field, value, source FROM inventory"
+                f" WHERE user_id = ? AND field != 'pet_outfit' AND {_ACTIVE_ITEM}"
+                " ORDER BY acquired_at DESC LIMIT 60",
+                (uid,)).fetchall()
+            # Та сама стеля 60, що й у гардероба вище: колекціонер може
+            # мати сотні екземплярів, а вітрина профілю — одна сітка.
+            limited = conn.execute(
+                "SELECT i.serial, e.title, e.edition_size"
+                " FROM edition_items i"
+                " JOIN limited_editions e ON e.id = i.edition_id"
+                f" WHERE i.owner_id = ? AND {_ACTIVE_EDITION} ORDER BY i.acquired_at DESC"
+                " LIMIT 60",
+                (uid,)).fetchall()
+            contest_votes = conn.execute(
+                "SELECT COUNT(*) FROM contest_votes v"
+                " JOIN contest_entries ce ON ce.id = v.entry_id"
+                " WHERE ce.user_id = ?", (uid,)).fetchone()[0]
+        style_rating = likes + saves * 3 + contest_votes * 2
+        wardrobe = "".join(
+            f'<div class="item-card"><strong>'
+            f'{esc(dict(AVATAR_OPTIONS.get(row["field"], [])).get(row["value"], row["value"]))}</strong>'
+            f'<span class="muted">{esc(AVATAR_LABELS.get(row["field"], row["field"]))}'
+            f' · {esc(row["source"])}</span></div>' for row in items)
+        limited_html = "".join(
+            f'<div class="item-card"><strong>{esc(row["title"])}</strong>'
+            f'<span class="muted">лімітований екземпляр'
+            f' #{row["serial"]}/{row["edition_size"]}</span></div>'
+            for row in limited)
+        return f"""
+        <section class="card" id="world-wardrobe">
+          <h2>Рейтинг стилю: {style_rating}</h2>
+          <p class="muted">{icon("heart")} {likes} · {icon("bookmark")} {saves} збережень ·
+             {icon("trophy")} {contest_votes} голосів у турнірах образів ·
+             {icon("hanger")} {len(items)} речей у колекції</p>
+          <h3 id="world-items">Гардероб</h3>
+          <div class="item-grid">{limited_html}{wardrobe or '<p class="muted">Поки порожньо.</p>'}</div>
+        </section>"""
+
+    def _badges(self, conn: sqlite3.Connection, user_id: int) -> list[dict]:
+        def count(sql: str, params: tuple = (user_id,)) -> int:
+            return conn.execute(sql, params).fetchone()[0]
+
+        stats = {
+            "posts": count("SELECT COUNT(*) FROM posts WHERE author_id = ?"),
+            "likes_received": count(
+                "SELECT COUNT(*) FROM likes l JOIN posts p ON p.id = l.post_id"
+                " WHERE p.author_id = ?"),
+            "items": count("SELECT COUNT(*) FROM inventory WHERE user_id = ?"),
+            "missions": count(
+                "SELECT COUNT(*) FROM mission_claims WHERE user_id = ?"),
+            "crates_opened": count(
+                "SELECT COUNT(*) FROM crates WHERE user_id = ?"
+                " AND opened_at IS NOT NULL"),
+            "followers": count(
+                "SELECT COUNT(*) FROM follows WHERE following_id = ?"),
+            "following": count(
+                "SELECT COUNT(*) FROM follows WHERE follower_id = ?"),
+            "groups_owned": count(
+                "SELECT COUNT(*) FROM groups WHERE owner_id = ?"),
+            "season": count(
+                "SELECT COUNT(*) FROM mission_claims WHERE user_id = ?"
+                " AND mission_key LIKE 'season-%'"),
+            "legendary": count(
+                "SELECT COUNT(*) FROM inventory i WHERE i.user_id = ?"
+                " AND (i.field, i.value) IN ("
+                + ",".join("(?, ?)" for _ in range(2)) + ")",
+                (user_id, "accessory", "headphones",
+                 "shoes", "platform")),
+        }
+        definitions = [
+            ("first_post", "pen", "Перший допис", stats["posts"] >= 1,
+             f'Дописів: {stats["posts"]} / 1'),
+            ("author", "doc", "Автор", stats["posts"] >= 10,
+             f'Дописів: {stats["posts"]} / 10'),
+            ("beloved", "heart", "Улюбленець публіки",
+             stats["likes_received"] >= 25,
+             f'Лайків отримано: {stats["likes_received"]} / 25'),
+            ("collector", "hanger", "Колекціонер", stats["items"] >= 25,
+             f'Речей у колекції: {stats["items"]} / 25'),
+            ("legend", "star", "Легенда гардероба", stats["legendary"] >= 1,
+             "Мати легендарну річ"),
+            ("mission_master", "target", "Майстер місій", stats["missions"] >= 5,
+             f'Місій виконано: {stats["missions"]} / 5'),
+            ("season_star", "trophy", "Зірка сезону", stats["season"] >= 1,
+             "Виконати сезонний челендж"),
+            ("crate_hunter", "gift", "Мисливець за ящиками",
+             stats["crates_opened"] >= 5,
+             f'Ящиків відкрито: {stats["crates_opened"]} / 5'),
+            ("founder", "users", "Засновник спільноти",
+             stats["groups_owned"] >= 1, "Створити власну спільноту"),
+            ("social", "sparkles", "Душа компанії", stats["following"] >= 10,
+             f'Підписок: {stats["following"]} / 10'),
+            ("popular", "flame", "Популярний", stats["followers"] >= 10,
+             f'Підписників: {stats["followers"]} / 10'),
+            ("beta_tester", "flask", "Бета-тестер",
+             bool(count("SELECT beta_tester FROM users WHERE id = ?")),
+             "Активувати код закритої бети"),
+        ]
+        return [{"key": key, "icon": emoji, "label": label,
+                 "earned": earned, "detail": detail}
+                for key, emoji, label, earned, detail in definitions]
+
+    @staticmethod
+    def _block_between(conn: sqlite3.Connection, a: int, b: int) -> bool:
+        return conn.execute(
+            "SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?)"
+            " OR (blocker_id = ? AND blocked_id = ?)",
+            (a, b, b, a)).fetchone() is not None
+
+    def action_toggle_close_friend(self, username: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        target = conn.execute(
+            "SELECT id, username, age_band, is_ai FROM users"
+            " WHERE username = ? COLLATE NOCASE",
+            (username,)).fetchone()
+        if target is None or target["id"] == user["id"]:
+            conn.close()
+            return self._error("Користувача не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        existing = conn.execute(
+            "SELECT 1 FROM close_friends WHERE owner_id = ? AND friend_id = ?",
+            (user["id"], target["id"])).fetchone()
+        if not existing and (
+                (user["age_band"] == "18+") != (target["age_band"] == "18+")
+                or target["is_ai"]
+                or self._block_between(conn, user["id"], target["id"])):
+            conn.close()
+            return self._error("Близькі друзі недоступні.",
+                               HTTPStatus.FORBIDDEN)
+        with conn:
+            if existing:
+                conn.execute(
+                    "DELETE FROM close_friends"
+                    " WHERE owner_id = ? AND friend_id = ?",
+                    (user["id"], target["id"]))
+                added = False
+            else:
+                conn.execute(
+                    "INSERT INTO close_friends (owner_id, friend_id,"
+                    " created_at) VALUES (?, ?, ?)",
+                    (user["id"], target["id"], now_iso()))
+                added = True
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "close_friend": added})
+        else:
+            self._back("/settings")
+
+    def action_toggle_block(self, username: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        target = conn.execute("SELECT * FROM users WHERE username = ?",
+                              (username,)).fetchone()
+        if target is None:
+            conn.close()
+            return self._error("Користувача не знайдено.", HTTPStatus.NOT_FOUND)
+        if target["id"] == user["id"]:
+            conn.close()
+            return self._error("Не можна заблокувати себе.", HTTPStatus.BAD_REQUEST)
+        existing = conn.execute(
+            "SELECT 1 FROM blocks WHERE blocker_id = ? AND blocked_id = ?",
+            (user["id"], target["id"])).fetchone()
+        with conn:
+            if existing:
+                conn.execute(
+                    "DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?",
+                    (user["id"], target["id"]))
+                blocked = False
+            else:
+                conn.execute(
+                    "INSERT INTO blocks (blocker_id, blocked_id, created_at)"
+                    " VALUES (?, ?, ?)", (user["id"], target["id"], now_iso()))
+                low, high = meet_pair_key(user["id"], target["id"])
+                conn.execute(
+                    "UPDATE meet_pairs SET ended_at = ?, ended_by = ?"
+                    " WHERE user_low = ? AND user_high = ? AND ended_at IS NULL",
+                    (now_iso(), user["id"], low, high))
+                chat_spaces.cancel_pending(conn, user["id"], target["id"])
+                pearl_duels.close_pair(conn, user["id"], target["id"])
+                chat_four.close_pair(conn, user["id"], target["id"])
+                chat_boards.close_pair(conn, user["id"], target["id"])
+                watch_together.close_pair(conn, user["id"], target["id"])
+                # Блокування також прибирає взаємні підписки.
+                conn.execute(
+                    "DELETE FROM follows WHERE (follower_id = ? AND following_id = ?)"
+                    " OR (follower_id = ? AND following_id = ?)",
+                    (user["id"], target["id"], target["id"], user["id"]))
+                # sec-fresh4 P0-3: блок розриває й близьких друзів та
+                # очікуючі запити — розблокування не повертає close-доступ
+                # без нової явної згоди.
+                conn.execute(
+                    "DELETE FROM close_friends WHERE (owner_id = ? AND"
+                    " friend_id = ?) OR (owner_id = ? AND friend_id = ?)",
+                    (user["id"], target["id"], target["id"], user["id"]))
+                conn.execute(
+                    "DELETE FROM follow_requests WHERE (requester_id = ?"
+                    " AND target_id = ?) OR (requester_id = ? AND"
+                    " target_id = ?)",
+                    (user["id"], target["id"], target["id"], user["id"]))
+                blocked = True
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "blocked": blocked})
+        else:
+            self._back(f"/profile/{quote(username)}")
+
+    @staticmethod
+    def _is_restricted(user: sqlite3.Row) -> bool:
+        now = now_iso()
+        return bool((user["banned_until"] and user["banned_until"] > now)
+                    or (user["restricted_until"]
+                        and user["restricted_until"] > now))
+
+    def action_completion(self, post_id: int) -> None:
+        """Додивлення відео: частка 0..1 одним запитом при свайпі далі."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            fraction = float(data.get("fraction"))
+        except (TypeError, ValueError):
+            conn.close()
+            return self._error("Некоректна частка перегляду.",
+                               HTTPStatus.BAD_REQUEST)
+        fraction = max(0.0, min(1.0, fraction))
+        # sec-fresh4 P1-1: дія за id лише на видимий допис (інакше оракул
+        # існування + навчання інтересів за чужими тегами).
+        if self._post_visible(conn, user["id"], post_id) is None:
+            conn.close()
+            return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
+        if not self._personalizes(conn, user["id"]):
+            conn.close()
+            return self._send_json({"ok": True})
+        # Only the first crossing counts. A loop, page reload or parallel
+        # request must not credit the same completion again.
+        with immediate(conn):
+            previous = conn.execute(
+                "SELECT fraction FROM post_completions WHERE user_id = ? AND post_id = ?",
+                (user["id"], post_id)).fetchone()
+            conn.execute(
+                "INSERT INTO post_completions (user_id, post_id, fraction,"
+                " created_at) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT(user_id, post_id) DO UPDATE SET"
+                " fraction = MAX(fraction, excluded.fraction),"
+                " created_at = excluded.created_at",
+                (user["id"], post_id, fraction, now_iso()))
+            if fraction >= 0.8 and (not previous or previous["fraction"] < 0.8):
+                self._learn_interests(conn, user["id"], post_id, 0.5, "watch")
+                note_meaningful(conn, user["id"], "watch", f"{user['id']}:{post_id}")
+        conn.close()
+        self._send_json({"ok": True})
+
+    def action_personalization(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        enabled = str(data.get("enabled", ""))
+        if user["age_band"] != "18+" or enabled not in ("0", "1"):
+            conn.close()
+            return self._error("Недоступне налаштування.", HTTPStatus.BAD_REQUEST)
+        with conn:
+            conn.execute(
+                "INSERT INTO user_prefs (user_id, personalization) VALUES (?, ?)"
+                " ON CONFLICT(user_id) DO UPDATE SET personalization = excluded.personalization",
+                (user["id"], int(enabled)))
+            if enabled == "0":
+                conn.execute("DELETE FROM post_deliveries WHERE user_id = ?", (user["id"],))
+        conn.close()
+        if self._wants_json():
+            return self._send_json({"ok": True, "enabled": enabled == "1"})
+        self._redirect("/settings#interests")
+
+    def action_reset_interests(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        with conn:
+            conn.execute("DELETE FROM user_interests WHERE user_id = ?", (user["id"],))
+            conn.execute("DELETE FROM interest_sources WHERE user_id = ?", (user["id"],))
+            conn.execute("DELETE FROM post_completions WHERE user_id = ?", (user["id"],))
+            conn.execute("DELETE FROM post_impressions WHERE user_id = ?", (user["id"],))
+            conn.execute("DELETE FROM post_deliveries WHERE user_id = ?", (user["id"],))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True})
+        else:
+            self._redirect("/settings#interests")
+
+    def action_create_appeal(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        body = str(data.get("body") or "").strip()[:2000]
+        if len(body) < 10:
+            conn.close()
+            return self._error("Опишіть апеляцію (від 10 символів).",
+                               HTTPStatus.BAD_REQUEST)
+        strike_id = None
+        raw = str(data.get("strike_id") or "").strip()
+        if raw:
+            try:
+                strike_id = int(raw)
+            except ValueError:
+                conn.close()
+                return self._error("Некоректний страйк.",
+                                   HTTPStatus.BAD_REQUEST)
+            own = conn.execute(
+                "SELECT 1 FROM strikes WHERE id = ? AND user_id = ?",
+                (strike_id, user["id"])).fetchone()
+            if own is None:
+                conn.close()
+                return self._error("Страйк не знайдено.",
+                                   HTTPStatus.NOT_FOUND)
+        with conn:
+            conn.execute(
+                "INSERT INTO appeals (user_id, strike_id, body, created_at)"
+                " VALUES (?, ?, ?, ?)",
+                (user["id"], strike_id, body, now_iso()))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True}, HTTPStatus.CREATED)
+        else:
+            self._back("/settings")
+
+    def action_moderate_appeal(self, appeal_id: int, action: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        if not user["is_admin"]:
+            conn.close()
+            return self._error("Доступ лише для модераторів.",
+                               HTTPStatus.FORBIDDEN)
+        appeal = conn.execute("SELECT * FROM appeals WHERE id = ?",
+                              (appeal_id,)).fetchone()
+        if appeal is None or appeal["status"] != "open":
+            conn.close()
+            return self._error("Апеляцію не знайдено.", HTTPStatus.NOT_FOUND)
+        # Апеляцію розглядає інший модератор, не автор страйку (№86).
+        if appeal["strike_id"]:
+            strike = conn.execute(
+                "SELECT moderator_id FROM strikes WHERE id = ?",
+                (appeal["strike_id"],)).fetchone()
+            admins = conn.execute(
+                "SELECT COUNT(*) FROM users WHERE is_admin = 1"
+            ).fetchone()[0]
+            if strike is not None and strike["moderator_id"] == user["id"] \
+                    and admins > 1:
+                conn.close()
+                return self._error(
+                    "Апеляцію має розглянути інший модератор.",
+                    HTTPStatus.FORBIDDEN)
+        with conn:
+            conn.execute(
+                "UPDATE appeals SET status = ?, resolved_at = ? WHERE id = ?",
+                ("overturned" if action == "overturn" else "upheld",
+                 now_iso(), appeal_id))
+            if action == "overturn":
+                if appeal["strike_id"]:
+                    conn.execute("DELETE FROM strikes WHERE id = ?",
+                                 (appeal["strike_id"],))
+                conn.execute(
+                    "UPDATE users SET banned_until = NULL,"
+                    " restricted_until = NULL WHERE id = ?",
+                    (appeal["user_id"],))
+            conn.execute(
+                "INSERT INTO audit_log (user_id, action, detail, created_at)"
+                " VALUES (?, ?, ?, ?)",
+                (user["id"], f"moderation_appeal_{action}",
+                 f"appeal={appeal_id} user={appeal['user_id']}", now_iso()))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True})
+        else:
+            self._back("/moderation")
+
+    def _report_target(self, conn, reporter, target_type: str,
+                       target_id: int):
+        """Ціль скарги, видима саме скаржнику, або None.
+
+        Однаковий None для неіснуючих і невидимих цілей прибирає
+        оракул існування (чужий DM, приватна історія, закрита група);
+        автор і знімок вмісту потрібні черзі модерації для санкцій."""
+        rid = reporter["id"]
+        blocked = lambda other: self._block_between(conn, rid, other)
+        if target_type == "user":
+            row = conn.execute(
+                "SELECT id AS author_id, username AS author_name,"
+                " bio AS snippet, NULL AS media_name FROM users"
+                " WHERE id = ?", (target_id,)).fetchone()
+            return dict(row) if row else None
+        if target_type == "post":
+            if self._post_visible(conn, rid, target_id) is None:
+                return None
+            row = conn.execute(
+                "SELECT p.author_id, u.username AS author_name,"
+                " p.body AS snippet, p.image_name AS media_name"
+                " FROM posts p JOIN users u ON u.id = p.author_id"
+                " WHERE p.id = ?", (target_id,)).fetchone()
+            return dict(row) if row else None
+        if target_type == "comment":
+            row = conn.execute(
+                "SELECT c.author_id, c.post_id, u.username AS author_name,"
+                " c.body AS snippet, NULL AS media_name FROM comments c"
+                " JOIN users u ON u.id = c.author_id WHERE c.id = ?",
+                (target_id,)).fetchone()
+            if row is None or blocked(row["author_id"]):
+                return None
+            if self._post_visible(conn, rid, row["post_id"]) is None:
+                return None
+            return dict(row)
+        if target_type == "message":
+            row = conn.execute(
+                "SELECT m.sender_id AS author_id,"
+                " u.username AS author_name, m.body AS snippet,"
+                " m.voice_name AS media_name FROM messages m"
+                " JOIN users u ON u.id = m.sender_id"
+                " WHERE m.id = ? AND m.recipient_id = ?",
+                (target_id, rid)).fetchone()
+            if row and (target_id <= chat_organization.state(conn, rid, row["author_id"])[1] or
+                        chat_organization.removed(conn, rid, target_id) or
+                        not self._chat_allowed(conn, reporter, "direct", row["author_id"])):
+                return None
+            return dict(row) if row else None
+        if target_type == "story":
+            row = conn.execute(
+                "SELECT s.user_id AS author_id,"
+                " u.username AS author_name, s.body AS snippet,"
+                " s.image_name AS media_name, s.audience,"
+                " s.expires_at, u.is_private, u.age_band"
+                " FROM stories s JOIN users u ON u.id = s.user_id"
+                " WHERE s.id = ?", (target_id,)).fetchone()
+            if row is None or row["expires_at"] <= now_iso():
+                return None
+            if blocked(row["author_id"]):
+                return None
+            if row["is_private"] and not conn.execute(
+                    "SELECT 1 FROM follows WHERE follower_id = ?"
+                    " AND following_id = ?",
+                    (rid, row["author_id"])).fetchone():
+                return None
+            if (row["age_band"] == "18+") != (reporter["age_band"] == "18+") \
+                    and not self._mutual_follow(conn, rid, row["author_id"]):
+                return None
+            if row["audience"] == "close" and not conn.execute(
+                    "SELECT 1 FROM close_friends WHERE owner_id = ?"
+                    " AND friend_id = ?",
+                    (row["author_id"], rid)).fetchone():
+                return None
+            return dict(row)
+        if target_type == "group":
+            row = conn.execute(
+                "SELECT g.owner_id AS author_id,"
+                " u.username AS author_name,"
+                " (g.name || ': ' || g.description) AS snippet,"
+                " NULL AS media_name, g.privacy FROM groups g"
+                " JOIN users u ON u.id = g.owner_id WHERE g.id = ?",
+                (target_id,)).fetchone()
+            if row is None or blocked(row["author_id"]):
+                return None
+            if row["privacy"] == "private" and not conn.execute(
+                    "SELECT 1 FROM group_members WHERE group_id = ?"
+                    " AND user_id = ?", (target_id, rid)).fetchone():
+                return None
+            return dict(row)
+        if target_type == "live":
+            row = conn.execute(
+                "SELECT l.host_id AS author_id,"
+                " u.username AS author_name, l.title AS snippet,"
+                " NULL AS media_name, u.is_private, u.age_band"
+                " FROM live_sessions l JOIN users u ON u.id = l.host_id"
+                " WHERE l.id = ?", (target_id,)).fetchone()
+            if row is None or blocked(row["author_id"]):
+                return None
+            if row["age_band"] != "18+" or reporter["age_band"] != "18+":
+                return None
+            if row["is_private"] and not conn.execute(
+                    "SELECT 1 FROM follows WHERE follower_id = ?"
+                    " AND following_id = ?",
+                    (rid, row["author_id"])).fetchone():
+                return None
+            return dict(row)
+        return None
+
+    def action_report(self, target_type: str, target_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        reason = str(data.get("reason") or "").strip()[:300]
+        category = str(data.get("category") or "other").strip().lower()
+        if category not in REPORT_CATEGORIES:
+            conn.close()
+            return self._error("Невідома категорія скарги.",
+                               HTTPStatus.BAD_REQUEST)
+        if target_type not in REPORT_TARGET_TYPES:
+            conn.close()
+            return self._error("Невідомий тип скарги.",
+                               HTTPStatus.BAD_REQUEST)
+        target = self._report_target(conn, user, target_type, target_id)
+        if target is None:
+            conn.close()
+            return self._error("Об'єкт скарги не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        if target["author_id"] == user["id"]:
+            conn.close()
+            return self._error("Не можна скаржитися на власний вміст.",
+                               HTTPStatus.BAD_REQUEST)
+        snapshot = json.dumps({
+            "author_id": target["author_id"],
+            "author_name": target["author_name"],
+            "snippet": (target["snippet"] or "")[:300],
+            "media_name": target["media_name"],
+        }, ensure_ascii=False)
+        # Одна відкрита скарга від користувача на ціль — без спаму черги.
+        duplicate = conn.execute(
+            "SELECT 1 FROM reports WHERE reporter_id = ? AND target_type = ?"
+            " AND target_id = ? AND status = 'open'",
+            (user["id"], target_type, target_id)).fetchone()
+        if duplicate:
+            # Дублікат не глушить ескалацію: тяжча категорія піднімає
+            # пріоритет відкритої скарги й тригерить провізорний hold.
+            new_priority = REPORT_CATEGORIES[category][1]
+            with conn:
+                conn.execute(
+                    "UPDATE reports SET category = ?, priority = ?,"
+                    " reason = ? WHERE reporter_id = ? AND target_type = ?"
+                    " AND target_id = ? AND status = 'open' AND priority < ?",
+                    (category, new_priority, reason, user["id"], target_type,
+                     target_id, new_priority))
+                self._provisional_hold(conn, target_type, target_id, category)
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "duplicate": True})
+            return self._back("/")
+        with conn:
+            conn.execute(
+                "INSERT INTO reports (reporter_id, target_type, target_id,"
+                " category, priority, reason, snapshot, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (user["id"], target_type, target_id, category,
+                 REPORT_CATEGORIES[category][1], reason, snapshot,
+                 now_iso()))
+            self._provisional_hold(conn, target_type, target_id, category)
+            record_event(conn, user["id"], "report_filed",
+                         {"category": category, "target": target_type})
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True}, HTTPStatus.CREATED)
+        else:
+            self._back("/")
+
+    @staticmethod
+    def _provisional_hold(conn, target_type: str, target_id: int,
+                          category: str) -> None:
+        """Негайна тимчасова дія для найтяжчих категорій (csam/groom/ncii/
+        viol): контент ховається до рішення модератора, а не лишається
+        публічним у черзі. Скасування — через звичайний розгляд скарги."""
+        if category not in ("csam", "groom", "ncii", "viol"):
+            return
+        if target_type == "post":
+            conn.execute(
+                "UPDATE posts SET held = 1,"
+                " held_reason = ? WHERE id = ? AND held = 0",
+                (f"report:{category}", target_id))
+        elif target_type == "live":
+            conn.execute(
+                "UPDATE live_sessions SET ended_at = ?"
+                " WHERE id = ? AND ended_at IS NULL",
+                (now_iso(), target_id))
+        elif target_type == "story":
+            conn.execute(
+                "UPDATE stories SET expires_at = ? WHERE id = ?",
+                (now_iso(), target_id))
+
+    def page_moderation(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            if not viewer["is_admin"]:
+                return self._error("Доступ лише для модераторів.",
+                                   HTTPStatus.FORBIDDEN)
+            reports = conn.execute(
+                """
+                SELECT r.*, u.username AS reporter_name,
+                       p.body AS post_body, p.author_id AS post_author_id,
+                       pu.username AS post_author_name,
+                       tu.username AS target_user_name,
+                       co.body AS comment_body, cu.username AS comment_author_name,
+                       me.body AS message_body, mu.username AS message_author_name,
+                       st.body AS story_body, su.username AS story_author_name,
+                       gr.name AS group_name, gu.username AS group_owner_name,
+                       lv.title AS live_title, lu.username AS live_host_name
+                FROM reports r
+                JOIN users u ON u.id = r.reporter_id
+                LEFT JOIN posts p ON r.target_type = 'post' AND p.id = r.target_id
+                LEFT JOIN users pu ON pu.id = p.author_id
+                LEFT JOIN users tu ON r.target_type = 'user' AND tu.id = r.target_id
+                LEFT JOIN comments co ON r.target_type = 'comment' AND co.id = r.target_id
+                LEFT JOIN users cu ON cu.id = co.author_id
+                LEFT JOIN messages me ON r.target_type = 'message' AND me.id = r.target_id
+                LEFT JOIN users mu ON mu.id = me.sender_id
+                LEFT JOIN stories st ON r.target_type = 'story' AND st.id = r.target_id
+                LEFT JOIN users su ON su.id = st.user_id
+                LEFT JOIN groups gr ON r.target_type = 'group' AND gr.id = r.target_id
+                LEFT JOIN users gu ON gu.id = gr.owner_id
+                LEFT JOIN live_sessions lv ON r.target_type = 'live' AND lv.id = r.target_id
+                LEFT JOIN users lu ON lu.id = lv.host_id
+                WHERE r.status = 'open'
+                ORDER BY r.priority DESC,
+                         (SELECT COUNT(*) FROM reports r2
+                          WHERE r2.target_type = r.target_type
+                            AND r2.target_id = r.target_id
+                            AND r2.status = 'open') DESC,
+                         r.id ASC LIMIT 100
+                """).fetchall()
+        type_labels = {"post": "допис", "user": "користувач",
+                       "comment": "коментар", "message": "повідомлення",
+                       "story": "історія", "group": "спільнота",
+                       "live": "ефір"}
+        items = []
+        for report in reports:
+            live_fields = {
+                "post": (report["post_author_name"], report["post_body"]),
+                "user": (report["target_user_name"], ""),
+                "comment": (report["comment_author_name"],
+                            report["comment_body"]),
+                "message": (report["message_author_name"],
+                            report["message_body"]),
+                "story": (report["story_author_name"], report["story_body"]),
+                "group": (report["group_owner_name"], report["group_name"]),
+                "live": (report["live_host_name"], report["live_title"]),
+            }
+            author_name, snippet = live_fields.get(
+                report["target_type"], (None, None))
+            if not snippet and report["snapshot"]:
+                try:
+                    snap = json.loads(report["snapshot"])
+                    author_name = author_name or snap.get("author_name")
+                    snippet = snap.get("snippet") or ""
+                except (ValueError, TypeError):
+                    pass
+            target = (f'{type_labels.get(report["target_type"], report["target_type"])} '
+                      f'@{esc(author_name or "?")}: '
+                      f'«{esc((snippet or "[вміст недоступний]")[:200])}»')
+            if report["target_type"] == "user":
+                delete_btn = ""
+            else:
+                delete_btn = f"""
+                <form method="post" action="/moderation/reports/{report["id"]}/delete-post"
+                      class="inline-form" data-confirm="Видалити вміст і закрити скаргу?">
+                  <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                  <button type="submit" class="btn btn-secondary">{self._p('Видалити вміст')}</button>
+                </form>"""
+            items.append(f"""
+            <section class="card mod-card">
+              <p><strong>Скарга #{report["id"]}</strong> від
+                 @{esc(report["reporter_name"])} на {target}</p>
+              <p class="muted">Категорія: {esc(REPORT_CATEGORIES.get(report["category"], (report["category"], 0))[0])}
+                 · пріоритет {report["priority"]} · Причина: {esc(report["reason"])} ·
+                 {esc(format_datetime(report["created_at"]))}</p>
+              {''.join(
+                  f'<form method="post" class="inline-form" '
+                  f'action="/moderation/reports/{report["id"]}/{act}">'
+                  f'<input type="hidden" name="csrf_token" '
+                  f'value="{esc(viewer["csrf_token"])}">'
+                  f'<button type="submit" class="btn btn-secondary">{label}</button>'
+                  f'</form> '
+                  for act, label in (("warn", icon("warn") + " Попередження/страйк"),
+                                     ("restrict", icon("mute") + " Обмежити 7 днів"),
+                                     ("ban7", icon("ban") + " Бан 7 днів"),
+                                     ("ban30", icon("ban") + " Бан 30 днів"),
+                                     ("ban-permanent", icon("ban") + " Бан назавжди")))}
+              <form method="post" action="/moderation/reports/{report["id"]}/resolve"
+                    class="inline-form">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <button type="submit" class="btn btn-primary">{self._p('Закрити без дій')}</button>
+              </form>
+              {delete_btn}
+            </section>""")
+        listing = "".join(items) or f'<section class="card empty"><p>{icon("check")} Відкритих скарг немає</p></section>'
+        with connect(self.db_path) as conn:
+            appeals = conn.execute(
+                "SELECT a.*, u.username FROM appeals a"
+                " JOIN users u ON u.id = a.user_id"
+                " WHERE a.status = 'open' ORDER BY a.id ASC"
+                " LIMIT 100").fetchall()
+            radio_suggestions = radio_library.pending(conn)
+            community_radio = radio_library.approved(conn)
+            held_posts = conn.execute(
+                "SELECT p.id, p.body, p.held_reason, u.username FROM posts p"
+                " JOIN users u ON u.id = p.author_id"
+                " WHERE p.held = 1 ORDER BY p.id ASC LIMIT 50").fetchall()
+        appeals_html = "".join(
+            f'<section class="card mod-card"><p><strong>Апеляція #{a["id"]}</strong>'
+            f' від @{esc(a["username"])}: {esc(a["body"])}</p>'
+            + "".join(
+                f'<form method="post" class="inline-form" '
+                f'action="/moderation/appeals/{a["id"]}/{act}">'
+                f'<input type="hidden" name="csrf_token" '
+                f'value="{esc(viewer["csrf_token"])}">'
+                f'<button type="submit" class="btn btn-secondary">{label}</button>'
+                f'</form> '
+                for act, label in (("overturn", "Скасувати санкцію"),
+                                   ("uphold", "Лишити в силі")))
+            + "</section>" for a in appeals)
+        held_html = "".join(
+            f'<section class="card mod-card"><p>{icon("shield")} На модерації: допис'
+            f' @{esc(h["username"])}: {esc(h["body"][:200])}'
+            f'<br><span class="muted">{esc(h["held_reason"])}</span></p></section>'
+            for h in held_posts)
+        # Pending addresses are text, never live links or media sources.
+        stations_html = "".join(
+            f'<section class="card mod-card"><strong>{esc(item["name"])}</strong>'
+            f'<p dir="ltr"><code>{esc(item["url"])}</code></p>'
+            '<form method="post" action="/moderation/radio/approve">'
+            f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+            f'<input type="hidden" name="id" value="{esc(item["id"])}">'
+            '<label><input type="checkbox" name="reviewed" value="1" required> '
+            'Перевірено публічну адресу, безпечність, відтворення й дозвіл станції.</label>'
+            '<button type="submit" class="btn btn-primary">Додати для всіх</button></form>'
+            '<form method="post" action="/moderation/radio/dismiss">'
+            f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+            f'<input type="hidden" name="id" value="{esc(item["id"])}">'
+            '<button type="submit" class="btn btn-secondary">Відхилити</button>'
+            '</form></section>' for item in radio_suggestions)
+        published_html = "".join(
+            f'<section class="card mod-card"><strong>{esc(item["name"])}</strong>'
+            f'<p dir="ltr"><code>{esc(item["stream"])}</code></p>'
+            '<form method="post" action="/moderation/radio/remove" data-confirm="Прибрати станцію з каталогу?">'
+            f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+            f'<input type="hidden" name="id" value="{esc(sid)}">'
+            '<button type="submit" class="btn btn-secondary">Прибрати з каталогу</button>'
+            '</form></section>' for sid, item in community_radio.items())
+        self._send_html(self._page(
+            "Модерація",
+            "<h1>Черга модерації</h1>" + listing
+            + ("<h2>Запропоновані радіостанції</h2>" + stations_html if stations_html else "")
+            + ("<h2>Радіо від спільноти</h2>" + published_html if published_html else "")
+            + ("<h2>Апеляції</h2>" + appeals_html if appeals_html else "")
+            + ("<h2>Автофільтр спаму</h2>" + held_html if held_html else ""),
+            viewer))
+
+    def action_moderate(self, report_id: int, action: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        if not user["is_admin"]:
+            conn.close()
+            return self._error("Доступ лише для модераторів.", HTTPStatus.FORBIDDEN)
+        report = conn.execute("SELECT * FROM reports WHERE id = ?",
+                              (report_id,)).fetchone()
+        if report is None:
+            conn.close()
+            return self._error("Скаргу не знайдено.", HTTPStatus.NOT_FOUND)
+        # Цільовий користувач санкцій — для кожного типу скарги
+        # (message→sender, story→user, group→owner, live→host);
+        # якщо вміст уже зник, автора беремо зі знімка скарги.
+        target_user_id = None
+        post_row = None
+        content_row = None
+        if report["target_type"] == "post":
+            post_row = conn.execute(
+                "SELECT * FROM posts WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            content_row = post_row
+            target_user_id = post_row["author_id"] if post_row else None
+        elif report["target_type"] == "user":
+            target_user_id = report["target_id"]
+        elif report["target_type"] == "comment":
+            content_row = conn.execute(
+                "SELECT * FROM comments WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            target_user_id = (content_row["author_id"]
+                              if content_row else None)
+        elif report["target_type"] == "message":
+            content_row = conn.execute(
+                "SELECT * FROM messages WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            target_user_id = (content_row["sender_id"]
+                              if content_row else None)
+        elif report["target_type"] == "story":
+            content_row = conn.execute(
+                "SELECT * FROM stories WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            target_user_id = (content_row["user_id"]
+                              if content_row else None)
+        elif report["target_type"] == "group":
+            content_row = conn.execute(
+                "SELECT * FROM groups WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            target_user_id = (content_row["owner_id"]
+                              if content_row else None)
+        elif report["target_type"] == "live":
+            content_row = conn.execute(
+                "SELECT * FROM live_sessions WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            target_user_id = (content_row["host_id"]
+                              if content_row else None)
+        if target_user_id is None and report["snapshot"]:
+            try:
+                target_user_id = json.loads(
+                    report["snapshot"]).get("author_id")
+            except (ValueError, TypeError, AttributeError):
+                pass
+        image_name = post_row["image_name"] if post_row else None
+        extra_media: list = []
+        if report["target_type"] == "story" and content_row:
+            extra_media.append(content_row["image_name"])
+        if report["target_type"] == "message" and content_row:
+            extra_media.append(content_row["attach_name"] if content_row["attach_kind"] == "circle"
+                               else content_row["voice_name"])
+        now = datetime.now(timezone.utc)
+        with conn:
+            if action == "delete-post" and content_row is not None \
+                    and report["target_type"] != "post":
+                snap_body = ""
+                if report["target_type"] == "comment":
+                    snap_body = content_row["body"]
+                    conn.execute("DELETE FROM comments WHERE id = ?",
+                                 (report["target_id"],))
+                elif report["target_type"] == "message":
+                    snap_body = content_row["body"]
+                    self._remove_message(conn, content_row)
+                elif report["target_type"] == "story":
+                    snap_body = content_row["body"]
+                    conn.execute("DELETE FROM stories WHERE id = ?",
+                                 (report["target_id"],))
+                elif report["target_type"] == "group":
+                    snap_body = content_row["name"]
+                    conn.execute("DELETE FROM groups WHERE id = ?",
+                                 (report["target_id"],))
+                elif report["target_type"] == "live":
+                    snap_body = content_row["title"]
+                    conn.execute(
+                        "UPDATE live_sessions SET ended_at = ?"
+                        " WHERE id = ? AND ended_at IS NULL",
+                        (now_iso(), report["target_id"]))
+                conn.execute(
+                    "INSERT INTO moderation_evidence (report_id,"
+                    " target_type, target_id, snapshot, media_name,"
+                    " created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (report_id, report["target_type"],
+                     report["target_id"],
+                     json.dumps({"body": snap_body,
+                                 "author_id": target_user_id,
+                                 "category": report["category"]},
+                                ensure_ascii=False),
+                     extra_media[0] if extra_media else None, now_iso()))
+            if action == "delete-post" and post_row is not None:
+                # Карантин доказів: знімок і медіа зберігаються для
+                # апеляцій/правоохоронців, публічно вміст зникає.
+                snapshot = json.dumps({
+                    "body": post_row["body"],
+                    "author_id": post_row["author_id"],
+                    "image_name": image_name,
+                    "created_at": post_row["created_at"],
+                    "category": report["category"],
+                }, ensure_ascii=False)
+                conn.execute(
+                    "INSERT INTO moderation_evidence (report_id,"
+                    " target_type, target_id, snapshot, media_name,"
+                    " created_at) VALUES (?, 'post', ?, ?, ?, ?)",
+                    (report_id, report["target_id"], snapshot, image_name,
+                     now_iso()))
+                if image_name:
+                    source = Path(self.upload_dir) / image_name
+                    quarantine = (Path(self.upload_dir).parent
+                                  / "quarantine-evidence")
+                    quarantine.mkdir(parents=True, exist_ok=True)
+                    if source.is_file():
+                        (quarantine / image_name).write_bytes(
+                            source.read_bytes())
+                conn.execute("DELETE FROM posts WHERE id = ?",
+                             (report["target_id"],))
+            if action in ("delete-post", "warn", "restrict", "ban7",
+                          "ban30", "ban-permanent") and target_user_id:
+                expires = None
+                if report["category"] not in SEVERE_CATEGORIES:
+                    expires = (now + timedelta(days=90)).isoformat(
+                        timespec="seconds")
+                conn.execute(
+                    "INSERT INTO strikes (user_id, category, reason,"
+                    " report_id, moderator_id, created_at, expires_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (target_user_id, report["category"], report["reason"],
+                     report_id, user["id"], now_iso(), expires))
+                if action == "restrict":
+                    conn.execute(
+                        "UPDATE users SET restricted_until = ? WHERE id = ?",
+                        ((now + timedelta(days=7)).isoformat(
+                            timespec="seconds"), target_user_id))
+                elif action in ("ban7", "ban30", "ban-permanent"):
+                    days = {"ban7": 7, "ban30": 30}.get(action)
+                    until = ((now + timedelta(days=days)).isoformat(
+                        timespec="seconds") if days
+                        else "9999-12-31T00:00:00+00:00")
+                    conn.execute(
+                        "UPDATE users SET banned_until = ? WHERE id = ?",
+                        (until, target_user_id))
+                    conn.execute(
+                        "DELETE FROM sessions WHERE user_id = ?",
+                        (target_user_id,))
+                    conn.execute(
+                        "UPDATE api_tokens SET revoked_at = ?"
+                        " WHERE user_id = ? AND revoked_at IS NULL",
+                        (now_iso(), target_user_id))
+            conn.execute(
+                "UPDATE reports SET status = 'resolved', resolved_at = ?"
+                " WHERE id = ?", (now_iso(), report_id))
+            conn.execute(
+                "INSERT INTO audit_log (user_id, action, detail, created_at)"
+                " VALUES (?, ?, ?, ?)",
+                (user["id"], f"moderation_{action}",
+                 f"report={report_id} category={report['category']}"
+                 f" target_user={target_user_id}", now_iso()))
+        conn.close()
+        if action == "delete-post":
+            self._remove_media_file(image_name)
+            for extra in extra_media:
+                self._remove_media_file(extra)
+        if self._wants_json():
+            self._send_json({"ok": True})
+        else:
+            self._redirect("/moderation")
+
+    def _prefs(self, conn: sqlite3.Connection, user_id: int) -> dict:
+        row = conn.execute("SELECT * FROM user_prefs WHERE user_id = ?",
+                           (user_id,)).fetchone()
+        if row is None:
+            return {"notify_likes": 1, "notify_comments": 1,
+                    "notify_follows": 1, "notify_messages": 1, "notify_mentions": 1,
+                    "time_reminder_minutes": 0, "onboarded": 0, "language": "uk",
+                    "quiet_start": 22, "quiet_end": 8,
+                    "tz_offset_minutes": 0, "push_social": 0,
+                    "push_daily_cap": 20, "personalization": 1}
+        return {key: row[key] for key in row.keys() if key != "user_id"}
+
+    def page_welcome(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            if (self._prefs(conn, viewer["id"]).get("onboarded")
+                    and self.query.get("preview") != ["1"]):
+                return self._redirect("/")
+            avatar = avatar_config_of(viewer)
+            draft = owner_portrait(*model_studio.load(conn, viewer["id"]), avatar)
+            vis_sql, vis_params = self._people_visibility(viewer)
+            suggestions = conn.execute(
+                f"""
+                SELECT u.username, u.display_name, u.bio, u.avatar_config, u.is_ai,
+                       (SELECT COUNT(*) FROM follows f
+                        WHERE f.following_id = u.id) AS follower_count,
+                       EXISTS(SELECT 1 FROM follows f
+                              WHERE f.follower_id = ? AND f.following_id = u.id)
+                           AS is_following
+                FROM users u
+                WHERE u.id != ?
+                  AND NOT EXISTS(SELECT 1 FROM blocks b
+                                 WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
+                                    OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                  AND {vis_sql}
+                ORDER BY follower_count DESC, u.id DESC
+                LIMIT 6
+                """,
+                (viewer["id"], viewer["id"], viewer["id"], viewer["id"],
+                 *vis_params),
+            ).fetchall()
+            groups = self._suggested_groups(conn, viewer, 8)
+            self._picture_urls(conn, viewer["id"], [p["username"] for p in suggestions])
+        lang = self._language(viewer)
+        people = "".join(
+            f'<div class="person">{self._mini_avatar(person)}'
+            f'<div class="person-meta"><a class="author-name" '
+            f'href="/profile/{quote(person["username"])}">'
+            f'{esc(person["display_name"])}</a>{self._ai_badge(person)} '
+            f'<span class="muted">@{esc(person["username"])}</span></div>'
+            f'<button type="button" class="btn '
+            f'{"btn-secondary" if person["is_following"] else "btn-primary"}" '
+            f'data-follow="{esc(person["username"])}" data-following="{int(person["is_following"])}">'
+            f'{"Ви підписані" if person["is_following"] else "Підписатися"}'
+            f'</button></div>'
+            for person in suggestions) or (
+            '<p class="muted">Ви перші в Orysa — запрошуйте друзів!</p>')
+        group_items = "".join(
+            f'<div class="person"><span class="avatar" aria-hidden="true">{icon('users')}</span>'
+            f'<div class="person-meta"><a class="author-name" '
+            f'href="/groups/{quote(g["slug"])}">{esc(g["name"])}</a> '
+            f'<span class="muted">{g["member_count"]} '
+            f'{esc(i18n.plural_word(lang, g["member_count"], "members"))}'
+            f'</span></div></div>'
+            for g in groups) or (
+            '<p class="muted">Перегляньте розділ '
+            '<a href="/groups">Спільноти</a>.</p>')
+        uk = lang == "uk"
+        t = lambda ua, en: ua if uk else en  # noqa: E731
+        display = esc(viewer["display_name"])
+        token = f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+        content = f"""
+        <header class="tour-head">
+          <span dir="ltr"><img src="/static/orbit.svg" width="43" height="24" alt="">Orysa</span>
+          <div class="welcome-progress" aria-hidden="true"><i></i><i></i><i></i></div>
+        </header>
+        <h1 class="visually-hidden">{self._t("welcome_to", lang)} Orysa, {display}!</h1>
+        <section class="welcome-step first-look">
+          <div class="tour-stage" data-draft="{esc(json.dumps(draft))}">
+            <div class="room-art" data-scene="{esc(avatar["scene"])}" aria-hidden="true"></div>
+            <h2 dir="auto">{t("Привіт", "Hi")}, <bdi>{display}</bdi>!</h2>
+            <div class="tour-plane">
+              <div class="tour-actor">
+                <img src="/static/portrait-{draft["model"]}.webp?v={static_version()}" alt="{t("Твій аватар", "Your avatar")}" draggable="false">
+              </div>
+            </div>
+            <div class="tour-rotate" role="slider" aria-label="{t("Обертання аватара", "Rotate avatar")}"
+                 aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0" tabindex="0" hidden></div>
+            {f'<a class="tour-face" href="/model#scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3M8 21H5q-2 0-2-2v-3M7.5 8v2m9-2v2M12 8v4l-1 .5M8 15a6 6 0 0 0 8 0"/></svg>{t("Моє обличчя", "My face")}</a>' if viewer["age_band"] == "18+" and not viewer["is_ai"] else ""}
+            <div class="tour-tools">
+              <a href="/me?tab=wardrobe" aria-label="{t("Гардероб", "Wardrobe")}">{icon("hanger")}</a>
+              <button type="button" class="tour-play" hidden></button>
+            </div>
+            <button type="button" class="tour-load" hidden>{t("Увімкнути 3D", "Enable 3D")}</button>
+          </div>
+          <form method="post" action="/welcome/finish" class="tour-enter">
+            {token}
+            <button class="btn btn-primary" type="submit" name="destination" value="world">
+              {t("Відкрити мій світ", "Enter my world")} <span aria-hidden="true">→</span>
+            </button>
+          </form>
+        </section>
+        <section class="welcome-step tour-people">
+          <h2>{t("Знайди своїх людей", "Find your people")}</h2>
+          <div class="people-list">{people}</div>
+          <h3>Спільноти за інтересами</h3>
+          <div class="people-list">{group_items}</div>
+        </section>
+        <section class="welcome-step tour-post">
+          <div class="tour-horizon" aria-hidden="true"></div>
+          <h2>{t("Твій перший допис", "Your first post")}</h2>
+          <p>{t("Поділися фото або напиши кілька слів про себе.", "Share a photo or write a few words about yourself.")}</p>
+          <a class="btn btn-primary" href="/#compose">{icon("pen")}{t("Написати допис", "Write a post")}</a>
+          <a class="btn btn-secondary" href="/watch">{icon("play")}{t("Дивитися відео", "Watch videos")}</a>
+        </section>
+        <form method="post" action="/welcome/finish" class="welcome-finish">
+          {token}
+          <button type="submit" class="btn btn-secondary">{t("До стрічки", "Go to feed")}</button>
+        </form>"""
+        self._send_html(self._page("Ласкаво просимо", content, viewer, body_class="welcome-page"))
+
+    def action_finish_welcome(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        with conn:
+            conn.execute(
+                "INSERT INTO user_prefs (user_id, onboarded) VALUES (?, 1)"
+                " ON CONFLICT(user_id) DO UPDATE SET onboarded = 1",
+                (user["id"],))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "onboarded": True})
+        else:
+            self._redirect("/me?tab=world" if data.get("destination") == "world" else "/")
+
+    def _interest_controls(self, viewer, prefs, less_count, hidden_count):
+        uk = self._language(viewer) == "uk"
+        label = lambda ua, en: ua if uk else en
+        adult = viewer["age_band"] == "18+"
+        enabled = adult and prefs["personalization"]
+        state = label("Увімкнено", "On") if enabled else label("Вимкнено", "Off")
+        title = label("Рекомендації у стрічці", "Feed recommendations")
+        caption = label("Для добірки «Для вас» враховуємо вподобання, збереження й перегляд щонайменше 80% ролика.",
+                        "For You uses likes, saves and videos you watched at least 80% of.") if enabled else label(
+            "Стрічка враховує підписки, популярність і свіжість дописів.",
+            "The feed uses follows, popularity and recency.")
+        controls = ""
+        if adult:
+            csrf = f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+            toggle = label("Вимкнути персоналізацію", "Turn off personalization") if enabled else label(
+                "Увімкнути персоналізацію", "Turn on personalization")
+            reset = label("Скинути рекомендації", "Reset recommendations")
+            note = label("Скидання очистить вивчені інтереси та історію показів для рекомендацій. Лайки, закладки й підписки залишаться.",
+                         "Reset clears learned interests and recommendation history. Likes, bookmarks and follows stay.")
+            controls = f"""
+              <form method="post" action="/settings/interests" class="form">{csrf}
+                <input type="hidden" name="enabled" value="{0 if enabled else 1}">
+                <button type="submit" class="btn btn-secondary">{toggle}</button>
+              </form>
+              <form method="post" action="/settings/interests/reset" class="form" data-confirm="{reset}?">{csrf}
+                <p class="muted" id="reset-info">{note}</p>
+                <button type="submit" class="btn btn-secondary" aria-describedby="reset-info">{reset}</button>
+              </form>"""
+        hidden = ""
+        if less_count or hidden_count:
+            hidden = label(f"У «Для вас» приховано дописів — {hidden_count}, авторів — {less_count}.",
+                           f"Hidden in For You · {hidden_count} posts, {less_count} authors.")
+            restore = label("Повернути приховані дописи й авторів", "Restore hidden posts and authors")
+            controls += f"""
+              <form method="post" action="/settings/interests/restore" class="form" data-confirm="{restore}?">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <button type="submit" class="btn btn-secondary">{restore}</button>
+              </form>"""
+        return f"""<section class="card" id="interests" data-setting-note="{state}">
+          <h2>{icon("home")} {title}</h2>
+          <p class="muted">{caption} {hidden}</p>{controls}
+        </section>"""
+
+    def page_settings(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            prefs = self._prefs(conn, viewer["id"])
+            less_count = conn.execute(
+                "SELECT COUNT(*) AS c FROM feed_less WHERE user_id = ?",
+                (viewer["id"],)).fetchone()["c"]
+            hidden_count = conn.execute(
+                "SELECT COUNT(*) FROM feed_hidden_posts WHERE user_id = ?",
+                (viewer["id"],)).fetchone()[0]
+            follow_requests = conn.execute(
+                "SELECT f.id, u.username, u.display_name " + self._incoming_from
+                + " ORDER BY f.created_at LIMIT 100", self._incoming_params(viewer)).fetchall()
+            close_friends = conn.execute(
+                "SELECT u.username, u.display_name FROM close_friends cf"
+                " JOIN users u ON u.id = cf.friend_id WHERE cf.owner_id = ?"
+                " ORDER BY cf.created_at LIMIT 100", (viewer["id"],)).fetchall()
+            following_people = conn.execute(
+                "SELECT u.username, u.display_name FROM follows f"
+                " JOIN users u ON u.id = f.following_id"
+                " WHERE f.follower_id = ? ORDER BY u.display_name LIMIT 100",
+                (viewer["id"],)).fetchall()
+            api_tokens = conn.execute(
+                "SELECT id, name, scope, last_used_at, expires_at,"
+                " created_at FROM api_tokens WHERE user_id = ?"
+                " AND revoked_at IS NULL ORDER BY id DESC",
+                (viewer["id"],)).fetchall()
+            passkeys = conn.execute(
+                "SELECT id, label, created_at, last_used_at FROM passkeys"
+                " WHERE user_id = ? ORDER BY id", (viewer["id"],)).fetchall()
+            sessions = conn.execute(
+                "SELECT token_hash, created_at, last_seen_at, user_agent"
+                " FROM sessions WHERE user_id = ? AND expires_at > ?"
+                " ORDER BY last_seen_at DESC LIMIT 50",
+                (viewer["id"], now_iso())).fetchall()
+        uk_ui = self._language(viewer) == "uk"
+        motion_title = "Анімації Fluid" if uk_ui else "Fluid motion"
+        motion_hint = (
+            "Темп шторок, вкладок і натискань на цьому пристрої. "
+            "«Система» слухає телефон. «Без руху» вимикає анімації інтерфейсу, "
+            "навіть якщо телефон їх дозволяє."
+            if uk_ui else
+            "Speed of sheets, tabs and presses on this device. "
+            "System follows the phone. Off stops interface motion "
+            "even when the phone allows it.")
+        motion_choices = (
+            (("system", "Система", "Як у телефоні"),
+             ("calm", "Спокійно", "Повільніше, без пружини"),
+             ("fluid", "Плинно", "Стандарт Orysa"),
+             ("lively", "Жваво", "Коротше й пружніше"),
+             ("off", "Без руху", "Лише миттєві зміни"))
+            if uk_ui else
+            (("system", "System", "Follow this phone"),
+             ("calm", "Calm", "Slower, no spring"),
+             ("fluid", "Fluid", "Orysa default"),
+             ("lively", "Lively", "Shorter and springier"),
+             ("off", "Off", "Instant changes only")))
+        motion_options = "".join(
+            f'<label><input type="radio" name="orysa-fluid" value="{value}"'
+            f'{" checked" if value == "system" else ""}> '
+            f"<span>{esc(name)}</span><small>{esc(detail)}</small></label>"
+            for value, name, detail in motion_choices)
+        current_hash = _token_hash(self._session_cookie_value() or "")
+        session_items = "".join(
+            f'<li>{esc(format_datetime(sess["last_seen_at"] or sess["created_at"]))}'
+            f' · {esc((sess["user_agent"] or "Невідомий пристрій")[:80])}'
+            f'{" · <strong>Цей пристрій</strong>" if sess["token_hash"] == current_hash else ""}</li>'
+            for sess in sessions)
+
+        def checkbox(name: str, label: str) -> str:
+            checked = " checked" if prefs[name] else ""
+            return (f'<label class="check-row"><input type="checkbox" '
+                    f'name="{name}" value="1"{checked}> {label}</label>')
+
+        reminder_options = "".join(
+            f'<option value="{value}"'
+            f'{" selected" if prefs["time_reminder_minutes"] == value else ""}>'
+            f'{label}</option>'
+            for value, label in [(0, "Вимкнено"), (15, "Кожні 15 хвилин"),
+                                 (30, "Кожні 30 хвилин"), (60, "Кожну годину")])
+        email = viewer["email"] or ""
+        if email and viewer["email_verified_at"]:
+            email_status = f"<p>Email: <strong>{esc(email)}</strong> ✓ підтверджено</p>"
+            resend_form = ""
+        elif email:
+            email_status = (f"<p>Email: <strong>{esc(email)}</strong> — "
+                            "ще не підтверджено. Перевірте пошту.</p>")
+            resend_form = f"""
+            <form method="post" action="/settings/email/resend">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <button type="submit" class="btn btn-secondary">
+                Надіслати лист підтвердження ще раз</button>
+            </form>"""
+        else:
+            email_status = ("<p class=\"muted\">Email не вказано. Додайте його, "
+                            "щоб відновлювати пароль і входити за адресою.</p>")
+            resend_form = ""
+        current_lang = i18n.normalize(prefs.get("language"))
+        language_options = "".join(
+            f'<option value="{code}"{" selected" if code == current_lang else ""}>'
+            f'{esc(i18n.native_name(code))}</option>'
+            for code in i18n.LOCALES)
+        content = f"""
+        <h1>{self._p('Налаштування')}</h1>
+        <section class="card" id="about-orysa">
+          <h2>{self._p('Про Orysa')}</h2>
+          <nav class="about-links" aria-label="{self._p('Про Orysa')}">
+            <a href="/trust">{self._p('Довіра')}</a>
+            <a href="/rules">{self._p('Правила')}</a>
+            <a href="/pricing">{self._p('Як Orysa заробляє')}</a>
+            <a href="/beta">{self._p('Бета')}</a>
+            <a href="/referrals">{self._p('Запрошення')}</a>
+          </nav>
+        </section>
+        <section class="card" id="language" data-setting-note="{esc(i18n.native_name(current_lang))}">
+          <h2>{icon('globe')} {self._t("language", current_lang)}</h2>
+          <form method="post" action="/settings/language" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <label>{self._t("language", current_lang)}
+              <select name="language">{language_options}</select>
+            </label>
+            <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
+          </form>
+        </section>
+        {f'''
+        <section class="card" id="age">
+          <h2>{icon('clock')} {self._p('Вік')}</h2>
+          <p class="muted">Якщо вам уже виповнилося 16 або 18, підтвердьте
+             дату народження — обмеження знімуться. Дата не зберігається,
+             лише вікова смуга.</p>
+          <form method="post" action="/settings/age" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <label>Дата народження
+              <input type="date" name="date_of_birth" required></label>
+            <label>Поточний пароль
+              <input type="password" name="password" required
+                     autocomplete="current-password"></label>
+            <button type="submit" class="btn btn-primary">Підтвердити вік</button>
+          </form>
+        </section>''' if viewer["age_band"] != "18+" else ""}
+        <section class="card" id="username" data-setting-note="@{esc(viewer['username'])}">
+          <h2>{icon('person')} {self._p('Нік (username)')}</h2>
+          <p class="muted">Ваш нік: <strong>@{esc(viewer["username"])}</strong>.
+            Новий нік: 3–30 символів (латиниця, цифри, _). Змінювати можна
+            раз на {USERNAME_CHANGE_COOLDOWN_DAYS} днів; старий нік одразу
+            звільняється, а посилання на старий профіль перестануть працювати.</p>
+          <form method="post" action="/settings/username" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <label>Новий нік
+              <input type="text" name="username" required
+                     pattern="[A-Za-z0-9_]{{3,30}}" maxlength="30"
+                     autocapitalize="none" spellcheck="false"
+                     autocomplete="username">
+              <span class="field-hint"></span>
+            </label>
+            <button type="submit" class="btn btn-primary">Змінити нік</button>
+          </form>
+        </section>
+        <section class="card" id="security">
+          <h2>{icon('lock')} {self._p('Email і пароль')}</h2>
+          {email_status}
+          {resend_form}
+          <form method="post" action="/settings/email" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <label>{"Новий email" if email else "Email"}
+              <input type="email" name="email" maxlength="{EMAIL_MAX}" required
+                     autocomplete="email" autocapitalize="none" spellcheck="false">
+            </label>
+            <label>Поточний пароль
+              <input type="password" name="password" required
+                     maxlength="{LIMITS["password_max"]}"
+                     autocomplete="current-password">
+            </label>
+            <button type="submit" class="btn btn-primary">{self._p('Зберегти email')}</button>
+          </form>
+          <form method="post" action="/settings/password" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <label>Поточний пароль
+              <input type="password" name="current_password" required
+                     maxlength="{LIMITS["password_max"]}"
+                     autocomplete="current-password">
+            </label>
+            <label>Новий пароль
+              <input type="password" name="new_password" required
+                     minlength="{LIMITS["password_min"]}"
+                     maxlength="{LIMITS["password_max"]}"
+                     autocomplete="new-password">
+            </label>
+            <button type="submit" class="btn btn-primary">{self._p('Змінити пароль')}</button>
+          </form>
+        </section>
+        <section class="card" id="two-factor" data-enabled="{int(bool(viewer['totp_enabled_at']))}">
+          <h2>{icon('shield')} {self._p('Двофакторна автентифікація (2FA)')}</h2>
+          {f'<p>{icon("check")} Увімкнено. Вхід вимагає код із застосунку-автентифікатора.</p>' if viewer["totp_enabled_at"] else '<p class="muted">Код із застосунку-автентифікатора (TOTP) захищає акаунт, навіть якщо пароль витік.</p>'}
+          {f"""
+          <form method="post" action="/settings/2fa/disable" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+            <label>Пароль <input type="password" name="password" required
+                   autocomplete="current-password"></label>
+            <label>Код 2FA <input type="text" name="code" maxlength="6"
+                   inputmode="numeric" autocomplete="one-time-code" required></label>
+            <button type="submit" class="btn btn-secondary">{self._p('Вимкнути 2FA')}</button>
+          </form>""" if viewer["totp_enabled_at"] else f"""
+          <form method="post" action="/settings/2fa/setup" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+            <label>Пароль <input type="password" name="password" required
+                   autocomplete="current-password"></label>
+            <button type="submit" class="btn btn-primary">{self._p('Почати налаштування 2FA')}</button>
+          </form>
+          <form method="post" action="/settings/2fa/confirm" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+            <label>Код із застосунку <input type="text" name="code" maxlength="6"
+                   inputmode="numeric" autocomplete="one-time-code" required></label>
+            <button type="submit" class="btn btn-secondary">{self._p('Підтвердити й увімкнути')}</button>
+          </form>"""}
+        </section>
+        <section class="card" id="student">
+          <h2>{icon('cap')} Бейдж студента</h2>
+          <p class="muted">Добровільно. Вкажіть університетську пошту —
+          збережемо лише її домен, не саму адресу й не документи.
+          Університет ніколи не отримує ваших приватних даних.</p>
+          {f'<p>{icon("cap")} Студент: ' + esc(viewer["student_domain"]) + '</p>' if viewer["student_domain"] else ''}
+          <form method="post" action="/settings/student" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+            <label>Університетська пошта
+              <input type="email" name="student_email" maxlength="120"
+                     placeholder="name@university.edu" autocapitalize="none" spellcheck="false"></label>
+            <button type="submit" class="btn btn-secondary">Зберегти бейдж</button>
+          </form>
+          <form method="post" action="/settings/student" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+            <input type="hidden" name="remove" value="1">
+            <button type="submit" class="btn btn-secondary">Прибрати бейдж</button>
+          </form>
+        </section>
+        <section class="card" id="passkeys">
+          <h2>{icon('key')} Passkeys</h2>
+          <p class="muted">Вхід Face ID, відбитком або PIN пристрою —
+             без пароля й захищено від фішингу: ключ привʼязаний до
+             домену Orysa й ніколи не покидає пристрій. Пароль і 2FA
+             лишаються запасним шляхом.</p>
+          <ul>{''.join(
+              f'<li>{esc(pk["label"] or "Passkey")} · додано '
+              f'{esc(format_datetime(pk["created_at"]))}'
+              + (f' · востаннє {esc(format_datetime(pk["last_used_at"]))}'
+                 if pk["last_used_at"] else '')
+              + f' <form method="post" class="inline-form" '
+                f'action="/settings/passkeys/{pk["id"]}/delete">'
+                f'<input type="hidden" name="csrf_token" '
+                f'value="{esc(viewer["csrf_token"])}">'
+                f'<button type="submit" class="btn btn-secondary">'
+                f'Видалити</button></form></li>'
+              for pk in passkeys) or '<li class="muted">Ще немає passkey.</li>'}</ul>
+          <label>Назва пристрою
+            <input type="text" id="passkey-label" maxlength="60"
+                   placeholder="Наприклад: iPhone"></label>
+          <label for="passkey-password">{"Пароль Orysa для додавання ключа" if self._language(viewer) == "uk" else "Orysa password to add a passkey"}</label>
+          <input type="password" id="passkey-password" autocomplete="current-password" required>
+          <button type="button" id="passkey-add" data-testid="passkey-add"
+                  class="btn btn-primary">{self._p('Додати passkey')}</button>
+          <p id="passkey-unsupported" class="muted" hidden>
+             Цей браузер не підтримує passkeys.</p>
+          <p id="passkey-add-status" class="muted" role="status"></p>
+          <script src="/static/passkeys.js?v={static_version()}" defer></script>
+        </section>
+        <section class="card" id="tokens">
+          <h2>{icon('key')} {self._p('API-токени')}</h2>
+          <p class="muted">Для власних застосунків і скриптів:
+             <code>Authorization: Bearer orysa_…</code>. Read — лише читання,
+             write — також публікація. Токен показується один раз,
+             у базі лише хеш, термін — рік.</p>
+          <ul>{''.join(
+              f'<li>{esc(t["name"])} · {esc(t["scope"])} · '
+              f'створено {esc(format_datetime(t["created_at"]))}'
+              f'{" · використано " + esc(format_datetime(t["last_used_at"])) if t["last_used_at"] else ""} '
+              f'<form method="post" class="inline-form" '
+              f'action="/settings/api-tokens/{t["id"]}/revoke">'
+              f'<input type="hidden" name="csrf_token" '
+              f'value="{esc(viewer["csrf_token"])}">'
+              f'<button type="submit" class="btn btn-secondary">{self._p('Відкликати')}</button>'
+              f'</form></li>' for t in api_tokens) or '<li class="muted">Немає токенів.</li>'}</ul>
+          <form method="post" action="/settings/api-tokens" class="form">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer['csrf_token'])}">
+            <label>Назва токена
+              <input type="text" name="name" maxlength="60" required
+                     placeholder="Мій застосунок"></label>
+            <label>Доступ
+              <select name="scope">
+                <option value="read">Лише читання</option>
+                <option value="write">Читання й запис</option>
+              </select></label>
+            <button type="submit" class="btn btn-primary">{self._p('Створити токен')}</button>
+          </form>
+        </section>
+        <section class="card" id="business">
+          <h2>{icon('building')} {self._p('Бізнес-сторінка')}</h2>
+          <form method="post" action="/settings/business" class="form">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer["csrf_token"])}">
+            <label class="checkbox-row">
+              <input type="checkbox" name="is_business" value="1"
+                     {'checked' if viewer["is_business"] else ''}>
+              Це бізнес-сторінка
+            </label>
+            <label>Назва бізнесу
+              <input type="text" name="business_name" maxlength="80"
+                     value="{esc(viewer["business_name"])}">
+            </label>
+            <label>Категорія
+              <input type="text" name="business_category" maxlength="60"
+                     value="{esc(viewer["business_category"])}">
+            </label>
+            <button type="submit" class="btn btn-secondary">{self._p('Зберегти')}</button>
+          </form>
+          <p class="muted">{self._p("Orysa+, сезонний пропуск, 70% авторам.")}</p>
+        </section>
+        <section class="card" id="install-app">
+          <h2>{icon('install')} {"Встановити Orysa" if self._language(viewer) == "uk" else "Install Orysa"}</h2>
+          <a class="btn btn-secondary" href="/install">{"Інструкція та посилання для друзів" if self._language(viewer) == "uk" else "Setup and sharing"}</a>
+        </section>
+        <section class="card" id="appearance">
+          <h2>{icon('palette')} {self._p('Тема оформлення')}</h2>
+          <p class="muted">Темна, світла або як у системі.</p>
+          <a class="btn btn-secondary" href="/theme/dark">{icon('moon')} {self._p('Темна')}</a>
+          <a class="btn btn-secondary" href="/theme/light">{icon('sun')} {self._p('Світла')}</a>
+          <a class="btn btn-secondary" href="/theme/system">{icon('monitor')} {self._p('Системна')}</a>
+        </section>
+        <section class="card" id="motion">
+          <h2>{icon('sparkles')} {esc(motion_title)}</h2>
+          <p class="muted">{esc(motion_hint)}</p>
+          <fieldset class="fluid-motion">
+            <legend class="visually-hidden">{esc(motion_title)}</legend>
+            {motion_options}
+          </fieldset>
+          <div class="fluid-preview" aria-hidden="true"><i></i></div>
+        </section>
+        <section class="card" id="sound-identity">
+          <h2>{icon('bell')} {"Звуки Orysa" if uk_ui else "Orysa sounds"}</h2>
+          <label class="checkbox-row">
+            <input type="checkbox" data-orysa-message-sound>
+            {"Звук нових повідомлень у відкритому чаті" if uk_ui else "New message sound in an open chat"}
+          </label>
+          <button type="button" class="btn btn-secondary" data-orysa-sound-preview="message">{"Прослухати" if uk_ui else "Preview sound"}</button>
+          <label class="checkbox-row">
+            <input type="checkbox" data-orysa-send-sound>
+            {"Звук надсилання повідомлення" if uk_ui else "Message sent sound"}
+          </label>
+          <button type="button" class="btn btn-secondary" data-orysa-sound-preview="send">{"Прослухати надсилання" if uk_ui else "Preview sent sound"}</button>
+          <label class="checkbox-row">
+            <input type="checkbox" data-orysa-system-sound>
+            {"Звук підтвердження дії" if uk_ui else "Action confirmation sound"}
+          </label>
+          <button type="button" class="btn btn-secondary" data-orysa-sound-preview="system">{"Прослухати підтвердження" if uk_ui else "Preview confirmation"}</button>
+          <p class="muted">{"Лише на цьому пристрої. Під час дзвінка, запису або відтворення медіа звуку немає." if uk_ui else "On this device only. Silent during calls, recording or media playback."}</p>
+        </section>
+        <section class="card" id="privacy" data-private="{int(viewer['is_private'])}">
+          <h2>{icon('lock')} {self._p('Приватність')}</h2>
+          <p class="muted">Приватний акаунт: дописи бачать лише схвалені
+             підписники, нові підписки — за вашим схваленням.
+             {'Зараз акаунт приватний.' if viewer["is_private"] else 'Зараз акаунт публічний.'}</p>
+          <form method="post" action="/settings/privacy">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer["csrf_token"])}">
+            <label class="checkbox-row">
+              <input type="checkbox" name="is_private" value="1"
+                     {'checked' if viewer["is_private"] else ''}>
+              Приватний акаунт
+            </label>
+            <button type="submit" class="btn btn-secondary">{self._p('Зберегти')}</button>
+          </form>
+          {''.join(
+              f'<p>Запит на підписку: {esc(r["display_name"])} '
+              f'(@{esc(r["username"])}) '
+              f'<form method="post" class="inline-form" '
+              f'action="/follow-requests/{r["id"]}/approve">'
+              f'<input type="hidden" name="csrf_token" '
+              f'value="{esc(viewer["csrf_token"])}">'
+              f'<button type="submit" class="btn btn-primary">{self._p('Схвалити')}</button>'
+              f'</form> '
+              f'<form method="post" class="inline-form" '
+              f'action="/follow-requests/{r["id"]}/reject">'
+              f'<input type="hidden" name="csrf_token" '
+              f'value="{esc(viewer["csrf_token"])}">'
+              f'<button type="submit" class="btn btn-secondary">{self._p('Відхилити')}</button>'
+              f'</form></p>' for r in follow_requests)}
+        </section>
+        <section class="card" id="push">
+          <h2>{icon('bell')} {self._p('Push-сповіщення')}</h2>
+          <p class="muted">Сповіщення браузера про лайки, коментарі та
+             повідомлення. Вмикається лише за вашою згодою, вимикається
+             тут або в налаштуваннях браузера.</p>
+          <button type="button" class="btn btn-secondary" id="push-toggle">
+            Увімкнути push</button>
+          <p class="muted" id="push-status" role="status"></p>
+        </section>
+        <section class="card" id="close-friends">
+          <h2>{icon('heart')} {self._p('Близькі друзі')}</h2>
+          <p class="muted">Дописи й історії «лише для близьких» бачить тільки
+             це коло. Додавайте людей, яким довіряєте.</p>
+          <ul>{''.join(
+              f'<li>{esc(f["display_name"])} (@{esc(f["username"])}) '
+              f'<form method="post" class="inline-form" '
+              f'action="/close-friends/{quote(f["username"])}/toggle">'
+              f'<input type="hidden" name="csrf_token" '
+              f'value="{esc(viewer["csrf_token"])}">'
+              f'<button type="submit" class="btn btn-secondary">{self._p('Прибрати')}</button>'
+              f'</form></li>' for f in close_friends) or '<li class="muted">Поки порожньо.</li>'}</ul>
+          {''.join(
+              f'<form method="post" class="inline-form" '
+              f'action="/close-friends/{quote(f["username"])}/toggle">'
+              f'<input type="hidden" name="csrf_token" '
+              f'value="{esc(viewer["csrf_token"])}">'
+              f'<button type="submit" class="btn btn-secondary">'
+              f'{icon("heart")} {esc(f["display_name"])}</button></form> '
+              for f in following_people
+              if f["username"] not in {c["username"] for c in close_friends})}
+        </section>
+        <section class="card" id="sessions">
+          <h2>{icon('monitor')} {self._p('Активні сесії')}</h2>
+          <p class="muted">Сесія без активності понад {SESSION_IDLE_DAYS} днів
+             завершується автоматично.</p>
+          <ul>{session_items}</ul>
+          <form method="post" action="/settings/sessions/revoke-others">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <button type="submit" class="btn btn-secondary">
+              Вийти на інших пристроях</button>
+          </form>
+        </section>
+        <section class="card" id="data">
+          <h2>{icon('doc')} {self._p('Ваші дані')}</h2>
+          <p class="muted">Завантажте копію своїх даних у форматі JSON:
+             профіль, дописи, коментарі, повідомлення, колекцію та активність.</p>
+          <form method="post" action="/settings/export" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <label>Пароль для підтвердження
+              <input type="password" name="password" required
+                     maxlength="{LIMITS["password_max"]}"
+                     autocomplete="current-password">
+            </label>
+            <button type="submit" class="btn btn-secondary">
+              Завантажити мої дані</button>
+          </form>
+        </section>
+        <section class="card danger-zone" id="delete">
+          <h2>{icon('trash')} {self._p('Видалення акаунта')}</h2>
+          <p class="muted">Це незворотно: профіль, дописи, фото, повідомлення
+             та колекція будуть видалені. Спочатку варто завантажити копію даних.</p>
+          <form method="post" action="/settings/delete-account" class="form"
+                data-confirm="Видалити акаунт назавжди? Це не можна скасувати.">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <label>Введіть ваше ім'я користувача (@{esc(viewer["username"])}) для підтвердження
+              <input type="text" name="confirm_username" required autocomplete="off">
+            </label>
+            <label>Пароль
+              <input type="password" name="password" required
+                     maxlength="{LIMITS["password_max"]}"
+                     autocomplete="current-password">
+            </label>
+            <button type="submit" class="btn btn-danger">{self._p('Видалити акаунт назавжди')}</button>
+          </form>
+        </section>
+        <section class="card" id="notifications">
+          <h2>{icon('bell')} {self._p('Сповіщення')}</h2>
+          <p class="muted">Ви самі вирішуєте, про що ми сповіщаємо. Жодних
+             нав'язливих пушів заради залученості.</p>
+          <form method="post" action="/settings" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            {checkbox("notify_likes", "Лайки моїх дописів")}
+            {checkbox("notify_comments", "Коментарі до моїх дописів")}
+            {checkbox("notify_follows", "Нові підписники")}
+            {checkbox("notify_messages", "Особисті повідомлення")}
+            {checkbox("notify_mentions", "Згадки @мене у дописах і коментарях")}
+            <label>Нагадування про час у застосунку
+              <select name="time_reminder_minutes">{reminder_options}</select>
+            </label>
+            <label>Тихі години: пуші не турбують з
+              <input type="number" name="quiet_start" min="0" max="23"
+                     value="{prefs.get('quiet_start', 22)}"> до
+              <input type="number" name="quiet_end" min="0" max="23"
+                     value="{prefs.get('quiet_end', 8)}">
+              (однакові значення — вимкнено)</label>
+            <label>Зсув часового поясу, хвилини від UTC
+              <input type="number" name="tz_offset_minutes" min="-720"
+                     max="840" value="{prefs.get('tz_offset_minutes', 0)}">
+            </label>
+            <label class="check-row">
+              <input type="checkbox" name="push_social" value="1"
+                     {'checked' if prefs.get('push_social') else ''}>
+              Push також про лайки й підписки (типово лише особисте:
+              повідомлення, згадки, подарунки)</label>
+            <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
+          </form>
+        </section>
+        {self._interest_controls(viewer, prefs, less_count, hidden_count)}
+        <p class="muted app-version">Orysa {APP_VERSION}{' · ' + esc(BUILD_COMMIT_SHA[:7]) if BUILD_COMMIT_SHA != "unknown" else ""}</p>"""
+        self._send_html(self._page("Налаштування", content, viewer))
+
+    def _theme(self) -> str:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie") or "")
+        except Exception:  # noqa: BLE001
+            return "dark"
+        morsel = cookie.get("orysa_theme")
+        if morsel is not None and morsel.value in (
+                "dark", "light", "system"):
+            return morsel.value
+        # Фірмова тема Orysa — темна: перше враження завжди темне,
+        # світлу/системну користувач обирає сам у налаштуваннях.
+        return "dark"
+
+    def action_theme(self, mode: str) -> None:
+        if mode not in ("dark", "light", "system"):
+            return self._error("Невідома тема.", HTTPStatus.NOT_FOUND)
+        parts = [f"orysa_theme={mode}", "Path=/",
+                 f"Max-Age={365 * 24 * 3600}", "SameSite=Lax"]
+        if os.environ.get("COOKIE_SECURE") == "1":
+            parts.append("Secure")
+        next_url = self.query.get("next", ["/settings"])[0]
+        self._redirect(safe_local_url(next_url),
+                       [("Set-Cookie", "; ".join(parts))])
+
+    def _language_cookie(self, lang: str) -> tuple[str, str]:
+        ttl = 365 * 24 * 3600 if lang else 0
+        parts = [f"lang={lang}", "Path=/", f"Max-Age={ttl}",
+                 "SameSite=Lax"]
+        if os.environ.get("COOKIE_SECURE") == "1":
+            parts.append("Secure")
+        return ("Set-Cookie", "; ".join(parts))
+
+    def action_language_cookie(self, code: str) -> None:
+        """Перемикач мови для гостей: cookie + безпечний return-URL."""
+        if code != "auto" and not i18n.is_supported(code):
+            return self._error("Мову не підтримуємо.", HTTPStatus.NOT_FOUND)
+        lang = "" if code == "auto" else i18n.normalize(code)
+        next_url = self.query.get("next", ["/"])[0]
+        self._redirect(safe_local_url(next_url),
+                       [self._language_cookie(lang)])
+
+    def action_set_language(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        code = str(data.get("language") or "")
+        if not i18n.is_supported(code):
+            conn.close()
+            return self._error("Мову не підтримуємо.", HTTPStatus.BAD_REQUEST)
+        lang = i18n.normalize(code)
+        with conn:
+            conn.execute(
+                "INSERT INTO user_prefs (user_id, language) VALUES (?, ?)"
+                " ON CONFLICT(user_id) DO UPDATE SET language = excluded.language",
+                (user["id"], lang))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "language": lang,
+                             "dir": i18n.direction(lang)},
+                            200, [self._language_cookie(lang)])
+        else:
+            self._redirect("/settings", [self._language_cookie(lang)])
+
+    def action_change_username(self) -> None:
+        """Зміна ніка: валідація, резерв, унікальність, кулдаун 30 днів."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if user["is_ai"]:
+            conn.close()
+            return self._error("ШІ-акаунти не змінюють нік.",
+                               HTTPStatus.FORBIDDEN)
+        new_name = str(data.get("username") or "").strip()
+        if not USERNAME_RE.fullmatch(new_name):
+            conn.close()
+            return self._error(
+                "Нік: 3–30 символів, лише латинські літери, цифри або _.",
+                HTTPStatus.BAD_REQUEST)
+        if new_name.lower() == str(user["username"]).lower():
+            conn.close()
+            return self._error("Це ваш поточний нік.",
+                               HTTPStatus.BAD_REQUEST)
+        reserved = {name.strip().lower() for name in
+                    os.environ.get("ADMIN_USERNAMES", "").split(",")
+                    if name.strip()}
+        if new_name.lower() in RESERVED_USERNAMES | reserved:
+            conn.close()
+            return self._error("Цей нік зарезервовано.",
+                               HTTPStatus.BAD_REQUEST)
+        changed_at = user["username_changed_at"] \
+            if "username_changed_at" in user.keys() else None
+        if changed_at:
+            try:
+                last = datetime.fromisoformat(str(changed_at))
+                if last.tzinfo is None:
+                    last = last.replace(tzinfo=timezone.utc)
+                wait = timedelta(days=USERNAME_CHANGE_COOLDOWN_DAYS) \
+                    - (datetime.now(timezone.utc) - last)
+                if wait.total_seconds() > 0:
+                    days = max(1, -(-wait.days // 1))
+                    conn.close()
+                    return self._error(
+                        f"Нік можна змінювати раз на "
+                        f"{USERNAME_CHANGE_COOLDOWN_DAYS} днів. "
+                        f"Залишилося днів: {days}.",
+                        HTTPStatus.BAD_REQUEST)
+            except ValueError:
+                pass
+        taken = conn.execute(
+            "SELECT id FROM users WHERE username = ? COLLATE NOCASE"
+            " AND id <> ?", (new_name, user["id"])).fetchone()
+        if taken is not None:
+            conn.close()
+            return self._error("Цей нік уже зайнятий.",
+                               HTTPStatus.BAD_REQUEST)
+        old_name = user["username"]
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE users SET username = ?, username_changed_at = ?"
+                    " WHERE id = ?",
+                    (new_name, now_iso(), user["id"]))
+                conn.execute(
+                    "INSERT INTO audit_log (user_id, action, detail,"
+                    " created_at) VALUES (?, 'username_change', ?, ?)",
+                    (user["id"], f"{old_name} -> {new_name}", now_iso()))
+        except sqlite3.IntegrityError:
+            conn.close()
+            return self._error("Цей нік уже зайнятий.",
+                               HTTPStatus.BAD_REQUEST)
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "username": new_name})
+        else:
+            self._redirect(f"/profile/{quote(new_name)}")
+
+    def action_save_settings(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            reminder = int(data.get("time_reminder_minutes") or 0)
+        except (ValueError, TypeError):
+            reminder = 0
+        if reminder not in (0, 15, 30, 60):
+            reminder = 0
+        values = [1 if str(data.get(name) or "") in ("1", "on", "true") else 0
+                  for name in ("notify_likes", "notify_comments",
+                               "notify_follows", "notify_messages",
+                               "notify_mentions")]
+        def _hour(name, default):
+            try:
+                value = int(data.get(name))
+            except (TypeError, ValueError):
+                return default
+            return value if 0 <= value <= 23 else default
+        quiet_start = _hour("quiet_start", 22)
+        quiet_end = _hour("quiet_end", 8)
+        try:
+            tz_offset = max(-720, min(840, int(
+                data.get("tz_offset_minutes") or 0)))
+        except (TypeError, ValueError):
+            tz_offset = 0
+        push_social = 1 if str(data.get("push_social") or "") in (
+            "1", "on", "true") else 0
+        with conn:
+            conn.execute(
+                "INSERT INTO user_prefs (user_id, notify_likes, notify_comments,"
+                " notify_follows, notify_messages, notify_mentions,"
+                " time_reminder_minutes, quiet_start, quiet_end,"
+                " tz_offset_minutes, push_social)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT(user_id) DO UPDATE SET"
+                " notify_likes = excluded.notify_likes,"
+                " notify_comments = excluded.notify_comments,"
+                " notify_follows = excluded.notify_follows,"
+                " notify_messages = excluded.notify_messages,"
+                " notify_mentions = excluded.notify_mentions,"
+                " time_reminder_minutes = excluded.time_reminder_minutes,"
+                " quiet_start = excluded.quiet_start,"
+                " quiet_end = excluded.quiet_end,"
+                " tz_offset_minutes = excluded.tz_offset_minutes,"
+                " push_social = excluded.push_social",
+                (user["id"], *values, reminder, quiet_start, quiet_end,
+                 tz_offset, push_social))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True})
+        else:
+            self._redirect("/settings#notifications")
+
+    def action_restore_feed(self) -> None:
+        """Undo manual exclusions separately from learned preferences."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        with conn:
+            conn.execute("DELETE FROM feed_hidden_posts WHERE user_id=?", (user["id"],))
+            conn.execute("DELETE FROM feed_less WHERE user_id=?", (user["id"],))
+        conn.close()
+        if self._wants_json():
+            return self._send_json({"ok": True})
+        self._redirect("/settings#interests")
+
+    def action_show_less(self, post_id: int) -> None:
+        """Old forms suppress an author. The new picker can target one post."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        uid = user["id"]
+        scope, hidden = data.get("scope", "author"), data.get("hidden", True)
+        try:
+            if scope not in ("post", "author") or type(hidden) is not bool:
+                return self._error("Перевірте дію.", HTTPStatus.BAD_REQUEST)
+            with immediate(conn):
+                post = self._post_visible(conn, uid, post_id) if 0 < post_id < 2**63 else None
+                if not post:
+                    return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
+                if post["author_id"] != uid:
+                    if scope == "post":
+                        conn.execute("INSERT OR IGNORE INTO feed_hidden_posts (user_id,post_id) VALUES (?,?)"
+                                     if hidden else "DELETE FROM feed_hidden_posts WHERE user_id=? AND post_id=?",
+                                     (uid, post_id))
+                    elif hidden:
+                        conn.execute("INSERT OR IGNORE INTO feed_less (user_id,author_id,created_at) VALUES (?,?,?)",
+                                     (uid, post["author_id"], now_iso()))
+                    else:
+                        conn.execute("DELETE FROM feed_less WHERE user_id=? AND author_id=?", (uid, post["author_id"]))
+        finally:
+            conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True})
+        else:
+            self._back("/")
+
+    @staticmethod
+    def _season_info(now: datetime | None = None) -> dict:
+        """Поточний сезон — календарний квартал, без штучного тиску таймерів."""
+        moment = now or datetime.now(timezone.utc)
+        quarter = (moment.month - 1) // 3 + 1
+        start_month = (quarter - 1) * 3 + 1
+        start = datetime(moment.year, start_month, 1, tzinfo=timezone.utc)
+        if quarter == 4:
+            end = datetime(moment.year + 1, 1, 1, tzinfo=timezone.utc)
+        else:
+            end = datetime(moment.year, start_month + 3, 1, tzinfo=timezone.utc)
+        names = {1: "Сезон пробудження", 2: "Сезон розквіту",
+                 3: "Сезон сонця", 4: "Сезон вогнів"}
+        return {"key": f"season-{moment.year}-q{quarter}",
+                "name": names[quarter], "year": moment.year,
+                "quarter": quarter, "start": start, "end": end,
+                "challenge_target": 3}
+
+    def page_season(self) -> None:
+        season = self._season_info()
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            posts_count = conn.execute(
+                "SELECT COUNT(*) AS c FROM posts"
+                " WHERE author_id = ? AND created_at >= ? AND created_at < ?",
+                (viewer["id"], season["start"].isoformat(timespec="seconds"),
+                 season["end"].isoformat(timespec="seconds"))).fetchone()["c"]
+            claimed = conn.execute(
+                "SELECT 1 FROM mission_claims WHERE user_id = ? AND mission_key = ?",
+                (viewer["id"], season["key"])).fetchone() is not None
+        target = season["challenge_target"]
+        percent = min(100, round(posts_count / target * 100))
+        if claimed:
+            action = '<p class="muted">Сезонну нагороду вже отримано ✓</p>'
+        elif posts_count >= target:
+            action = f"""
+            <form method="post" action="/season/claim">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <button type="submit" class="btn btn-primary">
+                Забрати сезонний ящик</button>
+            </form>"""
+        else:
+            action = (f'<p class="muted">Ще {target - posts_count} '
+                      f'{plural_uk(target - posts_count, ("допис", "дописи", "дописів"))} '
+                      f'— і сезонний ящик ваш.</p>')
+        content = f"""
+        <h1>{esc(season["name"])} {season["year"]}</h1>
+        <section class="card hero">
+          <p class="tagline">Сезонний челендж</p>
+          <p>Опублікуйте {target} дописи цього сезону й отримайте нагородний
+             ящик із косметичною річчю.</p>
+          <p class="muted">Сезон: {esc(format_date(season["start"].isoformat()))} —
+             {esc(format_date(season["end"].isoformat()))}. Без поспіху:
+             нагорода нікуди не зникне до кінця сезону.</p>
+          <p><strong>{min(posts_count, target)} / {target}</strong> дописів</p>
+          <div class="progress" role="progressbar" aria-valuenow="{percent}"
+               aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-fill" data-pct="{percent}"></div>
+          </div>
+          {action}
+        </section>"""
+        self._send_html(self._page("Сезон", content, viewer))
+
+    def action_claim_season(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        season = self._season_info()
+        posts_count = conn.execute(
+            "SELECT COUNT(*) AS c FROM posts"
+            " WHERE author_id = ? AND created_at >= ? AND created_at < ?",
+            (user["id"], season["start"].isoformat(timespec="seconds"),
+             season["end"].isoformat(timespec="seconds"))).fetchone()["c"]
+        if posts_count < season["challenge_target"]:
+            conn.close()
+            return self._error("Сезонний челендж ще не виконано.",
+                               HTTPStatus.BAD_REQUEST)
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO mission_claims (user_id, mission_key, claimed_at)"
+                    " VALUES (?, ?, ?)", (user["id"], season["key"], now_iso()))
+                conn.execute(
+                    "INSERT INTO crates (user_id, source, created_at)"
+                    " VALUES (?, ?, ?)",
+                    (user["id"], season["key"], now_iso()))
+                earn_coins(conn, user["id"], "season")
+        except sqlite3.IntegrityError:
+            conn.close()
+            return self._error("Сезонну нагороду вже отримано.",
+                               HTTPStatus.BAD_REQUEST)
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "crate": True})
+        else:
+            self._redirect("/season")
+
+    def page_missions(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            progress = mission_progress(conn, viewer["id"])
+            claimed = {row["mission_key"] for row in conn.execute(
+                "SELECT mission_key FROM mission_claims WHERE user_id = ?",
+                (viewer["id"],)).fetchall()}
+            crates = conn.execute(
+                "SELECT COUNT(*) AS c FROM crates"
+                " WHERE user_id = ? AND opened_at IS NULL",
+                (viewer["id"],)).fetchone()["c"]
+            history = conn.execute(
+                "SELECT * FROM crates WHERE user_id = ? AND opened_at IS NOT NULL"
+                " ORDER BY id DESC LIMIT 10", (viewer["id"],)).fetchall()
+        cards = []
+        for mission in MISSIONS:
+            done = progress[mission["metric"]] >= mission["target"]
+            current = min(progress[mission["metric"]], mission["target"])
+            percent = round(current / mission["target"] * 100)
+            if mission["key"] in claimed:
+                action = '<span class="muted">Нагороду отримано ✓</span>'
+            elif done:
+                action = f"""
+                <form method="post" action="/missions/{mission["key"]}/claim">
+                  <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                  <button type="submit" class="btn btn-primary">{self._p('Забрати ящик')} {icon('bag')}</button>
+                </form>"""
+            else:
+                action = f'<span class="muted">{current} / {mission["target"]}</span>'
+            cards.append(f"""
+            <section class="card mission">
+              <div class="mission-meta">
+                <strong>{esc(mission["title"])}</strong>
+                <span class="muted">{esc(mission["description"])}</span>
+                <div class="progress" role="progressbar"
+                     aria-label="{esc(mission["title"])}"
+                     aria-valuenow="{percent}" aria-valuemin="0"
+                     aria-valuemax="100"
+                     aria-valuetext="{current} / {mission["target"]}">
+                  <div class="progress-fill" aria-hidden="true"
+                       data-pct="{percent}"></div></div>
+              </div>
+              {action}
+            </section>""")
+        odds = " · ".join(
+            f"{RARITY_LABELS[r]} — {CRATE_ODDS[r]}%"
+            for r in ("rare", "epic", "legendary"))
+        history_items = "".join(
+            f'<li>{esc(dict(AVATAR_OPTIONS[h["reward_field"]])[h["reward_value"]])} '
+            f'<span class="rarity-tag rarity-{h["reward_rarity"]}">'
+            f'{esc(RARITY_LABELS[h["reward_rarity"]])}</span> '
+            f'<span class="muted">{esc(format_date(h["opened_at"]))}</span></li>'
+            for h in history if h["reward_field"] and
+            h["reward_value"] in ITEM_RARITY.get(h["reward_field"], {}))
+        history_html = (f'<section class="card"><h2>{self._p('Історія відкриттів')}</h2>'
+                        f'<ul class="crate-history">{history_items}</ul></section>'
+                        if history_items else "")
+        lang = self._language(viewer)
+        week_items = "".join(
+            f"<li><strong>{c['day']}. "
+            f"{esc(c['title'] if lang == 'uk' else c['title_en'])}</strong> — "
+            f"{esc(c['action'] if lang == 'uk' else c['action_en'])} "
+            f"<span class=\"muted\">({esc(c['reward'] if lang == 'uk' else c['reward_en'])})</span></li>"
+            for c in catalogs.WEEK_CHALLENGES)
+        week_html = f"""
+        <section class="card">
+          <h2>{self._p('Перший тиждень')}</h2>
+          <ol>{week_items}</ol>
+          <p class="muted">{self._p('Пропустив день — прогрес не згорає, доробляєш будь-коли. Без таймерів тиску.')}</p>
+        </section>"""
+        content = f"""
+        <h1>{self._p('Місії та нагороди')}</h1>
+        <section class="card crate-card">
+          <div class="crate-visual" aria-hidden="true">{icon("gift", "icon crate-icon")}</div>
+          <div>
+            <p><strong>Нагородних ящиків: {crates}</strong></p>
+            <p class="muted">Усередині — одна косметична річ, якої у вас ще немає.
+               Ймовірності: {esc(odds)}. Ящики заробляються лише активністю
+               й не продаються.</p>
+            <form method="post" action="/crates/open" id="crate-open-form">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <input type="hidden" name="idem" value="{secrets.token_urlsafe(12)}">
+              <button type="submit" class="btn btn-primary" id="crate-open"
+                      {"disabled" if crates == 0 else ""}>Відкрити ящик</button>
+            </form>
+            <p id="crate-result" role="status"></p>
+          </div>
+        </section>
+        {''.join(cards)}
+        {week_html}
+        {history_html}"""
+        self._send_html(self._page("Місії", content, viewer))
+
+    def action_claim_mission(self, key: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        mission = MISSION_BY_KEY.get(key)
+        if mission is None:
+            conn.close()
+            return self._error("Місію не знайдено.", HTTPStatus.NOT_FOUND)
+        progress = mission_progress(conn, user["id"])
+        if progress[mission["metric"]] < mission["target"]:
+            conn.close()
+            return self._error("Місію ще не виконано.", HTTPStatus.BAD_REQUEST)
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO mission_claims (user_id, mission_key, claimed_at)"
+                    " VALUES (?, ?, ?)", (user["id"], key, now_iso()))
+                conn.execute(
+                    "INSERT INTO crates (user_id, source, created_at)"
+                    " VALUES (?, ?, ?)", (user["id"], f"mission:{key}", now_iso()))
+                earn_coins(conn, user["id"], "mission")
+        except sqlite3.IntegrityError:
+            conn.close()
+            return self._error("Нагороду за цю місію вже отримано.",
+                               HTTPStatus.BAD_REQUEST)
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "crate": True})
+        else:
+            self._redirect("/missions")
+
+    def action_open_crate(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if self._idem_seen(conn, user["id"], data):
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect("/missions")
+        crate = conn.execute(
+            "SELECT * FROM crates WHERE user_id = ? AND opened_at IS NULL"
+            " ORDER BY id ASC LIMIT 1", (user["id"],)).fetchone()
+        if crate is None:
+            conn.close()
+            return self._error("У вас немає невідкритих ящиків.",
+                               HTTPStatus.BAD_REQUEST)
+        owned = owned_items(conn, user["id"])
+        pool: dict[str, list[tuple[str, str]]] = {}
+        for field in ITEM_FIELDS:
+            for value, rarity in ITEM_RARITY[field].items():
+                if (field, value) not in owned:
+                    pool.setdefault(rarity, []).append((field, value))
+        if not pool:
+            conn.close()
+            return self._error(
+                "Колекцію зібрано повністю — ящик лишиться на майбутні речі.",
+                HTTPStatus.BAD_REQUEST)
+        # Чесний розіграш: ваги рідкості нормалізуються за наявним пулом,
+        # річ усередині рідкості — рівномірно.
+        rng = secrets.SystemRandom()
+        rarities = [r for r in ("rare", "epic", "legendary") if pool.get(r)]
+        weights = [CRATE_ODDS[r] for r in rarities]
+        rarity = rng.choices(rarities, weights=weights, k=1)[0]
+        field, value = rng.choice(pool[rarity])
+        try:
+            with immediate(conn):
+                self._idem_claim(conn, user["id"], data)
+                cursor = conn.execute(
+                    "UPDATE crates SET opened_at = ?, reward_field = ?,"
+                    " reward_value = ?, reward_rarity = ?"
+                    " WHERE id = ? AND opened_at IS NULL",
+                    (now_iso(), field, value, rarity, crate["id"]))
+                if cursor.rowcount != 1:
+                    raise _RaceLost
+                grant_items(conn, user["id"], [(field, value)], "crate")
+        except _IdemReplay:
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect("/missions")
+        except _RaceLost:
+            conn.close()
+            return self._error("Цей ящик уже відкрито.",
+                               HTTPStatus.BAD_REQUEST)
+        conn.close()
+        label = dict(AVATAR_OPTIONS[field])[value]
+        if self._wants_json():
+            self._send_json({"ok": True, "reward": {
+                "field": field, "value": value, "label": label,
+                "rarity": rarity, "rarity_label": RARITY_LABELS[rarity]}})
+        else:
+            self._redirect("/missions")
+
+    def page_collections(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            self._sweep_gift_tickets(conn, viewer["id"])
+            owned = owned_items(conn, viewer["id"])
+        owned = {(key, value) for key, value in owned
+                 if value in ITEM_RARITY.get(key, {})}
+        total = sum(len(v) for v in ITEM_RARITY.values())
+        sections = []
+        for rarity in ("mythic", "legendary", "epic", "rare", "common"):
+            cards = []
+            for field in ITEM_FIELDS:
+                for value, item_rarity in ITEM_RARITY[field].items():
+                    if item_rarity != rarity:
+                        continue
+                    label = dict(AVATAR_OPTIONS[field])[value]
+                    have = (field, value) in owned
+                    gift_form = ""
+                    if have and rarity != "common":
+                        gift_form = f"""
+                      <details>
+                        <summary>{icon('gift')} {self._p('Подарувати')}</summary>
+                        <form method="post" action="/gifts" class="form"
+                              data-confirm="Подарувати «{esc(label)}»? Річ перейде іншому користувачу.">
+                          <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                          <input type="hidden" name="idem" value="{secrets.token_urlsafe(12)}">
+                          <input type="hidden" name="field" value="{esc(field)}">
+                          <input type="hidden" name="value" value="{esc(value)}">
+                          <input type="text" name="username" required
+                                 placeholder="@ім'я користувача"
+                                 aria-label="Кому подарувати" autocapitalize="none" spellcheck="false">
+                          <input type="text" name="message" maxlength="200"
+                                 placeholder="Повідомлення (необов'язково)"
+                                 aria-label="Повідомлення">
+                          <button type="submit" class="btn btn-secondary">{self._p('Надіслати подарунок')}</button>
+                        </form>
+                        <form method="post" action="/gift-link" class="form"
+                              data-confirm="Створити посилання-подарунок «{esc(label)}»? Річ чекатиме в ескроу 30 днів.">
+                          <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                          <input type="hidden" name="field" value="{esc(field)}">
+                          <input type="hidden" name="value" value="{esc(value)}">
+                          <button type="submit" class="btn">{icon('gift')} {self._p('Подарунок за посиланням')}</button>
+                        </form>
+                      </details>"""
+                    cards.append(f"""
+                    <div class="item-card rarity-border-{rarity}{"" if have else " item-locked"}">
+                      <span class="item-icon">{icon("check") if have else icon("lock")}</span>
+                      <strong>{esc(label)}</strong>
+                      <span class="muted">{esc(AVATAR_LABELS[field])}</span>
+                      <span class="rarity-tag rarity-{rarity}">{esc(RARITY_LABELS[rarity])}</span>
+                      {gift_form}
+                    </div>""")
+            if cards:
+                sections.append(
+                    f'<h2>{esc(RARITY_LABELS[rarity])} речі</h2>'
+                    f'<div class="item-rail">{"".join(cards)}</div>')
+        percent = round(len(owned) / total * 100) if total else 0
+        content = f"""
+        <h1>{self._p('Мої колекції')}</h1>
+        <section class="card">
+          <p><strong>{len(owned)} з {total}</strong> речей зібрано ({percent}%)</p>
+          <div class="progress" role="progressbar" aria-valuenow="{percent}"
+               aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-fill" data-pct="{percent}"></div>
+          </div>
+          <p class="muted">Нові речі відкриваються з нагородних ящиків, які
+             заробляються активністю: дописами, коментарями, місіями.
+             Жодного платного азарту — лише косметика.</p>
+          <p><a class="btn btn-primary" href="/me?tab=wardrobe">{self._p('Приміряти')}</a></p>
+        </section>
+        {''.join(sections)}
+        <h2>{self._p('Колекції моди')}</h2>
+        <p class="muted">12 колекцій по 8 речей. Повний образ збирається без
+           платної випадковості; міфічні речі — лише сезонні нагороди
+           за активність, пропущене повертається наступного року.</p>
+        {''.join(self._fashion_collection(c) for c in catalogs.FASHION_COLLECTIONS)}"""
+        self._send_html(self._page("Колекції", content, viewer))
+
+    def _fashion_collection(self, collection: dict) -> str:
+        look = collection.get("look")
+        image = (f'<img class="collection-look" alt="{esc(collection["label"])}" '
+                 f'src="/static/{esc(look)}?v={static_version()}">' if look else "")
+        cards = "".join(
+            f'<div class="item-card rarity-border-{item["rarity"]}">'
+            f'<strong>{esc(item["label"])}</strong>'
+            f'<span class="rarity-tag rarity-{item["rarity"]}">'
+            f'{esc(RARITY_LABELS[item["rarity"]])}</span></div>'
+            for item in collection["items"])
+        return (f'<section class="card">{image}<h3>{esc(collection["label"])}'
+                f' <span class="muted">{esc(collection["label_en"])}</span></h3>'
+                f'<div class="item-rail">{cards}</div></section>')
+
+    def page_avatar(self) -> None:
+        # The public models share the studio route. Personal editing still requires login.
+        if self.query.get("studio", [""])[0] == "1":
+            return self.page_runway()
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            owned = owned_items(conn, viewer["id"])
+        config = avatar_config_of(viewer)
+        # Preview a purchased look without modifying the saved avatar.
+        selection = self.query.get("runway", [""])[0]
+        if selection in {str(i+1) for i in range(len(runway.SETS))}:
+            index = int(selection)-1
+            if owned.issuperset(runway.SETS[index]):
+                config.update(runway.outfit(index))
+        self._render_wardrobe(viewer, owned, config)
+
+    def _render_wardrobe(self, viewer, owned, config, notice=""):
+        groups = []
+        for field, options in AVATAR_OPTIONS.items():
+            buttons = []
+            for value, label in options:
+                selected = " selected" if config[field] == value else ""
+                if value.startswith("#"):
+                    buttons.append(
+                        f'<button type="button" class="swatch{selected}" '
+                        f'data-avatar-field="{field}" data-avatar-value="{esc(value)}" '
+                        f'aria-pressed="{"true" if selected else "false"}" '
+                        f'data-swatch="{esc(value)}" title="{esc(label)}" '
+                        f'aria-label="{esc(AVATAR_LABELS[field])}: {esc(label)}"></button>')
+                else:
+                    rarity = ITEM_RARITY.get(field, {}).get(value, "common")
+                    locked = (field in ITEM_FIELDS
+                              and (field, value) not in owned)
+                    lock = " (замкнено)" if locked else ""
+                    buttons.append(
+                        f'<button type="button" '
+                        f'class="chip rarity-{rarity}{" locked" if locked else ""}{selected}" '
+                        f'data-avatar-field="{field}" data-avatar-value="{esc(value)}" '
+                        f'aria-pressed="{"true" if selected else "false"}" '
+                        f'data-locked="{"1" if locked else "0"}" '
+                        f'title="{esc(RARITY_LABELS[rarity])} річ'
+                        f'{" — ще не у вашій колекції" if locked else ""}">'
+                        f'{esc(label)}{lock}</button>')
+            groups.append(
+                f'<fieldset class="wardrobe-group"><legend>{self._p(AVATAR_LABELS[field])}</legend>'
+                f'<div class="wardrobe-options">{"".join(buttons)}</div></fieldset>')
+        content = f"""
+        <h1 class="visually-hidden">{'Примірка' if self._language(viewer) == 'uk' else 'Fitting'}</h1>
+        {notice}
+        <div class="wardrobe">
+          <section class="card wardrobe-stage">
+            <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
+                    data-avatar-3d="{esc(json.dumps(config))}" data-avatar-editor="1" data-avatar-hero="1"
+                    data-avatar-previous="{esc(json.dumps(avatar_config_of(viewer)))}"
+                    tabindex="0" role="img"
+                    aria-label="{esc(self._avatar_description(config))}"></canvas>
+            <p class="visually-hidden">{esc(self._avatar_description(config))}</p>
+            <p class="muted avatar-hint">{self._p('Перетягніть, щоб обернути')}</p>
+            <button type="button" class="btn btn-primary btn-block" id="avatar-save" data-testid="avatar-save">
+              {self._p('Зберегти аватар')}</button>
+            <div class="wardrobe-tools">
+            <a class="tool-btn" href="/looks" data-testid="looks-link">
+              {icon("sparkles")}<span>{self._p('Мої образи')}</span></a>
+            <a class="tool-btn" href="/tryon" data-testid="tryon-link">
+              {icon("camera")}<span>{self._p('AR-примірка')}</span></a>
+            <a class="tool-btn" href="/photo3d" data-testid="photo3d-link">
+              {icon("person")}<span>{self._p('Образ із фото')}</span></a>
+            <button type="button" class="tool-btn" id="avatar-poster"
+                    data-testid="avatar-poster">
+              {icon("camera")}<span>{self._p('Постер')}</span></button>
+            <button type="button" class="tool-btn" id="look-video"
+                    data-testid="look-video">
+              {icon("play")}<span>{self._p('Відео образу')}</span></button>
+            </div>
+            <div id="look-video-box" hidden>
+              <video id="look-video-preview" class="look-video-preview"
+                     controls playsinline
+                     aria-label="{self._p('Відео образу')}"></video>
+              <button type="button" class="btn btn-primary btn-block"
+                      id="look-video-publish" data-testid="look-video-publish">
+                {self._p('Опублікувати відео образу')}</button>
+              <a class="btn btn-secondary btn-block" id="look-video-download"
+                 download="orysa-look.webm">{self._p('Завантажити відео')}</a>
+            </div>
+            <button type="button" class="btn btn-secondary btn-block" id="avatar-gltf">
+              {self._p('Завантажити 3D-модель (glTF)')}</button>
+            <p class="muted" id="avatar-status" role="status"></p>
+          </section>
+          <section class="card wardrobe-controls">{''.join(groups)}
+            <fieldset class="wardrobe-group"><legend>{self._p('Статура')}</legend>
+              <input type="range" id="avatar-build" data-testid="avatar-build"
+                     min="0.9" max="1.1" step="0.01" value="{config["build"]}"
+                     aria-label="{self._p('Статура')}">
+            </fieldset>
+          </section>
+        </div>"""
+        self._send_html(self._page("Примірка" if self._language(viewer) == "uk" else "Fitting", content, viewer))
+
+
+    def page_photo3d(self) -> None:
+        """Фото→3D: селфі обробляється лише на пристрої (№54).
+
+        Фото й лендмарки не надсилаються на сервер і не зберігаються;
+        сюди приходять тільки параметри образу після ручного
+        підтвердження. Лише 18+, лише власне фото, явна згода.
+        """
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+        if viewer["age_band"] != "18+" or viewer["is_ai"]:
+            content = """
+            <section class="card"><h1>Образ із фото</h1>
+            <p>Створення образу з фото доступне лише повнолітнім.
+            Свій образ можна зібрати вручну.</p>
+            <p><a class="btn btn-primary" href="/me?tab=wardrobe">До гардероба</a></p>
+            </section>"""
+            return self._send_html(self._page("Образ із фото", content, viewer))
+        config = avatar_config_of(viewer)
+        palettes = {
+            "skin_tone": [v for v, _ in AVATAR_OPTIONS["skin_tone"]],
+            "hair_color": [v for v, _ in AVATAR_OPTIONS["hair_color"]],
+        }
+
+        def options(field: str, current: str) -> str:
+            return "".join(
+                f'<option value="{esc(v)}"'
+                f'{" selected" if v == current else ""}>{esc(label)}</option>'
+                for v, label in AVATAR_OPTIONS[field])
+
+        sliders = "".join(
+            f'<label>{label} <input type="range" id="photo3d-{field.replace("_", "-")}" '
+            f'name="{field}" min="{lo}" max="{hi}" step="{step}" '
+            f'value="{config[field]}"></label>'
+            for field, label, lo, hi, step in (
+                ("face_width", "Ширина обличчя", "0.85", "1.15", "0.005"),
+                ("face_length", "Довжина обличчя", "0.85", "1.15", "0.005"),
+                ("jaw_width", "Ширина щелепи", "0.85", "1.15", "0.005"),
+                ("cheek_full", "Повнота щік", "0.85", "1.15", "0.005"),
+                ("build", "Статура", "0.9", "1.1", "0.01")))
+        content = f"""
+        <section class="card" id="photo3d-root"
+                 data-palettes="{esc(json.dumps(palettes))}"
+                 data-config="{esc(json.dumps(config))}">
+          <h1>{self._p('Образ із фото')} {icon('camera')}</h1>
+          <p>Селфі обробляється <strong>тільки на вашому пристрої</strong>:
+          фото не надсилається на сервер, не зберігається і стирається
+          з памʼяті одразу після аналізу. Зберігаються лише параметри
+          образу, які ви бачите й підтверджуєте вручну.</p>
+          <ul class="muted">
+            <li>Жодної біометрії: шаблон обличчя не створюється.</li>
+            <li>Лише ваше власне фото. Чуже фото використовувати заборонено.</li>
+            <li>Доступно лише повнолітнім.</li>
+          </ul>
+          <canvas id="photo3d-preview" class="avatar-3d avatar-3d-large" width="360"
+                  height="420" data-testid="photo3d-preview" role="img"
+                  aria-label="Попередній перегляд вашого 3D-аватара"></canvas>
+          <div class="form">
+            <label><input type="checkbox" id="photo3d-consent"
+                   data-testid="photo3d-consent">
+              Я даю явну згоду на обробку мого фото на моєму пристрої
+              для створення параметрів 3D-образу.</label>
+            <label><input type="checkbox" id="photo3d-own">
+              Це моє власне фото, і мені виповнилося 18 років.</label>
+            <label>Ваше селфі (обличчя по центру, гарне світло)
+              <input type="file" id="photo3d-file" accept="image/*"
+                     data-testid="photo3d-file"></label>
+            <p id="photo3d-status" class="muted" role="status"></p>
+          </div>
+          <form method="post" action="/photo3d" class="form"
+                id="photo3d-confirm" hidden>
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer["csrf_token"])}">
+            <input type="hidden" name="consent" value="1">
+            <input type="hidden" name="own_photo" value="1">
+            <input type="hidden" name="source" id="photo3d-source"
+                   value="manual">
+            <div class="btn-row" role="group" aria-label="Варіант схожості">
+              <button type="button" class="btn btn-secondary"
+                      data-photo3d-variant="1" aria-pressed="true">{self._p('Ближче')}</button>
+              <button type="button" class="btn btn-secondary"
+                      data-photo3d-variant="0.5" aria-pressed="false">{self._p('Мʼякше')}</button>
+              <button type="button" class="btn btn-secondary"
+                      data-photo3d-variant="1.3" aria-pressed="false">{self._p('Виразніше')}</button>
+            </div>
+            <label>Тон шкіри
+              <select id="photo3d-skin" name="skin_tone">
+                {options("skin_tone", config["skin_tone"])}</select></label>
+            <label>Колір волосся
+              <select id="photo3d-hair-color" name="hair_color">
+                {options("hair_color", config["hair_color"])}</select></label>
+            <label>Зачіска
+              <select id="photo3d-hair-style" name="hair_style">
+                {options("hair_style", config["hair_style"])}</select></label>
+            {sliders}
+            <button type="submit" class="btn btn-primary btn-block"
+                    data-testid="photo3d-submit">{self._p('Підтвердити образ')}</button>
+          </form>
+          <form method="post" action="/photo3d" class="form">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer["csrf_token"])}">
+            <input type="hidden" name="reset" value="1">
+            <button type="submit" class="btn btn-secondary btn-block">
+              Скинути форму обличчя до звичайної</button>
+          </form>
+        </section>
+        <script src="/static/face-morphs.js" defer></script>
+        <script src="/static/photo3d.js" defer></script>"""
+        self._send_html(self._page("Образ із фото", content, viewer))
+
+    def action_photo3d(self) -> None:
+        """Зберігає лише підтверджені параметри образу.
+
+        Фото сюди не приймається взагалі: аналіз — на пристрої.
+        """
+        files: dict = {}
+        if (self.headers.get("Content-Type") or "").startswith(
+                "multipart/form-data"):
+            try:
+                data, files = self._read_multipart()
+            except ValueError:
+                return self._error("Запит завеликий або некоректний.",
+                                   HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            ctx = self._authed_write_data(data)
+        else:
+            ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if files:
+            conn.close()
+            return self._error(
+                "Фото не надсилається на сервер: аналіз відбувається "
+                "лише на вашому пристрої.", HTTPStatus.BAD_REQUEST)
+        if user["age_band"] != "18+" or user["is_ai"]:
+            conn.close()
+            return self._error(
+                "Створення образу з фото доступне лише повнолітнім.",
+                HTTPStatus.FORBIDDEN)
+        config = avatar_config_of(user)
+        if str(data.get("reset") or "") == "1":
+            for field in SHAPE_PARAMS:
+                config[field] = 1.0
+            with conn:
+                conn.execute(
+                    "UPDATE users SET avatar_config = ? WHERE id = ?",
+                    (json.dumps(config), user["id"]))
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "avatar": config})
+            return self._redirect("/photo3d")
+        if str(data.get("consent") or "") != "1" or \
+                str(data.get("own_photo") or "") != "1":
+            conn.close()
+            return self._error(
+                "Потрібна явна згода й підтвердження, що фото ваше.",
+                HTTPStatus.BAD_REQUEST)
+        for field in ("skin_tone", "hair_color"):
+            value = str(data.get(field) or "")
+            if value not in {v for v, _ in AVATAR_OPTIONS[field]}:
+                conn.close()
+                return self._error("Недозволене значення образу.",
+                                   HTTPStatus.BAD_REQUEST)
+            config[field] = value
+        hair_style = str(data.get("hair_style") or config["hair_style"])
+        if hair_style not in {v for v, _ in AVATAR_OPTIONS["hair_style"]}:
+            conn.close()
+            return self._error("Недозволена зачіска.",
+                               HTTPStatus.BAD_REQUEST)
+        owned = owned_items(conn, user["id"])
+        style_applied = ("hair_style", hair_style) in owned
+        if style_applied:
+            config["hair_style"] = hair_style
+        for field in FACE_PARAMS:
+            config[field] = clamp_face_param(data.get(field))
+        for field in BODY_PARAMS:
+            if field in data:
+                config[field] = clamp_build_param(data.get(field))
+        source = str(data.get("source") or "manual")
+        if source not in ("mediapipe-on-device", "local-estimator-v2",
+                          "manual"):
+            source = "manual"
+        with conn:
+            conn.execute("UPDATE users SET avatar_config = ? WHERE id = ?",
+                         (json.dumps(config), user["id"]))
+            conn.execute(
+                "INSERT INTO audit_log (user_id, action, detail, created_at)"
+                " VALUES (?, 'photo3d_consent', ?, ?)",
+                (user["id"],
+                 json.dumps({"source": source, "photo_stored": False,
+                             "photo_sent_to_server": False}),
+                 now_iso()))
+        conn.close()
+        result = {"ok": True, "avatar": config,
+                  "hair_style_applied": style_applied,
+                  "photo_stored": False, "photo_sent_to_server": False}
+        if self._wants_json():
+            return self._send_json(result)
+        note = ("" if style_applied else
+                "<p class='muted'>Обрана зачіска ще не відкрита у вашій "
+                "колекції — решту образу застосовано.</p>")
+        content = f"""
+        <section class="card">
+          <h1>{self._p('Образ оновлено')} {icon('sparkles')}</h1>
+          <p>Форму обличчя, тон шкіри й волосся застосовано до вашого
+          3D-аватара. Фото не залишало ваш пристрій.</p>
+          {note}
+          <p><a class="btn btn-primary" href="/me?tab=wardrobe">{self._p('Побачити аватар')}</a></p>
+        </section>"""
+        self._send_html(self._page("Образ із фото", content, user))
+
+    def page_studio(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            posts = conn.execute(
+                "SELECT id, body, status, media_kind, image_name, edit_graph, publish_at,"
+                " like_count, comment_count FROM posts WHERE author_id = ?"
+                " ORDER BY id DESC LIMIT 30", (viewer["id"],)).fetchall()
+            templates = conn.execute(
+                "SELECT id, name, is_public, uses FROM edit_templates"
+                " WHERE user_id = ? ORDER BY id DESC LIMIT 30",
+                (viewer["id"],)).fetchall()
+            public_templates = conn.execute(
+                "SELECT t.id, t.name, t.uses, u.username"
+                " FROM edit_templates t JOIN users u ON u.id = t.user_id"
+                " WHERE t.is_public = 1 AND t.user_id != ?"
+                " AND u.is_private = 0 AND u.age_band = '18+'"
+                " ORDER BY t.uses DESC, t.id DESC LIMIT 30",
+                (viewer["id"],)).fetchall()
+        public_options = "".join(
+            f'<option value="{t["id"]}">{esc(t["name"])} — @{esc(t["username"])}'
+            f' ({t["uses"]})</option>' for t in public_templates)
+        cards = []
+        for post in posts:
+            try:
+                graph = json.loads(post["edit_graph"] or "{}")
+            except ValueError:
+                graph = {}
+            template_options = "".join(
+                f'<option value="{t["id"]}">{esc(t["name"])}</option>'
+                for t in templates) + public_options
+            template_form = (f"""
+              <form method="post" action="/studio/template/apply/{post["id"]}"
+                    class="form">
+                <input type="hidden" name="csrf_token"
+                       value="{esc(viewer["csrf_token"])}">
+                <label>Застосувати шаблон
+                  <select name="template_id">{template_options}</select></label>
+                <button type="submit" class="btn btn-secondary"
+                        data-testid="studio-template-apply">{self._p('Застосувати')}</button>
+              </form>""" if templates or public_templates else "")
+            cards.append(f"""
+            <section class="card">
+              <p><strong>#{post["id"]}</strong> · {esc(post["status"])} ·
+              {esc(post["media_kind"])} · {icon('heart')} {post["like_count"]} ·
+              {icon('comment')} {post["comment_count"]}</p>
+              <p>{esc((post["body"] or "")[:200])}</p>
+              <form method="post" action="/studio/edit/{post["id"]}" class="form">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <label>Початок, сек <input name="trim_start" type="number" min="0" max="3600" step="0.1" value="{esc(graph.get("trim_start", 0))}"></label>
+                <label>Кінець, сек <input name="trim_end" type="number" min="0" max="3600" step="0.1" value="{esc(graph.get("trim_end", 0))}"></label>
+                <label>Кадр обкладинки, сек <input name="cover_at" type="number" min="0" max="3600" step="0.1" value="{esc(graph.get("cover_at", 0))}"></label>
+                <label>Підписи (рядки [mm:ss] текст — субтитри з таймкодами)
+                  <textarea name="captions" maxlength="4000">{esc(graph.get("captions", ""))}</textarea></label>
+                <label>Підписи англійською (переклад, теж [mm:ss])
+                  <textarea name="captions_en" maxlength="4000">{esc(graph.get("captions_en", ""))}</textarea></label>
+                <label>Швидкість <select name="speed">
+                  {"".join(f'<option value="{v}" {"selected" if float(graph.get("speed") or 1) == v else ""}>{v}×</option>' for v in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0))}
+                </select></label>
+                <label>Фільтр <select name="filter">
+                  {"".join(f'<option value="{v}" {"selected" if graph.get("filter", "none") == v else ""}>{label}</option>' for v, label in self.VIDEO_FILTERS)}
+                </select></label>
+                <label><input type="checkbox" name="avatar_overlay" value="1" {"checked" if graph.get("avatar_overlay") else ""}> Аватар поверх відео (VTuber)</label>
+                <label>Позиція аватара <select name="overlay_pos">
+                  {"".join(f'<option value="{v}" {"selected" if graph.get("overlay_pos", "br") == v else ""}>{label}</option>' for v, label in (("br", "Внизу праворуч"), ("bl", "Внизу ліворуч"), ("tr", "Вгорі праворуч"), ("tl", "Вгорі ліворуч")))}
+                </select></label>
+                <label>Текст поверх відео
+                  <input name="text_overlay" maxlength="80" value="{esc(graph.get("text_overlay", ""))}"></label>
+                <label><input type="checkbox" name="ai_label" value="1" {"checked" if graph.get("ai_label") else ""}> Контент створено/змінено ШІ</label>
+                <label>Зберегти як шаблон монтажу
+                  <input name="template_name" maxlength="80"
+                         placeholder="Назва шаблону (необовʼязково)"></label>
+                <button type="submit" class="btn btn-secondary" data-testid="studio-save">{self._p('Зберегти монтаж')}</button>
+              </form>
+              {template_form}
+              {f'''
+              <div class="studio-export">
+                <video class="studio-export-source" preload="metadata"
+                       aria-hidden="true"
+                       src="/media/{esc(post["image_name"])}"
+                       data-trim-start="{esc(graph.get("trim_start", 0))}"
+                       data-trim-end="{esc(graph.get("trim_end", 0))}"
+                       data-speed="{esc(graph.get("speed", 1))}"
+                       data-filter="{esc(graph.get("filter", "none"))}"
+                       data-text="{esc(graph.get("text_overlay", ""))}"
+                       playsinline></video>
+                <button type="button" class="btn btn-secondary"
+                        data-testid="studio-export">
+                  {icon('video')} {self._p('Експортувати відео без водяного знака')}</button>
+                <p class="muted" role="status" data-export-status></p>
+              </div>''' if post["media_kind"] == "video" and post["image_name"] else ""}
+            </section>""")
+        own_templates = "".join(f"""
+            <li>{esc(t["name"])} · використань: {t["uses"]}
+              <form method="post" class="inline-form"
+                    action="/studio/template/{t["id"]}/publish">
+                <input type="hidden" name="csrf_token"
+                       value="{esc(viewer["csrf_token"])}">
+                <button type="submit" class="btn btn-secondary" data-testid="template-publish">
+                  {"Зробити приватним" if t["is_public"] else "Опублікувати для всіх"}</button>
+              </form></li>""" for t in templates)
+        public_block = (f"""
+            <section class="card"><h2>Шаблони спільноти</h2>
+            <p class="muted">Стиль монтажу інших авторів: фільтр, швидкість,
+            аватар поверх. Їхні підписи й текст не копіюються.</p>
+            <ul>{own_templates}</ul>
+            <p class="muted">Публічні шаблони зʼявляться у списку
+            «Застосувати шаблон» біля кожного вашого допису.</p>
+            </section>""" if templates or public_templates else "")
+        uk = self._language(viewer) == "uk"
+        tools = (("/video-editor", "Монтаж", "Edit video"), ("/series", "Мої відео", "My videos"),
+                 ("/sounds", "Шаблони", "Templates"), ("/highlights", "Історії", "Stories"),
+                 ("/drafts", "Чернетки", "Drafts"))
+        links = '<nav class="feed-tabs" aria-label="' + ("Інструменти автора" if uk else "Creator tools") + '">' + "".join(
+            f'<a class="chip" href="{url}">{ua if uk else en}</a>' for url, ua, en in tools) + '</nav>'
+        content = ("<h1>Студія автора</h1><p class='muted'>Базовий монтаж, "
+                   "підписи й обкладинка безкоштовні назавжди. ШІ-контент "
+                   "позначається чесно.</p>" + links + public_block
+                   + ("".join(cards) or "<p>Створіть перший допис.</p>")
+                   + '<script src="/static/studio-export.js?v=' + static_version() + '" defer></script>')
+        self._send_html(self._page("Студія автора", content, viewer))
+
+    def action_studio_edit(self, post_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        post = conn.execute(
+            "SELECT id FROM posts WHERE id = ? AND author_id = ?",
+            (post_id, user["id"])).fetchone()
+        if post is None:
+            conn.close()
+            return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
+        def seconds(name):
+            try:
+                return max(0.0, min(3600.0, float(data.get(name) or 0)))
+            except ValueError:
+                return 0.0
+        start, end = seconds("trim_start"), seconds("trim_end")
+        if end and end <= start:
+            conn.close()
+            return self._error("Кінець має бути після початку.",
+                               HTTPStatus.BAD_REQUEST)
+        try:
+            speed = float(data.get("speed") or 1)
+        except ValueError:
+            speed = 1.0
+        graph = {"version": 2, "trim_start": start, "trim_end": end,
+                 "cover_at": seconds("cover_at"),
+                 "speed": speed if speed in self.EDIT_SPEEDS else 1.0,
+                 "filter": (data.get("filter") if data.get("filter")
+                            in self.EDIT_FILTERS else "none"),
+                 "avatar_overlay": str(data.get("avatar_overlay") or "") == "1",
+                 "overlay_pos": (data.get("overlay_pos") if data.get("overlay_pos")
+                                 in {"bl", "br", "tl", "tr"} else "br"),
+                 "text_overlay": str(data.get("text_overlay") or "")[:80],
+                 "captions": str(data.get("captions") or "")[:4000],
+                 "captions_en": str(data.get("captions_en") or "")[:4000],
+                 "ai_label": str(data.get("ai_label") or "") == "1"}
+        template_name = str(data.get("template_name") or "").strip()[:80]
+        with conn:
+            conn.execute(
+                "UPDATE posts SET edit_graph = ?, captions = ?,"
+                " captions_en = ? WHERE id = ?",
+                (json.dumps(graph), graph["captions"],
+                 graph["captions_en"], post_id))
+            if template_name:
+                conn.execute(
+                    "INSERT INTO edit_templates"
+                    " (user_id, name, graph, created_at)"
+                    " VALUES (?, ?, ?, ?)",
+                    (user["id"], template_name, json.dumps(graph),
+                     now_iso()))
+        conn.close()
+        self._back("/studio")
+
+    def action_studio_template_apply(self, post_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        post = conn.execute(
+            "SELECT id FROM posts WHERE id = ? AND author_id = ?",
+            (post_id, user["id"])).fetchone()
+        try:
+            template_id = int(data.get("template_id") or 0)
+        except (TypeError, ValueError):
+            template_id = 0
+        template = conn.execute(
+            "SELECT graph, user_id FROM edit_templates"
+            " WHERE id = ? AND (user_id = ? OR is_public = 1)",
+            (template_id, user["id"])).fetchone()
+        if post is None or template is None:
+            conn.close()
+            return self._error("Шаблон або допис не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        try:
+            graph = json.loads(template["graph"] or "{}")
+        except ValueError:
+            graph = {}
+        if template["user_id"] != user["id"]:
+            # Чужий шаблон — лише стиль: підписи й текст автора не копіюємо.
+            graph = {k: v for k, v in graph.items()
+                     if k not in ("captions", "captions_en", "text_overlay")}
+        with conn:
+            conn.execute(
+                "UPDATE posts SET edit_graph = ?, captions = ?,"
+                " captions_en = ? WHERE id = ?",
+                (json.dumps(graph), str(graph.get("captions") or "")[:4000],
+                 str(graph.get("captions_en") or "")[:4000], post_id))
+            conn.execute(
+                "UPDATE edit_templates SET uses = uses + 1 WHERE id = ?",
+                (template_id,))
+        conn.close()
+        self._back("/studio")
+
+    def action_studio_template_publish(self, template_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        with conn:
+            cur = conn.execute(
+                "UPDATE edit_templates SET is_public = 1 - is_public"
+                " WHERE id = ? AND user_id = ?",
+                (template_id, user["id"]))
+        conn.close()
+        if not cur.rowcount:
+            return self._error("Шаблон не знайдено.", HTTPStatus.NOT_FOUND)
+        self._back("/studio")
+
+
+    # -- Студія образів автора (№20 розділ 6) -----------------------------
+    # Збережені образи й публічні шаблони: інший може приміряти одним
+    # дотиком; речі, яких у нього немає, чесно перелічуються й не
+    # застосовуються. Ідентичність (тіло, тон шкіри, форма обличчя)
+    # чужий образ ніколи не змінює.
+
+    LOOK_IDENTITY_FIELDS = ("body", "skin_tone", "eye_color")
+
+    @staticmethod
+    def _look_quote(config, inventory):
+        missing = []
+        for field in ITEM_FIELDS:
+            value = config[field]
+            price = SHOP_PRICES.get(ITEM_RARITY[field].get(value))
+            if price and (field, value) not in inventory:
+                missing.append((field, value, price))
+        subtotal = sum(price for _, _, price in missing)
+        total = subtotal - subtotal // 10 if len(missing) >= 2 else subtotal
+        quote = hashlib.sha256(json.dumps([missing, total]).encode()).hexdigest()
+        return missing, subtotal, total, quote
+
+    def _look_card(self, viewer, look, own: bool, inventory) -> str:
+        config = avatar_config_of({"avatar_config": look["config"]})
+        items = []
+        for field in ITEM_FIELDS:
+            value = config[field]
+            label = dict(AVATAR_OPTIONS[field]).get(value, value)
+            rarity = ITEM_RARITY.get(field, {}).get(value, "common")
+            items.append(
+                f'<span class="chip rarity-{rarity}">'
+                f'{esc(AVATAR_LABELS[field])}: {esc(label)}</span>')
+        csrf = esc(viewer["csrf_token"])
+        publish = ""
+        delete = ""
+        if own:
+            publish = f"""
+              <form method="post" class="inline-form"
+                    action="/looks/{look["id"]}/publish">
+                <input type="hidden" name="csrf_token" value="{csrf}">
+                <button type="submit" class="btn btn-secondary" data-testid="look-publish">
+                  {"Зробити приватним" if look["is_public"] else "Опублікувати для всіх"}</button>
+              </form>"""
+            delete = f"""
+              <form method="post" class="inline-form"
+                    action="/looks/{look["id"]}/delete">
+                <input type="hidden" name="csrf_token" value="{csrf}">
+                <button type="submit" class="btn btn-secondary" data-testid="look-delete">
+                  {self._p('Видалити')}</button>
+              </form>"""
+        buy = ""
+        missing, _, total, quote = self._look_quote(config, inventory)
+        if missing and viewer["age_band"] == "18+" and not viewer["is_ai"]:
+            labels = ", ".join(self._p(dict(AVATAR_OPTIONS[f])[v]) for f, v, _ in missing)
+            button = "Купити" if self._language(viewer) == "uk" else "Buy"
+            buy = f"""
+              <form method="post" class="inline-form"
+                    action="/looks/{look["id"]}/buy">
+                <input type="hidden" name="csrf_token" value="{csrf}">
+                <input type="hidden" name="look_quote" value="{secrets.token_hex(16)}.{quote}">
+                <button type="submit" class="btn btn-secondary" data-testid="look-buy">
+                  {button} · {labels} · {total} OC</button>
+              </form>"""
+        author = ("" if own else
+                  f' · <a href="/profile/{esc(look["username"])}">'
+                  f'@{esc(look["username"])}</a>')
+        return f"""
+        <section class="card look-card">
+          <canvas class="avatar-mini avatar-mini-large" width="96" height="96"
+                  data-avatar-mini="{esc(json.dumps(config))}"
+                  role="img" aria-label="{esc(self._avatar_description(config))}"></canvas>
+          <h3 dir="auto">{esc(look["name"])}</h3>
+          <p class="muted">{self._p('Примірянь')}: {look["uses"]}{author}</p>
+          <div class="wardrobe-options">{''.join(items)}</div>
+          <form method="post" class="inline-form"
+                action="/looks/{look["id"]}/apply">
+            <input type="hidden" name="csrf_token" value="{csrf}">
+            <button type="submit" class="btn btn-primary" data-testid="look-apply">
+              {self._p('Приміряти образ')}</button>
+          </form>{buy}{publish}{delete}
+        </section>"""
+
+    def _collab_block(self, viewer, post) -> str:
+        rows = getattr(self, "_collaborators", {}).get(post["id"], [])
+        accepted = [r for r in rows if r["status"] == "accepted"]
+        parts = []
+        if accepted:
+            links = ", ".join(
+                f'<a href="/profile/{quote(r["username"])}">'
+                f'@{esc(r["username"])}</a>' for r in accepted)
+            parts.append(
+                f'<span class="muted" data-testid="collab-authors">'
+                f'{self._p("Співавтори")}: {links}</span>')
+        if viewer is None:
+            return "".join(parts)
+        mine = next((r for r in rows if r["user_id"] == viewer["id"]), None)
+        csrf = esc(viewer["csrf_token"])
+        if mine is not None and mine["status"] == "invited":
+            parts.append(f"""
+            <span data-testid="collab-invite">
+              {self._p('Вас запрошено співавтором цього допису.')}
+              <form method="post" class="inline-form"
+                    action="/posts/{post["id"]}/collab/accept">
+                <input type="hidden" name="csrf_token" value="{csrf}">
+                <button type="submit" class="btn btn-primary" data-testid="collab-accept">
+                  {self._p('Прийняти')}</button></form>
+              <form method="post" class="inline-form"
+                    action="/posts/{post["id"]}/collab/decline">
+                <input type="hidden" name="csrf_token" value="{csrf}">
+                <button type="submit" class="btn btn-secondary">
+                  {self._p('Відхилити')}</button></form>
+            </span>""")
+        elif mine is not None and mine["status"] == "accepted":
+            parts.append(f"""
+            <form method="post" class="inline-form"
+                  action="/posts/{post["id"]}/collab/leave">
+              <input type="hidden" name="csrf_token" value="{csrf}">
+              <button type="submit" class="btn btn-secondary" data-testid="collab-leave">
+                {self._p('Вийти зі співавторства')}</button></form>""")
+        if viewer["id"] == post["author_id"]:
+            invited = [r for r in rows if r["status"] == "invited"]
+            for r in invited:
+                parts.append(
+                    f'<span class="muted">⏳ @{esc(r["username"])}</span>')
+            if len(rows) < 3:
+                parts.append(f"""
+            <details class="post-menu"><summary>
+              {icon("users")} {self._p('Запросити співавтора')}</summary>
+              <form method="post" class="form"
+                    action="/posts/{post["id"]}/collab/invite">
+                <input type="hidden" name="csrf_token" value="{csrf}">
+                <label>{self._p('Імʼя користувача взаємного підписника')}
+                  <input name="username" maxlength="40" required
+                         placeholder="username"></label>
+                <p class="muted">{self._p('Допис зʼявиться у профілі співавтора лише після його згоди.')}</p>
+                <button type="submit" class="btn btn-primary" data-testid="collab-invite-btn">
+                  {self._p('Запросити')}</button>
+              </form></details>""")
+            for r in rows:
+                parts.append(f"""
+            <form method="post" class="inline-form"
+                  action="/posts/{post["id"]}/collab/remove">
+              <input type="hidden" name="csrf_token" value="{csrf}">
+              <input type="hidden" name="username"
+                     value="{esc(r["username"])}">
+              <button type="submit" class="btn btn-secondary">
+                {self._p('Прибрати')} @{esc(r["username"])}</button></form>""")
+        return "".join(parts)
+
+    def action_collab(self, post_id: int, action: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        post = conn.execute(
+            "SELECT * FROM posts WHERE id = ?", (post_id,)).fetchone()
+        if post is None:
+            conn.close()
+            return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
+        def fail(message, status=HTTPStatus.BAD_REQUEST):
+            conn.close()
+            return self._error(message, status)
+        if action == "invite":
+            if post["author_id"] != user["id"] or user["is_ai"]:
+                return fail("Допис не знайдено.", HTTPStatus.NOT_FOUND)
+            if post["status"] != "published" or post["held"]:
+                return fail("Співавтора можна запросити лише до опублікованого допису.")
+            username = str(data.get("username") or "").strip().lstrip("@")
+            target = conn.execute(
+                "SELECT * FROM users WHERE username = ? COLLATE NOCASE",
+                (username,)).fetchone()
+            if target is None or target["id"] == user["id"] or target["is_ai"]:
+                return fail("Користувача не знайдено.", HTTPStatus.NOT_FOUND)
+            if self._block_between(conn, user["id"], target["id"]):
+                return fail("Користувача не знайдено.", HTTPStatus.NOT_FOUND)
+            mutual = conn.execute(
+                "SELECT COUNT(*) FROM follows WHERE"
+                " (follower_id = ? AND following_id = ?)"
+                " OR (follower_id = ? AND following_id = ?)",
+                (user["id"], target["id"],
+                 target["id"], user["id"])).fetchone()[0]
+            if mutual != 2:
+                return fail("Співавтором може бути лише взаємний підписник.")
+            if (user["age_band"] == "18+") != (target["age_band"] == "18+"):
+                # Дорослий і неповнолітній не стають співавторами:
+                # жодних спільних публічних зв'язок через дитину.
+                return fail("Співавтором може бути лише взаємний підписник.")
+            count = conn.execute(
+                "SELECT COUNT(*) FROM post_collaborators WHERE post_id = ?",
+                (post_id,)).fetchone()[0]
+            if count >= 3:
+                return fail("Максимум троє співавторів одного допису.")
+            existing = conn.execute(
+                "SELECT 1 FROM post_collaborators"
+                " WHERE post_id = ? AND user_id = ?",
+                (post_id, target["id"])).fetchone()
+            if existing:
+                return fail("Цю людину вже запрошено або вона вже співавтор.")
+            with conn:
+                conn.execute(
+                    "INSERT INTO post_collaborators"
+                    " (post_id, user_id, invited_by, status, created_at)"
+                    " VALUES (?, ?, ?, 'invited', ?)",
+                    (post_id, target["id"], user["id"], now_iso()))
+                self._notify(conn, target["id"], user["id"], "collab",
+                             post_id=post_id)
+            result = {"ok": True, "status": "invited",
+                      "username": target["username"]}
+        elif action in ("accept", "decline", "leave"):
+            row = conn.execute(
+                "SELECT * FROM post_collaborators"
+                " WHERE post_id = ? AND user_id = ?",
+                (post_id, user["id"])).fetchone()
+            if row is None:
+                return fail("Запрошення не знайдено.", HTTPStatus.NOT_FOUND)
+            if action == "accept" and row["status"] != "invited":
+                return fail("Запрошення вже опрацьовано.")
+            if action == "leave" and row["status"] != "accepted":
+                return fail("Ви не співавтор цього допису.")
+            if action == "accept" and self._block_between(
+                    conn, user["id"], post["author_id"]):
+                return fail("Запрошення не знайдено.", HTTPStatus.NOT_FOUND)
+            with conn:
+                if action == "accept":
+                    conn.execute(
+                        "UPDATE post_collaborators SET status = 'accepted',"
+                        " responded_at = ? WHERE post_id = ? AND user_id = ?",
+                        (now_iso(), post_id, user["id"]))
+                    self._notify(conn, post["author_id"], user["id"],
+                                 "collab", post_id=post_id)
+                else:
+                    conn.execute(
+                        "DELETE FROM post_collaborators"
+                        " WHERE post_id = ? AND user_id = ?",
+                        (post_id, user["id"]))
+            result = {"ok": True, "status": {
+                "accept": "accepted", "decline": "declined",
+                "leave": "left"}[action]}
+        else:  # remove, лише автор
+            if post["author_id"] != user["id"]:
+                return fail("Допис не знайдено.", HTTPStatus.NOT_FOUND)
+            username = str(data.get("username") or "").strip().lstrip("@")
+            with conn:
+                cur = conn.execute(
+                    "DELETE FROM post_collaborators WHERE post_id = ?"
+                    " AND user_id = (SELECT id FROM users"
+                    " WHERE username = ? COLLATE NOCASE)",
+                    (post_id, username))
+            if not cur.rowcount:
+                return fail("Співавтора не знайдено.", HTTPStatus.NOT_FOUND)
+            result = {"ok": True, "status": "removed"}
+        conn.close()
+        if self._wants_json():
+            return self._send_json(result)
+        return self._back(f"/#post-{post_id}")
+
+    def page_looks(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            look_inventory = owned_items(conn, viewer["id"])
+            own = conn.execute(
+                "SELECT * FROM saved_looks WHERE user_id = ?"
+                " ORDER BY id DESC LIMIT 50", (viewer["id"],)).fetchall()
+            public = conn.execute(
+                "SELECT l.*, u.username FROM saved_looks l"
+                " JOIN users u ON u.id = l.user_id"
+                " WHERE l.is_public = 1 AND l.user_id != ?"
+                " AND u.is_private = 0 AND u.age_band = '18+'"
+                " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id = l.user_id)"
+                "  OR (b.blocker_id = l.user_id AND b.blocked_id = ?))"
+                " ORDER BY l.uses DESC, l.id DESC LIMIT 50",
+                (viewer["id"],) * 3).fetchall()
+        look_of_day = ""
+        if public:
+            day = datetime.now(timezone.utc).date()
+            chosen = public[day.toordinal() % len(public)]
+            look_of_day = (
+                f"<h2>{icon('sunrise')} {self._p('Образ дня')}</h2>"
+                + self._look_card(viewer, chosen, False, look_inventory))
+        own_cards = "".join(self._look_card(viewer, look, True, look_inventory)
+                            for look in own)
+        public_cards = "".join(self._look_card(viewer, look, False, look_inventory)
+                               for look in public)
+        content = f"""
+        <h1>{self._p('Студія образів')}</h1>
+        <p class="muted">Зберігайте образи й діліться ними: інші приміряють
+        одним дотиком. Речі, яких у людини ще немає, чесно перелічаться
+        й не застосуються. Ваш образ ніколи не змінює чуже тіло, тон
+        шкіри чи форму обличчя.</p>
+        <section class="card">
+          <h2>{self._p('Зберегти поточний образ')}</h2>
+          <form method="post" action="/looks/save" class="form">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer["csrf_token"])}">
+            <label>Назва образу
+              <input name="name" maxlength="60" required
+                     placeholder="Світанок у місті"></label>
+            <button type="submit" class="btn btn-primary" data-testid="look-save">
+              {self._p('Зберегти образ')}</button>
+          </form>
+          <p class="muted">Спочатку зберіть образ у
+          <a href="/me?tab=wardrobe">гардеробі</a>, потім збережіть його тут.</p>
+        </section>
+        {look_of_day}
+        <h2>{self._p('Мої образи')}</h2>
+        {own_cards or '<p class="muted">Поки порожньо.</p>'}
+        <h2>{self._p('Образи спільноти')}</h2>
+        {public_cards or '<p class="muted">Публічних образів поки немає.</p>'}"""
+        self._send_html(self._page("Студія образів", content, viewer))
+
+    def page_look(self, look_id: int) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            look_inventory = owned_items(conn, viewer["id"])
+            look = conn.execute(
+                "SELECT l.*, u.username, u.is_private, u.age_band"
+                " FROM saved_looks l JOIN users u ON u.id = l.user_id"
+                " WHERE l.id = ?", (look_id,)).fetchone()
+            blocked = look is not None and conn.execute(
+                "SELECT 1 FROM blocks WHERE"
+                " (blocker_id = ? AND blocked_id = ?)"
+                " OR (blocker_id = ? AND blocked_id = ?)",
+                (viewer["id"], look["user_id"],
+                 look["user_id"], viewer["id"])).fetchone()
+        if (look is None or blocked or (
+                look["user_id"] != viewer["id"] and (
+                    not look["is_public"] or look["is_private"]
+                    or look["age_band"] != "18+"))):
+            return self._error("Образ не знайдено.", HTTPStatus.NOT_FOUND)
+        content = ("<h1>Образ</h1>"
+                   + self._look_card(viewer, look,
+                                     look["user_id"] == viewer["id"], look_inventory)
+                   + '<p><a href="/looks">← Студія образів</a></p>')
+        self._send_html(self._page("Образ", content, viewer))
+
+    def action_look_save(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        name = " ".join(str(data.get("name") or "").split())[:60]
+        if not name:
+            conn.close()
+            return self._error("Дайте образу назву.",
+                               HTTPStatus.BAD_REQUEST)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM saved_looks WHERE user_id = ?",
+            (user["id"],)).fetchone()[0]
+        if count >= 50:
+            conn.close()
+            return self._error(
+                "Максимум 50 збережених образів: видаліть старий.",
+                HTTPStatus.BAD_REQUEST)
+        config = avatar_config_of(user)
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO saved_looks"
+                " (user_id, name, config, created_at) VALUES (?, ?, ?, ?)",
+                (user["id"], name, json.dumps(config), now_iso()))
+        look_id = cur.lastrowid
+        conn.close()
+        if self._wants_json():
+            return self._send_json({"ok": True, "id": look_id,
+                                    "name": name}, HTTPStatus.CREATED)
+        self._redirect("/looks")
+
+    def action_look(self, look_id: int, action: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        look = conn.execute(
+            "SELECT l.*, u.is_private, u.age_band FROM saved_looks l"
+            " JOIN users u ON u.id = l.user_id WHERE l.id = ?",
+            (look_id,)).fetchone()
+        own = look is not None and look["user_id"] == user["id"]
+        if action in ("publish", "delete"):
+            if not own:
+                conn.close()
+                return self._error("Образ не знайдено.",
+                                   HTTPStatus.NOT_FOUND)
+            with conn:
+                if action == "publish":
+                    conn.execute(
+                        "UPDATE saved_looks SET is_public = 1 - is_public"
+                        " WHERE id = ?", (look_id,))
+                else:
+                    conn.execute("DELETE FROM saved_looks WHERE id = ?",
+                                 (look_id,))
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True})
+            return self._back("/looks")
+        # apply: свій або публічний дорослого автора, без блокувань.
+        blocked = look is not None and conn.execute(
+            "SELECT 1 FROM blocks WHERE"
+            " (blocker_id = ? AND blocked_id = ?)"
+            " OR (blocker_id = ? AND blocked_id = ?)",
+            (user["id"], look["user_id"],
+             look["user_id"], user["id"])).fetchone()
+        if (look is None or blocked or (not own and (
+                not look["is_public"] or look["is_private"]
+                or look["age_band"] != "18+"))):
+            conn.close()
+            return self._error("Образ не знайдено.", HTTPStatus.NOT_FOUND)
+        look_config = avatar_config_of({"avatar_config": look["config"]})
+        if action == "buy":
+            return self._buy_look(conn, user, look, look_config, data)
+        config = avatar_config_of(user)
+        owned = owned_items(conn, user["id"])
+        missing = []
+        for field, value in look_config.items():
+            if field in self.LOOK_IDENTITY_FIELDS or field in SHAPE_PARAMS:
+                continue
+            if field in ITEM_FIELDS and (field, value) not in owned:
+                missing.append(dict(AVATAR_OPTIONS[field]).get(value, value))
+                continue
+            config[field] = value
+        if not own:
+            with conn:
+                conn.execute("UPDATE saved_looks SET uses = uses + 1 WHERE id = ?", (look_id,))
+        conn.close()
+        if self._wants_json():
+            preview = {"ok": True, "avatar": config, "preview": True,
+                       "previous": avatar_config_of(user), "missing_items": missing}
+            if user["age_band"] == "18+" and not user["is_ai"]:
+                pieces, subtotal, total, quote = self._look_quote(look_config, owned)
+                if pieces:
+                    preview.update(look_quote=secrets.token_hex(16) + "." + quote,
+                                   items=pieces, subtotal=subtotal, total=total)
+            return self._send_json(preview)
+        uk = self._language(user) == "uk"
+        message = "Примірка. Зміни ще не збережено." if uk else "Preview. Changes have not been saved."
+        if missing:
+            message += (" Відсутні речі: " if uk else " Missing items: ") + ", ".join(i18n.phrase(x, self._language(user)) for x in missing)
+        notice = (f'<p role="status">{esc(message)} '
+                  f'<a href="/looks">{"Скасувати" if uk else "Cancel"}</a></p>')
+        self._render_wardrobe(user, owned, config, notice)
+
+    def _buy_look(self, conn, user, look, config, data) -> None:
+        """Charge only for the confirmed selection. Wearing is a separate action."""
+        uid = user["id"]
+        try:
+            with immediate(conn):
+                author = look["user_id"]
+                available = conn.execute(
+                    "SELECT 1 FROM saved_looks l JOIN users u ON u.id=l.user_id"
+                    " WHERE l.id=? AND l.user_id=? AND l.config=? AND"
+                    " (l.user_id=? OR (l.is_public=1 AND u.is_private=0 AND u.age_band='18+'))",
+                    (look["id"], author, look["config"], uid)).fetchone()
+                if not available or self._block_between(conn, uid, author):
+                    raise _RaceLost
+                missing, subtotal, total, quote = self._look_quote(config, owned_items(conn, uid))
+                key, _, expected = str(data.get("look_quote", "")).partition(".")
+                if not missing or not re.fullmatch("[0-9a-f]{32}", key) or expected != quote:
+                    raise _RaceLost
+                self._idem_claim(conn, uid, {"idem": key}, receipt=quote)
+                debit = conn.execute(
+                    "UPDATE wallets SET balance=balance-? WHERE user_id=? AND balance>=?",
+                    (total, uid, total))
+                if not debit.rowcount:
+                    raise _InsufficientLookBalance
+                stamp = now_iso()
+                for field, value, _ in missing:
+                    conn.execute(
+                        "INSERT INTO inventory (user_id,field,value,source,acquired_at)"
+                        " VALUES (?,?,?,'shop',?)", (uid, field, value, stamp))
+                conn.execute(
+                    "INSERT INTO coin_transactions (user_id,amount,reason,created_at)"
+                    " VALUES (?,?,'shop',?)", (uid, -total, stamp))
+                new_balance = coin_balance(conn, uid)
+        except (_RaceLost, _IdemReplay, _IdemConflict, sqlite3.IntegrityError):
+            return self._error("Оновіть сторінку й перевірте склад та ціну образу.", HTTPStatus.CONFLICT)
+        except _InsufficientLookBalance:
+            return self._error(f"Не вистачає монет. Вартість образу — {total} OC.", HTTPStatus.BAD_REQUEST)
+        finally:
+            conn.close()
+        if self._wants_json():
+            return self._send_json({"ok": True, "items": len(missing), "subtotal": subtotal,
+                                    "total": total, "balance": new_balance})
+        return self._redirect(f"/looks/{look['id']}")
+
+    GAME_THEMES = ["Світанок", "Неонове місто", "Лісова прогулянка",
+                   "Космос", "Вуличний стиль", "Вечірній образ",
+                   "Спорт і рух"]
+
+    def _game_day_theme(self):
+        day = datetime.now(timezone.utc).date()
+        return day.isoformat(), self.GAME_THEMES[day.toordinal() % len(self.GAME_THEMES)]
+
+    def page_games(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            day, theme = self._game_day_theme()
+            vis_sql, vis_params = self._people_visibility(viewer)
+            entries = conn.execute(
+                "SELECT e.*, u.username, u.display_name,"
+                " (SELECT COUNT(*) FROM game_votes v WHERE v.entry_id = e.id)"
+                " AS votes FROM game_entries e"
+                " JOIN users u ON u.id = e.user_id"
+                f" WHERE e.day = ? AND {vis_sql}"
+                " ORDER BY votes DESC, e.id ASC LIMIT 50",
+                (day, *vis_params)).fetchall()
+            my_vote = conn.execute(
+                "SELECT entry_id FROM game_votes WHERE day = ? AND user_id = ?",
+                (day, viewer["id"])).fetchone()
+            quiz_day, (quiz_q, quiz_options, _quiz_correct) = \
+                self._quiz_of_day()
+            quiz_done = conn.execute(
+                "SELECT correct FROM quiz_answers WHERE day = ?"
+                " AND user_id = ?", (quiz_day, viewer["id"])).fetchone()
+            dance_seq = self._dance_sequence(quiz_day)
+            dance_best = conn.execute(
+                "SELECT score FROM dance_scores WHERE day = ?"
+                " AND user_id = ?", (quiz_day, viewer["id"])).fetchone()
+            leaders = conn.execute(
+                "SELECT u.username, COUNT(v.entry_id) AS votes"
+                " FROM game_entries e JOIN users u ON u.id = e.user_id"
+                " LEFT JOIN game_votes v ON v.entry_id = e.id"
+                f" WHERE {vis_sql}"
+                " GROUP BY u.id ORDER BY votes DESC LIMIT 10",
+                vis_params).fetchall()
+        cards = []
+        for e in entries:
+            cfg = esc(json.dumps(avatar_config_of(e)))
+            vote = ""
+            if e["user_id"] != viewer["id"]:
+                label = "Ваш голос" if my_vote and my_vote["entry_id"] == e["id"] else "Голосувати"
+                vote = (f'<form method="post" action="/games/vote/{e["id"]}">'
+                        f'<input type="hidden" name="csrf_token" '
+                        f'value="{esc(viewer["csrf_token"])}">'
+                        f'<button type="submit" class="btn btn-secondary">{label}</button></form>')
+            cards.append(
+                f'<section class="card game-card">'
+                f'<canvas class="avatar-3d" width="300" height="350" '
+                f'data-avatar-3d="{cfg}" data-avatar-hero="1" '
+                f'aria-hidden="true"></canvas>'
+                f'<p><strong>{esc(e["display_name"])}</strong> '
+                f'@{esc(e["username"])} · {e["votes"]} голосів</p>{vote}</section>')
+        leader_html = "".join(
+            f'<li>@{esc(r["username"])} — {r["votes"]}</li>' for r in leaders)
+        content = f"""
+        <h1>{self._p('Битва образів')}</h1>
+        <section class="card"><h2>Тема дня: {esc(theme)}</h2>
+        <p class="muted">Безкоштовно, без «енергій», платних спроб і
+        випадкових нагород. Один голос на день, за себе голосувати не можна.</p>
+        <form method="post" action="/games/enter">
+          <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+          <button type="submit" class="btn btn-primary" data-testid="game-enter">{self._p('Виставити мій образ')}</button>
+        </form></section>
+        <div class="game-grid">{''.join(cards) or '<p class="muted">Поки порожньо — будьте першими.</p>'}</div>
+        <section class="card">
+          <h2>{self._p('Квіз дня')}</h2>
+          {f'<p>{icon("check") + " Правильно! +5 монет." if quiz_done["correct"] else "Сьогодні вже відповідали — завтра нове питання."}</p>' if quiz_done else f'''
+          <p>{esc(quiz_q)}</p>
+          <form method="post" action="/games/quiz" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            {''.join(f'<label class="check-row"><input type="radio" name="answer" value="{i}" required> {esc(opt)}</label>' for i, opt in enumerate(quiz_options))}
+            <button type="submit" class="btn btn-primary" data-testid="quiz-submit">{self._p('Відповісти')}</button>
+          </form>'''}
+        </section>
+        <section class="card">
+          <h2>{self._p('Танець-повтор')}</h2>
+          <p class="muted">Повторіть рухи дня по порядку:
+             {' '.join(self.DANCE_MOVES[m] for m in dance_seq)}.
+             {'Ваш найкращий результат: ' + str(dance_best["score"]) + '/' + str(len(dance_seq)) if dance_best else ''}
+             Повна послідовність — +5 монет раз на день.</p>
+          <form method="post" action="/games/dance" class="form" id="dance-form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <input type="hidden" name="moves" id="dance-moves" value="">
+            <div class="dance-pad">
+              {''.join(f'<button type="button" class="btn btn-secondary" data-dance-move="{i}" aria-label="Рух {i}">{self.DANCE_MOVES[i]}</button>' for i in range(4))}
+            </div>
+            <p class="muted" id="dance-progress" role="status"></p>
+            <button type="submit" class="btn btn-primary" data-testid="dance-submit">{self._p('Надіслати танець')}</button>
+          </form>
+          <script src="/static/games.js" defer></script>
+        </section>
+        <section class="card"><h2>{self._p('Лідери стилю')}</h2><ol>{leader_html}</ol></section>"""
+        self._send_html(self._page("Ігри", content, viewer))
+
+    # -- міні-ігри етап 2 (№36): квіз дня і танець-повтор -------------------
+    # Без «енергій», платних спроб і випадкових нагород: фіксована
+    # нагорода раз на день за участь/правильну відповідь.
+
+    QUIZ_BANK = [
+        ("Який колір є фірмовим акцентом Orysa?",
+         ["Ірис і світанковий персик", "Неоновий ціан", "Чистий червоний"], 0),
+        ("Що означає кільце навколо аватара в Orysa?",
+         ["Рівень підписки", "Кільце образу людини", "Кількість монет"], 1),
+        ("Скільки отримує автор із подарунка в Orysa?",
+         ["50%", "70%", "30%"], 1),
+        ("Що заборонено в економіці Orysa?",
+         ["Продаж випадковості й платний гемблінг",
+          "Косметику напряму", "Сезонний пропуск"], 0),
+        ("З якого віку доступна економіка Orysa?",
+         ["13 років", "16 років", "18 років"], 2),
+        ("Що таке тираж лімітованої речі?",
+         ["Секретна кількість", "Прозора незмінна кількість екземплярів",
+          "Таймер зворотного відліку"], 1),
+        ("Як позначаються AI-персонажі в Orysa?",
+         ["Ніяк", "Чесним бейджем «ШІ»", "Лише в налаштуваннях"], 1),
+        ("Що робить фото→3D в Orysa?",
+         ["Надсилає фото на сервер",
+          "Обробляє селфі лише на пристрої",
+          "Продає фото брендам"], 1),
+    ]
+    DANCE_MOVES = ["⬅️", "⬆️", "➡️", "⬇️"]
+
+    def _quiz_of_day(self):
+        day, _theme = self._game_day_theme()
+        index = datetime.fromisoformat(day).toordinal() % len(self.QUIZ_BANK)
+        return day, self.QUIZ_BANK[index]
+
+    def _dance_sequence(self, day: str) -> list[int]:
+        seed = int(hashlib.sha256(f"dance:{day}".encode()).hexdigest(), 16)
+        return [(seed >> (i * 2)) % 4 for i in range(8)]
+
+    def action_game_quiz(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        day, (_q, options, correct) = self._quiz_of_day()
+        try:
+            answer = int(data.get("answer"))
+        except (TypeError, ValueError):
+            answer = -1
+        is_correct = answer == correct
+        with conn:
+            cursor = conn.execute(
+                "INSERT OR IGNORE INTO quiz_answers"
+                " (day, user_id, correct, created_at) VALUES (?, ?, ?, ?)",
+                (day, user["id"], 1 if is_correct else 0, now_iso()))
+            if cursor.rowcount == 1 and is_correct \
+                    and user["age_band"] == "18+" and not user["is_ai"]:
+                earn_coins(conn, user["id"], "game", None)
+        conn.close()
+        self._redirect("/games")
+
+    def action_game_dance(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        day, _theme = self._game_day_theme()
+        sequence = self._dance_sequence(day)
+        raw = str(data.get("moves") or "")[:64]
+        moves = [int(c) for c in raw if c in "0123"][:len(sequence)]
+        score = 0
+        for expected, got in zip(sequence, moves):
+            if expected != got:
+                break
+            score += 1
+        with conn:
+            existing = conn.execute(
+                "SELECT score FROM dance_scores WHERE day = ?"
+                " AND user_id = ?", (day, user["id"])).fetchone()
+            if existing is None:
+                conn.execute(
+                    "INSERT INTO dance_scores (day, user_id, score,"
+                    " created_at) VALUES (?, ?, ?, ?)",
+                    (day, user["id"], score, now_iso()))
+                if score == len(sequence) and user["age_band"] == "18+" \
+                        and not user["is_ai"]:
+                    earn_coins(conn, user["id"], "game", None)
+            elif score > existing["score"]:
+                conn.execute(
+                    "UPDATE dance_scores SET score = ? WHERE day = ?"
+                    " AND user_id = ?", (score, day, user["id"]))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "score": score,
+                             "max": len(sequence)})
+        else:
+            self._redirect("/games")
+
+    def action_game_enter(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        day, theme = self._game_day_theme()
+        with conn:
+            conn.execute(
+                "INSERT INTO game_entries (day, theme, user_id, avatar_config,"
+                " created_at) VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT(day, user_id) DO UPDATE SET"
+                " avatar_config = excluded.avatar_config, theme = excluded.theme",
+                (day, theme, user["id"],
+                 json.dumps(avatar_config_of(user)), now_iso()))
+        conn.close()
+        self._back("/games")
+
+    def action_game_vote(self, entry_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        day, _theme = self._game_day_theme()
+        vis_sql, vis_params = self._people_visibility(user)
+        entry = conn.execute(
+            "SELECT e.user_id FROM game_entries e"
+            " JOIN users u ON u.id = e.user_id"
+            f" WHERE e.id = ? AND e.day = ? AND {vis_sql}"
+            " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+            "  (b.blocker_id = ? AND b.blocked_id = e.user_id)"
+            "  OR (b.blocker_id = e.user_id AND b.blocked_id = ?))",
+            (entry_id, day, *vis_params, user["id"], user["id"])).fetchone()
+        if entry is None or entry["user_id"] == user["id"]:
+            conn.close()
+            return self._error("Голосувати можна лише за чужий образ дня.",
+                               HTTPStatus.BAD_REQUEST)
+        with conn:
+            conn.execute(
+                "INSERT INTO game_votes (day, entry_id, user_id, created_at)"
+                " VALUES (?, ?, ?, ?)"
+                " ON CONFLICT(day, user_id) DO UPDATE SET"
+                " entry_id = excluded.entry_id",
+                (day, entry_id, user["id"], now_iso()))
+        conn.close()
+        self._back("/games")
+
+    def page_tryon(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+        if viewer["age_band"] != "18+":
+            content = """
+            <section class="card"><h1>AR-примірка</h1>
+            <p>Для безпеки камера в AR доступна лише повнолітнім.
+            Свій образ можна приміряти на 3D-аватарі.</p>
+            <p><a class="btn btn-primary" href="/me?tab=wardrobe">До гардероба</a></p>
+            </section>"""
+            return self._send_html(self._page("AR-примірка", content, viewer))
+        content = f"""
+        <section class="card tryon-card">
+          <h1>AR-примірка</h1>
+          <p class="muted">Кадр ніколи не покидає ваш телефон: камера працює
+          лише локально, без запису, біометрії й надсилання на сервер.</p>
+          <div class="tryon-stage">
+            <video id="tryon-video" playsinline muted
+                   aria-label="{self._p('Відео з камери для AR-примірки')}"></video>
+            <canvas id="tryon-overlay" width="720" height="960"
+                    aria-hidden="true"></canvas>
+          </div>
+          <div class="tryon-controls">
+            <label>Річ <select id="tryon-item">
+              <option value="glasses">Окуляри</option>
+              <option value="sunglasses">Сонцезахисні окуляри</option>
+              <option value="cap">Кепка</option>
+              <option value="headphones">Навушники</option>
+              <option value="hoodie">Худі (верх)</option>
+              <option value="jacket">Куртка (верх)</option>
+              <option value="sneakers">Кросівки (взуття)</option>
+              <option value="earrings">Сережки</option>
+              <option value="necklace">Намисто</option>
+            </select></label>
+            <label>Колір <input type="color" id="tryon-color" value="#22252a"></label>
+            <label>Розмір <input type="range" id="tryon-scale" min="60" max="160" value="100"></label>
+            <label>Висота <input type="range" id="tryon-y" min="-120" max="120" value="0"></label>
+            <label>Поворот голови <input type="range" id="tryon-yaw" min="-60" max="60" value="0"></label>
+          </div>
+          <button type="button" class="btn btn-primary btn-block" id="tryon-start" data-testid="tryon-start">Увімкнути камеру</button>
+          <button type="button" class="btn btn-secondary btn-block" id="tryon-stop" hidden>Вимкнути камеру</button>
+          <label>Або фото-примірка (фото не надсилається на сервер)
+            <input type="file" id="tryon-file" accept="image/*"></label>
+          <button type="button" class="btn btn-secondary btn-block" id="tryon-photo" hidden>Зберегти фото на пристрій</button>
+          <p class="muted" id="tryon-status" role="status"></p>
+        </section>"""
+        self._send_html(self._page("AR-примірка", content, viewer))
+
+    def _header_state(self, user: sqlite3.Row) -> tuple[int, int, int, dict]:
+        """Бейджі, нагадування й перевірені станції в одному підключенні."""
+        try:
+            with self.server.page_connection() as conn:
+                row = chat_counts(conn, user)
+                community_radio = radio_library.approved(conn) | radio_library.private_catalog(conn, user["id"])
+            return row["m"], row["n"], row["reminder"], community_radio
+        except sqlite3.Error:
+            return 0, 0, 0, {}
+
+    @staticmethod
+    def _notify(conn: sqlite3.Connection, recipient_id: int, actor_id: int,
+                kind: str, post_id: int | None = None,
+                message_id: int | None = None) -> None:
+        """Сповіщення про дію; про власні дії не сповіщаємо."""
+        if recipient_id == actor_id:
+            return
+        if SocialHandler._block_between(conn, actor_id, recipient_id):
+            return
+        if kind == "message" and (chat_organization.state(conn, recipient_id, actor_id)[0] or
+                conn.execute("SELECT 1 FROM dm_preferences WHERE user_id=? AND peer_id=? AND choice='mute'",
+                             (recipient_id, actor_id)).fetchone()):
+            return
+        pref_column = {"like": "notify_likes", "comment": "notify_comments",
+                       "follow": "notify_follows",
+                       "message": "notify_messages",
+                       "mention": "notify_mentions", "repost": "notify_likes",
+                       "gift": "notify_follows", "duet": "notify_likes",
+                       "collab": "notify_mentions",
+                       "watch": "notify_follows", "offer": "notify_follows",
+                       "referral": "notify_follows"}[kind]
+        pref = conn.execute(
+            f"SELECT {pref_column} AS enabled FROM user_prefs WHERE user_id = ?",
+            (recipient_id,)).fetchone()
+        if pref is not None and not pref[0]:
+            return
+        if kind in ("like", "follow", "repost", "duet"):
+            # Анти-спам: повторна та сама дія протягом години не створює
+            # нове сповіщення (toggle лайка/підписки).
+            cutoff = (datetime.now(timezone.utc)
+                      - timedelta(hours=1)).isoformat(timespec="seconds")
+            duplicate = conn.execute(
+                "SELECT 1 FROM notifications WHERE user_id = ?"
+                " AND actor_id = ? AND kind = ?"
+                " AND COALESCE(post_id, 0) = COALESCE(?, 0)"
+                " AND created_at > ? LIMIT 1",
+                (recipient_id, actor_id, kind, post_id, cutoff)).fetchone()
+            if duplicate:
+                return
+        conn.execute(
+            "INSERT INTO notifications"
+            " (user_id, actor_id, kind, post_id, message_id, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (recipient_id, actor_id, kind, post_id, message_id, now_iso()))
+        # Web Push за класами (помічник №18): P1 особисте — пуш,
+        # P2 соціальне — лише якщо користувач увімкнув сам (типово ні).
+        # Тихі години й денна стеля стримують пуші; у застосунку
+        # сповіщення лишається завжди.
+        notif_class = {"message": "P1", "mention": "P1", "gift": "P1",
+                       "collab": "P1"}.get(
+            kind, "P2")
+        prefs_row = conn.execute(
+            "SELECT quiet_start, quiet_end, tz_offset_minutes,"
+            " push_social, push_daily_cap FROM user_prefs"
+            " WHERE user_id = ?", (recipient_id,)).fetchone()
+        quiet_start = prefs_row["quiet_start"] if prefs_row else 22
+        quiet_end = prefs_row["quiet_end"] if prefs_row else 8
+        tz_offset = prefs_row["tz_offset_minutes"] if prefs_row else 0
+        push_social = prefs_row["push_social"] if prefs_row else 0
+        daily_cap = prefs_row["push_daily_cap"] if prefs_row else 20
+        local_hour = (datetime.now(timezone.utc)
+                      + timedelta(minutes=tz_offset)).hour
+        if quiet_start == quiet_end:
+            in_quiet = False
+        elif quiet_start < quiet_end:
+            in_quiet = quiet_start <= local_hour < quiet_end
+        else:
+            in_quiet = local_hour >= quiet_start or local_hour < quiet_end
+        pushes_today = conn.execute(
+            "SELECT COUNT(*) FROM push_outbox WHERE user_id = ?"
+            " AND created_at >= ?",
+            (recipient_id,
+             (datetime.now(timezone.utc)
+              - timedelta(hours=24)).isoformat(timespec="seconds"))
+            ).fetchone()[0]
+        if (not in_quiet and pushes_today < daily_cap
+                and (notif_class == "P1" or push_social)
+                and conn.execute(
+                    "SELECT 1 FROM push_subscriptions WHERE user_id = ?"
+                    " LIMIT 1", (recipient_id,)).fetchone()):
+            conn.execute(
+                "INSERT INTO push_outbox (user_id, kind, created_at)"
+                " VALUES (?, ?, ?)", (recipient_id, kind, now_iso()))
+
+    def _notify_mentions(self, conn: sqlite3.Connection, actor_id: int,
+                         body: str, post_id: int,
+                         exclude_ids: set[int] | None = None) -> None:
+        exclude = exclude_ids or set()
+        for username in extract_mentions(body):
+            target = conn.execute(
+                "SELECT id, age_band FROM users WHERE username = ? COLLATE NOCASE",
+                (username,)).fetchone()
+            if target is None or target["id"] in exclude:
+                continue
+            actor = conn.execute(
+                "SELECT age_band FROM users WHERE id = ?",
+                (actor_id,)).fetchone()
+            if actor is not None and (actor["age_band"] == "18+") != \
+                    (target["age_band"] == "18+"):
+                continue  # mention не обходить вікову межу (audit-sec7)
+            if self._block_between(conn, actor_id, target["id"]):
+                continue
+            self._notify(conn, target["id"], actor_id, "mention",
+                         post_id=post_id)
+
+    def page_notifications(self) -> None:
+        raw = self.query.get("before", [""])[0]
+        before = int(raw) if raw.isdecimal() and len(raw) <= 18 else 0
+        with self.server.page_connection() as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            rows = conn.execute(
+                """
+                SELECT n.*, u.username AS actor_username, u.username,
+                       u.display_name AS actor_name, u.display_name, u.avatar_config,
+                       fr.id AS pending_request, a.follower_id AS follows_me,
+                       mine.following_id AS i_follow
+                FROM notifications n JOIN users u ON u.id = n.actor_id
+                LEFT JOIN follow_requests fr ON n.kind = 'follow'
+                    AND fr.requester_id = u.id AND fr.target_id = n.user_id
+                LEFT JOIN follows a ON n.kind = 'follow'
+                    AND a.follower_id = u.id AND a.following_id = n.user_id
+                LEFT JOIN follows mine ON n.kind = 'follow'
+                    AND mine.follower_id = n.user_id AND mine.following_id = u.id
+                WHERE n.user_id = ? AND """ + chat_organization.VISIBLE_ALERT + """
+                  AND (n.kind != 'follow' OR (
+                      (u.age_band = '18+') = ?
+                      AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                      AND (fr.id IS NOT NULL OR a.follower_id IS NOT NULL OR mine.following_id IS NOT NULL)))
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                      (b.blocker_id = n.user_id AND b.blocked_id = n.actor_id)
+                      OR (b.blocker_id = n.actor_id
+                          AND b.blocked_id = n.user_id))
+                  AND (? = 0 OR n.id < ?)
+                ORDER BY n.id DESC LIMIT 101
+                """,
+                (*self._incoming_params(viewer), before, before)).fetchall()
+            more = len(rows) > 100
+            rows = rows[:100]
+            self._picture_urls(conn, viewer["id"], [r["username"] for r in rows])
+            # A newer arrival, a hidden alert or an older page was not displayed.
+            unread = [row["id"] for row in rows if row["read_at"] is None]
+            if unread:
+                placeholders = ",".join("?" for _ in unread)
+                with conn:
+                    conn.execute(
+                        "UPDATE notifications SET read_at = ?"
+                        f" WHERE user_id = ? AND read_at IS NULL AND id IN ({placeholders})",
+                        (now_iso(), viewer["id"], *unread))
+        texts = {
+            "like": "вподобав(ла) ваш допис",
+            "comment": "прокоментував(ла) ваш допис",
+            "follow": "підписався(лася) на вас",
+            "message": "написав(ла) вам повідомлення",
+            "mention": "згадав(ла) вас",
+            "repost": "поділився(лася) вашим дописом",
+            "gift": "подарував(ла) вам річ для аватара",
+            "duet": "зробив(ла) дуєт із вашим відео",
+            "collab": "запросив(ла) вас до співавторства або прийняв(ла) його",
+            "watch": "виставив(ла) на продаж річ, за якою ви стежите",
+            "offer": "надіслав(ла) пропозицію ціни на маркетплейсі",
+            "referral": "зареєструвався(лася) за вашим запрошенням — ви обоє отримали набір",
+        }
+        icons = {"like": "heart", "comment": "comment", "follow": "person",
+                 "message": "comment", "mention": "sparkles",
+                 "repost": "repost", "gift": "gift", "duet": "play",
+                 "collab": "users", "watch": "eye", "offer": "coin",
+                 "referral": "gift"}
+        # Бандлінг P2: однакові дії на один допис за день — одним рядком
+        # «Анна і ще N людей вподобали ваш допис».
+        bundled: list = []
+        bundle_index: dict = {}
+        for row in rows:
+            if row["kind"] in ("like", "repost", "duet") and row["post_id"]:
+                key = (row["kind"], row["post_id"],
+                       row["created_at"][:10])
+                if key in bundle_index:
+                    bundle_index[key]["extra"] += 1
+                    continue
+                entry = {"row": row, "extra": 0}
+                bundle_index[key] = entry
+                bundled.append(entry)
+            else:
+                bundled.append({"row": row, "extra": 0})
+        items = []
+        for bundle in bundled:
+            row = bundle["row"]
+            description = texts.get(row["kind"], "")
+            if row["kind"] == "message":
+                href = f"/messages/{quote(row['actor_username'])}"
+            elif row["kind"] in ("watch", "offer"):
+                href = "/marketplace"
+            elif row["kind"] == "follow":
+                uk = self._language(viewer) == "uk"
+                href = f"/profile/{quote(row['actor_username'])}"
+                # Legacy "follow" events also represent requests and approvals.
+                # Report the current relationship, never imply a reciprocal follow.
+                if row["follows_me"]:
+                    description = texts["follow"] if uk else "follows you"
+                elif row["pending_request"]:
+                    description = "хоче підписатися на вас" if uk else "wants to follow you"
+                    href = "/connections?tab=requests&amp;q=" + quote(row["actor_username"], safe="")
+                else:
+                    description = "ви підписані на цей профіль" if uk else "you follow this account"
+            elif row["post_id"]:
+                href = f"/?notice_post={row['post_id']}#post-{row['post_id']}"
+            else:
+                href = "/"
+            # A notification group keeps its identity even when a new event
+            # arrives while the reader is away. Identical post URLs alone do
+            # not distinguish a comment from a like.
+            key = (f'message:{row["actor_id"]}' if row["kind"] == "message" else
+                   f'{row["kind"]}:{row["post_id"]}:{row["created_at"][:10]}'
+                   if row["kind"] in ("like", "repost", "duet") and row["post_id"]
+                   else str(row["id"]))
+            unread_cls = " notif-unread" if not row["read_at"] else ""
+            items.append(f"""
+            <a class="person dialog{unread_cls}" href="{href}" data-notice-key="{esc(key)}">
+              {self._mini_avatar(row)}
+              <span class="person-meta">
+                <span><strong>{esc(row["actor_name"])}</strong>
+                  {f'і ще {bundle["extra"]} людей ' if bundle["extra"] else ''}<span class="notif-icon">{icon(icons[row["kind"]]) if row["kind"] in icons else ""}</span>{esc(description)}</span>
+                <span class="muted">{esc(relative_time(row["created_at"]))}</span>
+              </span>
+            </a>""")
+        listing = "".join(items) or (
+            '<p class="muted">Поки що тихо. Лайки, коментарі, підписки й '
+            'повідомлення зʼявляться тут.</p>')
+        content = (f'<h1>{self._p('Сповіщення')}</h1>'
+                   f'<section class="card people-list">{listing}</section>')
+        if before:
+            latest = "До найновіших" if self._language(viewer) == "uk" else "Back to latest"
+            content += f'<a class="btn btn-secondary" href="/notifications">{latest}</a>'
+        if more:
+            label = "Раніші сповіщення" if self._language(viewer) == "uk" else "Older notifications"
+            content += f'<a class="btn btn-secondary" rel="next" href="/notifications?before={rows[-1]["id"]}">{label}</a>'
+        self._send_html(self._page("Сповіщення", content, viewer))
+
+    def page_saved_messages(self) -> None:
+        """Only references, never copies. Re-check access on each archive request."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if not viewer:
+                return self._redirect("/login")
+            uid = viewer["id"]
+            raw = self.query.get("page", ["1"])[0]
+            page = max(1, int(raw)) if raw.isdecimal() and len(raw) < 7 else 1
+            query = self.query.get("q", [""])[0].strip()[:120]
+            voice = i18n.phrase("Голосове повідомлення", self._language(viewer))
+            conn.create_function("chat_preview", 1, chat_preview, deterministic=True)
+            rows = conn.execute(f"""
+                SELECT * FROM (
+                SELECT m.id AS id, u.display_name AS title, u.username AS target, m.body AS body, m.created_at AS created_at,
+                       m.attach_label AS attachment, m.voice_name IS NOT NULL AND m.attach_label IS NULL AS voice, 0 AS grouped, 0 AS topic
+                FROM message_saves s JOIN messages m ON s.message_id=m.id
+                JOIN users u ON u.id=CASE WHEN m.sender_id=s.user_id THEN m.recipient_id ELSE m.sender_id END
+                WHERE s.user_id=:uid AND s.user_id IN (m.sender_id,m.recipient_id)
+                  AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                  AND {chat_spaces.CONTACT}
+                  AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=:uid
+                       AND d.peer_id=u.id AND (d.hidden=1 OR m.id<=d.cleared_through))
+                UNION ALL
+                SELECT m.id, c.title, c.id, m.body, m.created_at, NULL, 0, 1, m.topic_id
+                FROM group_saves s JOIN chat_group_messages m ON m.id=s.message_id
+                JOIN chat_groups c ON c.id=m.chat_id
+                JOIN chat_group_members cm ON cm.chat_id=c.id AND cm.user_id=s.user_id
+                WHERE s.user_id=:uid AND NOT EXISTS(SELECT 1 FROM hidden_groups h
+                    WHERE h.user_id=:uid AND h.chat_id=c.id)
+                ) WHERE :query = '' OR instr(ulower(title), :needle) OR
+                    instr(ulower(CASE WHEN voice THEN :voice ELSE coalesce(attachment,chat_preview(body)) END), :needle)
+                ORDER BY created_at DESC, grouped, id DESC LIMIT 51 OFFSET :skip
+            """, {"uid":uid,"query":query,"needle":query.lower(),"voice":voice,"skip":(page-1)*50}).fetchall()
+        items = []
+        for row in rows[:50]:
+            target = "/chats/" + str(row["target"]) if row["grouped"] else "/messages/" + quote(row["target"])
+            suffix = f'&amp;topic={row["topic"]}' if row["topic"] else ""
+            preview = voice if row["voice"] else (
+                row["attachment"] or chat_preview(row["body"]))
+            items.append(
+                f'<a class="saved-entry" href="{target}?before={row["id"] + 1}{suffix}#msg-{row["id"]}">'
+                f'<strong>{esc(row["title"])}</strong><time>{esc(format_date(row["created_at"]))}</time>'
+                f'<span>{esc(preview)}</span></a>')
+        content = (f'<section class="saved-index"><a href="/messages">{self._p("← Усі повідомлення")}</a>'
+                   f'<h1>{self._p("Збережені")}</h1>'
+                   f'<form method="get"><input type="search" name="q" maxlength="120" value="{esc(query)}"'
+                   f' aria-label="{self._p("Пошук")}" placeholder="{self._p("Пошук")}">'
+                   f'<button type="submit" class="btn btn-primary">{self._p("Знайти")}</button></form>'
+                   '<div class="saved-results" aria-live="polite">'
+                   + ("".join(items) or f'<p>{self._p("Нічого не знайдено" if query else "Немає збережених повідомлень.")}</p>'))
+        suffix = "&amp;q=" + quote(query, safe="") if query else ""
+        if page > 1:
+            content += f'<a href="?page={page-1}{suffix}">← {page-1}</a> '
+        if len(rows) > 50:
+            content += f'<a href="?page={page+1}{suffix}">{page+1} →</a>'
+        self._send_html(self._page("Збережені", content + "</div></section>", viewer))
+
+    def _together_partner(self, conn, user, username, kind):
+        peer = self._dm_partner(conn, user, username)
+        if (not peer or user["is_ai"] or peer["is_ai"] or
+                (kind == "together" and "13-15" in (user["age_band"], peer["age_band"]) and
+                 user["age_band"] != peer["age_band"])):
+            return None
+        return peer
+
+    def _public_clip_author(self, conn, clip, viewer):
+        """Only an original, public video. Private access and owner privileges don't qualify."""
+        if not isinstance(clip, str) or not re.fullmatch(r"post:[1-9][0-9]{0,17}", clip):
+            return None
+        post_id = int(clip[5:])
+        row = conn.execute("""SELECT u.id, u.username, p.image_name
+            FROM posts p JOIN users u ON u.id=p.author_id
+            WHERE p.id=? AND p.status='published' AND p.held=0 AND p.audience='public'
+              AND p.group_id IS NULL AND p.duet_of_id IS NULL AND p.repost_of_id IS NULL
+              AND p.media_kind='video' AND u.age_band='18+' AND u.is_private=0 AND u.is_ai=0
+              AND (u.banned_until IS NULL OR u.banned_until<=?)
+              AND (u.restricted_until IS NULL OR u.restricted_until<=?)
+              AND NOT EXISTS (SELECT 1 FROM post_collaborators pc
+                              WHERE pc.post_id=p.id AND pc.status='accepted')
+        """, (post_id, now_iso(), now_iso())).fetchone()
+        if (not row or not (row["image_name"] or "").endswith((".mp4", ".webm"))
+                or not self._photo_available(row["image_name"])
+                or (viewer and not self._post_visible(conn, viewer["id"], post_id))):
+            return None
+        return row
+
+    def page_watch_link(self, values):
+        # Keep this page independent of room lifetime. Opening a link never sends
+        # a message, joins a room, loads the video, or discloses the post caption.
+        number = values[0] if len(values) == 1 else ""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            author = self._public_clip_author(conn, "post:" + number, viewer)
+        uk = self._language(viewer) == "uk"
+        if not author:
+            return self._error("Відео недоступне." if uk else "Video unavailable.", HTTPStatus.NOT_FOUND)
+        title = "Дивитися разом" if uk else "Watch together"
+        label = "Відкрити відео" if uk else "Open video"
+        if viewer:
+            action = f'<button type="button" class="wl-start">{title}</button>'
+            hint = ("Обери друга, щоб запросити його до перегляду." if uk else
+                    "Choose a friend to invite to this video.")
+        else:
+            action = f'<a class="wl-start" href="/login#watch={number}">{title}</a>'
+            hint = ("Увійди або створи акаунт, щоб подивитися відео з другом." if uk else
+                    "Sign in or create an account to watch with a friend.")
+        lab = " data-link-lab" if getattr(self.server, "watch_link_lab", None) else ""
+        play_url = f"/watch?clip={number}&amp;play=1"
+        content = f"""<section class="watch-link-card" data-clip="{number}"{lab}>
+          <a class="wl-cover" href="{play_url}" aria-label="{label}"><span></span></a>
+          <h1>{"Тобі надіслали відео" if uk else "Someone shared a video"}</h1>
+          <p class="wl-hint" role="status">{hint}</p>
+          {action}
+          <a class="wl-solo" href="{play_url}">{label}</a>
+        </section>"""
+        return self._send_html(self._page(title, content, viewer, body_class="watch-link-page"),
+                               extra_headers=[("X-Robots-Tag", "noindex, nofollow")])
+
+    def _watch_link_peer(self, conn, user, author):
+        if (user["id"] == author["id"] or user["age_band"] != "18+" or
+                self._is_restricted(user) or not self._mutual_follow(conn, user["id"], author["id"])
+                or chat_organization.state(conn, user["id"], author["id"])[0]
+                or not self._chat_allowed(conn, user, "direct", author["id"])):
+            return None
+        return self._together_partner(conn, user, author["username"], "together")
+
+    def action_watch_link(self):
+        # The optional short-lived invitation registry is installed only by
+        # the isolated loopback experiment. The deployed server has no registry.
+        lab = getattr(self.server, "watch_link_lab", None)
+        if lab is None:
+            return self._send_json({"ok": False}, HTTPStatus.NOT_FOUND)
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            clip, action = data.get("clip"), data.get("action")
+            author = self._public_clip_author(conn, clip, user)
+            if author:
+                owner, post = author["id"], int(clip[5:])
+                if user["id"] == owner and action == "create":
+                    return self._send_json({"ok": True, "token": lab.create(owner, post)})
+                if action == "check" and lab.valid(owner, post, data.get("token")):
+                    peer = self._watch_link_peer(conn, user, author)
+                    return self._send_json({"ok": True, "peer": peer["username"] if peer else None})
+            # Owners can still revoke after a change of audience.
+            if action == "revoke" and isinstance(clip, str) and re.fullmatch(r"post:[1-9][0-9]{0,17}", clip):
+                post = int(clip[5:])
+                if conn.execute("SELECT 1 FROM posts WHERE id=? AND author_id=?", (post, user["id"])).fetchone():
+                    lab.revoke(user["id"], post)
+                    return self._send_json({"ok": True})
+            return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+        finally:
+            conn.close()
+
+    def api_watch_friends(self):
+        """A private picker. Never surface a hidden chat outside its lock."""
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+            if not user:
+                return self._send_json({"ok": False}, HTTPStatus.UNAUTHORIZED)
+            if user["is_ai"] or self._is_restricted(user):
+                return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            uid, age = user["id"], user["age_band"]
+            term = self.query.get("q", [""])[0].strip().lstrip("@")[:50]
+            rows = conn.execute("""
+                SELECT u.username, u.display_name FROM users u
+                JOIN follows f ON f.following_id=u.id AND f.follower_id=?
+                JOIN follows b ON b.follower_id=u.id AND b.following_id=?
+                LEFT JOIN dm_inbox i ON i.user_id=? AND i.peer_id=u.id
+                WHERE COALESCE(i.hidden,0)=0 AND u.is_ai=0
+                  AND (u.banned_until IS NULL OR u.banned_until<=?)
+                  AND (u.restricted_until IS NULL OR u.restricted_until<=?)
+                  AND (u.age_band=? OR (u.age_band!='13-15' AND ?!='13-15'))
+                  AND NOT EXISTS (SELECT 1 FROM blocks x WHERE
+                    (x.blocker_id=u.id AND x.blocked_id=?) OR (x.blocker_id=? AND x.blocked_id=u.id))
+                  AND (instr(ulower(u.username), ?)=1 OR instr(ulower(u.display_name), ?)>0)
+                ORDER BY f.created_at DESC, u.username LIMIT 50
+            """, (uid, uid, uid, now_iso(), now_iso(), age, age, uid, uid, term.lower(), term.lower())).fetchall()
+            pics = self._picture_urls(conn, uid, [r["username"] for r in rows])
+            result = {"friends": [dict(username=r["username"], name=r["display_name"] or r["username"],
+                                       picture=pics.get(r["username"])) for r in rows]}
+            if "clip" in self.query:
+                author = self._public_clip_author(conn, self.query["clip"][0], user)
+                result["shareable"] = bool(author and author["id"] == uid)
+                if result["shareable"] and getattr(self.server, "watch_link_lab", None):
+                    result["link_lab"] = True
+            self._send_json(result)
+
+    def _watch_clip(self, conn, uid, pid, state):
+        """Resolve on every read. An invitation cannot grant access to a post."""
+        if not state or state["kind"] != "clip":
+            return state
+        clip = state["clip"]
+        if clip in watch_together.STUDIO_FILMS:
+            if (STATIC_DIR / (clip + ".mp4")).is_file():
+                return dict(state, src=f"/static/{clip}.mp4")
+            return None
+        post_id = int(clip[5:])
+        for depth in range(2):
+            if not all(self._post_visible(conn, viewer, post_id) for viewer in (uid, pid)):
+                return None
+            post = conn.execute("""SELECT p.image_name,p.media_kind,p.edit_graph,p.repost_of_id
+                FROM posts p JOIN users u ON p.author_id=u.id
+                WHERE p.id=? AND p.held=0 AND p.status='published'
+                AND (u.banned_until IS NULL OR u.banned_until<=?)""", (post_id, now_iso())).fetchone()
+            if not post:
+                return None
+            name = post["image_name"]
+            if not name and not depth and post["repost_of_id"]:
+                post_id = post["repost_of_id"]
+                continue
+            if (post["media_kind"] != "video" or not self._photo_available(name)
+                    or not name.endswith((".mp4", ".webm"))):
+                return None
+            edit = self._edit_graph(post)
+            return dict(state, src="/media/" + name, trimStart=edit["trim_start"],
+                        trimEnd=edit["trim_end"], speed=edit["speed"])
+
+    def _duo_state(self, conn, user, peer):
+        if (not peer or self._is_restricted(user) or self._is_restricted(peer)
+                or not self._mutual_follow(conn, user["id"], peer["id"])
+                or not self._chat_allowed(conn, user, "direct", peer["id"])):
+            return None
+        uid, pid = user["id"], peer["id"]
+        state = watch_together.snapshot(conn, uid, pid, chat_organization.state(conn, uid, pid)[1])
+        if state and state["kind"] == "clip" and state["joined"] and state["peerJoined"]:
+            return self._watch_clip(conn, uid, pid, state)
+
+    def api_together(self, username):
+        """Refresh an already joined live radio without polling or reading chat history."""
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+            if user is None:
+                return self._send_json({"ok": False}, HTTPStatus.UNAUTHORIZED)
+            conn.execute("BEGIN")
+            peer = self._together_partner(conn, user, username, "together")
+            if not peer or self._is_restricted(user):
+                return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            uid, pid = user["id"], peer["id"]
+            if not self._chat_allowed(conn, user, "direct", pid):
+                return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+            floor = chat_organization.state(conn, uid, pid)[1]
+            if "pair" in self.query:
+                state = self._duo_state(conn, user, peer)
+                if not state or self.query["pair"] != [str(state["id"])]:
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                return self._send_json({"together": state,
+                    "camera": duo_feed.signal(self.server, state, uid, pid)})
+            state = watch_together.snapshot(conn, uid, pid, floor)
+            if state and (not state["joined"] or "tuneVersion" not in state):
+                state = None
+        self._send_json({"together": state})
+
+    def action_together(self, username, kind):
+        """One invitation in the private thread, then only small state updates."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        uid, action = user["id"], data.get("action")
+        try:
+            solo = kind == "board" and action in ("solo", "solo-open", "solo-move", "solo-bot")
+            conn.execute("BEGIN" if solo else "BEGIN IMMEDIATE")
+            peer = self._together_partner(conn, user, username, kind)
+            if not peer:
+                return self._error("Спільна дія недоступна.", HTTPStatus.FORBIDDEN)
+            pid = peer["id"]
+            if not self._chat_allowed(conn, user, "direct", pid):
+                return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+            floor = chat_organization.state(conn, uid, pid)[1]
+            if solo:
+                state = self.server.practice.action(conn, uid, pid, floor, data)
+                conn.commit()
+                return self._send_json({"ok": True, "board": state, "id": state["id"]})
+            if kind in ("four", "board"):
+                games = chat_boards if kind == "board" else chat_four
+                scope = f"{kind}:{pid}"
+                if action == "invite":
+                    if not data.get("client_message_id"):
+                        raise ValueError
+                    identity = (json.dumps([data.get("game"), data.get("options")], sort_keys=True)
+                                if kind == "board" else f"four:{data.get('rematch')}")
+                    if not self._claim_message(conn, uid, scope, data, identity):
+                        return
+                state = games.change(conn, uid, pid, floor, data)
+                if action == "invite":
+                    self._finish_message(conn, uid, scope, data, state["id"])
+                if action in ("move", "close"):
+                    self._note_change(conn, uid, pid, state["id"])
+            else:
+                if action == "invite":
+                    if "watch_link" in data:
+                        lab = getattr(self.server, "watch_link_lab", None)
+                        clip = data.get("clip")
+                        author = self._public_clip_author(conn, clip, user)
+                        if (not lab or data.get("kind") != "clip" or not author or author["id"] != pid
+                                or not self._watch_link_peer(conn, user, author)
+                                or not lab.valid(pid, int(clip[5:]), data["watch_link"])):
+                            return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                    if data.get("kind") == "clip" or data.get("from_watch"):
+                        if (self._is_restricted(user) or self._is_restricted(peer)
+                                or not self._mutual_follow(conn, uid, pid)
+                                or chat_organization.state(conn, uid, pid)[0]):
+                            return self._error("Запрошення недоступне.", HTTPStatus.FORBIDDEN)
+                    previous = watch_together.snapshot(conn, uid, pid, floor)
+                    if previous and not self._watch_clip(conn, uid, pid, previous):
+                        watch_together.close_pair(conn, uid, pid)
+                if action in ("swipe", "camera"):
+                    active = self._duo_state(conn, user, peer)
+                    if not active or any(active[key] != data.get(key) for key in ("session","id")):
+                        raise LookupError
+                    if action == "camera":
+                        result = duo_feed.signal(self.server, active, uid, pid, data)
+                        return self._send_json({"ok": True, "camera": result})
+                    state = duo_feed.swipe(self, conn, user, peer, active, floor, data)
+                else:
+                    state = watch_together.change(conn, uid, pid, floor, data)
+                if state and not (state := self._watch_clip(conn, uid, pid, state)):
+                    raise LookupError
+            created = bool(state and state.pop("created", False))
+            mid = state["id"] if state else None
+            if created and kind not in ("four", "board"):
+                self._notify(conn, pid, uid, "message", message_id=mid)
+            conn.commit()
+        except ValueError:
+            conn.rollback()
+            return self._error("Перевірте запрошення або дію.", HTTPStatus.BAD_REQUEST)
+        except LookupError:
+            conn.rollback()
+            return self._error("Стан змінився. Спробуйте ще раз.", HTTPStatus.CONFLICT)
+        finally:
+            conn.close()
+        if action != "open":
+            for target in (uid, pid):
+                self.server.wakeups.notify(target, b"m")
+        self._send_json({"ok": True, kind: state, "created": created, "id": mid},
+                        HTTPStatus.CREATED if created else HTTPStatus.OK)
+
+    def action_duel(self, username):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        action, uid = data.get("action"), user["id"]
+        changed = created = False
+        try:
+            if action not in ("open", "invite", "shot", "close", "replay"):
+                raise pearl_duels.Refusal("Перевірте дію.")
+            conn.execute("BEGIN" if action in ("open", "replay") else "BEGIN IMMEDIATE")
+            peer = self._dm_partner(conn, user, username)
+            if peer is None or user["is_ai"] or peer["is_ai"]:
+                raise pearl_duels.Refusal("Матч недоступний.", 403)
+            pid, now = peer["id"], int(time.time())
+            floor = chat_organization.state(conn, uid, pid)[1]
+            if any(type(data.get(key)) is int and 0 < data[key] < 2**63 and
+                   (data[key] <= floor or chat_organization.removed(conn, uid, data[key]))
+                   for key in ("id", "rematch")):
+                raise pearl_duels.Refusal("Матч недоступний.", 404)
+            if action == "invite":
+                if not data.get("client_message_id"):
+                    raise pearl_duels.Refusal("Перевірте номер запрошення.")
+                previous = data.get("rematch")
+                if previous is not None and (type(previous) is not int or not 0 < previous < 2**63):
+                    raise pearl_duels.Refusal("Перевірте номер матчу.")
+                scope = f"duel:{pid}"
+                if not self._claim_message(conn, uid, scope, data, f"duel:{previous}"):
+                    return
+                row = pearl_duels.current(conn, uid, pid, now)
+                if row is not None and (row["message_id"] <= floor or chat_organization.removed(conn, uid, row["message_id"])):
+                    raise pearl_duels.Refusal("Дочекайтеся завершення попередньої дуелі.", 409)
+                if row is None:
+                    mid = pearl_duels.invite(conn, uid, pid, now, now_iso(), previous)
+                    row = pearl_duels.find(conn, uid, pid, mid)
+                    created = True
+                self._finish_message(conn, uid, scope, data, row["message_id"])
+            elif action == "open" and "id" not in data:
+                row = pearl_duels.current(conn, uid, pid, now)
+                if row is not None and (row["message_id"] <= floor or chat_organization.removed(conn, uid, row["message_id"])):
+                    row = None
+            else:
+                row = pearl_duels.find(conn, uid, pid, data.get("id"))
+                if action == "replay":
+                    clip = pearl_duels.highlight(row, uid, data.get("mine"))
+                    clip.update(peer=(user if clip["mine"] else peer)["display_name"],
+                                look=pet_wardrobes(conn, uid)["miso"]["equipped"])
+                    conn.commit()
+                    return self._send_json({"ok": True, "replay": clip})
+                if action == "shot":
+                    changed = pearl_duels.take_shot(conn, row, uid, data, now)
+                elif action == "close" and pearl_duels.status(row, now) == "active":
+                    pearl_duels.close_pair(conn, uid, pid)
+                    changed = True
+                if changed:
+                    self._note_change(conn, uid, pid, row["message_id"])
+                    row = pearl_duels.find(conn, uid, pid, row["message_id"])
+            state = None
+            if row is not None:
+                state = pearl_duels.describe(row, uid, now, full=True)
+                state.update(peer=peer["display_name"], look=pet_wardrobes(conn, uid)["miso"]["equipped"])
+            conn.commit()
+        except pearl_duels.Refusal as exc:
+            conn.rollback()
+            return self._error(str(exc), exc.status)
+        finally:
+            conn.close()
+        if changed or created:
+            self.server.wakeups.notify(pid, b"m")
+        self._send_json({"ok": True, "state": state, "id": state["id"] if state else None,
+                         "created": created}, HTTPStatus.CREATED if created else HTTPStatus.OK)
+
+    def _chat_session(self, viewer):
+        cookie = self._session_cookie_value()
+        if not cookie or not viewer or not viewer["csrf_token"] or "api_token_id" in viewer.keys():
+            return None
+        return _token_hash(cookie)
+
+    def _chat_allowed(self, conn, viewer, kind, target):
+        return (not chat_lock.hidden(conn, viewer["id"], kind, target)
+                or bool(chat_lock.remaining(conn, viewer["id"], self._chat_session(viewer))))
+
+    def _chat_guard(self, method, path):
+        # Check before rendering, acknowledging reads, polling, or accepting
+        # uploads. Scheduled delivery outside a browser has its own permissions.
+        if not path.startswith(("/messages", "/chats/")):
+            return False
+        if path in ("/messages/inbox/organize", "/messages/favorites/set", "/messages/saved/all"):
+            return False  # checked inside the action or already filtered by owner
+        folder = path == "/messages"
+        direct = re.fullmatch(r"/messages/([^/]+)(/.*)?", path)
+        group = re.fullmatch(r"/chats/(\d+)(/.*)?", path)
+        if not folder and not direct and not group:
+            return False
+        with self.server.page_connection() as conn:
+            viewer = self.current_user(conn)
+            if not viewer:
+                return False
+            uid, session = viewer["id"], self._chat_session(viewer)
+            # A page forwarded through our service worker can have an "empty"
+            # destination even on a real navigation. Only explicit fetches and
+            # API routes need the 423 JSON response. Neither format grants access.
+            mode = self.headers.get("Sec-Fetch-Mode")
+            navigation = mode == "navigate" or self.headers.get("Sec-Fetch-Dest") == "document"
+            page_request = method == "GET" and (navigation or not self._wants_json())
+            if folder and self.query.get("hidden") != ["1"]:
+                if (session and page_request
+                        and (navigation or not mode or "text/html" in self.headers.get("Accept", ""))
+                        and chat_lock.remaining(conn, uid, session)):
+                    chat_lock.close(conn, session)
+                    self._chat_closed = True
+                return False
+            if direct:
+                peer = unquote(direct[1]).lower()
+                if not conn.execute("""SELECT 1 FROM dm_inbox d JOIN users u ON u.id=d.peer_id
+                                       WHERE d.user_id=? AND d.hidden=1 AND u.username=? COLLATE NOCASE""",
+                                    (uid, peer)).fetchone():
+                    return False
+            if group:
+                num = group[1].lstrip("0") or "0"
+                if len(num) > 19 or int(num) >= 2**63 or not chat_lock.hidden(conn, uid, "group", int(num)):
+                    return False
+            remaining = chat_lock.remaining(conn, uid, session)
+            if remaining:
+                self._chat_until = remaining
+                return False
+            if (not page_request or (direct and direct[2] not in (None, "/secret"))
+                    or (group and group[2])):
+                if method != "GET":
+                    self.close_connection = True  # body hasn't been consumed
+                self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+                return True
+            keys = int(bool(conn.execute("SELECT 1 FROM passkeys WHERE user_id=? LIMIT 1", (uid,)).fetchone()))
+        content = (f'<section id="hidden-gate" data-passkeys="{keys}">'
+                   '<noscript>Увімкни JavaScript, щоб підтвердити доступ.</noscript></section>')
+        self._send_html(self._page("Приховані чати", content, viewer, body_class="chat-lock-page"))
+        return True
+
+    def _chat_password(self, viewer, data):
+        uid = str(viewer["id"])
+        if self._rate_limited("chat_password", uid):
+            return False
+        password = data.get("password")
+        if not isinstance(password, str) or not password or len(password) > 1024 or not verify_password(
+                password, viewer["password_hash"]):
+            self._send_json({"ok": False, "error": "Перевір пароль акаунта Orysa."}, HTTPStatus.FORBIDDEN)
+            return False
+        self.rate_limiter.reset("chat_password:" + uid)
+        return True
+
+    def action_chat_lock(self, action):
+        ctx = self._authed_write()
+        if not ctx:
+            return
+        conn, viewer, data = ctx
+        try:
+            uid, session = viewer["id"], self._chat_session(viewer)
+            if not session or viewer["is_ai"]:
+                return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            if action == "close":
+                with conn:
+                    chat_lock.close(conn, session)
+                return self._send_json({"ok": True})
+            if action == "password":
+                if not self._chat_password(viewer, data):
+                    return
+            elif self._rate_limited("chat_key", str(uid)):
+                return
+            if action == "options":
+                keys = [r[0] for r in conn.execute("SELECT credential_id FROM passkeys WHERE user_id=?", (uid,))]
+                if not keys:
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                nonce = chat_lock.challenge(self, conn, uid, session, "unlock")
+                return self._send_json({"ok": True, "challenge": nonce, "rp_id": self._rp_id(), "allow": keys})
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if action == "passkey" and not chat_lock.verify_key(self, conn, uid, session, data, now_iso()):
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                chat_lock.close(conn, session)
+                granted = conn.execute("""INSERT INTO chat_unlocks(session_hash,user_id,expires)
+                    SELECT s.token_hash,s.user_id,? FROM sessions s JOIN users u ON u.id=s.user_id
+                    WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>? AND u.password_hash=?""",
+                    (int(time.time()) + chat_lock.LIFETIME, session, uid, now_iso(), viewer["password_hash"])).rowcount
+            self._send_json({"ok": bool(granted)}, 200 if granted else HTTPStatus.FORBIDDEN)
+        finally:
+            conn.close()
+
+    def action_organize_chat(self):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, viewer, data = ctx
+        uid = viewer["id"]
+        target, kind = data.get("target"), data.get("kind")
+        action, through = data.get("action"), data.get("through")
+        try:
+            if (type(target) is not int or not 0 < target < 2**63 or
+                    kind not in ("direct", "group") or
+                    action not in ("show", "hide", "delete", "pin", "unpin", "mute", "unmute") or
+                    (kind == "group" and action not in ("show", "hide")) or
+                    (action == "delete" and (kind != "direct" or type(through) is not int
+                                            or not 0 < through < 2**63))):
+                return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if kind == "direct" and (uid == target or not conn.execute(
+                        f"SELECT 1 FROM users u WHERE u.id=:target AND {chat_spaces.CONTACT}",
+                        {"target":target,"uid":uid}).fetchone()):
+                    return self._send_json({"ok": False}, HTTPStatus.NOT_FOUND)
+                if not self._chat_allowed(conn, viewer, kind, target):
+                    return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+                previous = chat_organization.state(conn, uid, target)[1] if action == "delete" else None
+                status = chat_organization.organize(conn, uid, target, kind, action, through)
+                if status == 200 and action == "delete" and previous != through:
+                    chat_four.close_pair(conn, uid, target)
+                    chat_boards.close_pair(conn, uid, target)
+                    watch_together.close_pair(conn, uid, target)
+                if status == 200 and action == "hide":
+                    chat_lock.close(conn, self._chat_session(viewer))
+        finally:
+            conn.close()
+        if status == 200:
+            self.server.wakeups.notify(uid, b"m")
+        self._send_json({"ok": status == 200}, status)
+
+    def action_chat_media(self, username):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        mid, hidden = data.get("id"), data.get("hidden")
+        try:
+            if type(mid) is not int or not 0 < mid < 2**63 or not isinstance(hidden, bool):
+                return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                peer = self._dm_partner(conn, user, username)
+                if not peer:
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                if not chat_organization.set_media(conn, user["id"], peer["id"], mid, hidden):
+                    return self._send_json({"ok": False}, HTTPStatus.NOT_FOUND)
+        finally:
+            conn.close()
+        self._send_json({"ok": True, "hidden": hidden})
+
+    def action_inbox_favorite(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, viewer, data = ctx
+        target, kind, selected = data.get("target"), data.get("kind"), data.get("selected")
+        try:
+            if (type(target) is not int or not 0 < target < 2**63
+                    or kind not in ("direct", "group") or not isinstance(selected, bool)):
+                return self._error("Перевірте вибір чату.", HTTPStatus.BAD_REQUEST)
+            params = {"uid": viewer["id"], "target": target}
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if not self._chat_allowed(conn, viewer, kind, target):
+                    return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+                if not selected:
+                    column = "peer_id" if kind == "direct" else "chat_id"
+                    conn.execute(f"DELETE FROM inbox_favorites WHERE user_id=:uid AND {column}=:target", params)
+                else:
+                    # Only a visible, existing thread can be added. A secret room
+                    # alone does not grant access to a direct conversation.
+                    if kind == "direct":
+                        visible = conn.execute(f"""
+                            SELECT 1 FROM users u WHERE u.id=:target AND {chat_spaces.CONTACT}
+                              AND EXISTS (SELECT 1 FROM messages WHERE
+                                NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=messages.id) AND
+                                ((sender_id=:uid AND recipient_id=:target) OR
+                                (sender_id=:target AND recipient_id=:uid)) AND id>coalesce((
+                                    SELECT cleared_through FROM dm_inbox WHERE user_id=:uid AND peer_id=:target),0))""", params).fetchone()
+                    else:
+                        visible = conn.execute("SELECT 1 FROM chat_group_members"
+                                               " WHERE chat_id=:target AND user_id=:uid", params).fetchone()
+                    if not visible:
+                        return self._error("Чат недоступний.", HTTPStatus.NOT_FOUND)
+                    conn.execute("INSERT OR IGNORE INTO inbox_favorites(user_id,peer_id,chat_id)"
+                                 " VALUES (?,?,?)", (viewer["id"], target if kind == "direct" else None,
+                                                     target if kind == "group" else None))
+        finally:
+            conn.close()
+        self._send_json({"ok": True, "selected": selected})
+
+    def _chat_portraits(self, conn, viewer, people):
+        """Map already authorized DM contacts to their public chat portraits in batches."""
+        pictures = self._picture_urls(conn, viewer["id"], [p["username"] for p in people])
+        portraits = {name: ("photo", url) for name, url in pictures.items()}
+        for start in range(0, len(people), 300):
+            batch = people[start:start + 300]
+            # Match _profile_full_visible after the conversation and block checks.
+            # Only the author's own published, pinned, public photo is eligible.
+            covers = conn.execute(f"""
+                SELECT u.username, (SELECT p.image_name FROM posts p WHERE p.author_id=u.id
+                    AND p.pinned=1 AND p.held=0 AND p.status='published' AND p.audience='public'
+                    AND p.group_id IS NULL AND p.repost_of_id IS NULL AND p.media_kind='image'
+                    AND p.image_name IS NOT NULL ORDER BY p.id DESC LIMIT 1) AS photo
+                FROM users u WHERE u.username IN ({','.join('?' for _ in batch)})
+                  AND ((u.is_private=0 AND (u.age_band='18+' OR ?!='18+')) OR
+                       (u.age_band='18+' AND EXISTS(SELECT 1 FROM follows f
+                            WHERE f.follower_id=? AND f.following_id=u.id)))""",
+                (*(p["username"] for p in batch), viewer["age_band"], viewer["id"]))
+            for row in covers:
+                if row["username"] not in portraits and row["photo"] and self._photo_available(row["photo"]):
+                    portraits[row["username"]] = ("photo", "/media/" + row["photo"])
+            # Use the same public catalogue allowlist as discovery. No custom face data.
+            rest = [p for p in batch if p["username"] not in portraits]
+            for name, model in self._public_portraits(conn, rest).items():
+                portraits[name] = ("model", f"/static/portrait-{model}.webp")
+        return portraits
+
+    @staticmethod
+    def _chat_face(person, portraits):
+        username = person["username"]
+        letters = initials(person["display_name"], username)
+        kind, url = portraits.get(username, ("letters", ""))
+        if username == "orysa_assistant":
+            kind, url, letters = "assistant", "", ""
+        image = (f'<img src="{esc(url)}" alt="" loading="lazy" decoding="async">'
+                 if url else "")
+        return (f'<span class="avatar-mini chat-face" data-face="{kind}" '
+                f'data-tone="{avatar_hue(username) % 8}" data-initials="{esc(letters)}" '
+                f'aria-hidden="true">{image}</span>')
+
+    def page_practice(self):
+        with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            title = "Грати самому" if self._language(viewer) == "uk" else "Play solo"
+            content = f"""<section class="together-hub practice-hall" data-practice-hall data-cat-user="{int(viewer['id'])}">
+                <div class="pair-top"><a href="/messages" aria-label="{self._p('Повідомлення')}">‹</a>
+                <h1>{title}</h1></div>
+                <div class="pair-warning" role="alert"></div><div class="practice-body"></div>
+                </section>"""
+        self._send_html(self._page(title, content, viewer, body_class="direct-chat solo-page"))
+
+    def action_practice(self):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            if (data.get("action") not in ("solo", "solo-open", "solo-move", "solo-bot")
+                    or user["is_ai"] or not isinstance(data.get("options", {}), dict)
+                    or data.get("options", {}).get("image") == "photo"):
+                raise ValueError
+            state = self.server.practice.action(conn, user["id"], 0, 0, data)
+            self._send_json({"ok": True, "board": state, "id": state["id"]})
+        except ValueError:
+            self._error("Перевірте хід.", HTTPStatus.BAD_REQUEST)
+        except LookupError:
+            self._error("Почніть нову партію.", HTTPStatus.CONFLICT)
+        finally:
+            conn.close()
+
+    def page_messages(self) -> None:
+        with self.server.page_connection() as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            hidden = int(self.query.get("hidden") == ["1"])
+            stories = [] if hidden else self._story_authors(conn, viewer["id"])
+            if not hidden:
+                self._picture_urls(conn, viewer["id"], [a["username"] for a in stories] + [viewer["username"]])
+            snapshot = chat_spaces.inbox_stamp(conn, viewer["id"])
+            has_saved = conn.execute("""
+                SELECT EXISTS(SELECT 1 FROM message_saves s JOIN messages m ON m.id=s.message_id
+                     WHERE s.user_id=:uid AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=:uid
+                         AND d.peer_id=CASE WHEN m.sender_id=:uid THEN m.recipient_id ELSE m.sender_id END
+                         AND (d.hidden=1 OR d.cleared_through>=m.id)))
+                    OR EXISTS(SELECT 1 FROM group_saves s JOIN chat_group_messages m ON m.id=s.message_id
+                     WHERE s.user_id=:uid AND NOT EXISTS(SELECT 1 FROM hidden_groups g
+                         WHERE g.user_id=:uid AND g.chat_id=m.chat_id))
+                """, {"uid":viewer["id"]}).fetchone()[0]
+            dialogs = conn.execute(
+                f"""
+                -- Discover peers via narrow indexes, then seek only their last
+                -- visible message in each direction. A hidden row must not
+                -- mask an older preview. MAX ignores a missing direction.
+                WITH peers(peer) AS (
+                    SELECT DISTINCT recipient_id FROM messages WHERE sender_id=:uid
+                    UNION
+                    SELECT DISTINCT sender_id FROM messages WHERE recipient_id=:uid
+                )
+                SELECT r.id AS last_id, r.body AS last_body, r.created_at AS last_at,
+                       r.voice_name IS NOT NULL AND r.voice_name != '' AS is_voice,
+                       r.attach_kind, r.sender_id AS last_sender_id, coalesce(i.cleared_through,0) AS cleared_through,
+                       u.id AS peer_id, u.username, u.display_name, u.is_ai,
+                       EXISTS(SELECT 1 FROM dm_preferences p WHERE p.user_id=:uid
+                              AND p.peer_id=u.id AND p.choice='pin') AS pinned,
+                       EXISTS(SELECT 1 FROM dm_preferences p WHERE p.user_id=:uid
+                              AND p.peer_id=u.id AND p.choice='mute') AS muted,
+                       EXISTS(SELECT 1 FROM inbox_favorites f WHERE f.user_id=:uid AND f.peer_id=u.id) AS starred,
+                       (SELECT COUNT(*) FROM messages x
+                        WHERE x.sender_id = u.id AND x.recipient_id = :uid
+                          AND {chat_organization.NOT_GAME.format(mid='x.id')}
+                          AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=x.id)
+                          AND x.id>coalesce(i.cleared_through,0) AND x.read_at IS NULL) AS unread
+                FROM peers l JOIN users u ON u.id = l.peer
+                JOIN messages r ON r.id = (SELECT MAX(candidate) FROM (
+                    SELECT (SELECT m.id FROM messages m
+                        WHERE m.sender_id=:uid AND m.recipient_id=l.peer
+                          AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                        ORDER BY m.id DESC LIMIT 1) AS candidate UNION ALL
+                    SELECT (SELECT m.id FROM messages m
+                        WHERE m.recipient_id=:uid AND m.sender_id=l.peer
+                          AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
+                        ORDER BY m.id DESC LIMIT 1) AS candidate)
+                )
+                LEFT JOIN dm_inbox i ON i.user_id=:uid AND i.peer_id=u.id
+                WHERE coalesce(i.hidden,0)=:hidden
+                  AND r.id>coalesce(i.cleared_through,0) AND {chat_spaces.CONTACT}
+                ORDER BY pinned DESC, r.id DESC
+                """,
+                {"uid": viewer["id"], "hidden": hidden},
+            ).fetchall()
+            portraits = self._chat_portraits(conn, viewer, dialogs)
+        media_labels = {"image": self._p("Фото"), "circle": self._p("Відеокружечок"),
+                        "file": self._p("Файл")}
+        def preview(row):
+            if row["attach_kind"] == "music":
+                return "♫ " + self._p("Музика")
+            if row["is_voice"]:
+                return self._p("Голосове повідомлення")
+            return media_labels.get(row["attach_kind"]) or chat_preview(row["last_body"])
+
+        dialog_q = (self.query.get("q", [""])[0] or "").strip()[:100]
+        if dialog_q:
+            needle = dialog_q.lower()
+            dialogs = [d for d in dialogs
+                       if needle in d["display_name"].lower()
+                       or needle in d["username"].lower()
+                       or needle in preview(d).lower()]
+        def unread_badge(row):
+            return f'<span class="badge">{row["unread"]}</span>' if row["unread"] else ""
+
+        items = []
+        for dialog in dialogs:
+            prefix = "Ви: " if dialog["last_sender_id"] == viewer["id"] else ""
+            items.append(f"""
+            <a class="person dialog" href="/messages/{quote(dialog["username"])}"
+               data-pinned="{dialog["pinned"]}" data-muted="{dialog["muted"]}"
+               data-inbox-id="{dialog["peer_id"]}" data-starred="{dialog["starred"]}"
+               data-hidden="{hidden}" data-last-id="{dialog["last_id"]}" data-sent-at="{esc(dialog["last_at"])}" data-cleared-through="{dialog["cleared_through"]}"
+               data-attach-kind="{esc(dialog["attach_kind"] or ('voice' if dialog['is_voice'] else ''))}">
+              {self._chat_face(dialog, portraits)}
+              <span class="person-meta">
+                <span class="author-name">{esc(dialog["display_name"])}{self._ai_badge(dialog)}</span>
+                <span class="muted dialog-preview">{esc(prefix + preview(dialog))}</span>
+              </span>
+              <span class="dialog-side"><span class="muted">{esc(relative_time(dialog["last_at"]))}</span>{unread_badge(dialog)}</span>
+            </a>""")
+        listing = "".join(items) or (
+            '<section class="empty empty-state">'
+            f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
+            '<p>Поки що немає діалогів.</p>'
+            '<p class="muted">Знайдіть своїх людей і напишіть першим.</p>'
+            '<p><a class="btn btn-primary" href="/people">Знайти людей</a></p>'
+            '</section>')
+        with self.server.page_connection() as conn:
+            # Inbox links open the general stream. Keep the topic-aware unread
+            # total but never borrow another topic's text, author or timestamp.
+            chats = conn.execute(f"""
+                SELECT c.id, c.title, c.kind, c.owner_id,
+                       EXISTS(SELECT 1 FROM inbox_favorites f WHERE f.user_id=me.user_id AND f.chat_id=c.id) AS starred,
+                       (SELECT COUNT(*) FROM chat_group_members m WHERE m.chat_id=c.id) AS members,
+                       ({chat_spaces.GROUP_UNREAD}) AS unread,
+                       coalesce(last_msg.created_at, c.created_at) AS activity,
+                       last_msg.body, last_msg.sender_id, last_msg.bot_label, author.display_name
+                FROM chat_groups c JOIN chat_group_members me ON me.chat_id=c.id
+                LEFT JOIN chat_group_messages last_msg ON last_msg.id=(
+                    SELECT gm.id FROM chat_group_messages gm
+                    WHERE gm.chat_id=c.id AND gm.topic_id=0 ORDER BY gm.id DESC LIMIT 1)
+                LEFT JOIN users author ON author.id=last_msg.sender_id
+                WHERE me.user_id=? AND EXISTS(SELECT 1 FROM hidden_groups h
+                   WHERE h.user_id=me.user_id AND h.chat_id=me.chat_id)=?
+                ORDER BY activity DESC, c.id DESC
+                """, (viewer["id"], hidden)).fetchall()
+            secrets_list = conn.execute(f"""
+                SELECT u.username,u.display_name,r.first_key,r.second_key,
+                       {chat_spaces.SECRET_UNREAD} AS unread
+                {chat_spaces.SECRET_CONTACTS}
+                  AND EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=:uid AND d.peer_id=u.id AND d.hidden=1)=:hidden
+                  ORDER BY r.updated_at DESC""",
+                {"uid":viewer["id"], "hidden":hidden}).fetchall() if (
+                    viewer["age_band"] == "18+" and "session_last_seen" in viewer.keys()) else []
+        secret_links = "".join(
+            f'<a class="sealed-link" href="/messages/{quote(row["username"])}/secret">'
+            f'{icon("lock")} <strong>{esc(row["display_name"])}</strong>'
+            f'<small>{self._p("Секретний чат" if row["first_key"] and row["second_key"] else "Запрошення")}</small>'
+            f'{unread_badge(row)}</a>'
+            for row in secrets_list)
+        lang = self._language(viewer)
+
+        def group_preview(row):
+            if row["body"] is None:
+                label = self._p("Канал") if row["kind"] == "channel" else ("Учасників" if lang == "uk" else "Members")
+                return f'{label} · {row["members"]}'
+            # Mask spoilers before shortening so a cut cannot expose their contents.
+            excerpt = " ".join(chat_preview(row["body"]).split())
+            text = esc(excerpt[:120] + ("…" if len(excerpt) > 120 else ""))
+            if row["kind"] == "channel":
+                return text
+            if row["bot_label"]:
+                name = self._p("Бот") + " · " + esc(row["bot_label"])
+            elif row["sender_id"] == viewer["id"]:
+                name = "Ви" if lang == "uk" else "You"
+            else:
+                name = esc(row["display_name"])
+            return f'{name} · {text}'
+
+        chat_items = "".join(
+            f'<a class="person dialog" href="/chats/{c["id"]}" data-kind="{c["kind"]}" '
+            f'data-reader="{int(c["kind"]=="channel" and c["owner_id"]!=viewer["id"])}" '
+            f'data-inbox-id="{c["id"]}" data-sent-at="{esc(c["activity"])}" data-starred="{c["starred"]}" data-hidden="{hidden}">'
+            f'<span class="person-meta"><span class="author-name">{esc(c["title"])}</span>'
+            f'<span class="muted dialog-preview">{group_preview(c)}</span></span>'
+            f'<span class="dialog-side"><span class="muted">{esc(relative_time(c["activity"], lang))}</span>'
+            f'{unread_badge(c)}</span></a>' for c in chats)
+        if hidden and not items:
+            listing = ""
+        direct_head = (f'<h2 class="inbox-kind">{self._p("Особисті")}</h2>'
+                       if items and (chat_items or secret_links) else "")
+        stack = shelf = ""
+        if not hidden:
+            faces = "".join(self._mini_avatar(a) for a in stories[:3])
+            stack = (f'<button type="button" class="moment-stack" aria-expanded="false" '
+                     f'aria-controls="moments" aria-label="{self._tr("stories")}">{faces or icon("camera")}</button>')
+            links = "".join(
+                f'<a href="/stories/{quote(a["username"])}">{self._mini_avatar(a)}'
+                f'<span>{esc(a["display_name"])}</span></a>' for a in stories)
+            shelf = f"""
+            <section id="moments" aria-label="{self._tr("stories")}" inert>
+              <div class="moments-strip">
+                <button type="button" class="moment-create">{self._mini_avatar(viewer)}
+                <span>{self._tr("your_story")}</span></button>{links}
+              </div>
+              <form method="post" action="/stories" enctype="multipart/form-data" class="moment-form">
+                <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+                <input type="file" hidden name="image" required accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" data-autosubmit-form>
+              </form>
+            </section>"""
+        content = f"""
+        <div class="screen-head">
+          <h1>{self._p('Повідомлення')}</h1>{stack}
+          <a class="inbox-play" href="/play" aria-label="{'Грати самому' if lang=='uk' else 'Play solo'}"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 5h8q4 0 5 6l1 6q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-6q1-6 5-6Z"/><path d="M6 10.5h4m-2-2v4m7-1h.1m2.3-2.4h.1"/></svg></a>
+          <a class="btn btn-secondary" href="/calls">{icon("phone")} {self._p('Дзвінки')}</a>
+          <details class="new-chat">
+            <summary class="btn btn-primary btn-icon" aria-label="{self._p('Груповий чат')}">{icon("plus")}</summary>
+            <form method="post" action="/chats" class="form card new-chat-form">
+              <input type="hidden" name="csrf_token"
+                     value="{esc(viewer['csrf_token'])}">
+              <label class="chat-kind">{self._p("Формат")}
+                <select name="kind"><option value="group">{self._p("Група")}</option>
+                  <option value="channel">{self._p("Канал")}</option></select></label>
+              <small class="channel-note" hidden>{self._p("Публікує лише власник. Читачів можна додати пізніше.")}</small>
+              <label>{self._p("Назва")} <input type="text" name="title" maxlength="60"
+                     required></label>
+              <label>{self._p("Учасники (імена через кому)")}
+                <input type="text" name="usernames" maxlength="500"
+                       placeholder="olena, petro"></label>
+              <button type="submit" class="btn btn-primary">{self._p('Створити чат')}</button>
+            </form>
+          </details>
+        </div>
+        <form method="get" class="search-form chat-search" role="search" data-snapshot="{snapshot}" data-has-saved="{has_saved}">
+          <input type="search" name="q" value="{esc(dialog_q)}"
+                 enterkeyhint="search" maxlength="100"
+                 placeholder="Пошук діалогів…"
+                 aria-label="Пошук діалогів">
+          <button type="submit" class="btn btn-secondary">Знайти</button>
+        </form>
+        {shelf}
+        <section class="card people-list" data-direct-list>{direct_head}{listing}</section>
+        {f'<section class="secret-list"><h2>{self._p("Секретні чати")}</h2>{secret_links}</section>' if secret_links else ''}
+        {f'<section class="card"><h2>{self._p("Групові чати")}</h2>'
+          f'<div class="people-list">{chat_items}</div></section>'
+         if chat_items else ''}"""
+        self._send_html(self._page("Повідомлення", content, viewer))
+
+    def secret_conversation(self, username, mode):
+        if mode == "write":
+            ctx = self._authed_write()
+            if ctx is None:
+                return
+            conn, user, data = ctx
+            conn.execute("BEGIN IMMEDIATE")
+        else:
+            conn = connect(self.db_path)
+            user = self._require_user(conn)
+            if user is None:
+                conn.close()
+                return
+        try:
+            peer = self._dm_partner(conn, user, username)
+            if (not peer or "session_last_seen" not in user.keys() or user["is_ai"] or peer["is_ai"]
+                    or user["age_band"] != "18+" or peer["age_band"] != "18+"
+                    or not self._mutual_follow(conn, user["id"], peer["id"])):
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+            if mode == "page":
+                return self._send_html(sealed_chat.markup(user, peer, static_version(), self._language(user)=="uk",
+                                                          self._theme(), self._chat_until))
+            if mode == "write":
+                if data.get("action") != "close" and (self._is_restricted(user) or self._is_restricted(peer)):
+                    return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+                try:
+                    ok = sealed_chat.apply(conn, user["id"], peer["id"], data, now_iso())
+                except sealed_chat.InvalidEnvelope:
+                    return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
+                if not ok:
+                    return self._error("Оновіть сторінку.", HTTPStatus.CONFLICT)
+                conn.commit()
+                return self._send_json({"ok": True})
+            before = chat_spaces.number(self.query.get("before", [""])[0])
+            conn.execute("BEGIN")
+            result = sealed_chat.view(conn, user["id"], peer["id"], before if before>0 else 2**63-1)
+            return self._send_json(result)
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _music_token():
+        # Only a pre-signed, browser-facing MusicKit developer token may be exposed.
+        token = os.environ.get("APPLE_MUSIC_DEVELOPER_TOKEN", "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", token):
+            return ""
+        return token
+
+    def apple_picker(self):
+        token = self._music_token()
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+        if not token or not viewer:
+            return self._error("Недоступно.", HTTPStatus.NOT_FOUND)
+        lang = "uk" if self._language(viewer) == "uk" else "en"
+        version = static_version()
+        self._send_html(f"""<!doctype html><html lang="{lang}"><head>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Apple Music · Orysa</title>
+        <link rel="stylesheet" href="/static/clear-chat.css?v={version}">
+        <script src="/static/apple-picker.js?v={version}" defer></script>
+        </head><body class="apple-picker"><main data-token="{esc(token)}">
+        <h1>Apple Music</h1><p role="status">…</p></main></body></html>""")
+
+    def api_chat_media(self, username: str) -> None:
+        """Only metadata for the two participants. Fetch bytes via the guarded media URLs."""
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+            if user is None:
+                return self._send_json({"ok": False}, HTTPStatus.UNAUTHORIZED)
+            peer = self._dm_partner(conn, user, username)
+            if not peer:
+                return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            kind = self.query.get("kind", [""])[0]
+            before = chat_spaces.number(self.query["before"][0]) if "before" in self.query else 2**63-1
+            if kind not in ("photos","video","voice","files","hidden") or before < 1:
+                return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+            page = chat_organization.media(conn, user["id"], peer["id"], kind, before)
+        self._send_json(page)
+
+    def page_conversation(self, username: str) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            partner = conn.execute("SELECT * FROM users WHERE username = ?",
+                                   (username,)).fetchone()
+            if partner is None:
+                self._send_html(
+                    self._page("Користувача не знайдено",
+                               "<h1>Користувача не знайдено</h1>", viewer),
+                    HTTPStatus.NOT_FOUND)
+                return
+            if partner["id"] == viewer["id"]:
+                return self._redirect("/messages")
+            if not self._dm_partner(conn, viewer, username):
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+            dm_portraits = self._chat_portraits(conn, viewer, [partner, viewer])
+            avatar = self._chat_face(partner, dm_portraits)
+            listener_photo = dm_portraits.get(viewer["username"], ("", ""))[1]
+            search_q = (self.query.get("q", [""])[0] or "").strip()[:100]
+            before_raw = self.query.get("before", [""])[0]
+            before_id = int(before_raw) if before_raw.isdecimal() and len(before_raw) <= 18 else None
+            pair = sorted((viewer["id"], partner["id"]))
+            revision = conn.execute(
+                "SELECT COALESCE(MAX(revision), 0) FROM dm_changes WHERE low_id=? AND high_id=?",
+                pair).fetchone()[0]
+            can_wait = not partner["is_ai"] and self._mutual_follow(conn, viewer["id"], partner["id"])
+            saved_only = self.query.get("saved") == ["1"]
+            uid, pid = viewer["id"], partner["id"]
+            hidden, floor = chat_organization.state(conn, uid, pid)
+            preferences = {row[0] for row in conn.execute(
+                "SELECT choice FROM dm_preferences WHERE user_id=? AND peer_id=?", (uid, pid))}
+            around = earlier = later = None
+            has_older = False
+            living_cast = None if hidden or partner["is_ai"] else self._living_cast(conn, uid, pid, floor)
+            # One visibility condition for ordinary pages, saved items, search
+            # and the context opened from a quote or gallery thumbnail.
+            scope = chat_organization.PAIR + " AND id>? AND " + chat_organization.VISIBLE
+            args = (uid, pid, pid, uid, floor, uid)
+            reading = "unread" in self.query
+            if reading:
+                # A deliberate visit to an older unread batch, in chronological
+                # order. Ordinary history, gallery and search never acknowledge it.
+                start = chat_spaces.number(self.query["unread"][0])
+                if start < 1 or len(self.query["unread"]) != 1 or any(
+                        key in self.query for key in ("around", "before", "q", "saved")):
+                    return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
+                rows = conn.execute(f"SELECT * FROM messages WHERE {scope} AND id>=?"
+                                    " ORDER BY id LIMIT 100", (*args, start)).fetchall()
+                if not rows or rows[0]["id"] != start or rows[0]["sender_id"] != pid:
+                    return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+                around = start  # a bounded page, never a live poll cursor
+            elif "around" in self.query:
+                around = chat_spaces.number(self.query["around"][0])
+                if around < 1 or search_q or saved_only or before_id is not None:
+                    return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
+                left = conn.execute(f"SELECT * FROM messages WHERE {scope} AND id<=?"
+                                    " ORDER BY id DESC LIMIT 52", (*args, around)).fetchall()
+                if not left or left[0]["id"] != around:
+                    return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+                right = conn.execute(f"SELECT * FROM messages WHERE {scope} AND id>?"
+                                     " ORDER BY id LIMIT 51", (*args, around)).fetchall()
+                earlier = left[51]["id"] if len(left) > 51 else None
+                later = right[50]["id"] if len(right) > 50 else None
+                rows = list(reversed(left[:51])) + right[:50]
+            else:
+                if before_id is not None:
+                    scope += " AND id<?"
+                    args += (before_id,)
+                if saved_only:
+                    scope += " AND id IN (SELECT message_id FROM message_saves WHERE user_id=?)"
+                    args += (uid,)
+                elif search_q:
+                    scope += " AND ulower(body) LIKE ulower(?) ESCAPE ?"
+                    args += (like_pattern(search_q), chr(92))
+                # One extra row tells us whether a real previous page exists.
+                found = conn.execute(f"SELECT * FROM messages WHERE {scope} ORDER BY id DESC LIMIT 101",
+                                     args).fetchall()
+                has_older = len(found) > 100
+                rows = list(reversed(found[:100]))
+            current = not search_q and not saved_only and before_id is None and around is None
+            matches = pearl_duels.cards(conn, viewer["id"], partner["id"], [r["id"] for r in rows], int(time.time()))
+            card_ids = [r["id"] for r in rows]
+            four_cards = chat_four.cards(conn, uid, pid, card_ids, floor)
+            board_cards = chat_boards.cards(conn, uid, pid, card_ids, floor)
+            room = self._watch_clip(conn, uid, pid, watch_together.snapshot(conn, uid, pid, floor)) if current else None
+            batch = [m["id"] for m in rows if m["sender_id"] == pid and not m["read_at"]] if current or reading else []
+            first_unread = batch[0] if batch else None
+            pending, pending_count = None, 0
+            # Browser Back can make a fresh GET underneath the gallery. Defer
+            # the read receipt until the live conversation is visible again.
+            deferred = (current or reading) and self.query.get("gallery") == ["1"]
+            if rows and (current or reading):
+                if batch and not deferred:
+                    # Only acknowledge the window actually included in this response.
+                    chat_spaces.mark_direct_read(conn, uid, pid, rows[0]["id"]-1, rows[-1]["id"], now_iso())
+                if reading or has_older:
+                    pending, pending_count = conn.execute(
+                        f"""SELECT min(id),count(*) FROM messages WHERE sender_id=? AND recipient_id=?
+                           AND read_at IS NULL AND id>? AND (id<? OR id>?) AND {chat_organization.VISIBLE}""",
+                        (pid, uid, floor, rows[0]["id"], rows[-1]["id"], uid)).fetchone()
+            forwards = self._forward_captions(conn, viewer, rows)
+            by_id = {m["id"]: m for m in rows}
+            missing = {m["reply_to_id"] for m in rows if (m["reply_to_id"] or 0) > floor} - by_id.keys()
+            if missing:
+                placeholders = ",".join("?" * len(missing))
+                for ref in conn.execute(
+                        f"SELECT id, sender_id, body, voice_name, attach_name, attach_kind, attach_label FROM messages"
+                        f" WHERE id IN ({placeholders}) AND ((sender_id=? AND recipient_id=?)"
+                        f" OR (sender_id=? AND recipient_id=?)) AND {chat_organization.VISIBLE}",
+                        (*missing, *pair, *reversed(pair), uid)):
+                    by_id[ref["id"]] = ref
+            pinned_row = next((m for m in rows if m["pinned"]), None)
+            external_pin = False
+            if not pinned_row and current:
+                pinned_row = conn.execute(
+                    "SELECT id,body,attach_label FROM messages WHERE pinned=1 AND id>? AND ((sender_id=? AND recipient_id=?)"
+                    f" OR (sender_id=? AND recipient_id=?)) AND {chat_organization.VISIBLE} ORDER BY id DESC LIMIT 1",
+                    (floor, *pair, *reversed(pair), uid)).fetchone()
+                external_pin = pinned_row is not None
+            reactions = {}
+            my_reactions = {}
+            saved_ids = set()
+            if rows:
+                ph = ",".join("?" * len(rows))
+                saved_ids = {r[0] for r in conn.execute(
+                    f"SELECT message_id FROM message_saves WHERE user_id=? AND message_id IN ({ph})",
+                    [viewer["id"], *(m["id"] for m in rows)])}
+                for r in conn.execute(
+                        f"SELECT message_id, emoji, COUNT(*) AS n, MAX(user_id=?) AS chosen"
+                        f" FROM message_reactions WHERE message_id IN ({ph})"
+                        f" GROUP BY message_id, emoji",
+                        [viewer["id"], *(m["id"] for m in rows)]):
+                    if r["chosen"]:
+                        my_reactions[r["message_id"]] = r["emoji"]
+                    reactions.setdefault(r["message_id"], []).append(
+                        f'{r["emoji"]} {r["n"]}')
+            typing_row = conn.execute(
+                "SELECT updated_at FROM typing_state"
+                " WHERE user_id = ? AND partner_id = ?",
+                (partner["id"], viewer["id"])).fetchone()
+            is_typing = bool(typing_row) and typing_row["updated_at"] > (
+                datetime.now(timezone.utc) - timedelta(seconds=5)
+            ).isoformat(timespec="seconds")
+        older_prefix = "saved=1&amp;" if saved_only else ("q=" + quote(search_q, safe="") + "&amp;" if search_q else "")
+        pin_prefix = f'?around={pinned_row["id"]}' if external_pin else ""
+        pin_data = f' data-external-pin="{pinned_row["id"]}"' if external_pin else ""
+        pinned_html = (
+            f'<p class="pinned-banner" role="status"{pin_data}>📌 '
+            f'<a href="{pin_prefix}#msg-{pinned_row["id"]}">'
+            f'{esc(chat_preview(pinned_row["body"] or pinned_row["attach_label"] or "Вкладення")[:120])}'
+            f'</a></p>' if pinned_row is not None else "")
+        bubbles = []
+        prev_day = None
+        prev_sender = None
+        for message in rows:
+            day = str(message["created_at"])[:10]
+            if day != prev_day:
+                bubbles.append(
+                    f'<p class="chat-day"><span>'
+                    f'{esc(format_date(message["created_at"]))}</span></p>')
+                prev_day = day
+                prev_sender = None
+            if message["id"] == first_unread:
+                bubbles.append(
+                    '<p class="chat-unread" id="unread-divider"'
+                    f' data-unread-ids="{",".join(map(str, batch))}" role="separator">'
+                    f'<span>{self._p("Нові повідомлення")} · {len(batch)}</span></p>')
+            grouped = prev_sender == message["sender_id"]
+            prev_sender = message["sender_id"]
+            mine = message["sender_id"] == viewer["id"]
+            read_mark = " ✓✓" if mine and message["read_at"] else (" ✓" if mine else "")
+            voice_html = ""
+            if message["voice_name"]:
+                seconds = int(message["voice_seconds"] or 0)
+                music = (f' data-music="{esc(message["attach_label"])}"'
+                         if message["attach_kind"] == "music" else "")
+                wave = None if music else _voice_wave(message["voice_wave"])
+                wave_attr = f' data-wave="{esc(wave)}"' if wave else ""
+                label = (f'aria-label="{esc(message["attach_label"])}"' if music
+                         else 'aria-label="Голосове повідомлення"')
+                voice_html = (
+                    # preload="none": історія до 100 повідомлень не має
+                    # тягнути метадані кожного голосового при відкритті
+                    # чату — тривалість і так надрукована поруч сервером.
+                    f'<p><audio controls preload="none" data-seconds="{seconds}"'
+                    f' {label}{music}{wave_attr}'
+                    f' src="/voice/{message["id"]}"></audio>'
+                    f' <span class="muted">{seconds // 60}:{seconds % 60:02d}'
+                    f'</span></p>')
+            attach_html = ""
+            if message["attach_name"]:
+                attach_label = message["attach_label"] or "Файл"
+                if message["attach_kind"] == "circle":
+                    attach_html = (
+                        f'<p><span class="chat-circle"><video class="chat-circle-video" controls playsinline preload="none"'
+                        f' aria-label="{esc(attach_label)}" src="/attach/{message["id"]}"></video></span></p>')
+                elif message["attach_kind"] == "image":
+                    attach_html = (
+                        f'<p><a class="chat-photo-link" href="/attach/{message["id"]}">'
+                        f'<img class="chat-photo" src="/attach/{message["id"]}"'
+                        f' alt="{esc(attach_label)}" loading="lazy"></a></p>')
+                else:
+                    size_bytes = int(message["attach_size"] or 0)
+                    size_label = (f"{size_bytes / 1048576:.1f} МБ"
+                                  if size_bytes >= 1048576 else
+                                  f"{max(1, size_bytes // 1024)} КБ")
+                    attach_html = (
+                        f'<p><a class="chat-file" href="/attach/{message["id"]}"'
+                        f' download>📄 {esc(attach_label)}'
+                        f' <span class="muted">{size_label}</span></a></p>')
+            quoted = by_id.get(message["reply_to_id"])
+            quote_html = ""
+            if quoted is not None and quoted["id"] < message["id"]:
+                excerpt = (esc(quoted["attach_label"]) if quoted["attach_kind"] == "music"
+                           else self._p("Голосове повідомлення") if quoted["voice_name"]
+                           else esc(quoted["attach_label"] or "Вкладення")
+                           if quoted["attach_name"]
+                           else esc(message["quote_text"] or chat_preview(quoted["body"])[:120]))
+                side = "self" if quoted["sender_id"] == uid else "peer"
+                author = (viewer if side == "self" else partner)["display_name"]
+                quote_html = (f'<div class="quote-preview" data-quote-side="{side}">'
+                              f'<strong class="quote-author" dir="auto">{esc(author)}</strong>'
+                              f'<blockquote class="bubble-quote" data-reply-to="{quoted["id"]}">'
+                              f'{excerpt}</blockquote></div>')
+            react_html = (
+                f'<span class="bubble-reactions">'
+                f'{" ".join(reactions.get(message["id"], []))}</span>'
+                if reactions.get(message["id"]) else "")
+            text_html = f'<p>{esc(message["body"])}</p>' if message["body"] else ""
+            if message["world_share"]:
+                sender = viewer if mine else partner
+                destination = f'/profile/{quote(sender["username"])}#world-room'
+                text_html = (f'<p><a href="{destination}" class="world-invite">'
+                             f'{self._p("Мій світ")}</a></p>')
+            bubbles.append(f"""
+            <div class="bubble-row{' mine' if mine else ''}{' grouped' if grouped else ''}" id="msg-{message["id"]}" data-pinned="{message["pinned"]}" data-dm-reaction="{esc(my_reactions.get(message["id"], ''))}" data-saved="{int(message["id"] in saved_ids)}">
+              <div class="bubble{' bubble-mine' if mine else ''}">
+                {self._forward_html(forwards.get(message["id"]))}
+                {quote_html}
+                {voice_html}
+                {attach_html}
+                {text_html}
+                {f'<span class="msg-edited">{self._p("змінено")}</span>' if message["edited_at"] else ''}
+                <span class="bubble-time"><time datetime="{esc(message["created_at"])}">{esc(relative_time(message["created_at"]))}</time>{read_mark}</span>
+                {react_html}
+                <span class="bubble-actions">
+                  <a href="?reply={message["id"]}#reply-box">Відповісти</a>
+                  <form method="post" action="/messages/{quote(partner["username"])}/{message["id"]}/pin">
+                    <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                    <button type="submit" aria-label="Закріпити повідомлення">{'Відкріпити' if message["pinned"] else 'Закріпити'}</button>
+                  </form>
+                  {f'<form method="post" action="/report/message/{message["id"]}"><input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}"><select name="category" aria-label="Категорія скарги">' + ''.join(f'<option value="{code}">{text}</option>' for code, (text, _pr) in REPORT_CATEGORIES.items()) + f'</select><input type="text" name="reason" maxlength="300" required aria-label="Причина скарги"><button type="submit" aria-label="Поскаржитися на повідомлення">Скарга</button></form>' if not mine else ''}
+                  <form method="post" action="/messages/{quote(partner["username"])}/{message["id"]}/react">
+                    <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                    <button type="submit" name="emoji" value="❤️" aria-label="Реакція серце">❤️</button>
+                  </form>
+                </span>
+              </div>
+            </div>""")
+        history = "".join(bubbles) or (
+            f'<p class="muted">{self._p("У цьому чаті ще немає збережених повідомлень.")}</p>'
+            if saved_only else
+            '<p class="muted">Це початок вашої розмови. Напишіть щось приємне!</p>')
+        is_assistant_chat = bool(partner["is_ai"] and partner["is_assistant"])
+        assistant_banner = ""
+        assistant_chips = ""
+        if is_assistant_chat:
+            assistant_banner = (
+                f'<p class="ai-label">{icon("sparkles", "icon coin-inline")} '
+                f'ШІ-помічник, не реальна людина. '
+                f'{esc(partner["ai_disclosure"])}</p>')
+            chip_questions = ("Як змінити нік?", "Як заробити монети?",
+                              "Як приміряти річ?", "Як поскаржитися?",
+                              "Що таке місії?")
+            assistant_chips = '<div class="assistant-chips" role="group" aria-label="Швидкі питання">' + "".join(
+                f'<form method="post" action="/messages/{quote(partner["username"])}">'
+                f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+                f'<input type="hidden" name="body" value="{esc(q)}">'
+                f'<button type="submit" class="chip">{esc(q)}</button></form>'
+                for q in chip_questions) + "</div>"
+            if not rows:
+                history = ('<p class="muted">Привіт! Запитайте про дописи, '
+                           'аватар, монети, магазин або безпеку — або '
+                           'натисніть готове питання нижче.</p>')
+        voice_form = "" if is_assistant_chat else f"""
+        <form method="post" enctype="multipart/form-data"
+              action="/messages/{quote(partner["username"])}/voice"
+              class="comment-form voice-form">
+          <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+          <button type="button" class="btn btn-secondary btn-voice" id="voice-record">
+            {icon("mic")} {self._p('Голосове')}</button>
+          <label class="btn btn-secondary btn-voice">{icon("clip")} {self._p('Аудіофайл')}
+            <input type="file" name="voice" accept="audio/*" hidden>
+          </label>
+          <input type="hidden" name="seconds" id="voice-seconds" value="0">
+          <button type="submit" class="btn btn-secondary btn-voice">{self._p('Надіслати голосове')}</button>
+        </form>"""
+        # Меню «+» вкладень живе всередині композера, біля поля
+        # введення: один плюс відкриває шит «Фото / Документ / Файл».
+        # Рядок шита — label із файловим інпутом без власної форми
+        # (форми не можна вкладати у форму повідомлення): app.js
+        # надсилає вибраний файл одразу, окремих кнопок у шиті немає.
+        # Без JS шит ховає <noscript>-стиль, а після композера стоїть
+        # компактна форма-фолбек на той самий /attach.
+        attach_url = f"/messages/{quote(partner['username'])}/attach"
+        attach_icons = {
+            "photo": (
+                '<svg width="20" height="20" viewBox="0 0 24 24" '
+                'fill="none" stroke="currentColor" stroke-width="1.9" '
+                'stroke-linecap="round" stroke-linejoin="round" '
+                'aria-hidden="true"><rect x="3" y="3" width="18" '
+                'height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/>'
+                '<path d="m21 15-5-5L5 21"/></svg>'),
+            "doc": (
+                '<svg width="20" height="20" viewBox="0 0 24 24" '
+                'fill="none" stroke="currentColor" stroke-width="1.9" '
+                'stroke-linecap="round" stroke-linejoin="round" '
+                'aria-hidden="true"><path d="M14 2.5H6a2 2 0 0 0-2 2v15'
+                'a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8.5z"/>'
+                '<path d="M14 2.5v6h6"/><path d="M9 13h6M9 17h6"/></svg>'),
+            "file": (
+                '<svg width="20" height="20" viewBox="0 0 24 24" '
+                'fill="none" stroke="currentColor" stroke-width="1.9" '
+                'stroke-linecap="round" stroke-linejoin="round" '
+                'aria-hidden="true"><path d="m21.4 11.05-9.19 9.19a6 6 '
+                '0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 '
+                '8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>'),
+        }
+
+        def attach_option(kind, label, accept):
+            return f"""
+              <label class="attach-option">
+                <span class="attach-ic attach-ic-{kind}"
+                      aria-hidden="true">{attach_icons[kind]}</span>
+                <span class="attach-label">{label}</span>
+                <input type="file" class="attach-input" hidden
+                       accept="{accept}">
+              </label>"""
+        attach_menu = "" if is_assistant_chat else f"""
+        <details class="attach-menu" data-action="{attach_url}" data-musickit="{int(bool(self._music_token()))}"
+                 data-photo-bytes="{MAX_IMAGE_BYTES}" data-photo-edge="{MAX_IMAGE_DIMENSION}"
+                 data-photo-pixels="{MAX_IMAGE_PIXELS}" data-file-bytes="{MAX_ATTACH_BYTES}"
+                 data-csrf="{esc(viewer["csrf_token"])}">
+          <summary class="attach-plus"
+                   aria-label="{self._p('Додати вкладення')}"><svg
+              width="22" height="22" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" aria-hidden="true"><path
+              d="M12 5v14M5 12h14"/></svg></summary>
+          <div class="attach-options">
+            {attach_option("photo", self._p('Фото'),
+                           "image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif,.heic,.heif")}
+            {attach_option("doc", self._p('Документ'),
+                           ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
+                           ".odt,.ods,.odp,.rtf")}
+            {attach_option("file", self._p('Файл'),
+                           ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
+                           ".odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip,"
+                           "image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif,.heic,.heif")}
+          </div>
+        </details>
+        <noscript><style>.attach-menu{{display:none}}</style></noscript>"""
+        attach_fallback = "" if is_assistant_chat else f"""
+        <noscript>
+          <form method="post" enctype="multipart/form-data"
+                action="{attach_url}" class="attach-fallback">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer["csrf_token"])}">
+            <label>{self._p('Додати вкладення')}
+              <input type="file" name="file" required
+                     accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip">
+            </label>
+            <button type="submit" class="btn btn-secondary">{self._p('Надіслати')}</button>
+          </form>
+        </noscript>"""
+        circle_block = "" if is_assistant_chat else f"""
+        <div class="circle-recorder" data-action="{attach_url}"
+             data-csrf="{esc(viewer["csrf_token"])}" hidden>
+          <button type="button" class="btn btn-secondary btn-circle"
+                  id="circle-record">
+            {icon("video")} {self._p('Кружечок')}</button>
+          <video class="circle-preview-video" muted playsinline
+                 aria-label="{self._p('Відеокружечок')}"></video>
+        </div>"""
+        content = f"""
+        <p class="back-link"><a href="/messages">← {self._p('Усі повідомлення')}</a></p>
+        <section class="conversation-head">
+          <a class="chat-portrait" href="/profile/{quote(partner["username"])}"
+             aria-label="{esc(partner["display_name"])}">{avatar}</a>
+          <div>
+            <a class="author-name" href="/profile/{quote(partner["username"])}">{esc(partner["display_name"])}</a>
+            <span class="muted chat-presence">@{esc(partner["username"])}</span>
+            {f'<span class="typing" aria-live="polite">друкує…</span>' if is_typing else ''}
+          </div>
+        </section>
+        {assistant_banner}
+        <template id="dm-report-options">{''.join(f'<option value="{key}">{self._p(value[0])}</option>' for key, value in REPORT_CATEGORIES.items())}</template>
+        <form method="get" class="search-form chat-search" role="search">
+          <input type="search" name="q" value="{esc(search_q)}"
+                 enterkeyhint="search" maxlength="100"
+                 placeholder="Пошук у розмові…"
+                 aria-label="Пошук у розмові">
+          <button type="submit" class="btn btn-secondary">Знайти</button>
+          {f'<a class="btn btn-secondary" href="/messages/{quote(partner["username"])}">Скинути</a>' if search_q else ''}
+        </form>
+        {pinned_html}
+        {f'<a class="saved-return" href="/messages/{quote(partner["username"])}">← {self._p("Уся розмова")}</a>' if saved_only else ''}
+        {f'<p class="muted" role="status">Знайдено повідомлень: {len(rows)}</p>' if search_q else ''}
+        {f'<p class="older-link"><a class="btn btn-secondary" href="?{older_prefix}before={rows[0]["id"]}">Раніші повідомлення</a></p>' if has_older else ''}
+        {f'<p class="newest-link"><a class="btn btn-secondary" href="?saved=1">Найновіші повідомлення ↓</a></p>' if before_id is not None and saved_only else ''}
+        {f'<p class="newest-link"><a class="btn btn-secondary" href="/messages/{quote(partner["username"])}">Найновіші повідомлення ↓</a></p>' if before_id is not None and not saved_only else ''}
+        <template id="dm-self-face">{self._chat_face(viewer, dm_portraits)}</template>
+        <section class="conversation" aria-live="polite"
+                 data-secret="{int(can_wait and viewer["age_band"] == partner["age_band"] == "18+" and "session_last_seen" in viewer.keys())}"
+                 data-around="{around or ''}" data-earlier="{earlier or ''}" data-later="{later or ''}"
+                 data-deferred-read="{first_unread if deferred and first_unread else ''}"
+                 data-reading="{int(reading)}" data-pending-id="{pending or ''}" data-pending-count="{pending_count}"
+                 data-self-photo="{esc(listener_photo)}" data-self-name="{esc(viewer["display_name"])}" data-peer-name="{esc(partner["display_name"])}"
+                 data-living-cast="{esc(json.dumps(living_cast, separators=(',', ':')))}"
+                 data-poll-user="{quote(partner["username"])}" data-cat-user="{int(uid)}" data-revision="{revision}" data-wait="{int(can_wait)}"
+                 data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
+                 data-four-cards="{esc(json.dumps(four_cards, separators=(',', ':')))}"
+                 data-board-cards="{esc(json.dumps(board_cards, separators=(',', ':')))}"
+                 data-together="{esc(json.dumps(room, separators=(',', ':')))}"
+                 data-pinned="{int('pin' in preferences)}" data-muted="{int('mute' in preferences)}"
+                 data-inbox-id="{pid}" data-hidden="{int(hidden)}" data-cleared-through="{floor}"
+                 data-last-id="{rows[-1]["id"] if rows else 0}"
+                 aria-label="Історія розмови">{history}</section>
+        {assistant_chips}
+        <form method="post" action="/messages/{quote(partner["username"])}"
+              class="comment-form message-form">
+          <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+          <input type="hidden" name="reply_to" value="{esc(self.query.get('reply', [''])[0][:12])}">
+          {attach_menu}
+          <textarea name="body" id="reply-box" rows="1" maxlength="{LIMITS["message"]}" required
+                    placeholder="Написати повідомлення…" aria-label="Текст повідомлення"
+                    autocapitalize="sentences" autocomplete="off" enterkeyhint="enter"
+                    dir="auto" spellcheck="true"></textarea>
+          <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
+        </form>{attach_fallback}{voice_form}{circle_block}
+        <a class="chat-block-link" href="/profile/{quote(partner["username"])}#block">{self._p("Заблокувати")}</a>"""
+        self._send_html(self._page(f"Розмова з {partner['display_name']}",
+                                   content, viewer))
+
+    def _private_message_media(self, conn, viewer, message_id):
+        """A known file URL is subject to current chat access, even for range requests."""
+        uid = viewer["id"]
+        row = conn.execute(
+            """SELECT m.voice_name, m.attach_kind, m.attach_label, m.attach_name, u.username, u.id AS peer_id
+                 FROM messages m JOIN users u
+                   ON u.id = CASE WHEN m.sender_id=? THEN m.recipient_id ELSE m.sender_id END
+                WHERE m.id=? AND (m.sender_id=? OR m.recipient_id=?)
+                  AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=? AND h.message_id=m.id)
+                  AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=?
+                      AND d.peer_id=u.id AND m.id<=d.cleared_through)""",
+            (uid, message_id, uid, uid, uid, uid)).fetchone()
+        if row and self._chat_allowed(conn, viewer, "direct", row["peer_id"]) and self._dm_partner(conn, viewer, row["username"]):
+            return row
+        return None
+
+    def serve_voice(self, message_id: int) -> None:
+        """Голосове слухають лише учасники розмови."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+            row = self._private_message_media(conn, viewer, message_id)
+        if row is None or not row["voice_name"]:
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        name = row["voice_name"]
+        if not MEDIA_NAME_RE.fullmatch(name):
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        target = Path(self.upload_dir) / name
+        if not target.is_file():
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        content_type = {".webm": "audio/webm", ".ogg": "audio/ogg",
+                        ".wav": "audio/wav", ".m4a": "audio/mp4",
+                        ".mp3": "audio/mpeg", ".m3u8": "application/vnd.apple.mpegurl",
+                        ".ts": "video/mp2t"}.get(target.suffix,
+                                                  "application/octet-stream")
+        # Keep authorization above all range requests, including seeks.
+        self._serve_range(target, content_type, "private, no-store")
+
+    def action_send_voice(self, username: str) -> None:
+        files: dict = {}
+        if (self.headers.get("Content-Type") or "").startswith(
+                "multipart/form-data"):
+            try:
+                data, files = self._read_multipart()
+            except ValueError:
+                return self._error("Запит завеликий або некоректний.",
+                                   HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            ctx = self._authed_write_data(data)
+        else:
+            ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if self._is_restricted(user):
+            conn.close()
+            return self._error(
+                "Ваш акаунт тимчасово обмежено за порушення правил.",
+                HTTPStatus.FORBIDDEN)
+        partner = conn.execute("SELECT * FROM users WHERE username = ?",
+                               (username,)).fetchone()
+        if partner is None or partner["id"] == user["id"]:
+            conn.close()
+            return self._error("Користувача не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        if partner["is_ai"] and partner["is_assistant"]:
+            conn.close()
+            return self._error(
+                "ШІ-помічнику можна писати лише текстом.",
+                HTTPStatus.FORBIDDEN)
+        if user["is_ai"] or partner["is_ai"]:
+            conn.close()
+            return self._error(
+                "ШІ-персонажі не ведуть приватних розмов.",
+                HTTPStatus.FORBIDDEN)
+        if self._block_between(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error("Спілкування з цим користувачем недоступне.",
+                               HTTPStatus.FORBIDDEN)
+        if "13-15" in {partner["age_band"], user["age_band"]} \
+                and partner["age_band"] != user["age_band"]:
+            conn.close()
+            return self._error(
+                "Приватне спілкування дорослого з дитиною 13–15 років"
+                " недоступне.",
+                HTTPStatus.FORBIDDEN)
+        if (partner["age_band"] == "18+") != (user["age_band"] == "18+") \
+                and not self._mutual_follow(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error(
+                "Дорослий і неповнолітній спілкуються лише за взаємної підписки.",
+                HTTPStatus.FORBIDDEN)
+        upload = files.get("voice")
+        if upload is None:
+            conn.close()
+            return self._error("Додайте голосове повідомлення.",
+                               HTTPStatus.BAD_REQUEST)
+        _name, _type, payload = upload
+        if len(payload) > listening.MAX_BYTES:
+            conn.close()
+            return self._error("Голосове завелике (максимум 10 МБ).",
+                               HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        extension = inspect_audio(payload)
+        if extension is None:
+            conn.close()
+            return self._error(
+                "Підтримуються аудіо WebM/Ogg/WAV/M4A/MP3.",
+                HTTPStatus.BAD_REQUEST)
+        try:
+            seconds = max(0, min(600, int(str(data.get("seconds") or 0))))
+        except ValueError:
+            seconds = 0
+        title = None
+        if "music_title" in data:
+            title = " ".join(str(data["music_title"]).split())[:96]
+            if not title:
+                conn.close()
+                return self._error("Додайте назву треку.", HTTPStatus.BAD_REQUEST)
+            try:
+                payload, extension, duration = listening.prepare(payload, extension)
+            except ValueError:
+                conn.close()
+                return self._error("Оберіть MP3, M4A (AAC) або WAV до 10 хвилин і 10 МБ.", HTTPStatus.BAD_REQUEST)
+            except TimeoutError:
+                conn.close()
+                return self._error("Спробуйте ще раз трохи пізніше.", HTTPStatus.SERVICE_UNAVAILABLE)
+            seconds = max(1, round(duration / 1000))
+        wave = None if title else _voice_wave(data.get("voice_wave"))
+        scope = f"voice:{partner['id']}"
+        if "client_message_id" in data:
+            fingerprint = f"{seconds}:{hashlib.sha256(upload[2]).hexdigest()}"
+            if title:
+                fingerprint += ":" + title
+            conn.execute("BEGIN IMMEDIATE")
+            if not self._claim_message(conn, user["id"], scope, data, fingerprint):
+                return
+        guard = self._media_guard(conn, user, len(payload))
+        if guard:
+            conn.close()
+            return self._error(guard, HTTPStatus.INSUFFICIENT_STORAGE)
+        voice_name = f"{secrets.token_hex(16)}.{extension}"
+        upload_dir = Path(self.upload_dir)
+        try:
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            (upload_dir / voice_name).write_bytes(strip_media_metadata(payload, extension))
+            with conn:
+                cursor = conn.execute(
+                    "INSERT INTO messages (sender_id, recipient_id, body,"
+                    " voice_name, voice_seconds, voice_wave, attach_kind, attach_label, created_at)"
+                    " VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)",
+                    (user["id"], partner["id"], voice_name, seconds, wave,
+                     "music" if title else None, title, now_iso()))
+                self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
+                conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
+                             (user["id"], partner["id"]))
+                self._notify(conn, partner["id"], user["id"], "message",
+                             message_id=cursor.lastrowid)
+        except Exception:
+            conn.close()
+            (upload_dir / voice_name).unlink(missing_ok=True)
+            raise
+        message_id = cursor.lastrowid
+        conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
+        if self._wants_json():
+            self._send_json({"ok": True, "id": message_id},
+                            HTTPStatus.CREATED)
+        else:
+            self._redirect(f"/messages/{quote(partner['username'])}")
+
+    def serve_attach(self, message_id: int) -> None:
+        """Вкладення бачать лише учасники розмови (як голосові):
+        фото — inline для показу в чаті, файли — завантаженням із
+        оригінальною назвою."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+            row = self._private_message_media(conn, viewer, message_id)
+        if row is None or not row["attach_name"]:
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        name = row["attach_name"]
+        if not ATTACH_NAME_RE.fullmatch(name):
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        target = Path(self.upload_dir) / name
+        if not target.is_file():
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        ext = target.suffix.lstrip(".")
+        content_type = {
+            "png": "image/png", "jpg": "image/jpeg", "gif": "image/gif",
+            "webp": "image/webp", "pdf": "application/pdf",
+            "mp4": "video/mp4", "webm": "video/webm",
+            "txt": "text/plain; charset=utf-8",
+            "md": "text/plain; charset=utf-8",
+            "csv": "text/csv; charset=utf-8",
+            "zip": "application/zip",
+            "doc": "application/msword",
+            "docx": "application/vnd.openxmlformats-officedocument"
+                    ".wordprocessingml.document",
+            "xls": "application/vnd.ms-excel",
+            "xlsx": "application/vnd.openxmlformats-officedocument"
+                    ".spreadsheetml.sheet",
+            "ppt": "application/vnd.ms-powerpoint",
+            "pptx": "application/vnd.openxmlformats-officedocument"
+                    ".presentationml.presentation",
+            "odt": "application/vnd.oasis.opendocument.text",
+            "ods": "application/vnd.oasis.opendocument.spreadsheet",
+            "odp": "application/vnd.oasis.opendocument.presentation",
+            "rtf": "application/rtf",
+        }.get(ext, "application/octet-stream")
+        if row["attach_kind"] in ("image", "circle"):
+            # Keep authorization above all range requests, including seeks.
+            return self._serve_range(target, content_type,
+                                     "private, no-store")
+        label = row["attach_label"] or f"file.{ext}"
+        # HTTP-заголовки — latin-1: кирилична назва їде як RFC 5987
+        # filename*, а у filename лишається ASCII-запасний варіант.
+        ascii_name = "".join(
+            ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_"
+            for ch in label) or f"file.{ext}"
+        disposition = (f'attachment; filename="{ascii_name}"; '
+                       f"filename*=UTF-8''{quote(label, safe='')}")
+        self._send_bytes(
+            target.read_bytes(), content_type,
+            extra_headers=[("Content-Disposition", disposition),
+                           ("Cache-Control", "private, no-store")])
+
+    def action_send_attach(self, username: str) -> None:
+        """Вкладення в DM: фото, файл або документ через меню «+».
+        Перевірки пари — ті самі, що й для голосових повідомлень."""
+        files: dict = {}
+        if (self.headers.get("Content-Type") or "").startswith(
+                "multipart/form-data"):
+            try:
+                data, files = self._read_multipart()
+            except ValueError:
+                return self._error("Запит завеликий або некоректний.",
+                                   HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            ctx = self._authed_write_data(data)
+        else:
+            ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if self._is_restricted(user):
+            conn.close()
+            return self._error(
+                "Ваш акаунт тимчасово обмежено за порушення правил.",
+                HTTPStatus.FORBIDDEN)
+        partner = conn.execute("SELECT * FROM users WHERE username = ?",
+                               (username,)).fetchone()
+        if partner is None or partner["id"] == user["id"]:
+            conn.close()
+            return self._error("Користувача не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        if partner["is_ai"] and partner["is_assistant"]:
+            conn.close()
+            return self._error(
+                "ШІ-помічнику можна писати лише текстом.",
+                HTTPStatus.FORBIDDEN)
+        if user["is_ai"] or partner["is_ai"]:
+            conn.close()
+            return self._error(
+                "ШІ-персонажі не ведуть приватних розмов.",
+                HTTPStatus.FORBIDDEN)
+        if self._block_between(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error("Спілкування з цим користувачем недоступне.",
+                               HTTPStatus.FORBIDDEN)
+        if "13-15" in {partner["age_band"], user["age_band"]} \
+                and partner["age_band"] != user["age_band"]:
+            conn.close()
+            return self._error(
+                "Приватне спілкування дорослого з дитиною 13–15 років"
+                " недоступне.",
+                HTTPStatus.FORBIDDEN)
+        if (partner["age_band"] == "18+") != (user["age_band"] == "18+") \
+                and not self._mutual_follow(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error(
+                "Дорослий і неповнолітній спілкуються лише за взаємної підписки.",
+                HTTPStatus.FORBIDDEN)
+        upload = files.get("file")
+        if upload is None:
+            conn.close()
+            return self._error("Додайте файл вкладення.",
+                               HTTPStatus.BAD_REQUEST)
+        original_name, _type, payload = upload
+        if len(payload) > MAX_ATTACH_BYTES:
+            conn.close()
+            return self._error("Файл завеликий (максимум 10 МБ).",
+                               HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        ext = Path(original_name or "").suffix.lstrip(".").lower()
+        circle_reply = None
+        if str(data.get("circle") or "") in ("1", "true", "on"):
+            # Uploads can outlive the original page or the five-minute grant.
+            # Do not return a receipt to a chat that locked while reading the body.
+            if not self._chat_allowed(conn, user, "direct", partner["id"]):
+                conn.close()
+                return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+            scope = f"circle:{partner['id']}"
+            raw_reply = str(data.get("reply_to") or "")
+            if raw_reply:
+                if not re.fullmatch(r"[1-9][0-9]{0,18}", raw_reply) or int(raw_reply) >= 2**63:
+                    conn.close()
+                    return self._error("Невірна відповідь.", HTTPStatus.BAD_REQUEST)
+                circle_reply = int(raw_reply)
+            fingerprint = hashlib.sha256(payload).hexdigest()
+            if circle_reply:
+                fingerprint = hashlib.sha256(f"{fingerprint}:{circle_reply}".encode()).hexdigest()
+            # A successful upload with a lost response needs no new encoder.
+            # This lookup is read-only. Concurrent uploads still contend for
+            # the same receipt inside the final message transaction.
+            if not self._claim_message(conn, user["id"], scope, data, fingerprint, lookup_only=True):
+                return
+            container = round_video.container_for(payload)
+            try:
+                encoded = round_video.encode(payload, container, MAX_ATTACH_BYTES) if container else None
+            except OSError:
+                conn.close()
+                return self._error("Не вдалося обробити відео. Повторіть надсилання трохи пізніше.",
+                                   HTTPStatus.SERVICE_UNAVAILABLE)
+            if not encoded:
+                conn.close()
+                return self._error("Потрібне відео зі звуком у форматі MP4 або WebM.",
+                                   HTTPStatus.BAD_REQUEST)
+            stored, seconds = encoded
+            kind, extension = "circle", "mp4"
+            # Check access again after encoding, before reserving the receipt.
+            conn.execute("BEGIN IMMEDIATE")
+            sender = conn.execute(
+                "SELECT u.* FROM users u JOIN sessions s ON s.user_id=u.id"
+                " WHERE u.id=? AND s.token_hash=? AND s.csrf_token=? AND s.expires_at>?",
+                (user["id"], self._chat_session(user), user["csrf_token"], now_iso())).fetchone()
+            current = self._dm_partner(conn, sender, username) if sender else None
+            if (current is None or current["id"] != partner["id"] or current["is_ai"]
+                    or sender["is_ai"] or self._is_restricted(sender)
+                    or ("13-15" in {sender["age_band"], current["age_band"]}
+                        and sender["age_band"] != current["age_band"])):
+                conn.close()
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+            if not self._chat_allowed(conn, user, "direct", partner["id"]):
+                conn.close()
+                return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+            if circle_reply:
+                uid, pid = user["id"], partner["id"]
+                source = conn.execute(
+                    "SELECT 1 FROM messages WHERE id=? AND attach_kind='circle' AND attach_name IS NOT NULL"
+                    " AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))",
+                    (circle_reply, uid, pid, pid, uid)).fetchone()
+                if (not source or circle_reply <= chat_organization.state(conn, uid, pid)[1]
+                        or chat_organization.removed(conn, uid, circle_reply)):
+                    conn.close()
+                    return self._error("Відео недоступне.", HTTPStatus.NOT_FOUND)
+            if not self._claim_message(conn, user["id"], scope, data, fingerprint):
+                return
+        elif ext in ATTACH_IMAGE_EXTS:
+            # Розширення картинки зобов'язує: вміст мусить бути фото,
+            # інакше «fake.pdf» з PNG усередині став би «картинкою».
+            if len(payload) > MAX_IMAGE_BYTES:
+                conn.close()
+                return self._error("Фото завелике (максимум 5 МБ).",
+                                   HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            image = inspect_image(payload)
+            if image is None:
+                conn.close()
+                return self._error(
+                    "Файл не схожий на фото PNG/JPEG/GIF/WebP.",
+                    HTTPStatus.BAD_REQUEST)
+            kind, extension = "image", image[0]
+            stored = strip_media_metadata(payload, extension)
+        else:
+            extension = inspect_document(payload, ext)
+            if extension is None:
+                conn.close()
+                return self._error(
+                    "Підтримуються фото PNG/JPEG/GIF/WebP і документи: "
+                    "PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, ODT/ODS/ODP, "
+                    "RTF, TXT, MD, CSV, ZIP.",
+                    HTTPStatus.BAD_REQUEST)
+            kind, stored = "file", payload
+        label = Path(original_name or "").name
+        label = "".join(ch for ch in label
+                        if ch.isprintable() and ch not in '"\\')[:120]
+        if not label:
+            label = f"file.{extension}"
+        if kind == "circle":
+            label = f"Відеокружечок · {seconds // 60}:{seconds % 60:02d}"
+        else:
+            scope = f"attach:{partner['id']}"
+            if "client_message_id" in data:
+                fingerprint = json.dumps([kind, label, hashlib.sha256(payload).hexdigest()])
+                conn.execute("BEGIN IMMEDIATE")
+                if not self._claim_message(conn, user["id"], scope, data, fingerprint):
+                    return
+        guard = self._media_guard(conn, user, len(stored))
+        if guard:
+            conn.close()
+            return self._error(guard, HTTPStatus.INSUFFICIENT_STORAGE)
+        attach_name = f"{secrets.token_hex(16)}.{extension}"
+        upload_dir = Path(self.upload_dir)
+        try:
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            (upload_dir / attach_name).write_bytes(stored)
+            with conn:
+                cursor = conn.execute(
+                    "INSERT INTO messages (sender_id, recipient_id, body,"
+                    " attach_name, attach_kind, attach_label, attach_size,"
+                    " created_at, reply_to_id) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)",
+                    (user["id"], partner["id"], attach_name, kind, label,
+                     len(stored), now_iso(), circle_reply))
+                self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
+                conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
+                             (user["id"], partner["id"]))
+                self._notify(conn, partner["id"], user["id"], "message",
+                             message_id=cursor.lastrowid)
+        except Exception:
+            conn.close()
+            (upload_dir / attach_name).unlink(missing_ok=True)
+            raise
+        message_id = cursor.lastrowid
+        conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
+        if self._wants_json():
+            self._send_json({"ok": True, "id": message_id},
+                            HTTPStatus.CREATED)
+        else:
+            self._redirect(f"/messages/{quote(partner['username'])}")
+
+    @classmethod
+    def _dm_partner(cls, conn, user, username: str):
+        partner = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+        if partner is None or partner["id"] == user["id"] \
+                or cls._block_between(conn, user["id"], partner["id"]):
+            return None
+        if {partner["age_band"], user["age_band"]} == {"18+", "13-15"}:
+            return None
+        if (partner["age_band"] == "18+") != (user["age_band"] == "18+") \
+                and not cls._mutual_follow(conn, user["id"], partner["id"]):
+            return None
+        return partner
+
+    def scheduled_messages(self, username: str, cancel_id: int | None = None) -> None:
+        # The sender must be able to cancel even after a block.
+        if cancel_id is not None:
+            ctx = self._authed_write()
+            if ctx is None:
+                return
+            conn, user, _ = ctx
+        else:
+            conn = connect(self.db_path)
+            user = self._require_user(conn)
+            if user is None:
+                conn.close()
+                return
+        with conn:
+            if cancel_id is not None:
+                cur = conn.execute(
+                    "DELETE FROM scheduled_dms WHERE id=? AND sender_id=?"
+                    " AND recipient_id=(SELECT id FROM users WHERE username=?)",
+                    (cancel_id, user["id"], username))
+                if cur.rowcount:
+                    conn.execute("UPDATE message_requests SET fingerprint=NULL"
+                                 " WHERE sender_id=? AND scheduled=1 AND message_id=?",
+                                 (user["id"], cancel_id))
+            rows = conn.execute(
+                "SELECT id, body, send_at, failed, silent FROM scheduled_dms WHERE sender_id=?"
+                " AND recipient_id=(SELECT id FROM users WHERE username=?) ORDER BY send_at,id",
+                (user["id"], username)).fetchall()
+        conn.close()
+        if cancel_id is not None and not cur.rowcount:
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        self._send_json({"ok": True, "scheduled": [dict(row) for row in rows]})
+
+    @classmethod
+    def deliver_scheduled(cls, conn, now, visit=None):
+        """A presence event is specific to an active mutual conversation."""
+        clause = ("s.send_at='online' AND s.sender_id=? AND s.recipient_id=?"
+                  if visit else "s.send_at<=?")
+        params = visit or (now,)
+        if not conn.execute(f"SELECT 1 FROM scheduled_dms s WHERE failed=0 AND {clause} LIMIT 1",
+                            params).fetchone():
+            return []
+        delivered = []
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute(
+                "SELECT s.*, u.username FROM scheduled_dms s JOIN users u ON u.id=s.recipient_id"
+                f" WHERE failed=0 AND {clause} ORDER BY send_at, s.id LIMIT 20", params).fetchall()
+            for row in rows:
+                uid, pid = row["sender_id"], row["recipient_id"]
+                user = conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+                partner = cls._dm_partner(conn, user, row["username"])
+                if (partner is None or user["is_ai"] or partner["is_ai"]
+                        or (visit and not cls._mutual_follow(conn, uid, pid))
+                        or cls._is_restricted(user) or (partner["banned_until"] or "") > now):
+                    # Do not retry automatically after a block or a restriction.
+                    conn.execute("UPDATE scheduled_dms SET failed=1 WHERE id=?", (row["id"],))
+                    continue
+                msg = conn.execute(
+                    "INSERT INTO messages (sender_id,recipient_id,body,reply_to_id,created_at,quote_text)"
+                    " VALUES(?,?,?,?,?,?)", (uid, pid, row["body"], row["reply_to_id"], now, row["quote_text"]))
+                if not row["silent"]:
+                    cls._notify(conn, pid, uid, "message", message_id=msg.lastrowid)
+                conn.execute("UPDATE message_requests SET scheduled=0,message_id=?"
+                             " WHERE scheduled=1 AND sender_id=? AND message_id=?",
+                             (msg.lastrowid, uid, row["id"]))
+                conn.execute("DELETE FROM scheduled_dms WHERE id=?", (row["id"],))
+                delivered.extend([uid, pid])
+        return delivered
+
+    def action_listen(self, username: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            partner = self._dm_partner(conn, user, username)
+            if (not partner or user["is_ai"] or partner["is_ai"] or self._is_restricted(user)
+                    or ("13-15" in (user["age_band"], partner["age_band"]) and
+                        user["age_band"] != partner["age_band"])):
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+            pair = tuple(sorted((user["id"], partner["id"])))
+            floor = chat_organization.state(conn, user["id"], partner["id"])[1]
+            if (type(data.get("id")) is int and 0 < data["id"] < 2**63
+                    and (data["id"] <= floor or chat_organization.removed(conn, user["id"], data["id"]))):
+                return self._error("Недоступно.", HTTPStatus.NOT_FOUND)
+            cue = data.get("action") in ("apple-ready", "apple-cancel")
+            if not cue and data.get("action") != "start":
+                playing = listening.snapshot(conn, pair, listening.clock())
+                if playing and (playing["id"] <= floor or chat_organization.removed(conn, user["id"], playing["id"])):
+                    return self._error("Недоступно.", HTTPStatus.NOT_FOUND)
+            if cue:
+                state = listening.change_cue(conn, pair, user["id"], data)
+            else:
+                state = listening.change(conn, pair, data)
+            conn.commit()
+        except ValueError:
+            return self._error("Перевірте трек і позицію.", HTTPStatus.BAD_REQUEST)
+        except LookupError:
+            return self._error("Стан програвача змінився.", HTTPStatus.CONFLICT)
+        finally:
+            conn.close()
+        for uid in pair:
+            self.server.wakeups.notify(uid, b"m")
+        key = "apple_cue" if cue else "listening"
+        self._send_json({"ok": True, key: state})
+
+    def action_typing(self, username: str) -> None:
+        """«Друкує…»: ефемерний стан, без історії активності."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        partner = self._dm_partner(conn, user, username)
+        if partner is None:
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        with conn:
+            if data.get("active") is False:
+                conn.execute("DELETE FROM typing_state WHERE user_id=? AND partner_id=?",
+                             (user["id"], partner["id"]))
+            else:
+                conn.execute(
+                    "INSERT INTO typing_state (user_id, partner_id, updated_at)"
+                    " VALUES (?, ?, ?) ON CONFLICT(user_id, partner_id)"
+                    " DO UPDATE SET updated_at = excluded.updated_at",
+                    (user["id"], partner["id"], now_iso()))
+                conn.execute(
+                    "DELETE FROM typing_state WHERE updated_at < ?",
+                    ((datetime.now(timezone.utc)
+                      - timedelta(minutes=5)).isoformat(timespec="seconds"),))
+        conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
+        self._send_json({"ok": True})
+
+    @staticmethod
+    def _note_change(conn, first, second, message_id):
+        conn.execute(
+            "INSERT OR REPLACE INTO dm_changes(low_id, high_id, message_id) VALUES(?,?,?)",
+            (*sorted((first, second)), message_id))
+
+    @staticmethod
+    def _clear_quotes(conn, mid):
+        for table in ("messages", "scheduled_dms"):
+            conn.execute(f"UPDATE {table} SET quote_text=NULL WHERE reply_to_id=? AND quote_text IS NOT NULL",
+                         (mid,))
+
+    @classmethod
+    def _remove_message(cls, conn, msg):
+        uid, pid, mid = msg["sender_id"], msg["recipient_id"], msg["id"]
+        cls._clear_quotes(conn, mid)
+        conn.execute("DELETE FROM messages WHERE id=?", (mid,))
+        # Drop the content fingerprint but prevent an old request from re-creating it.
+        conn.execute("UPDATE message_requests SET fingerprint=NULL"
+                     " WHERE sender_id=? AND scope IN (?,?,?,?,?) AND scheduled=0 AND message_id=?",
+                     (uid, f"dm:{pid}", f"duel:{pid}", f"four:{pid}", f"board:{pid}", f"together:{pid}", mid))
+        # Simultaneous invites can bind both players' request keys to one message.
+        conn.execute("UPDATE message_requests SET fingerprint=NULL"
+                     " WHERE sender_id=? AND scope IN (?,?,?,?) AND scheduled=0 AND message_id=?",
+                     (pid, f"duel:{uid}", f"four:{uid}", f"board:{uid}", f"together:{uid}", mid))
+        if msg["voice_name"] or msg["attach_name"]:
+            scope = "voice" if msg["voice_name"] else "circle" if msg["attach_kind"] == "circle" else "attach"
+            conn.execute("UPDATE message_requests SET fingerprint=NULL WHERE sender_id=? AND scope=? AND message_id=?",
+                         (uid, f"{scope}:{pid}", mid))
+        cls._note_change(conn, uid, pid, mid)
+
+    def action_change_message(self, username: str, message_id: int, operation: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        partner = self._dm_partner(conn, user, username)
+        if partner is None or (operation == "edit" and self._is_restricted(user)):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        # Old clients can only remove their own messages for both people.
+        # Never promote an unrecognised explicit scope to a wider deletion.
+        scope = data.get("scope", "both")
+        if operation == "delete" and scope not in ("me", "both"):
+            conn.close()
+            return self._error("Перевірте запит.", HTTPStatus.BAD_REQUEST)
+        body = str(data.get("body") or "").strip()
+        if operation == "edit" and not 1 <= len(body) <= LIMITS["message"]:
+            conn.close()
+            return self._error("Перевірте довжину повідомлення.", HTTPStatus.BAD_REQUEST)
+        uid, pid = user["id"], partner["id"]
+        conn.execute("BEGIN IMMEDIATE")
+        if not self._chat_allowed(conn, user, "direct", pid):
+            conn.close()
+            return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+        if not chat_organization.state(conn, uid, pid)[1] < message_id < 2**63:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        msg = conn.execute(
+            "SELECT * FROM messages WHERE id=? AND ((sender_id=? AND recipient_id=?)"
+            " OR (sender_id=? AND recipient_id=?))", (message_id, uid, pid, pid, uid)).fetchone()
+        if msg is None:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        private_delete = operation == "delete" and scope == "me"
+        if chat_organization.removed(conn, uid, message_id):
+            conn.close()
+            if private_delete:
+                return self._send_json({"ok": True, "id": message_id, "scope": scope})
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        if private_delete:
+            with conn:
+                chat_organization.remove_for_me(conn, uid, pid, message_id)
+                conn.execute("UPDATE chat_boards SET status='closed',revision=revision+1"
+                             " WHERE message_id=? AND status='active'", (message_id,))
+                self._note_change(conn, uid, pid, message_id)
+            conn.close()
+            self.server.wakeups.notify(uid, b"m")
+            return self._send_json({"ok": True, "id": message_id, "scope": scope})
+        if operation == "save":
+            saved = data.get("saved") is True
+            with conn:
+                conn.execute("INSERT OR IGNORE INTO message_saves(user_id,message_id) VALUES (?,?)"
+                             if saved else "DELETE FROM message_saves WHERE user_id=? AND message_id=?",
+                             (uid, message_id))
+            conn.close()
+            return self._send_json({"ok": True, "saved": saved})
+        if operation == "delete":
+            # Видалення — для будь-якого власного повідомлення, включно з
+            # голосовими й вкладеннями: раніше спільна з редагуванням
+            # перевірка дозволяла видаляти лише власний голий текст.
+            if msg["sender_id"] != uid:
+                conn.close()
+                return self._error("Для обох можна видалити лише своє повідомлення.", HTTPStatus.FORBIDDEN)
+        elif (msg["sender_id"] != uid or msg["voice_name"] or msg["attach_name"] or msg["world_share"]
+              or msg["forwarded_label"] is not None
+              or conn.execute("SELECT 1 FROM pearl_duels WHERE message_id=?", (message_id,)).fetchone()
+              or conn.execute("SELECT 1 FROM chat_four WHERE message_id=?", (message_id,)).fetchone()
+              or conn.execute("SELECT 1 FROM chat_boards WHERE message_id=?", (message_id,)).fetchone()):
+            conn.close()
+            return self._error("Можна змінювати лише власний текст.", HTTPStatus.FORBIDDEN)
+        with conn:
+            if operation == "delete":
+                self._remove_message(conn, msg)
+            else:
+                self._clear_quotes(conn, message_id)
+                conn.execute("DELETE FROM dm_apple_cues WHERE message_id=?", (message_id,))
+                conn.execute("DELETE FROM dm_together WHERE message_id=?", (message_id,))
+                conn.execute("UPDATE messages SET body=?, edited_at=? WHERE id=?",
+                             (body, now_iso(), message_id))
+                self._note_change(conn, uid, pid, message_id)
+        conn.close()
+        if operation == "delete" and msg["attach_kind"] == "circle":
+            self._remove_media_file(msg["attach_name"])
+        if operation == "delete" and msg["attach_kind"] == "music":
+            self._remove_media_file(msg["voice_name"])
+        self.server.wakeups.notify(pid, b"m")
+        if operation == "delete":
+            self.server.wakeups.notify(uid, b"m")
+            return self._send_json({"ok": True, "id": message_id, "scope": scope})
+        self._send_json({"ok": True, "id": message_id})
+
+    @staticmethod
+    def _changes_since(conn, uid, pid, revision, floor=0):
+        """A separate cursor keeps edits to old messages independent of the send cursor."""
+        changes = conn.execute(
+            """SELECT c.revision, c.message_id, m.body, m.edited_at, m.pinned
+               FROM dm_changes c LEFT JOIN messages m ON m.id=c.message_id
+                 AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=? AND h.message_id=c.message_id)
+               WHERE c.low_id=? AND c.high_id=? AND c.revision>? AND c.message_id>?
+               ORDER BY c.revision LIMIT 100""",
+            (uid, *sorted((uid, pid)), revision, floor)).fetchall()
+        if not changes:
+            return revision, []
+        reactions = {}
+        selected = {}
+        ids = [r["message_id"] for r in changes if r["body"] is not None]
+        if ids:
+            for r in conn.execute(
+                    "SELECT message_id, emoji, COUNT(*), MAX(user_id=?) FROM message_reactions"
+                    f" WHERE message_id IN ({','.join('?' * len(ids))}) GROUP BY message_id, emoji",
+                    [uid, *ids]):
+                if r[3]:
+                    selected[r[0]] = r[1]
+                reactions.setdefault(r[0], []).append(f"{r[1]} {r[2]}")
+        return changes[-1]["revision"], [
+            {"id": r["message_id"], "body": r["body"], "edited": bool(r["edited_at"]),
+             "deleted": r["body"] is None, "pinned": bool(r["pinned"]),
+             "my_reaction": selected.get(r["message_id"], ""),
+             "reactions": reactions.get(r["message_id"], [])} for r in changes]
+
+    @staticmethod
+    def _living_cast(conn, uid, pid, floor=0):
+        # Independent counters prevent a delayed poll overwriting a newer choice.
+        cast = [["auto", 0], ["auto", 0]]
+        for row in conn.execute(
+                """SELECT user_id, hero, version, tap_id, tap_at, tap_count FROM dm_living_cast
+                   WHERE (user_id=? AND peer_id=?) OR (user_id=? AND peer_id=?)""",
+                (uid, pid, pid, uid)):
+            side = int(row["user_id"] != uid)
+            cast[side] = [row["hero"], row["version"]]
+            if (side and row["tap_id"] > floor and 0 <= time.time() - row["tap_at"] < 5
+                    and not conn.execute("SELECT 1 FROM dm_hides WHERE user_id=? AND message_id=?",
+                                         (uid, row["tap_id"])).fetchone()):
+                cast[side].extend([row["tap_id"], row["tap_count"]])
+        return cast
+
+    def action_living_cast(self, username):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            if "api_token_id" in user.keys() or user["is_ai"]:
+                return self._send_json({"ok": False}, 403)
+            hero, tap = data.get("hero"), data.get("tap")
+            count = data.get("count", 1)
+            fields = set(data) - {"csrf_token"}
+            if fields == {"hero"}:
+                if hero not in ("auto", "cat", "fox", "bunny", "owl", "coon", "hedgehog",
+                                "bruno", "panda", "nova"):
+                    return self._send_json({"ok": False}, 400)
+            elif (fields not in ({"tap"}, {"tap", "count"}) or type(tap) is not int
+                  or not 0 < tap < 2**63 or type(count) is not int or not 1 <= count <= 12):
+                return self._send_json({"ok": False}, 400)
+            conn.execute("BEGIN IMMEDIATE")
+            peer = self._dm_partner(conn, user, username)
+            if not peer or peer["is_ai"]:
+                return self._send_json({"ok": False}, 403)
+            uid, pid = user["id"], peer["id"]
+            hidden, floor = chat_organization.state(conn, uid, pid)
+            if hidden:
+                return self._send_json({"ok": False}, 403)
+            if hero is not None:
+                conn.execute("""INSERT INTO dm_living_cast(user_id,peer_id,hero) VALUES(?,?,?)
+                    ON CONFLICT(user_id,peer_id) DO UPDATE SET hero=excluded.hero,
+                    version=version+1,tap_id=0,tap_at=0,tap_count=0""", (uid, pid, hero))
+            else:
+                cutoff = (datetime.now(timezone.utc)-timedelta(seconds=30)).isoformat(timespec="seconds")
+                if tap <= floor or not conn.execute("""
+                    SELECT 1 FROM messages WHERE id=? AND created_at>=? AND edited_at IS NULL
+                      AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
+                      AND NOT EXISTS(SELECT 1 FROM dm_hides WHERE user_id=? AND message_id=?)""",
+                    (tap, cutoff, uid, pid, pid, uid, uid, tap)).fetchone():
+                    return self._send_json({"ok": False}, 404)
+                now = time.time()
+                updated = conn.execute("""UPDATE dm_living_cast SET tap_id=?, tap_at=?, tap_count=?, version=version+1
+                    WHERE user_id=? AND peer_id=? AND hero!='auto' AND tap_at<? AND (tap_id<>? OR tap_count<?)
+                    AND EXISTS(SELECT 1 FROM dm_living_cast WHERE user_id=? AND peer_id=? AND hero!='auto')""",
+                    (tap, now, count, uid, pid, now-.3, tap, count, pid, uid))
+                if not updated.rowcount:
+                    return self._send_json({"ok": False}, 409)
+            cast = self._living_cast(conn, uid, pid, floor)
+            conn.commit()
+        finally:
+            conn.close()
+        self.server.wakeups.notify(pid, b"m")
+        return self._send_json({"ok": True, "living_cast": cast})
+
+    def api_message_poll(self, username: str) -> None:
+        """Realtime-легкий poll: лише нові повідомлення пари + typing.
+        Учасники лише; read_at оновлюється як на сторінці розмови."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._send_json({"ok": False}, HTTPStatus.UNAUTHORIZED)
+            partner = self._dm_partner(conn, viewer, username)
+            if partner is None:
+                return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            is_hidden, floor = chat_organization.state(conn, viewer["id"], partner["id"])
+            private_state = {"cleared_through": floor} if floor else {}
+            if is_hidden:
+                private_state["hidden"] = True
+            # A gallery or a history window only needs edits, deletions and access checks.
+            # Never advance the live cursor or acknowledge an unseen incoming message.
+            if self.query.get("changes_only") == ["1"]:
+                revision = chat_spaces.number(self.query.get("revision", [""])[0])
+                if revision < 0:
+                    return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+                revision, changes = self._changes_since(conn, viewer["id"], partner["id"], revision, floor)
+                updates = {}
+                if changes:
+                    ids = [r["id"] for r in changes if not r["deleted"]]
+                    updates["four_cards"] = chat_four.cards(conn, viewer["id"], partner["id"], ids, floor)
+                    updates["board_cards"] = chat_boards.cards(conn, viewer["id"], partner["id"], ids, floor)
+                return self._send_json({**private_state, **updates, "revision": revision, "changes": changes, "messages": []})
+            if not is_hidden and not partner["is_ai"]:
+                private_state["living_cast"] = self._living_cast(conn, viewer["id"], partner["id"], floor)
+            if self.deliver_scheduled(conn, now_iso(), (partner["id"], viewer["id"])):
+                self.server.wakeups.notify(partner["id"], b"m")
+            after_raw = self.query.get("after", ["0"])[0]
+            after = int(after_raw) if after_raw.isdecimal() and len(after_raw) <= 18 else 0
+            after = max(after, floor)
+            revision_raw = self.query.get("revision", [""])[0]
+            revision, changes = None, []
+            if revision_raw.isdecimal() and len(revision_raw) <= 18:
+                revision, changes = self._changes_since(
+                    conn, viewer["id"], partner["id"], int(revision_raw), floor)
+            # Оригінал може бути старшим за курсор, але лише з цієї розмови.
+            rows = conn.execute(
+                """
+                SELECT m.id, m.sender_id, m.body, m.voice_name, m.voice_seconds, m.voice_wave, m.world_share,
+                       m.attach_name, m.attach_kind, m.attach_label, m.attach_size,
+                       m.created_at, m.edited_at, m.pinned, q.id AS reply_to_id, q.sender_id AS original_sender,
+                       m.forwarded_author_id, m.forwarded_label,
+                       CASE WHEN q.id IS NOT NULL THEN m.quote_text END AS quote_text,
+                       q.body AS original_body, q.attach_label AS original_file, q.voice_name AS original_voice,
+                       (SELECT emoji FROM message_reactions WHERE message_id=m.id AND user_id=?) AS my_reaction,
+                       (SELECT group_concat(t.emoji || ' ' || t.n, ',') FROM
+                          (SELECT emoji, COUNT(*) AS n FROM message_reactions
+                           WHERE message_id=m.id GROUP BY emoji) t) AS reactions
+                FROM messages m
+                LEFT JOIN messages q ON q.id = m.reply_to_id AND q.id < m.id AND q.id > ?
+                    AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=? AND h.message_id=q.id)
+                    AND ((q.sender_id = m.sender_id AND q.recipient_id = m.recipient_id)
+                      OR (q.sender_id = m.recipient_id AND q.recipient_id = m.sender_id))
+                WHERE m.id > ? AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=? AND h.message_id=m.id)
+                    AND ((m.sender_id = ? AND m.recipient_id = ?)
+                                 OR (m.sender_id = ? AND m.recipient_id = ?))
+                ORDER BY m.id ASC LIMIT 50
+                """,
+                (viewer["id"], floor, viewer["id"], after, viewer["id"], viewer["id"], partner["id"],
+                 partner["id"], viewer["id"])).fetchall()
+            forwards = self._forward_captions(conn, viewer, rows)
+            # An idle poll should neither take a write lock nor mark a later
+            # page (or a concurrent arrival) as read.
+            incoming = [r["id"] for r in rows if r["sender_id"] == partner["id"]]
+            if incoming:
+                with conn:
+                    # Claim an unread notification before acknowledging the page.
+                    # A silent send never creates a notification. Concurrent
+                    # polls must not both claim the same foreground cue.
+                    conn.execute("BEGIN IMMEDIATE")
+                    if (not chat_organization.state(conn, viewer["id"], partner["id"])[0]
+                            and not conn.execute(
+                                "SELECT 1 FROM dm_preferences WHERE user_id=? AND peer_id=? AND choice='mute'",
+                                (viewer["id"], partner["id"])).fetchone()
+                            and not conn.execute(
+                                "SELECT 1 FROM user_prefs WHERE user_id=? AND notify_messages=0",
+                                (viewer["id"],)).fetchone()
+                            and not self._block_between(conn, viewer["id"], partner["id"])):
+                        placeholders = ",".join("?" for _ in incoming)
+                        sound_ids = [r[0] for r in conn.execute(
+                            f"""SELECT DISTINCT message_id FROM notifications
+                                WHERE user_id=? AND actor_id=? AND kind='message'
+                                AND read_at IS NULL AND message_id IN ({placeholders})""",
+                            (viewer["id"], partner["id"], *incoming))]
+                        if sound_ids:
+                            private_state["sound_ids"] = sound_ids
+                    chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], after, incoming[-1], now_iso())
+            # A newer read receipt does not acknowledge a skipped earlier page.
+            # Emit a contiguous prefix and at most one window of exact exceptions.
+            outgoing = (viewer["id"], partner["id"], viewer["id"])
+            gap = conn.execute(f"""SELECT min(id) FROM messages WHERE sender_id=? AND recipient_id=?
+                                AND {chat_organization.VISIBLE} AND id>? AND read_at IS NULL""",
+                               (*outgoing, floor)).fetchone()[0]
+            read_through = conn.execute(
+                f"""SELECT max(id) FROM messages WHERE sender_id=? AND recipient_id=?
+                    AND {chat_organization.VISIBLE} AND id>? AND id<? AND read_at IS NOT NULL""",
+                (*outgoing, floor, gap or 2**63-1)).fetchone()[0]
+            if gap:
+                batch_read = [r[0] for r in conn.execute(
+                    f"""SELECT id FROM (
+                           SELECT id,read_at FROM messages WHERE sender_id=? AND recipient_id=?
+                           AND {chat_organization.VISIBLE} AND id>?
+                           ORDER BY id DESC LIMIT 100
+                       ) WHERE read_at IS NOT NULL""", (*outgoing, gap))]
+                if batch_read:
+                    private_state["read_ids"] = batch_read
+            online = False
+            ringing = None
+            if not partner["is_ai"] and self._mutual_follow(conn, viewer["id"], partner["id"]):
+                online = self.server.chat_presence(viewer["id"], partner["id"])
+                ringing = conn.execute(
+                    "SELECT id FROM calls WHERE callee_id = ? AND caller_id = ?"
+                    " AND status = 'ringing' AND created_at >= ? ORDER BY id DESC LIMIT 1",
+                    (viewer["id"], partner["id"], self._ring_cutoff())).fetchone()
+            typing_row = conn.execute(
+                "SELECT updated_at FROM typing_state"
+                " WHERE user_id = ? AND partner_id = ?",
+                (partner["id"], viewer["id"])).fetchone()
+            pair = tuple(sorted((viewer["id"], partner["id"])))
+            now = listening.clock()
+            listening_state = listening.snapshot(conn, pair, now)
+            apple_cue = listening.read_cue(conn, pair, viewer["id"], now)
+            if listening_state and (listening_state["id"] <= floor or
+                                    chat_organization.removed(conn, viewer["id"], listening_state["id"])):
+                listening_state = None
+            if apple_cue and (apple_cue["id"] <= floor or
+                              chat_organization.removed(conn, viewer["id"], apple_cue["id"])):
+                apple_cue = None
+            card_ids = [r["id"] for r in rows] + [r["id"] for r in changes if not r["deleted"]]
+            matches = pearl_duels.cards(conn, viewer["id"], partner["id"], card_ids, int(time.time()))
+            four_cards = chat_four.cards(conn, viewer["id"], partner["id"], card_ids, floor)
+            board_cards = chat_boards.cards(conn, viewer["id"], partner["id"], card_ids, floor)
+            four = chat_four.snapshot(conn, viewer["id"], partner["id"], floor)
+            room = self._watch_clip(conn, viewer["id"], partner["id"],
+                                    watch_together.snapshot(conn, viewer["id"], partner["id"], floor))
+        typing = bool(typing_row) and typing_row["updated_at"] > (
+            datetime.now(timezone.utc) - timedelta(seconds=5)
+        ).isoformat(timespec="seconds")
+        self._send_json({**private_state, "ok": True, "typing": typing, "online": online, "listening": listening_state,
+                         "apple_cue": apple_cue, "duels": matches,
+                         "together": room, "four": four, "four_cards": four_cards, "board_cards": board_cards,
+                         "ringing": ringing["id"] if ringing else None,
+                         "revision": revision, "changes": changes,
+                         "read_through": read_through, "messages": [
+            {"id": r["id"], "mine": r["sender_id"] == viewer["id"],
+             "body": r["body"], "voice": bool(r["voice_name"]),
+             "edited": bool(r["edited_at"]), "pinned": bool(r["pinned"]),
+             "my_reaction": r["my_reaction"] or "",
+             "reactions": r["reactions"].split(",") if r["reactions"] else [],
+             "reply_to_id": r["reply_to_id"], "quote_text": r["quote_text"], "world": bool(r["world_share"]),
+             **({"original_mine": r["original_sender"] == viewer["id"],
+                 "original_author": (viewer if r["original_sender"] == viewer["id"] else partner)["display_name"]}
+                if r["reply_to_id"] else {}),
+             **forwards.get(r["id"], {}),
+             "original": (r["original_file"] or ("Голосове повідомлення" if r["original_voice"]
+                          else chat_preview(r["original_body"] or "")[:120])) if r["reply_to_id"] else None,
+             "music": r["attach_label"] if r["attach_kind"] == "music" else None,
+             "seconds": int(r["voice_seconds"] or 0),
+             **({"wave": wave} if r["voice_name"] and r["attach_kind"] != "music"
+                and (wave := _voice_wave(r["voice_wave"])) else {}),
+             "attach": ({"kind": r["attach_kind"],
+                         "label": r["attach_label"] or "Файл",
+                         "size": int(r["attach_size"] or 0)}
+                        if r["attach_name"] else None),
+             "created_at": r["created_at"]} for r in rows]})
+
+    def action_pin_message(self, username: str, message_id: int) -> None:
+        """Закріпити одне повідомлення розмови; лише учасники пари."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        partner = self._dm_partner(conn, user, username)
+        if partner is None:
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        conn.execute("BEGIN IMMEDIATE")
+        if (not chat_organization.state(conn, user["id"], partner["id"])[1] < message_id < 2**63
+                or chat_organization.removed(conn, user["id"], message_id)):
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        msg = conn.execute(
+            "SELECT id, pinned FROM messages WHERE id = ? AND"
+            " ((sender_id = ? AND recipient_id = ?)"
+            "  OR (sender_id = ? AND recipient_id = ?))",
+            (message_id, user["id"], partner["id"],
+             partner["id"], user["id"])).fetchone()
+        if msg is None:
+            conn.close()
+            return self._error("Повідомлення не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        with conn:
+            for old in conn.execute(
+                    "SELECT id FROM messages WHERE pinned=1 AND ((sender_id=? AND recipient_id=?)"
+                    " OR (sender_id=? AND recipient_id=?))",
+                    (user["id"], partner["id"], partner["id"], user["id"])):
+                self._note_change(conn, user["id"], partner["id"], old["id"])
+            self._note_change(conn, user["id"], partner["id"], message_id)
+            conn.execute(
+                "UPDATE messages SET pinned = 0 WHERE pinned = 1 AND ("
+                " (sender_id = ? AND recipient_id = ?)"
+                " OR (sender_id = ? AND recipient_id = ?))",
+                (user["id"], partner["id"], partner["id"], user["id"]))
+            if not msg["pinned"]:
+                conn.execute(
+                    "UPDATE messages SET pinned = 1 WHERE id = ?",
+                    (message_id,))
+        conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
+        if self._wants_json():
+            self._send_json({"ok": True, "pinned": not msg["pinned"]})
+        else:
+            self._back(f"/messages/{quote(username)}#msg-{message_id}")
+
+    def action_react_message(self, username: str, message_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        partner = self._dm_partner(conn, user, username)
+        emoji = str(data.get("emoji") or "❤️")
+        if partner is None or emoji not in CHAT_REACTIONS:
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        conn.execute("BEGIN IMMEDIATE")
+        if (not chat_organization.state(conn, user["id"], partner["id"])[1] < message_id < 2**63
+                or chat_organization.removed(conn, user["id"], message_id)):
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        msg = conn.execute(
+            "SELECT id FROM messages WHERE id = ? AND"
+            " ((sender_id = ? AND recipient_id = ?)"
+            "  OR (sender_id = ? AND recipient_id = ?))",
+            (message_id, user["id"], partner["id"],
+             partner["id"], user["id"])).fetchone()
+        if msg is None:
+            conn.close()
+            return self._error("Повідомлення не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        with conn:
+            cur = conn.execute(
+                "DELETE FROM message_reactions"
+                " WHERE message_id = ? AND user_id = ? AND emoji = ?",
+                (message_id, user["id"], emoji))
+            active = not cur.rowcount or data.get("active") is True
+            if active:
+                conn.execute(
+                    "INSERT INTO message_reactions"
+                    " (message_id, user_id, emoji, created_at)"
+                    " VALUES (?, ?, ?, ?)"
+                    " ON CONFLICT(message_id, user_id)"
+                    " DO UPDATE SET emoji = excluded.emoji",
+                    (message_id, user["id"], emoji, now_iso()))
+            self._note_change(conn, user["id"], partner["id"], message_id)
+            counts = [f"{r[0]} {r[1]}" for r in conn.execute(
+                "SELECT emoji, COUNT(*) FROM message_reactions WHERE message_id=? GROUP BY emoji",
+                (message_id,))]
+        conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
+        if self._wants_json():
+            self._send_json({"ok": True, "reactions": counts, "my_reaction": emoji if active else ""})
+        else:
+            self._back(f"/messages/{quote(username)}")
+
+    def action_message_receipt(self, username: str) -> None:
+        """Check one outgoing attempt without resending or marking a conversation read."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, sender, data = ctx
+        try:
+            key, kind = data.get("client_message_id"), data.get("kind")
+            if (kind not in ("dm", "voice", "attach", "circle") or not isinstance(key, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", key)):
+                return self._error("Перевірте запит.", HTTPStatus.BAD_REQUEST)
+            peer = self._dm_partner(conn, sender, username)
+            if peer is None:
+                return self._error("Чат недоступний.", HTTPStatus.FORBIDDEN)
+            # Also recognize media deleted before all upload types kept tombstones.
+            row = conn.execute("""
+                SELECT r.message_id, r.fingerprint IS NULL AS removed, r.scheduled,
+                       m.id AS sent_id, s.id AS queued_id, s.failed
+                FROM message_requests r
+                LEFT JOIN messages m ON r.scheduled=0 AND m.id=r.message_id
+                LEFT JOIN scheduled_dms s ON r.scheduled=1 AND s.id=r.message_id
+                WHERE r.sender_id=? AND r.scope=? AND r.client_id=?
+            """, (sender["id"], f"{kind}:{peer['id']}", key)).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return self._send_json({"ok": True, "state": "unknown"})
+        if row["removed"] or not (row["queued_id"] or row["sent_id"]):
+            return self._send_json({"ok": True, "state": "removed"})
+        if row["failed"]:
+            return self._send_json({"ok": True, "state": "failed"})
+        self._send_json({"ok": True, "state": "scheduled" if row["scheduled"] else "sent",
+                         "id": row["message_id"]})
+
+    def _claim_message(self, conn, sender, scope, data, body, *, lookup_only=False) -> bool:
+        """Replay an existing receipt or reserve in the message transaction unless just checking."""
+        if "client_message_id" not in data:  # HTML forms and older clients
+            return True
+        key = data["client_message_id"]
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", key):
+            conn.close()
+            self._error("Некоректний ідентифікатор повідомлення.", HTTPStatus.BAD_REQUEST)
+            return False
+        payload = [body, str(data.get("reply_to") or ""), data.get("share_world") is True,
+                   data.get("silent") is True, data.get("send_at")]
+        # Keep prior receipts valid when retrying a send after an upgrade.
+        if data.get("quote_text"):
+            payload.append(data["quote_text"])
+        if "forward_from" in data:
+            payload.append(["forward", data["forward_from"]])
+        digest = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+        if not lookup_only:
+            inserted = conn.execute(
+                "INSERT OR IGNORE INTO message_requests (sender_id, scope, client_id, fingerprint)"
+                " VALUES (?, ?, ?, ?)", (sender, scope, key, digest))
+            if inserted.rowcount:
+                return True
+        previous = conn.execute(
+            "SELECT message_id, fingerprint, scheduled FROM message_requests"
+            " WHERE sender_id = ? AND scope = ? AND client_id = ?",
+            (sender, scope, key)).fetchone()
+        if lookup_only and previous is None:
+            return True
+        conn.rollback()
+        conn.close()
+        if previous["fingerprint"] != digest:
+            self._error("Цей ідентифікатор уже використано.", HTTPStatus.CONFLICT)
+        else:
+            self._send_json({"ok": True, "id": previous["message_id"], "replayed": True,
+                             "scheduled": bool(previous["scheduled"])})
+        return False
+
+    @staticmethod
+    def _finish_message(conn, sender, scope, data, message_id, scheduled=False):
+        if "client_message_id" in data:
+            conn.execute(
+                "UPDATE message_requests SET message_id = ?, scheduled = ?"
+                " WHERE sender_id = ? AND scope = ? AND client_id = ?",
+                (message_id, int(scheduled), sender, scope, data["client_message_id"]))
+
+    def _forward_author(self, conn, user, data, body):
+        """Validate an exact text copy here, inside the normal send transaction.
+
+        No source conversation, message ID or user-supplied name is sent to
+        the destination. NULL means a normal message, an empty forwarded_label
+        marks a personal forward even if the original account is later deleted.
+        """
+        if "forward_from" not in data:
+            return None, None
+        ref = data["forward_from"]
+        if (not isinstance(ref, dict) or type(ref.get("id")) is not int
+                or not 0 < ref["id"] < 2**63 or data.get("send_at") is not None
+                or data.get("share_world") or data.get("reply_to") or data.get("quote_text")):
+            return None
+        uid, mid = user["id"], ref["id"]
+        if ref.get("kind") == "direct":
+            row = conn.execute("""SELECT m.*, u.username AS peer
+                FROM messages m JOIN users u ON u.id=CASE WHEN m.sender_id=? THEN m.recipient_id ELSE m.sender_id END
+                WHERE m.id=? AND (m.sender_id=? OR m.recipient_id=?)""", (uid, mid, uid, uid)).fetchone()
+            if not row or row["voice_name"] or row["attach_name"] or row["world_share"]:
+                return None
+            peer = self._dm_partner(conn, user, row["peer"])
+            if (not peer or not self._chat_allowed(conn, user, "direct", peer["id"])
+                    or mid <= chat_organization.state(conn, uid, peer["id"])[1]
+                    or chat_organization.removed(conn, uid, mid)):
+                return None
+        elif ref.get("kind") == "group":
+            row = conn.execute("""SELECT m.*, c.kind, c.title FROM chat_group_messages m
+                JOIN chat_groups c ON c.id=m.chat_id
+                JOIN chat_group_members me ON me.chat_id=c.id AND me.user_id=?
+                WHERE m.id=?""", (uid, mid)).fetchone()
+            if not row or not self._chat_allowed(conn, user, "group", row["chat_id"]):
+                return None
+        else:
+            return None
+        if body != row["body"]:
+            return None
+        if row["forwarded_label"] is not None:
+            return row["forwarded_author_id"], row["forwarded_label"]
+        if ref["kind"] == "group":
+            if row["bot_label"]:
+                return None, row["bot_label"]
+            if row["kind"] == "channel":
+                return None, row["title"]
+        return row["sender_id"], ""
+
+    def _forward_captions(self, conn, viewer, rows):
+        # Resolve the original author for this viewer, never the last sender.
+        # Do not expose a handle, account id or source conversation.
+        forwarded = [row for row in rows if row["forwarded_label"] is not None]
+        if not forwarded:
+            return {}
+        ids = {r["forwarded_author_id"] for r in forwarded if r["forwarded_author_id"]}
+        authors = {}
+        portraits = {}
+        if ids:
+            uid = viewer["id"]
+            visible = conn.execute(f"""SELECT u.id, u.display_name, u.username FROM users u
+                WHERE u.id IN ({','.join('?' * len(ids))})
+                  AND (u.id=? OR (u.age_band='18+' AND (u.is_private=0
+                       OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id))))
+                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+                      (b.blocker_id=u.id AND b.blocked_id=?) OR (b.blocker_id=? AND b.blocked_id=u.id))""",
+                (*ids, uid, uid, uid, uid))
+            authors = {r["id"]: r for r in visible}
+            if authors:
+                # Resolve for the recipient every time, just like their inbox.
+                # A forward never stores another person's picture or private model.
+                portraits = self._chat_portraits(conn, viewer, list(authors.values()))
+        uk = self._language(viewer) == "uk"
+        result = {}
+        for row in forwarded:
+            author = authors.get(row["forwarded_author_id"])
+            name = author["display_name"] if author else row["forwarded_label"]
+            fields = {"forwarded": "Переслане повідомлення" if uk else "Forwarded message"}
+            if name:
+                fields["forwarded"] = ("Переслано · " if uk else "Forwarded · ") + name
+                fields["forwarded_initial"] = initials(name, "")[0]
+                if author and author["username"] in portraits:
+                    fields["forwarded_picture"] = portraits[author["username"]][1]
+            result[row["id"]] = fields
+        return result
+
+    @staticmethod
+    def _forward_html(fields):
+        if not fields:
+            return ""
+        avatar = ""
+        if initial := fields.get("forwarded_initial"):
+            photo = fields.get("forwarded_picture")
+            image = f'<img src="{esc(photo)}" alt="" loading="lazy">' if photo else ""
+            avatar = f'<span class="forwarded-avatar" aria-hidden="true">{esc(initial)}{image}</span>'
+        return (f'<span class="forwarded-from" dir="auto">{avatar}'
+                f'<span class="forwarded-caption">{esc(fields["forwarded"])}</span></span>')
+
+    def action_send_message(self, username: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if self._is_restricted(user):
+            conn.close()
+            return self._error(
+                "Ваш акаунт тимчасово обмежено за порушення правил.",
+                HTTPStatus.FORBIDDEN)
+        # A world card can only lead to the authenticated sender's room.
+        # Never accept client-supplied destinations or preview URLs.
+        share_world = data.get("share_world") is True
+        body = "Мій світ" if share_world else str(data.get("body") or "").strip()
+        if not body or len(body) > LIMITS["message"]:
+            conn.close()
+            return self._error(
+                f"Повідомлення має містити від 1 до {LIMITS['message']} символів.",
+                HTTPStatus.BAD_REQUEST)
+        conn.execute("BEGIN IMMEDIATE")
+        partner = conn.execute("SELECT * FROM users WHERE username = ?",
+                               (username,)).fetchone()
+        if partner is None:
+            conn.close()
+            return self._error("Користувача не знайдено.", HTTPStatus.NOT_FOUND)
+        if partner["id"] == user["id"]:
+            conn.close()
+            return self._error("Не можна писати самому собі.", HTTPStatus.BAD_REQUEST)
+        if data.get("send_at") is not None and (share_world or partner["is_ai"]):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.BAD_REQUEST)
+        if share_world and partner["is_ai"]:
+            conn.close()
+            return self._error("Картку світу можна надіслати лише людині.", HTTPStatus.FORBIDDEN)
+        if partner["is_ai"] and partner["is_assistant"] \
+                and partner["ai_active"] and not user["is_ai"]:
+            # Офіційний ШІ-помічник: єдиний виняток із заборони DM для ШІ.
+            # Відповідь локальна й миттєва, без сповіщень і без економіки;
+            # дітям — лише довідкові теми (assistant_reply).
+            scope = f"dm:{partner['id']}"
+            if not self._claim_message(conn, user["id"], scope, data, body):
+                return
+            forwarded = self._forward_author(conn, user, data, body)
+            if forwarded is None:
+                conn.close()
+                return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+            reply = assistant_reply(body, user["age_band"])
+            with conn:
+                conn.execute(
+                    "INSERT INTO messages (sender_id, recipient_id, body, created_at,"
+                    " forwarded_author_id, forwarded_label) VALUES (?, ?, ?, ?, ?, ?)",
+                    (user["id"], partner["id"], body, now_iso(), *forwarded))
+                cursor = conn.execute(
+                    "INSERT INTO messages (sender_id, recipient_id, body,"
+                    " created_at) VALUES (?, ?, ?, ?)",
+                    (partner["id"], user["id"], reply, now_iso()))
+                self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
+            message_id = cursor.lastrowid
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "id": message_id,
+                                 "reply": reply}, HTTPStatus.CREATED)
+            else:
+                self._redirect(f"/messages/{quote(partner['username'])}")
+            return
+        if user["is_ai"] or partner["is_ai"]:
+            conn.close()
+            return self._error(
+                "ШІ-персонажі не ведуть приватних розмов.",
+                HTTPStatus.FORBIDDEN)
+        if self._block_between(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error("Спілкування з цим користувачем недоступне.",
+                               HTTPStatus.FORBIDDEN)
+        if {partner["age_band"], user["age_band"]} == {"18+", "13-15"}:
+            conn.close()
+            return self._error(
+                "Приватне спілкування дорослого з дитиною 13–15 років"
+                " недоступне.",
+                HTTPStatus.FORBIDDEN)
+        if (partner["age_band"] == "18+") != (user["age_band"] == "18+") \
+                and not self._mutual_follow(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error(
+                "Дорослий і неповнолітній спілкуються лише за взаємної підписки.",
+                HTTPStatus.FORBIDDEN)
+        scope = f"dm:{partner['id']}"
+        if not self._claim_message(conn, user["id"], scope, data, body):
+            return
+        forwarded = self._forward_author(conn, user, data, body)
+        if forwarded is None:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        reply_to = None
+        original_author = None
+        fragment = None
+        try:
+            candidate = int(data.get("reply_to") or 0)
+        except (TypeError, ValueError):
+            candidate = 0
+        if 0 < candidate < 2**63:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT id, body, sender_id FROM messages WHERE id = ? AND"
+                " ((sender_id = ? AND recipient_id = ?)"
+                "  OR (sender_id = ? AND recipient_id = ?))",
+                (candidate, user["id"], partner["id"],
+                 partner["id"], user["id"])).fetchone()
+            if (candidate <= chat_organization.state(conn, user["id"], partner["id"])[1]
+                    or chat_organization.removed(conn, user["id"], candidate)):
+                row = None
+            reply_to = row["id"] if row else None
+            if row:
+                original_mine = row["sender_id"] == user["id"]
+                original_author = (user if original_mine else partner)["display_name"]
+            fragment = quoted_part(data, row)
+        silent = data.get("silent") is True
+        on_visit = data.get("send_at") == "online"
+        if on_visit and not self._mutual_follow(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        if on_visit and self.server.chat_presence(user["id"], partner["id"]):
+            on_visit = False  # Already present, send immediately.
+        if on_visit or data.get("send_at") not in (None, "online"):
+            send_at = "online"
+            if not on_visit:
+                try:
+                    due = datetime.fromisoformat(str(data["send_at"]))
+                    if due.tzinfo is None:
+                        raise ValueError
+                    due = due.astimezone(timezone.utc)
+                    now = datetime.now(timezone.utc)
+                    if not now < due <= now + timedelta(days=365):
+                        raise ValueError
+                except (ValueError, OverflowError):
+                    conn.close()
+                    return self._error("Виберіть майбутній час у межах року.", HTTPStatus.BAD_REQUEST)
+                send_at = due.isoformat(timespec="seconds")
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT count(*) FROM scheduled_dms WHERE sender_id=?",
+                            (user["id"],)).fetchone()[0] >= 100:
+                conn.close()
+                return self._error("Черга повідомлень заповнена.", HTTPStatus.CONFLICT)
+            with conn:
+                scheduled = conn.execute(
+                    "INSERT INTO scheduled_dms(sender_id,recipient_id,body,reply_to_id,silent,send_at,quote_text)"
+                    " VALUES (?,?,?,?,?,?,?)", (user["id"], partner["id"], body, reply_to, int(silent),
+                                                send_at, fragment))
+                self._finish_message(conn, user["id"], scope, data, scheduled.lastrowid, scheduled=True)
+            conn.close()
+            return self._send_json({"ok": True, "id": scheduled.lastrowid, "scheduled": True},
+                                   HTTPStatus.CREATED)
+        created = now_iso()
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO messages (sender_id, recipient_id, body,"
+                " reply_to_id, created_at, world_share, quote_text, forwarded_author_id, forwarded_label)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (user["id"], partner["id"], body, reply_to, created, int(share_world), fragment, *forwarded))
+            self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
+            conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
+                         (user["id"], partner["id"]))
+            if not silent:
+                self._notify(conn, partner["id"], user["id"], "message",
+                             message_id=cursor.lastrowid)
+        message_id = cursor.lastrowid
+        result = {"ok": True, "id": message_id}
+        after = data.get("after")
+        # Only advance the client cursor when this is the next row for this
+        # pair. IDs from unrelated chats are interleaved and need no refresh.
+        if type(after) is int and 0 <= after < message_id:
+            gap = conn.execute(
+                f"SELECT 1 FROM messages WHERE id > ? AND id < ? AND {chat_organization.VISIBLE}"
+                " AND ((sender_id = ? AND recipient_id = ?)"
+                " OR (sender_id = ? AND recipient_id = ?)) LIMIT 1",
+                (after, message_id, user["id"], user["id"], partner["id"],
+                 partner["id"], user["id"])).fetchone()
+            if not gap:
+                result["message"] = {"id": message_id, "mine": True, "body": body,
+                                     "reply_to_id": reply_to, "quote_text": fragment, "world": share_world,
+                                     "created_at": created}
+                if original_author:
+                    result["message"]["original_author"] = original_author
+                    result["message"]["original_mine"] = original_mine
+                if forwarded[1] is not None:
+                    forward = {"id":message_id, "forwarded_author_id":forwarded[0], "forwarded_label":forwarded[1]}
+                    result["message"].update(self._forward_captions(conn, user, [forward])[message_id])
+        conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
+        if self._wants_json():
+            self._send_json(result, HTTPStatus.CREATED)
+        else:
+            self._redirect(f"/messages/{quote(partner['username'])}")
+
+    def _chat_member_check(self, conn, user, target_id: int) -> str | None:
+        """Чи можна додати людину в груповий чат (блоки, неповнолітні)."""
+        if target_id == user["id"]:
+            return None
+        if self._block_between(conn, user["id"], target_id):
+            return "blocked"
+        target = conn.execute(
+            "SELECT age_band FROM users WHERE id = ?",
+            (target_id,)).fetchone()
+        if target is None:
+            return "not_found"
+        if "13-15" in {target["age_band"], user["age_band"]} \
+                and target["age_band"] != user["age_band"]:
+            return "minor"
+        if (target["age_band"] == "18+") != (user["age_band"] == "18+") \
+                and not self._mutual_follow(conn, user["id"], target_id):
+            return "minor"
+        return None
+
+    def action_create_group_chat(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        title = str(data.get("title") or "").strip()[:60]
+        kind = data.get("kind", "group")
+        if kind not in ("group", "channel") or self._is_restricted(user):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        raw = data.get("usernames")
+        if isinstance(raw, list):
+            names = [str(n).strip().lstrip("@") for n in raw if str(n).strip()]
+        else:
+            names = [n.strip().lstrip("@")
+                     for n in str(raw or "").split(",") if n.strip()]
+        if not title or (not names and kind != "channel") or len(names) > 49:
+            conn.close()
+            return self._error(
+                "Назва й 1–49 учасників групового чату.",
+                HTTPStatus.BAD_REQUEST)
+        conn.execute("BEGIN IMMEDIATE")
+        member_ids = []
+        for name in names:
+            row = conn.execute(
+                "SELECT id FROM users WHERE username = ? COLLATE NOCASE",
+                (name,)).fetchone()
+            if row is None:
+                conn.close()
+                return self._error(f"Користувача @{name} не знайдено.",
+                                   HTTPStatus.NOT_FOUND)
+            problem = self._chat_member_check(conn, user, row["id"])
+            if problem == "minor":
+                conn.close()
+                return self._error(
+                    "Неповнолітніх у чат додають лише взаємні підписники.",
+                    HTTPStatus.FORBIDDEN)
+            if problem:
+                conn.close()
+                return self._error("Додати цього учасника недоступно.",
+                                   HTTPStatus.FORBIDDEN)
+            if row["id"] != user["id"] and row["id"] not in member_ids:
+                member_ids.append(row["id"])
+        if not member_ids and kind == "group":
+            conn.close()
+            return self._error("Назва й 1–49 учасників групового чату.", HTTPStatus.BAD_REQUEST)
+        for i, a_id in enumerate(member_ids):
+            a_row = conn.execute(
+                "SELECT id, age_band FROM users WHERE id = ?",
+                (a_id,)).fetchone()
+            for b_id in member_ids[i + 1:]:
+                # sec-fresh4 P0-3: попарно — не лише вік, а й блоки між
+                # будь-якими двома учасниками, не тільки зі створювачем.
+                if self._chat_member_check(
+                        conn, {"id": a_id, "age_band": a_row["age_band"]},
+                        b_id) is not None:
+                    conn.close()
+                    return self._error(
+                        "Цих учасників не можна зібрати в один чат.",
+                        HTTPStatus.FORBIDDEN)
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO chat_groups (title, owner_id, created_at, kind)"
+                " VALUES (?, ?, ?, ?)", (title, user["id"], now_iso(), kind))
+            chat_id = cursor.lastrowid
+            conn.execute(
+                "INSERT INTO chat_group_members"
+                " (chat_id, user_id, role, joined_at)"
+                " VALUES (?, ?, 'owner', ?)",
+                (chat_id, user["id"], now_iso()))
+            conn.executemany(
+                "INSERT INTO chat_group_members"
+                " (chat_id, user_id, role, joined_at)"
+                " VALUES (?, ?, 'member', ?)",
+                [(chat_id, mid, now_iso()) for mid in member_ids])
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "id": chat_id,
+                             "members": len(member_ids) + 1},
+                            HTTPStatus.CREATED)
+        else:
+            self._redirect(f"/chats/{chat_id}")
+
+    def group_bot_api(self, replying):
+        # No session fallback. A key may only consume its own exact slash commands.
+        auth = re.fullmatch(r"Bearer (orb_[a-zA-Z0-9_-]{43})", self.headers.get("Authorization", ""))
+        if not auth:
+            return self._send_json({"ok": False}, 401)
+        digest = _token_hash(auth[1])
+        data = self._read_body() if replying else {}
+        conn = connect(self.db_path)
+        try:
+            conn.execute("BEGIN IMMEDIATE" if replying else "BEGIN")
+            binding = conn.execute("""
+                SELECT u.*, k.chat_id,k.command,c.label FROM chat_bot_keys k
+                JOIN chat_commands c ON c.chat_id=k.chat_id AND c.command=k.command
+                JOIN chat_groups g ON g.id=k.chat_id AND g.kind='group'
+                JOIN chat_group_members m ON m.chat_id=g.id AND m.user_id=g.owner_id
+                JOIN users u ON u.id=g.owner_id WHERE k.digest=?""", (digest,)).fetchone()
+            if not binding or self._is_restricted(binding):
+                return self._send_json({"ok": False}, 401)
+            if replying and self._rate_limited("write", "bot:" + str(binding["chat_id"])):
+                return
+            if not replying:
+                events = conn.execute("""
+                    SELECT e.ticket FROM chat_bot_events e JOIN chat_group_messages m ON m.id=e.message_id
+                    LEFT JOIN chat_topics t ON t.id=m.topic_id WHERE e.digest=? AND coalesce(t.closed,0)=0
+                    ORDER BY e.message_id LIMIT 30""", (digest,)).fetchall()
+                return self._send_json({"ok": True, "command": "/"+binding["command"],
+                                        "updates": [r["ticket"] for r in events]})
+            body = data.get("body")
+            if not isinstance(body, str) or not 1 <= len(body.strip()) <= 500:
+                return self._send_json({"ok": False}, 400)
+            target = conn.execute("""
+                SELECT m.id,m.topic_id FROM chat_bot_events e JOIN chat_group_messages m ON m.id=e.message_id
+                LEFT JOIN chat_topics t ON t.id=m.topic_id
+                WHERE e.digest=? AND e.ticket=? AND m.chat_id=? AND coalesce(t.closed,0)=0""",
+                (digest, str(data.get("ticket")), binding["chat_id"])).fetchone()
+            if not target:
+                return self._send_json({"ok": False}, 404)
+            conn.execute("""INSERT INTO chat_group_messages(chat_id,topic_id,sender_id,body,created_at,bot_label,reply_to_id)
+                            VALUES(?,?,?,?,?,?,?)""", (binding["chat_id"],target["topic_id"],binding["id"],
+                                                      body.strip(),now_iso(),binding["label"],target["id"]))
+            conn.execute("DELETE FROM chat_bot_events WHERE message_id=?", (target["id"],))
+            conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (binding["chat_id"],))
+            conn.commit()
+            return self._send_json({"ok": True}, 201)
+        finally:
+            conn.close()
+
+    def configure_group(self, chat_id, action):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            if self._is_restricted(user) or not conn.execute(
+                    "SELECT 1 FROM chat_groups c JOIN chat_group_members m ON m.chat_id=c.id AND m.user_id=c.owner_id"
+                    " WHERE c.id=? AND c.kind='group' AND c.owner_id=?", (chat_id, user["id"])).fetchone():
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+            if action in ("connect", "disconnect"):
+                command = str(data.get("command", "")).removeprefix("/")
+                if (not self._wants_json() or "session_last_seen" not in user.keys() or
+                    user["age_band"] != "18+" or not conn.execute(
+                        "SELECT 1 FROM chat_commands WHERE chat_id=? AND command=?", (chat_id, command)).fetchone()):
+                    return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+                conn.execute("DELETE FROM chat_bot_keys WHERE chat_id=? AND command=?", (chat_id, command))
+                token = None
+                if action == "connect":
+                    token = "orb_" + secrets.token_urlsafe(32)
+                    conn.execute("INSERT INTO chat_bot_keys VALUES(?,?,?)", (_token_hash(token), chat_id, command))
+                conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (chat_id,))
+                conn.commit()
+                return self._send_json({"ok": True, "token": token})
+            try:
+                topic = chat_spaces.configure(conn, chat_id, data, action)
+            except ValueError:
+                return self._error("Перевірте назву, команду або ліміт.", HTTPStatus.BAD_REQUEST)
+            conn.commit()
+        finally:
+            conn.close()
+        if self._wants_json():
+            return self._send_json({"ok": True, "topic": topic}, 201 if action == "topics" else 200)
+        return self._redirect(f"/chats/{chat_id}" + (f"?topic={topic}" if topic else ""))
+
+    def page_group_chat(self, chat_id: int) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            chat = conn.execute(
+                "SELECT c.*, me.role AS my_role FROM chat_groups c"
+                " JOIN chat_group_members me ON me.chat_id = c.id"
+                " AND me.user_id = ? WHERE c.id = ?",
+                (viewer["id"], chat_id)).fetchone()
+            if chat is None:
+                return self._error("Чат не знайдено.", HTTPStatus.NOT_FOUND)
+            topic = chat_spaces.number(self.query.get("topic", ["0"])[0])
+            active = conn.execute("SELECT closed FROM chat_topics WHERE chat_id=? AND id=?", (chat_id, topic)).fetchone()
+            if topic and not active:
+                return self._error("Чат не знайдено.", HTTPStatus.NOT_FOUND)
+            channel = chat["kind"] == "channel"
+            owner = chat["owner_id"] == viewer["id"]
+            readonly = (channel and not owner) or bool(active and active[0])
+            home = f"/chats/{chat_id}" + (f"?topic={topic}" if topic else "")
+            members = conn.execute(
+                "SELECT u.username, u.display_name, m.role"
+                " FROM chat_group_members m JOIN users u ON u.id = m.user_id"
+                " WHERE m.chat_id = ? ORDER BY m.joined_at",
+                (chat_id,)).fetchall()
+            if self.query.get("revision") == [str(chat["revision"])]:
+                return self._send_html("", HTTPStatus.NO_CONTENT)
+            before = self.query.get("before", [""])[0]
+            limit_id = int(before) if before.isdecimal() and len(before) <= 18 else 2**63-1
+            saved = self.query.get("saved") == ["1"]
+            search = self.query.get("q", [""])[0].strip()[:100]
+            rows = conn.execute(
+                """SELECT gm.*, u.username, u.display_name, q.body AS parent,
+                          sender.display_name AS parent_name, q.bot_label AS parent_bot,
+                          s.message_id IS NOT NULL AS saved
+                   FROM chat_group_messages gm JOIN users u ON u.id=gm.sender_id
+                   LEFT JOIN group_saves s ON s.message_id=gm.id AND s.user_id=?
+                   LEFT JOIN chat_group_messages q ON gm.reply_to_id=q.id AND gm.chat_id=q.chat_id
+                   LEFT JOIN users sender ON sender.id=q.sender_id
+                   WHERE gm.chat_id=? AND gm.topic_id=? AND gm.id < ? AND (?=0 OR s.message_id IS NOT NULL)
+                     AND instr(ulower(gm.body),ulower(?)) > 0
+                   ORDER BY gm.id DESC LIMIT 100""",
+                (viewer["id"], chat_id, topic, limit_id, int(saved), search)).fetchall()[::-1]
+            reactions = {}
+            if rows:
+                ids = [r["id"] for r in rows]
+                for reaction in conn.execute(
+                        "SELECT message_id, emoji, COUNT(*) FROM group_reactions"
+                        f" WHERE message_id IN ({','.join('?' * len(ids))}) GROUP BY message_id, emoji", ids):
+                    reactions.setdefault(reaction[0], []).append(f"{reaction[1]} {reaction[2]}")
+            if rows and not (saved or search or before):
+                with conn:
+                    chat_spaces.mark_read(conn, chat_id, topic, viewer["id"], rows[-1]["id"])
+            forwards = self._forward_captions(conn, viewer, rows)
+            menu, topic_name = chat_spaces.directory(conn, chat, topic, viewer, self._language(viewer)=="uk")
+        rendered = []
+        for m in rows:
+            mid = m["id"]
+            mine = m["sender_id"] == viewer["id"] and not m["bot_label"]
+            author = f'{esc(m["display_name"])} @{esc(m["username"])}'
+            if channel:
+                author = esc(chat["title"])
+            if m["bot_label"]:
+                author = f'{self._p("Бот")} · {esc(m["bot_label"])}'
+            original = ""
+            if m["parent"] is not None:
+                name = m["parent_bot"] or (chat["title"] if channel else m["parent_name"])
+                original = (f'<div class="quote-preview"><strong class="quote-author" dir="auto">{esc(name)}</strong>'
+                            f'<blockquote class="bubble-quote" data-reply-to="{m["reply_to_id"]}">'
+                            f'{esc(m["quote_text"] or chat_preview(m["parent"])[:120])}</blockquote></div>')
+            reacts = "  ".join(reactions.get(mid, []))
+            edited = self._p("змінено") if m["edited_at"] else ""
+            rendered.append(f"""
+            <div id="msg-{mid}" class="bubble-row{' mine' if mine else ''}" data-saved="{m['saved']}" data-pinned="{m['pinned']}">
+              <div class="bubble{' bubble-mine' if mine else ''}">
+                <span class="muted">{author}</span>
+                {self._forward_html(forwards.get(mid))}
+                {original}<p>{esc(m['body'])}</p>
+                <span class="msg-edited">{edited}</span>
+                <span class="bubble-time" data-sent-at="{esc(m['created_at'])}">{esc(format_datetime(m['created_at']))}</span>
+                <span class="bubble-reactions">{esc(reacts)}</span>
+              </div>
+            </div>""")
+        bubbles = "".join(rendered)
+        history_nav = ""
+        if saved or search or before:
+            history_nav = f'<a class="saved-return" href="{home}">{self._p("← Уся розмова")}</a>'
+        # Як і в DM: проба замість len(rows) == 100 — кнопка лише коли
+        # старіші повідомлення у цьому режимі справді існують.
+        has_older = bool(rows) and conn.execute(
+            "SELECT 1 FROM chat_group_messages gm"
+            " LEFT JOIN group_saves s ON s.message_id = gm.id AND s.user_id = ?"
+            " WHERE gm.chat_id = ? AND gm.topic_id = ? AND gm.id < ?"
+            " AND (? = 0 OR s.message_id IS NOT NULL)"
+            " AND instr(ulower(gm.body), ulower(?)) > 0 LIMIT 1",
+            (viewer["id"], chat_id, topic, rows[0]["id"],
+             int(saved), search)).fetchone() is not None
+        if has_older:
+            params = urlencode({"before": rows[0]["id"], "saved": int(saved), "q": search, "topic": topic})
+            history_nav += f'<a class="older-link" href="?{esc(params)}">{self._p("Раніші повідомлення")}</a>'
+        member_list = ", ".join(
+            f"{esc(m['display_name'])} (@{esc(m['username'])})"
+            f"{' ' + icon('crown') if m['role'] == 'owner' else ''}" for m in members)
+        add_form = ""
+        if channel and not owner:
+            member_list = f'{self._p("Канал")} · {len(members)}'
+        if owner:
+            add_form = f"""
+            <form method="post" action="/chats/{chat_id}/members"
+                  class="comment-form">
+              <input type="hidden" name="csrf_token"
+                     value="{esc(viewer['csrf_token'])}">
+              <input type="text" name="username" maxlength="30" required
+                     placeholder="Імʼя нового учасника"
+                     aria-label="Імʼя нового учасника" autocapitalize="none" spellcheck="false">
+              <button type="submit" class="btn btn-secondary">{self._p('Додати')}</button>
+            </form>"""
+        topic_button = (f'<button type="button" class="topic-toggle" aria-haspopup="dialog">{topic_name} ▾</button>'
+                        if not channel else f'<span class="channel-label">{self._p("Канал")}</span>')
+        navigation = (f'<dialog class="topic-picker" aria-label="{self._p("Теми та боти")}">'
+                      f'<div><strong>{self._p("Теми та боти")}</strong>'
+                      f'<button type="button" aria-label="{self._p("Закрити")}">×</button></div>{menu}</dialog>' if menu else "")
+        notice = self._p("Публікує лише власник") if channel else self._p("Тему закрито")
+        content = f"""
+        {navigation}
+        <p><a href="/messages">{self._p('← Усі повідомлення')}</a></p>
+        <section class="card conversation-head">
+          <div><strong>{icon("users")} {esc(chat['title'])}</strong>{topic_button}
+          <span class="muted">{member_list}</span></div>
+        </section>
+        {history_nav}
+        <section class="card conversation" aria-live="polite" data-group="{chat_id}" data-topic="{topic}" data-reader="{int(readonly)}"
+                 data-owner="{int(chat['owner_id'] == viewer['id'])}" data-revision="{chat["revision"]}"
+                 aria-label="Історія групового чату">
+          {bubbles or f'<p class="muted">{self._p("Повідомлень ще немає")}</p>'}
+        </section>
+        <form method="post" action="/chats/{chat_id}/messages"
+              class="comment-form message-form{' reader-mode' if readonly else ''}">
+          <input type="hidden" name="topic" value="{topic}">
+          {f'<span class="reader-notice">{notice}</span>' if readonly else ''}
+          <input type="hidden" name="csrf_token"
+                 value="{esc(viewer['csrf_token'])}">
+          <input type="hidden" name="reply_to" value="">
+          <textarea name="body" rows="1" maxlength="{LIMITS['message']}" required {"disabled" if readonly else ""}
+                    placeholder="Написати в чат…" aria-label="Текст повідомлення"
+                    autocapitalize="sentences" autocomplete="off" enterkeyhint="enter"
+                    dir="auto" spellcheck="true"></textarea>
+          <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
+        </form>
+        {add_form}
+        <form method="post" action="/chats/{chat_id}/leave"
+              data-confirm="Покинути цей чат?">
+          <input type="hidden" name="csrf_token"
+                 value="{esc(viewer['csrf_token'])}">
+          <button type="submit" class="btn btn-secondary">{self._p('Покинути чат')}</button>
+        </form>"""
+        self._send_html(self._page(f"Чат {chat['title']}", content, viewer))
+
+    def change_group_message(self, chat_id, mid, operation):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        uid = user["id"]
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT gm.*, c.owner_id FROM chat_group_messages gm
+               JOIN chat_groups c ON c.id=gm.chat_id
+               JOIN chat_group_members me ON me.chat_id=c.id AND me.user_id=?
+               WHERE gm.chat_id=? AND gm.id=?""", (uid, chat_id, mid)).fetchone()
+        if row is None:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        if ((operation == "pin" and row["owner_id"] != uid)
+                or (operation == "edit" and (row["sender_id"] != uid or row["bot_label"] or row["forwarded_label"] is not None or
+                    conn.execute("SELECT 1 FROM chat_topics WHERE id=? AND closed=1", (row["topic_id"],)).fetchone()))
+                or (operation == "delete" and uid not in (row["owner_id"], row["sender_id"]))
+                or (operation not in ("delete", "save") and self._is_restricted(user))):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        body = str(data.get("body") or "").strip()
+        emoji = str(data.get("emoji") or "")
+        if ((operation == "edit" and not 1 <= len(body) <= LIMITS["message"])
+                or (operation == "react" and emoji not in CHAT_REACTIONS)):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.BAD_REQUEST)
+        saved = data.get("saved") is True
+        with conn:
+            if operation == "save":
+                conn.execute("INSERT OR IGNORE INTO group_saves(user_id,message_id) VALUES (?,?)"
+                             if saved else "DELETE FROM group_saves WHERE user_id=? AND message_id=?",
+                             (uid, mid))
+            if operation == "pin":
+                conn.execute("UPDATE chat_group_messages SET pinned=0 WHERE chat_id=? AND topic_id=? AND pinned=1",
+                             (chat_id, row["topic_id"]))
+                if not row["pinned"]:
+                    conn.execute("UPDATE chat_group_messages SET pinned=1 WHERE id=?", (mid,))
+            if operation == "react":
+                deleted = conn.execute("DELETE FROM group_reactions WHERE message_id=? AND user_id=? AND emoji=?",
+                                       (mid, uid, emoji))
+                if not deleted.rowcount or data.get("active") is True:
+                    conn.execute("INSERT OR REPLACE INTO group_reactions VALUES (?,?,?)", (mid, uid, emoji))
+            if operation in ("edit", "delete"):
+                conn.execute("UPDATE chat_group_messages SET quote_text=NULL WHERE reply_to_id=?", (mid,))
+                if operation == "edit":
+                    conn.execute("DELETE FROM chat_bot_events WHERE message_id=?", (mid,))
+                    conn.execute("UPDATE chat_group_messages SET body=?, edited_at=? WHERE id=?",
+                                 (body, now_iso(), mid))
+                else:
+                    conn.execute("DELETE FROM chat_group_messages WHERE id=?", (mid,))
+                    conn.execute("UPDATE message_requests SET fingerprint=NULL"
+                                 " WHERE sender_id=? AND scope=? AND message_id=?",
+                                 (row["sender_id"], chat_spaces.group_scope(chat_id, row["topic_id"]), mid))
+            if operation != "save":
+                conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (chat_id,))
+        conn.close()
+        self._send_json({"ok": True, "saved": saved})
+
+    def action_send_group_message(self, chat_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if self._is_restricted(user):
+            conn.close()
+            return self._error("Акаунт тимчасово обмежено.",
+                               HTTPStatus.FORBIDDEN)
+        body = str(data.get("body") or "").strip()
+        if not body or len(body) > LIMITS["message"]:
+            conn.close()
+            return self._error("Повідомлення порожнє або завелике.",
+                               HTTPStatus.BAD_REQUEST)
+        conn.execute("BEGIN IMMEDIATE")
+        member = conn.execute(
+            "SELECT c.* FROM chat_group_members m JOIN chat_groups c ON c.id=m.chat_id"
+            " WHERE m.chat_id=? AND m.user_id=?", (chat_id, user["id"])).fetchone()
+        if member is None:
+            conn.close()
+            return self._error("Чат не знайдено.", HTTPStatus.NOT_FOUND)
+        topic = chat_spaces.number(data.get("topic", 0))
+        if (member["kind"] == "channel" and member["owner_id"] != user["id"]) or (topic and not conn.execute(
+                "SELECT 1 FROM chat_topics WHERE id=? AND chat_id=? AND closed=0", (topic, chat_id)).fetchone()):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        scope = chat_spaces.group_scope(chat_id,topic)
+        if not self._claim_message(conn, user["id"], scope, data, body):
+            return
+        forwarded = self._forward_author(conn, user, data, body)
+        if forwarded is None:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        with conn:
+            target = str(data.get("reply_to") or "")
+            original = None
+            if target.isdecimal() and len(target) <= 18:
+                original = conn.execute("SELECT id, body FROM chat_group_messages WHERE chat_id=? AND id=? AND topic_id=?",
+                                        (chat_id, int(target), topic)).fetchone()
+            cursor = conn.execute(
+                "INSERT INTO chat_group_messages (chat_id, sender_id, body,"
+                " created_at, reply_to_id, quote_text,topic_id, forwarded_author_id, forwarded_label)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (chat_id, user["id"], body, now_iso(), original["id"] if original else None,
+                 quoted_part(data, original), topic, *forwarded))
+            if member["kind"] == "group":
+                chat_spaces.bot_reply(conn, chat_id, topic, member["owner_id"], body, cursor.lastrowid, now_iso())
+            conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (chat_id,))
+            self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
+            chat_spaces.mark_read(conn, chat_id, topic, user["id"], cursor.lastrowid)
+        message_id = cursor.lastrowid
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "id": message_id},
+                            HTTPStatus.CREATED)
+        else:
+            self._redirect(f"/chats/{chat_id}" + (f"?topic={topic}" if topic else ""))
+
+    def action_add_chat_member(self, chat_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        conn.execute("BEGIN IMMEDIATE")
+        chat = conn.execute(
+            "SELECT c.owner_id FROM chat_groups c JOIN chat_group_members m ON m.chat_id=c.id"
+            " WHERE c.id=? AND m.user_id=? AND c.owner_id=m.user_id",
+            (chat_id, user["id"])).fetchone()
+        if chat is None or self._is_restricted(user):
+            conn.close()
+            return self._error("Додавати учасників може власник чату.",
+                               HTTPStatus.FORBIDDEN)
+        name = str(data.get("username") or "").strip().lstrip("@")
+        target = conn.execute(
+            "SELECT id FROM users WHERE username = ? COLLATE NOCASE",
+            (name,)).fetchone()
+        if target is None:
+            conn.close()
+            return self._error("Користувача не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        problem = self._chat_member_check(conn, user, target["id"])
+        if problem:
+            conn.close()
+            return self._error(
+                "Неповнолітніх у чат додають лише взаємні підписники."
+                if problem == "minor" else
+                "Додати цього учасника недоступно.", HTTPStatus.FORBIDDEN)
+        # Кожна пара дорослий↔неповнолітній у чаті — лише взаємні.
+        for member in conn.execute(
+                "SELECT u.id, u.age_band FROM chat_group_members m"
+                " JOIN users u ON u.id = m.user_id WHERE m.chat_id = ?",
+                (chat_id,)):
+            member_row = {"id": member["id"],
+                          "age_band": member["age_band"]}
+            pair_problem = self._chat_member_check(
+                conn, member_row, target["id"])
+            if pair_problem is not None:
+                conn.close()
+                return self._error(
+                    "Неповнолітніх у чат додають лише взаємні підписники."
+                    if pair_problem == "minor" else
+                    "Цього учасника не можна додати в цей чат.",
+                    HTTPStatus.FORBIDDEN)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM chat_group_members WHERE chat_id = ?",
+            (chat_id,)).fetchone()[0]
+        if count >= 50 and not conn.execute(
+                "SELECT 1 FROM chat_group_members WHERE chat_id=? AND user_id=?",
+                (chat_id, target["id"])).fetchone():
+            conn.close()
+            return self._error("У чаті максимум 50 учасників.",
+                               HTTPStatus.BAD_REQUEST)
+        with conn:
+            inserted = conn.execute(
+                "INSERT OR IGNORE INTO chat_group_members"
+                " (chat_id, user_id, role, joined_at)"
+                " VALUES (?, ?, 'member', ?)",
+                (chat_id, target["id"], now_iso()))
+            if inserted.rowcount:
+                conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (chat_id,))
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True})
+        else:
+            self._redirect(f"/chats/{chat_id}")
+
+    def action_leave_group_chat(self, chat_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        with immediate(conn):
+            left = chat_spaces.leave(conn, chat_id, user["id"])
+        conn.close()
+        if not left:
+            return self._error("Чат не знайдено.", HTTPStatus.NOT_FOUND)
+        if self._wants_json():
+            self._send_json({"ok": True, "left": True})
+        else:
+            self._redirect("/messages")
+
+    def api_avatar(self, username: str) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            row = conn.execute(
+                "SELECT * FROM users WHERE username = ?",
+                (username,)).fetchone()
+            if row is not None and not self._profile_full_visible(
+                    conn, viewer, row):
+                row = None
+        if row is None:
+            return self._error("Користувача не знайдено.", HTTPStatus.NOT_FOUND)
+        self._send_json({"ok": True, "username": row["username"],
+                         "avatar": avatar_config_of(row)})
+
+    def action_save_avatar(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        raw_config = data.get("avatar", data)
+        if isinstance(raw_config, str):
+            try:
+                raw_config = json.loads(raw_config)
+            except ValueError:
+                raw_config = None
+        config = validate_avatar_config(raw_config)
+        if config is not None and isinstance(raw_config, dict):
+            # Гардероб не чіпає форму обличчя/статуру з фото, якщо їх
+            # не надіслали.
+            current = avatar_config_of(user)
+            for field in SHAPE_PARAMS:
+                if field not in raw_config:
+                    config[field] = current[field]
+        if config is None:
+            conn.close()
+            return self._error("Недозволені значення аватара.", HTTPStatus.BAD_REQUEST)
+        try:
+            with immediate(conn):
+                owned = owned_items(conn, user["id"])
+                locked = [(f, config[f]) for f in ITEM_FIELDS
+                          if (f, config[f]) not in owned]
+                if locked:
+                    names = ", ".join(
+                        dict(AVATAR_OPTIONS[f])[v] for f, v in locked)
+                    return self._error(
+                        f"Цих речей ще немає у вашій колекції: {names}. "
+                        "Знайдіть їх у магазині або отримайте за активність.",
+                        HTTPStatus.FORBIDDEN)
+                if "previous" in data:
+                    fresh = conn.execute("SELECT avatar_config FROM users WHERE id = ?", (user["id"],)).fetchone()
+                    if data["previous"] != avatar_config_of(fresh):
+                        return self._error("Оновіть сторінку.", HTTPStatus.CONFLICT)
+                conn.execute("UPDATE users SET avatar_config = ? WHERE id = ?",
+                             (json.dumps(config), user["id"]))
+                if "previous" in data:
+                    for number, (key, *_) in enumerate(model_studio.COATS):
+                        if config["top"] == key:
+                            conn.execute("INSERT INTO world_choices(user_id,item,value) VALUES (?,'coat',?) "
+                                         "ON CONFLICT(user_id,item) DO UPDATE SET value=excluded.value",
+                                         (user["id"], number))
+                            break
+        finally:
+            conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "avatar": config})
+        else:
+            self._redirect("/me?tab=wardrobe")
+
+    # -- JSON API (читання) ---------------------------------------------------
+
+    def page_rss(self, username: str | None = None,
+                 tag: str | None = None) -> None:
+        """RSS 2.0 публічних дописів: стрічка, профіль або тег."""
+        from email.utils import format_datetime as rfc822
+        with connect(self.db_path) as conn:
+            self._publish_due(conn)
+            conditions = ["p.status = 'published'", "p.audience = 'public'",
+                          "p.held = 0", "u.is_private = 0",
+                          "u.age_band = '18+'",
+                          "(p.group_id IS NULL OR EXISTS(SELECT 1 FROM groups gg"
+                          " WHERE gg.id = p.group_id"
+                          " AND gg.privacy = 'public'))"]
+            params: list = []
+            title = f"{APP_NAME} — стрічка"
+            if username:
+                conditions.append("u.username = ? COLLATE NOCASE")
+                params.append(username)
+                title = f"{APP_NAME} — @{username}"
+            if tag:
+                conditions.append(
+                    "EXISTS(SELECT 1 FROM post_tags pt"
+                    " WHERE pt.post_id = p.id AND pt.tag = ?)")
+                params.append(tag)
+                title = f"{APP_NAME} — #{tag}"
+            rows = conn.execute(
+                "SELECT p.id, p.body, p.created_at, u.username,"
+                " u.display_name FROM posts p"
+                " JOIN users u ON u.id = p.author_id WHERE "
+                + " AND ".join(conditions)
+                + " ORDER BY p.created_at DESC, p.id DESC LIMIT 50",
+                params).fetchall()
+        items = []
+        for row in rows:
+            try:
+                pub = rfc822(datetime.fromisoformat(row["created_at"]))
+            except ValueError:
+                pub = ""
+            items.append(
+                "<item>"
+                f"<title>{esc(row['display_name'])}: "
+                f"{esc(row['body'][:80])}</title>"
+                f"<link>/profile/{quote(row['username'])}"
+                f"#post-{row['id']}</link>"
+                f"<guid isPermaLink=\"false\">orysa-post-{row['id']}</guid>"
+                f"<pubDate>{esc(pub)}</pubDate>"
+                f"<description>{esc(row['body'])}</description>"
+                "</item>")
+        xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<rss version="2.0"><channel>'
+            f"<title>{esc(title)}</title><link>/</link>"
+            f"<description>{esc(APP_TAGLINE)}</description>"
+            + "".join(items) + "</channel></rss>")
+        self._send_bytes(xml.encode("utf-8"),
+                         "application/rss+xml; charset=utf-8")
+
+
+    # -- API: токен-пари з ротацією й вебхуки --------------------------------
+    @staticmethod
+    def _emit_webhook(conn, user_id: int, event: str, payload: dict) -> None:
+        hooks = conn.execute(
+            "SELECT id, events FROM webhooks WHERE user_id = ? AND active = 1",
+            (user_id,)).fetchall()
+        for hook in hooks:
+            if event in {e.strip() for e in hook["events"].split(",")}:
+                conn.execute(
+                    "INSERT INTO webhook_outbox (webhook_id, event, payload,"
+                    " next_attempt_at, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (hook["id"], event,
+                     json.dumps({"event": event, "data": payload},
+                                ensure_ascii=False),
+                     now_iso(), now_iso()))
+
+    def _issue_token_pair(self, conn, user_id: int, family_id: str,
+                          scope: str) -> dict:
+        access = "orysa_" + secrets.token_urlsafe(32)
+        refresh = "orysa_r_" + secrets.token_urlsafe(32)
+        now = datetime.now(timezone.utc)
+        access_exp = (now + timedelta(hours=1)).isoformat(timespec="seconds")
+        refresh_exp = (now + timedelta(days=30)).isoformat(timespec="seconds")
+        conn.execute(
+            "INSERT INTO api_tokens (user_id, name, token_hash, scope,"
+            " expires_at, family_id, kind, created_at)"
+            " VALUES (?, 'api-access', ?, ?, ?, ?, 'access', ?)",
+            (user_id, _token_hash(access), scope, access_exp, family_id,
+             now_iso()))
+        conn.execute(
+            "INSERT INTO api_tokens (user_id, name, token_hash, scope,"
+            " expires_at, family_id, kind, created_at)"
+            " VALUES (?, 'api-refresh', ?, ?, ?, ?, 'refresh', ?)",
+            (user_id, _token_hash(refresh), scope, refresh_exp, family_id,
+             now_iso()))
+        return {"ok": True, "access_token": access, "refresh_token": refresh,
+                "token_type": "Bearer", "scope": scope,
+                "expires_at": access_exp, "refresh_expires_at": refresh_exp}
+
+    # -- passkeys (WebAuthn, №56) -------------------------------------------
+    # Атестація none, ES256; challenge одноразовий (хеш у базі, 5 хв);
+    # перевіряємо origin, RP ID hash, UP/UV, підпис і sign_count.
+    # Пароль + TOTP лишаються запасним шляхом.
+
+    @staticmethod
+    def _b64url(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+    @staticmethod
+    def _b64url_decode(value: object) -> bytes:
+        text = str(value or "")
+        if len(text) > 20000:
+            raise ValueError("too_long")
+        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+    def _rp_id(self) -> str:
+        host = (self.headers.get("Host") or "localhost").strip().lower()
+        return host.split(":")[0] or "localhost"
+
+    def _allowed_origins(self) -> set[str]:
+        host = (self.headers.get("Host") or "localhost").strip().lower()
+        return {f"https://{host}", f"http://{host}"}
+
+    def _issue_challenge(self, conn, purpose: str,
+                         user_id: int | None) -> str:
+        challenge = secrets.token_bytes(32)
+        expires = (datetime.now(timezone.utc)
+                   + timedelta(minutes=5)).isoformat(timespec="seconds")
+        with conn:
+            conn.execute(
+                "DELETE FROM passkey_challenges WHERE expires_at <= ?",
+                (now_iso(),))
+            conn.execute(
+                "INSERT INTO passkey_challenges (challenge_hash, purpose,"
+                " user_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+                (hashlib.sha256(challenge).hexdigest(), purpose, user_id,
+                 expires, now_iso()))
+        return self._b64url(challenge)
+
+    def _consume_challenge(self, conn, purpose: str,
+                           challenge_b64url: str,
+                           user_id: int | None = None) -> bool:
+        """Одноразово гасить challenge; True лише за точного збігу."""
+        try:
+            raw = self._b64url_decode(challenge_b64url)
+        except (ValueError, TypeError):
+            return False
+        digest = hashlib.sha256(raw).hexdigest()
+        with conn:
+            row = conn.execute(
+                "SELECT user_id FROM passkey_challenges"
+                " WHERE challenge_hash = ? AND purpose = ?"
+                " AND expires_at > ?",
+                (digest, purpose, now_iso())).fetchone()
+            if row is None:
+                return False
+            conn.execute(
+                "DELETE FROM passkey_challenges WHERE challenge_hash = ?",
+                (digest,))
+        return user_id is None or row["user_id"] == user_id
+
+    @staticmethod
+    def _client_challenge(client_data: bytes) -> str:
+        try:
+            return str(json.loads(client_data.decode("utf-8"))
+                       .get("challenge") or "")
+        except (ValueError, UnicodeDecodeError):
+            return ""
+
+    def action_passkey_register_options(self) -> None:
+        ctx = self._authed_write()
+        if not ctx:
+            return
+        conn, viewer, data = ctx
+        try:
+            session = self._chat_session(viewer)
+            if viewer["is_ai"] or not session:
+                return self._error("Ключ недоступний.", HTTPStatus.FORBIDDEN)
+            if not self._chat_password(viewer, data):
+                return
+            challenge = chat_lock.challenge(self, conn, viewer["id"], session, "enroll")
+            exclude = [row["credential_id"] for row in conn.execute(
+                "SELECT credential_id FROM passkeys WHERE user_id = ?",
+                (viewer["id"],)).fetchall()]
+        finally:
+            conn.close()
+        self._send_json({
+            "challenge": challenge, "rp_id": self._rp_id(),
+            "user_handle": self._b64url(
+                f"orysa-user-{viewer['id']}".encode()),
+            "username": viewer["username"],
+            "display_name": viewer["display_name"], "exclude": exclude})
+
+    def action_passkey_register(self) -> None:
+        try:
+            data = self._read_body()
+        except ValueError:
+            return self._error("Запит завеликий.",
+                               HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            if not self._check_csrf(viewer, data):
+                return
+            try:
+                client_data = self._b64url_decode(data.get("client_data"))
+                attestation = self._b64url_decode(data.get("attestation"))
+                att_obj, _ = webauthn.cbor_decode(attestation)
+                if not isinstance(att_obj, dict) \
+                        or att_obj.get("fmt") != "none":
+                    raise ValueError("attestation_none_only")
+                parsed = webauthn.parse_auth_data(att_obj["authData"])
+            except (ValueError, KeyError, TypeError):
+                return self._error("Некоректна відповідь автентифікатора.",
+                                   HTTPStatus.BAD_REQUEST)
+            challenge = self._client_challenge(client_data)
+            if not webauthn.check_client_data(
+                    client_data, "webauthn.create", challenge,
+                    self._allowed_origins()):
+                return self._error("Origin не збігається.",
+                                   HTTPStatus.BAD_REQUEST)
+            with conn:
+                valid_enrollment = chat_lock.consume(self, conn, viewer["id"], self._chat_session(viewer),
+                                                     "enroll", challenge)
+            if not valid_enrollment:
+                return self._error("Challenge застарів. Спробуйте ще раз.",
+                                   HTTPStatus.BAD_REQUEST)
+            if parsed["rp_id_hash"] != hashlib.sha256(
+                    self._rp_id().encode()).digest() \
+                    or not parsed["user_present"] \
+                    or not parsed["user_verified"] \
+                    or not parsed["credential_id"] \
+                    or not parsed["public_key"]:
+                return self._error("Автентифікатор не підтвердив особу.",
+                                   HTTPStatus.BAD_REQUEST)
+            count = conn.execute(
+                "SELECT COUNT(*) AS c FROM passkeys WHERE user_id = ?",
+                (viewer["id"],)).fetchone()["c"]
+            if count >= 10:
+                return self._error("Максимум 10 passkey на акаунт.",
+                                   HTTPStatus.BAD_REQUEST)
+            label = str(data.get("label") or "").strip()[:60]
+            transports = ",".join(
+                str(t)[:20] for t in (data.get("transports") or [])
+                if isinstance(t, str))[:100]
+            pub_x, pub_y = parsed["public_key"]
+            try:
+                with conn:
+                    conn.execute(
+                        "INSERT INTO passkeys (user_id, credential_id,"
+                        " public_key_x, public_key_y, sign_count, label,"
+                        " transports, created_at)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (viewer["id"],
+                         self._b64url(parsed["credential_id"]),
+                         format(pub_x, "064x"), format(pub_y, "064x"),
+                         parsed["sign_count"], label, transports, now_iso()))
+            except sqlite3.IntegrityError:
+                return self._error("Цей passkey уже додано.",
+                                   HTTPStatus.CONFLICT)
+        self._send_json({"ok": True}, HTTPStatus.CREATED)
+
+    def action_passkey_delete(self, passkey_id: int) -> None:
+        data = self._read_body()
+        with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            if not self._check_csrf(viewer, data):
+                return
+            with conn:
+                conn.execute(
+                    "DELETE FROM passkeys WHERE id = ? AND user_id = ?",
+                    (passkey_id, viewer["id"]))
+        self._redirect("/settings")
+
+    def action_passkey_login_options(self) -> None:
+        if self._rate_limited("login", self._client_ip()):
+            return
+        with connect(self.db_path) as conn:
+            challenge = self._issue_challenge(conn, "login", None)
+        self._send_json({"challenge": challenge, "rp_id": self._rp_id()})
+
+    def action_passkey_login(self) -> None:
+        if self._rate_limited("login", self._client_ip()):
+            return
+        try:
+            data = self._read_body()
+        except ValueError:
+            return self._error("Запит завеликий.",
+                               HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        try:
+            client_data = self._b64url_decode(data.get("client_data"))
+            auth_data = self._b64url_decode(data.get("auth_data"))
+            signature = self._b64url_decode(data.get("signature"))
+            parsed = webauthn.parse_auth_data(auth_data)
+        except (ValueError, TypeError):
+            return self._error("Некоректна відповідь автентифікатора.",
+                               HTTPStatus.BAD_REQUEST)
+        challenge = self._client_challenge(client_data)
+        if not webauthn.check_client_data(
+                client_data, "webauthn.get", challenge,
+                self._allowed_origins()):
+            return self._error("Origin не збігається.",
+                               HTTPStatus.BAD_REQUEST)
+        credential_id = str(data.get("id") or "")
+        with connect(self.db_path) as conn:
+            if not self._consume_challenge(conn, "login", challenge):
+                return self._error("Challenge застарів. Спробуйте ще раз.",
+                                   HTTPStatus.BAD_REQUEST)
+            row = conn.execute(
+                "SELECT p.*, u.banned_until, u.is_ai FROM passkeys p"
+                " JOIN users u ON u.id = p.user_id"
+                " WHERE p.credential_id = ?", (credential_id,)).fetchone()
+            if row is None or row["is_ai"]:
+                return self._error("Passkey не знайдено.",
+                                   HTTPStatus.UNAUTHORIZED)
+            if row["banned_until"] and row["banned_until"] > now_iso():
+                return self._error("Акаунт тимчасово заблоковано.",
+                                   HTTPStatus.FORBIDDEN)
+            if parsed["rp_id_hash"] != hashlib.sha256(
+                    self._rp_id().encode()).digest() \
+                    or not parsed["user_present"] \
+                    or not parsed["user_verified"]:
+                return self._error("Автентифікатор не підтвердив особу.",
+                                   HTTPStatus.BAD_REQUEST)
+            # Лічильник: 0 дозволений (синхронізовані passkey), але
+            # зменшення означає можливий клон — відхиляємо.
+            if parsed["sign_count"] and row["sign_count"] \
+                    and parsed["sign_count"] <= row["sign_count"]:
+                return self._error("Passkey відхилено з міркувань безпеки.",
+                                   HTTPStatus.UNAUTHORIZED)
+            signed = auth_data + hashlib.sha256(client_data).digest()
+            if not webauthn.ecdsa_verify(
+                    int(row["public_key_x"], 16),
+                    int(row["public_key_y"], 16), signed, signature):
+                return self._error("Підпис не підтверджено.",
+                                   HTTPStatus.UNAUTHORIZED)
+            with conn:
+                conn.execute(
+                    "UPDATE passkeys SET sign_count = ?, last_used_at = ?"
+                    " WHERE id = ?",
+                    (max(parsed["sign_count"], row["sign_count"]),
+                     now_iso(), row["id"]))
+            token, _csrf = create_session(
+                conn, row["user_id"],
+                self.headers.get("User-Agent") or "")
+        self._send_json({"ok": True}, HTTPStatus.OK,
+                        [self._cookie_header(token, SESSION_DAYS * 86400)])
+
+    def api_auth_token(self) -> None:
+        if self._rate_limited("login", self._client_ip()):
+            return
+        try:
+            data = self._read_body()
+        except ValueError:
+            return self._error("Запит завеликий.",
+                               HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        username = str(data.get("username") or "").strip()
+        password = str(data.get("password") or "")
+        scope = str(data.get("scope") or "read")
+        if scope not in ("read", "write"):
+            return self._error("scope: read або write.",
+                               HTTPStatus.BAD_REQUEST)
+        with connect(self.db_path) as conn:
+            user = conn.execute(
+                "SELECT * FROM users WHERE username = ? COLLATE NOCASE",
+                (username,)).fetchone()
+            if user is None or user["is_ai"] or not verify_password(
+                    password, user["password_hash"]):
+                return self._error("Невірні облікові дані.",
+                                   HTTPStatus.UNAUTHORIZED)
+            if user["banned_until"] and user["banned_until"] > now_iso():
+                return self._error("Акаунт заблоковано за порушення правил.",
+                                   HTTPStatus.FORBIDDEN)
+            if user["totp_enabled_at"]:
+                code = str(data.get("totp_code") or "").strip()
+                counter = totp_verify(user["totp_secret"], code,
+                                      user["totp_last_counter"])
+                if counter is None:
+                    return self._error("Потрібен код 2FA.",
+                                       HTTPStatus.UNAUTHORIZED)
+                with conn:
+                    conn.execute(
+                        "UPDATE users SET totp_last_counter = ? WHERE id = ?",
+                        (counter, user["id"]))
+            with conn:
+                pair = self._issue_token_pair(
+                    conn, user["id"], secrets.token_hex(16), scope)
+        self._send_json(pair, HTTPStatus.CREATED)
+
+    def api_auth_refresh(self) -> None:
+        if self._rate_limited("login", self._client_ip()):
+            return
+        try:
+            data = self._read_body()
+        except ValueError:
+            return self._error("Запит завеликий.",
+                               HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        token = str(data.get("refresh_token") or "")
+        with connect(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT t.*, u.banned_until FROM api_tokens t JOIN users u ON u.id=t.user_id"
+                " WHERE t.token_hash = ? AND t.kind = 'refresh'", (_token_hash(token),)).fetchone()
+            if row is None:
+                return self._error("Refresh-токен недійсний.",
+                                   HTTPStatus.UNAUTHORIZED)
+            if row["revoked_at"] or (row["expires_at"]
+                                     and row["expires_at"] <= now_iso()):
+                # Повторне використання відкликаного refresh = крадіжка:
+                # гасимо всю сім'ю пристрою.
+                with conn:
+                    conn.execute(
+                        "UPDATE api_tokens SET revoked_at = ?"
+                        " WHERE family_id = ? AND revoked_at IS NULL",
+                        (now_iso(), row["family_id"]))
+                return self._error(
+                    "Refresh-токен уже використано; сесію пристрою відкликано.",
+                    HTTPStatus.UNAUTHORIZED)
+            if row["banned_until"] and row["banned_until"] > now_iso():
+                return self._error("Акаунт заблоковано за порушення правил.",
+                                   HTTPStatus.FORBIDDEN)
+            with conn:
+                conn.execute(
+                    "UPDATE api_tokens SET revoked_at = ? WHERE id = ?",
+                    (now_iso(), row["id"]))
+                pair = self._issue_token_pair(
+                    conn, row["user_id"], row["family_id"], row["scope"])
+        self._send_json(pair, HTTPStatus.CREATED)
+
+    def api_auth_revoke(self) -> None:
+        try:
+            data = self._read_body()
+        except ValueError:
+            return self._error("Запит завеликий.",
+                               HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        token = str(data.get("refresh_token")
+                    or data.get("access_token") or "")
+        with connect(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT family_id FROM api_tokens WHERE token_hash = ?",
+                (_token_hash(token),)).fetchone()
+            if row is not None and row["family_id"]:
+                with conn:
+                    conn.execute(
+                        "UPDATE api_tokens SET revoked_at = ?"
+                        " WHERE family_id = ? AND revoked_at IS NULL",
+                        (now_iso(), row["family_id"]))
+        self._send_json({"ok": True, "revoked": True})
+
+    def action_create_webhook(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if (self.headers.get("Authorization") or "").startswith("Bearer "):
+            conn.close()
+            return self._error("Вебхуки створюють лише з вебсесії.",
+                               HTTPStatus.FORBIDDEN)
+        url = str(data.get("url") or "").strip()
+        parsed = urlparse(url)
+        events = str(data.get("events") or "edition.sale").strip()
+        allowed = {"edition.sale", "gift.received", "product.reviewed"}
+        chosen = {e.strip() for e in events.split(",") if e.strip()}
+        if parsed.scheme != "https" or not parsed.netloc \
+                or parsed.hostname in ("localhost",) \
+                or not chosen or not chosen <= allowed:
+            conn.close()
+            return self._error(
+                "Вебхук: https URL і події з edition.sale, gift.received, "
+                "product.reviewed.", HTTPStatus.BAD_REQUEST)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM webhooks WHERE user_id = ? AND active = 1",
+            (user["id"],)).fetchone()[0]
+        if count >= 5:
+            conn.close()
+            return self._error("Максимум 5 активних вебхуків.",
+                               HTTPStatus.BAD_REQUEST)
+        secret = "whsec_" + secrets.token_urlsafe(32)
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO webhooks (user_id, url, secret, events, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (user["id"], url, secret, ",".join(sorted(chosen)), now_iso()))
+        conn.close()
+        self._send_json({"ok": True, "id": cursor.lastrowid,
+                         "secret": secret, "events": sorted(chosen)},
+                        HTTPStatus.CREATED)
+
+    def action_delete_webhook(self, webhook_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        with conn:
+            cursor = conn.execute(
+                "UPDATE webhooks SET active = 0 WHERE id = ? AND user_id = ?",
+                (webhook_id, user["id"]))
+        conn.close()
+        if cursor.rowcount != 1:
+            return self._error("Вебхук не знайдено.", HTTPStatus.NOT_FOUND)
+        self._send_json({"ok": True, "deleted": True})
+
+    def action_create_api_token(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if (self.headers.get("Authorization") or "").startswith("Bearer "):
+            conn.close()
+            return self._error(
+                "API-токени створюють лише з вебсесії.",
+                HTTPStatus.FORBIDDEN)
+        name = str(data.get("name") or "").strip()[:60]
+        scope = str(data.get("scope") or "read")
+        if not name or scope not in ("read", "write"):
+            conn.close()
+            return self._error("Назва й scope (read/write) токена.",
+                               HTTPStatus.BAD_REQUEST)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM api_tokens WHERE user_id = ?"
+            " AND revoked_at IS NULL", (user["id"],)).fetchone()[0]
+        if count >= 10:
+            conn.close()
+            return self._error("Максимум 10 активних токенів.",
+                               HTTPStatus.BAD_REQUEST)
+        token = "orysa_" + secrets.token_urlsafe(32)
+        expires = (datetime.now(timezone.utc)
+                   + timedelta(days=365)).isoformat(timespec="seconds")
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO api_tokens (user_id, name, token_hash, scope,"
+                " expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (user["id"], name, _token_hash(token), scope, expires,
+                 now_iso()))
+        token_id = cursor.lastrowid
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "id": token_id, "token": token,
+                             "scope": scope, "expires_at": expires},
+                            HTTPStatus.CREATED)
+        else:
+            self._send_html(self._page(
+                "API-токен",
+                f"<h1>{icon('key')} {self._p('API-токен створено')}</h1><section class=\"card\">"
+                "<p>Збережіть токен зараз — він більше не показується:</p>"
+                f"<p><code>{esc(token)}</code></p>"
+                "<p><a class=\"btn btn-primary\" href=\"/settings\">"
+                "До налаштувань</a></p></section>", user))
+
+    def action_revoke_api_token(self, token_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        with conn:
+            cursor = conn.execute(
+                "UPDATE api_tokens SET revoked_at = ?"
+                " WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+                (now_iso(), token_id, user["id"]))
+        conn.close()
+        if cursor.rowcount != 1:
+            return self._error("Токен не знайдено.", HTTPStatus.NOT_FOUND)
+        if self._wants_json():
+            self._send_json({"ok": True, "revoked": True})
+        else:
+            self._redirect("/settings")
+
+    def api_feed_updates(self) -> None:
+        mode = self.query.get("mode", [""])[0]
+        since = self.query.get("since", [""])[0]
+        last = self.query.get("last", [""])[0]
+        if (mode not in ("latest", "following") or not re.fullmatch(r"[0-9]{1,18}", last)
+                or len(since) > 40):
+            return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+        try:
+            datetime.fromisoformat(since)
+        except ValueError:
+            return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if not viewer:
+                return self._send_json({"ok": False}, HTTPStatus.UNAUTHORIZED)
+            fresh, _ = self._fetch_posts(conn, viewer["id"], mode=mode, newer_than=(since, int(last)))
+        self._send_json({"new": bool(fresh)})
+
+    def api_feed(self) -> None:
+        mode = self.query.get("mode", ["latest"])[0]
+        if mode not in ("latest", "following", "foryou"):
+            mode = "latest"
+        page = self._page_number()
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            posts, comments = self._fetch_posts(
+                conn, viewer["id"] if viewer else None,
+                limit=20, offset=(page - 1) * 20, mode=mode, track_views=False)
+        self._send_json({"ok": True, "posts": [
+            {
+                "id": p["id"], "body": p["body"], "created_at": p["created_at"],
+                "image_url": (f"/media/{p['image_name']}"
+                              if p["image_name"] else None),
+                "image_alt": p["image_alt"],
+                "author": {"username": p["username"], "display_name": p["display_name"]},
+                "like_count": p["like_count"], "liked_by_me": bool(p["liked_by_me"]),
+                "comments": [
+                    {"id": c["id"], "body": c["body"], "created_at": c["created_at"],
+                     "author": {"username": c["username"], "display_name": c["display_name"]}}
+                    for c in comments[p["id"]]
+                ],
+            } for p in posts
+        ]})
+
+    def _problem(self, status, code, title):
+        body = json.dumps({"type": f"https://orysa.app/problems/{code}",
+                           "title": title, "status": int(status),
+                           "code": code}).encode()
+        self._send_bytes(body, "application/problem+json; charset=utf-8",
+                         status=status)
+
+    def api_v1_feed(self) -> None:
+        """API v1: курсорна пагінація, problem+json, без offset."""
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+            cursor = self.query.get("cursor", [None])[0]
+            before_id = int(cursor) if cursor else None
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-cursor",
+                                 "Невірний курсор або limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            posts, _ = self._fetch_posts(
+                conn, viewer["id"] if viewer else None,
+                limit=limit + 1, offset=0, mode="latest", track_views=False,
+                before_id=before_id)
+        has_more = len(posts) > limit
+        posts = posts[:limit]
+        self._send_json({
+            "data": [{
+                "id": p["id"], "public_id": public_id("post", p["id"]),
+                "body": p["body"],
+                "created_at": p["created_at"],
+                "author": {"username": p["username"],
+                           "display_name": p["display_name"]},
+                "collaborators": [
+                    {"username": r["username"],
+                     "display_name": r["display_name"]}
+                    for r in getattr(self, "_collaborators", {}).get(
+                        p["id"], []) if r["status"] == "accepted"],
+                "like_count": p["like_count"],
+                "comment_count": p["comment_count"],
+            } for p in posts],
+            "next_cursor": str(posts[-1]["id"]) if has_more and posts else None,
+        })
+
+    def api_v1_me(self) -> None:
+        with self.server.page_connection() as conn:
+            viewer = self.current_user(conn)
+        if viewer is None:
+            return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                 "Потрібна авторизація")
+        self._send_json({"data": {
+            "public_id": public_id("user", viewer["id"]),
+            "username": viewer["username"],
+            "display_name": viewer["display_name"],
+            "bio": viewer["bio"], "is_ai": bool(viewer["is_ai"])}})
+
+    def api_v1_user(self, username: str) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            row = conn.execute(
+                "SELECT id, username, display_name, bio, is_ai, ai_disclosure FROM users"
+                " WHERE username = ? AND is_private = 0 AND age_band = '18+'"
+                " AND NOT EXISTS (SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id = users.id)"
+                "  OR (b.blocker_id = users.id AND b.blocked_id = ?))",
+                (username, viewer["id"], viewer["id"])).fetchone()
+        if row is None:
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Користувача не знайдено")
+        data = dict(row); data["is_ai"] = bool(data["is_ai"])
+        data["public_id"] = public_id("user", data.pop("id"))
+        self._send_json({"data": data})
+
+    def api_v1_post(self, post_id: int) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            row = conn.execute(
+                "SELECT p.id, p.body, p.created_at, p.like_count,"
+                " p.comment_count, p.ai_generated, u.username,"
+                " u.display_name, u.is_ai AS author_is_ai"
+                " FROM posts p JOIN users u ON u.id = p.author_id"
+                " WHERE p.id = ? AND p.status = 'published' AND p.held = 0"
+                " AND p.audience = 'public' AND p.group_id IS NULL"
+                " AND u.is_private = 0 AND u.age_band = '18+'",
+                (post_id,)).fetchone()
+            if row is not None and viewer is not None and conn.execute(
+                    "SELECT 1 FROM blocks b JOIN users au"
+                    " ON au.username = ? WHERE"
+                    " (b.blocker_id = ? AND b.blocked_id = au.id)"
+                    " OR (b.blocker_id = au.id AND b.blocked_id = ?)",
+                    (row["username"], viewer["id"],
+                     viewer["id"])).fetchone():
+                # Заблокований не читає автора і через API (той самий 404).
+                row = None
+            collaborators = []
+            if row is not None:
+                vid = viewer["id"] if viewer is not None else 0
+                collaborators = conn.execute(
+                    "SELECT u.username, u.display_name"
+                    " FROM post_collaborators pc"
+                    " JOIN users u ON u.id = pc.user_id"
+                    " WHERE pc.post_id = ? AND pc.status = 'accepted'"
+                    " AND u.is_private = 0 AND u.age_band = '18+'"
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    "  (b.blocker_id = ? AND b.blocked_id = u.id)"
+                    "  OR (b.blocker_id = u.id AND b.blocked_id = ?))"
+                    " ORDER BY pc.created_at",
+                    (post_id, vid, vid)).fetchall()
+        if row is None:
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Допис не знайдено")
+        self._send_json({"data": {
+            "id": row["id"], "public_id": public_id("post", row["id"]),
+            "body": row["body"],
+            "created_at": row["created_at"],
+            "like_count": row["like_count"],
+            "comment_count": row["comment_count"],
+            "ai_generated": bool(row["ai_generated"]),
+            "author": {"username": row["username"],
+                       "display_name": row["display_name"],
+                       "is_ai": bool(row["author_is_ai"])},
+            "collaborators": [
+                {"username": r["username"],
+                 "display_name": r["display_name"]}
+                for r in collaborators]}})
+
+    def api_v1_like(self, post_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        key = ((urlparse(self.path).path + "\n") +
+               (self.headers.get("Idempotency-Key") or "").strip())[:256]
+        if key.endswith("\n"):
+            key = ""
+        if key:
+            saved = conn.execute(
+                "SELECT response FROM idempotency_keys"
+                " WHERE user_id = ? AND key = ?", (user["id"], key)).fetchone()
+            if saved:
+                conn.close()
+                return self._send_json(json.loads(saved["response"]))
+        post = self._post_visible(conn, user["id"], post_id)
+        if post is None or post["status"] != "published" or post["held"]:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Допис не знайдено")
+        with conn:
+            cursor = conn.execute(
+                "INSERT OR IGNORE INTO likes (user_id, post_id, created_at)"
+                " VALUES (?, ?, ?)", (user["id"], post_id, now_iso()))
+            liked = cursor.rowcount == 1
+            if not liked:
+                conn.execute(
+                    "DELETE FROM likes WHERE user_id = ? AND post_id = ?",
+                    (user["id"], post_id))
+            count = conn.execute(
+                "SELECT COUNT(*) AS c FROM likes WHERE post_id = ?",
+                (post_id,)).fetchone()["c"]
+            response = {"data": {"post_id": post_id, "liked": liked,
+                                 "like_count": count}}
+            if key:
+                conn.execute(
+                    "INSERT OR IGNORE INTO idempotency_keys"
+                    " (user_id, key, response, created_at) VALUES (?, ?, ?, ?)",
+                    (user["id"], key, json.dumps(response), now_iso()))
+        conn.close()
+        self._send_json(response)
+
+    # -- API v1 далі (№16): дописи, коментарі, підписки, сповіщення, пошук --
+
+    def _idem_claim(self, conn, user_id: int, data, *, receipt: str = "{}") -> None:
+        """Claim ключа форми/заголовка у тій самій транзакції, що й гроші.
+
+        Повтор того самого POST (даблклік, втрачена відповідь) піднімає
+        _IdemReplay до будь-якого списання. Без ключа — стара поведінка
+        для API-клієнтів, які ключ не надіслали."""
+        raw = str((data or {}).get("idem") or
+                  self.headers.get("Idempotency-Key") or "").strip()[:128]
+        if not raw:
+            return
+        key = urlparse(self.path).path + "\n" + raw
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO idempotency_keys"
+            " (user_id, key, response, created_at) VALUES (?, ?, ?, ?)",
+            (user_id, key, receipt, now_iso()))
+        if cursor.rowcount != 1:
+            if receipt != "{}":
+                prior = conn.execute(
+                    "SELECT response FROM idempotency_keys WHERE user_id = ? AND key = ?",
+                    (user_id, key)).fetchone()
+                if not prior or prior[0] != receipt:
+                    raise _IdemConflict
+            raise _IdemReplay
+
+    def _idem_seen(self, conn, user_id: int, data) -> bool:
+        raw = str((data or {}).get("idem") or
+                  self.headers.get("Idempotency-Key") or "").strip()[:128]
+        if not raw:
+            return False
+        key = urlparse(self.path).path + "\n" + raw
+        return conn.execute(
+            "SELECT 1 FROM idempotency_keys WHERE user_id = ? AND key = ?",
+            (user_id, key)).fetchone() is not None
+
+    def _api_idempotent(self, conn, user_id: int):
+        """(key, збережена відповідь|None) за Idempotency-Key."""
+        key = ((urlparse(self.path).path + "\n") +
+               (self.headers.get("Idempotency-Key") or "").strip())[:256]
+        if key.endswith("\n"):
+            key = ""
+        if not key:
+            return "", None
+        saved = conn.execute(
+            "SELECT response FROM idempotency_keys"
+            " WHERE user_id = ? AND key = ?", (user_id, key)).fetchone()
+        return key, (json.loads(saved["response"]) if saved else None)
+
+    @staticmethod
+    def _api_store_idempotent(conn, user_id: int, key: str,
+                              response: dict) -> None:
+        if key:
+            conn.execute(
+                "INSERT OR IGNORE INTO idempotency_keys"
+                " (user_id, key, response, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, key, json.dumps(response), now_iso()))
+
+    def api_v1_create_post(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        key, saved = self._api_idempotent(conn, user["id"])
+        if saved is not None:
+            conn.close()
+            return self._send_json(saved, HTTPStatus.CREATED)
+        body = str(data.get("body") or "").strip()
+        # Двофазне медіа: допис може посилатися на завершене власне
+        # завантаження (media_upload_id з фази 1–2) замість multipart.
+        media = None
+        if data.get("media_upload_id"):
+            media = conn.execute(
+                "SELECT * FROM media_uploads WHERE upload_id = ?"
+                " AND user_id = ? AND status = 'uploaded'",
+                (str(data["media_upload_id"]), user["id"])).fetchone()
+            if media is None:
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "bad-media",
+                    "Медіа не знайдено, не ваше або ще не завантажене")
+        if len(body) > LIMITS["post"] or (not body and media is None):
+            conn.close()
+            return self._problem(
+                HTTPStatus.BAD_REQUEST, "bad-post",
+                f"Текст допису: 1–{LIMITS['post']} символів або медіа")
+        risk = moderation.classify_text(body)
+        held = 1 if risk["action"] == "hold" else 0
+        with closing(conn), conn:
+            cursor = conn.execute(
+                "INSERT INTO posts (author_id, body, image_name,"
+                " media_kind, media_width, media_height, held,"
+                " held_reason, ai_generated, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (user["id"], body,
+                 media["media_name"] if media else None,
+                 media["kind"] if media else "image",
+                 media["media_width"] if media else 0,
+                 media["media_height"] if media else 0, held,
+                 f"score={risk['score']}" if held else "",
+                 1 if user["is_ai"] else 0, now_iso()))
+            post_id = cursor.lastrowid
+            if media is not None:
+                claimed = conn.execute(
+                    "UPDATE media_uploads SET status = 'consumed'"
+                    " WHERE id = ? AND status = 'uploaded'", (media["id"],))
+                if not claimed.rowcount:
+                    conn.rollback()
+                    return self._problem(HTTPStatus.CONFLICT, "bad-media",
+                                         "Медіа вже додано до допису")
+                if media["kind"] == "video" and media_bucket.enabled_for_new():
+                    conn.execute(
+                        "INSERT INTO media_jobs(post_id, source_name, kind, created_at)"
+                        " VALUES (?, ?, ?, ?)",
+                        (post_id, media["media_name"], media_bucket.JOB_KIND, now_iso()))
+            if not held:
+                for tag in extract_hashtags(body):
+                    conn.execute(
+                        "INSERT OR IGNORE INTO post_tags (post_id, tag)"
+                        " VALUES (?, ?)", (post_id, tag))
+                self._notify_mentions(conn, user["id"], body, post_id)
+            response = {"data": {"id": post_id, "held_for_review": bool(held)}}
+            self._api_store_idempotent(conn, user["id"], key, response)
+        self._send_json(response, HTTPStatus.CREATED)
+
+    def api_v1_comments(self, post_id: int) -> None:
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+            cursor = self.query.get("cursor", [None])[0]
+            after_id = int(cursor) if cursor else 0
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-cursor",
+                                 "Невірний курсор або limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            post = self._post_visible(conn, viewer["id"], post_id)
+            if post is None or post["status"] != "published" or post["held"]:
+                return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                     "Допис не знайдено")
+            rows = conn.execute(
+                "SELECT c.id, c.body, c.created_at, c.parent_id,"
+                " u.username, u.display_name, u.is_ai AS author_is_ai"
+                " FROM comments c JOIN users u ON u.id = c.author_id"
+                " WHERE c.post_id = ? AND c.id > ?"
+                " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id = c.author_id)"
+                "  OR (b.blocker_id = c.author_id AND b.blocked_id = ?))"
+                " ORDER BY c.id LIMIT ?",
+                (post_id, after_id, viewer["id"], viewer["id"],
+                 limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        self._send_json({
+            "data": [{
+                "id": r["id"], "body": r["body"],
+                "created_at": r["created_at"], "parent_id": r["parent_id"],
+                "author": {"username": r["username"],
+                           "display_name": r["display_name"],
+                           "is_ai": bool(r["author_is_ai"])}} for r in rows],
+            "next_cursor": str(rows[-1]["id"]) if has_more and rows else None,
+        })
+
+    def api_v1_create_comment(self, post_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        key, saved = self._api_idempotent(conn, user["id"])
+        if saved is not None:
+            conn.close()
+            return self._send_json(saved, HTTPStatus.CREATED)
+        body = str(data.get("body") or "").strip()
+        if not body or len(body) > LIMITS["comment"]:
+            conn.close()
+            return self._problem(
+                HTTPStatus.BAD_REQUEST, "bad-comment",
+                f"Текст коментаря: 1–{LIMITS['comment']} символів")
+        post = self._post_visible(conn, user["id"], post_id)
+        if post is None or post["status"] != "published" or post["held"]:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Допис не знайдено")
+        blocked = conn.execute(
+            "SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?)"
+            " OR (blocker_id = ? AND blocked_id = ?)",
+            (user["id"], post["author_id"],
+             post["author_id"], user["id"])).fetchone()
+        if blocked:
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "blocked",
+                                 "Коментування недоступне")
+        risk = moderation.classify_text(body)
+        if risk["action"] == "hold":
+            conn.close()
+            return self._problem(HTTPStatus.UNPROCESSABLE_ENTITY,
+                                 "held-for-review",
+                                 "Коментар утримано модерацією")
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO comments (post_id, author_id, body, created_at)"
+                " VALUES (?, ?, ?, ?)",
+                (post_id, user["id"], body, now_iso()))
+            self._notify(conn, post["author_id"], user["id"], "comment",
+                         post_id=post_id)
+            if post["author_id"] != user["id"]:
+                note_meaningful(conn, user["id"], "comment", cursor.lastrowid)
+            self._notify_mentions(conn, user["id"], body, post_id)
+            response = {"data": {"id": cursor.lastrowid, "post_id": post_id}}
+            self._api_store_idempotent(conn, user["id"], key, response)
+        conn.close()
+        self._send_json(response, HTTPStatus.CREATED)
+
+    def api_v1_follow(self, username: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        target = conn.execute(
+            "SELECT id, is_private, age_band FROM users"
+            " WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
+        if target is None or target["id"] == user["id"]:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Користувача не знайдено")
+        blocked = conn.execute(
+            "SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?)"
+            " OR (blocker_id = ? AND blocked_id = ?)",
+            (user["id"], target["id"], target["id"], user["id"])).fetchone()
+        if blocked:
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "blocked",
+                                 "Підписка недоступна")
+        existing = conn.execute(
+            "SELECT 1 FROM follows WHERE follower_id = ?"
+            " AND following_id = ?", (user["id"], target["id"])).fetchone()
+        if not existing and (user["age_band"] == "18+") != \
+                (target["age_band"] == "18+"):
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "age",
+                                 "Підписка недоступна за віком")
+        with conn:
+            if existing:
+                conn.execute(
+                    "DELETE FROM follows WHERE follower_id = ?"
+                    " AND following_id = ?", (user["id"], target["id"]))
+                state = "unfollowed"
+            elif target["is_private"] or target["age_band"] != "18+":
+                conn.execute(
+                    "INSERT OR IGNORE INTO follow_requests"
+                    " (requester_id, target_id, created_at)"
+                    " VALUES (?, ?, ?)",
+                    (user["id"], target["id"], now_iso()))
+                state = "requested"
+            else:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO follows"
+                    " (follower_id, following_id, created_at)"
+                    " VALUES (?, ?, ?)",
+                    (user["id"], target["id"], now_iso()))
+                self._notify(conn, target["id"], user["id"], "follow")
+                if cur.rowcount:
+                    note_meaningful(conn, user["id"], "follow",
+                                    f"{user['id']}:{target['id']}")
+                state = "following"
+        conn.close()
+        self._send_json({"data": {"username": username, "state": state}})
+
+    def api_v1_notifications(self) -> None:
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+            cursor = self.query.get("cursor", [None])[0]
+            before_id = int(cursor) if cursor else None
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-cursor",
+                                 "Невірний курсор або limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            rows = conn.execute(
+                "SELECT n.id, n.kind, n.post_id, n.created_at, n.read_at,"
+                " u.username AS actor_username,"
+                " u.display_name AS actor_display_name"
+                " FROM notifications n JOIN users u ON u.id = n.actor_id"
+                " WHERE n.user_id = ? AND (? IS NULL OR n.id < ?)"
+                f" AND {chat_organization.VISIBLE_ALERT}"
+                " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = n.user_id AND b.blocked_id = n.actor_id)"
+                "  OR (b.blocker_id = n.actor_id"
+                "   AND b.blocked_id = n.user_id))"
+                " ORDER BY n.id DESC LIMIT ?",
+                (viewer["id"], before_id, before_id, limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        self._send_json({
+            "data": [{
+                "id": r["id"], "kind": r["kind"], "post_id": r["post_id"],
+                "created_at": r["created_at"],
+                "read": r["read_at"] is not None,
+                "actor": {"username": r["actor_username"],
+                          "display_name": r["actor_display_name"]}}
+                for r in rows],
+            "next_cursor": str(rows[-1]["id"]) if has_more and rows else None,
+        })
+
+    def api_v1_search(self) -> None:
+        query_text = (self.query.get("q", [""])[0] or "").strip()[:100]
+        if not query_text:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-query",
+                                 "Параметр q обовʼязковий")
+        pattern = "%" + query_text.replace("\\", "\\\\") \
+            .replace("%", "\\%").replace("_", "\\_") + "%"
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            users = conn.execute(
+                "SELECT username, display_name, is_ai FROM users"
+                " WHERE (ulower(username) LIKE ulower(?) ESCAPE '\\'"
+                "  OR ulower(display_name) LIKE ulower(?) ESCAPE '\\')"
+                " AND is_private = 0 AND age_band = '18+'"
+                " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id = users.id)"
+                "  OR (b.blocker_id = users.id AND b.blocked_id = ?))"
+                " ORDER BY follower_count DESC LIMIT 10",
+                (pattern, pattern, viewer["id"], viewer["id"])).fetchall()
+            posts = conn.execute(
+                "SELECT p.id, p.body, p.created_at, u.username"
+                " FROM posts p JOIN users u ON u.id = p.author_id"
+                " WHERE ulower(p.body) LIKE ulower(?) ESCAPE '\\'"
+                " AND p.status = 'published' AND p.held = 0"
+                " AND p.audience = 'public' AND u.is_private = 0"
+                " AND p.group_id IS NULL"
+                " AND ((u.age_band = '18+') = (? = '18+'))"
+                " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id = u.id)"
+                "  OR (b.blocker_id = u.id AND b.blocked_id = ?))"
+                " ORDER BY p.id DESC LIMIT 10",
+                (pattern, viewer["age_band"], viewer["id"],
+                 viewer["id"])).fetchall()
+        self._send_json({"data": {
+            "users": [{"username": u["username"],
+                       "display_name": u["display_name"],
+                       "is_ai": bool(u["is_ai"])} for u in users],
+            "posts": [{"id": p["id"], "body": p["body"],
+                       "created_at": p["created_at"],
+                       "author": {"username": p["username"]}}
+                      for p in posts],
+        }})
+
+    # -- API v1 фази 2–3: конфіг, каталоги, гаманець, PUT/DELETE ----------
+
+    def api_v1_config(self) -> None:
+        """Публічний конфіг клієнта: ліміти й чесні шанси ящиків.
+
+        Жодних внутрішніх деталей: лише те, що клієнт і так бачить
+        в інтерфейсі (шанси ящиків публічні за правилами етики)."""
+        self._send_json({"data": {
+            "api_version": "v1",
+            "crate_odds": CRATE_ODDS,
+            "limits": {"post": LIMITS["post"],
+                       "comment": LIMITS["comment"],
+                       "message": LIMITS["message"]},
+            "languages": len(i18n.LOCALES),
+        }})
+
+    def api_v1_catalog_avatar(self) -> None:
+        """Каталог опцій аватара — єдине джерело дозволених значень.
+
+        Умовний GET: каталог змінюється рідко, ETag економить трафік
+        мобільних клієнтів (API_DESIGN §3.6)."""
+        data = {field: [{"value": value, "label": label}
+                        for value, label in options]
+                for field, options in AVATAR_OPTIONS.items()}
+        etag = '"' + hashlib.sha256(json.dumps(
+            data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:32] + '"'
+        if (self.headers.get("If-None-Match") or "").strip() == etag:
+            return self._send_bytes(b"", "application/json; charset=utf-8",
+                                    HTTPStatus.NOT_MODIFIED,
+                                    [("ETag", etag)])
+        self._send_json({"data": data},
+                        extra_headers=[("ETag", etag)])
+
+    def api_v1_catalog_gifts(self) -> None:
+        """Каталог подарунків із цінами — прозоро, без прихованих умов."""
+        self._send_json({"data": [
+            {"key": key, "label": item["label"],
+             "label_en": item.get("label_en", item["label"]),
+             "price": item["price"], "rarity": item["rarity"]}
+            for key, item in GIFT_CATALOG.items()]})
+
+    def api_v1_wallet(self) -> None:
+        """Мій гаманець: баланс і курсорна історія власних транзакцій.
+
+        Лише власні дані; жодних чужих балансів API не віддає."""
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+            cursor = self.query.get("cursor", [None])[0]
+            before_id = int(cursor) if cursor else None
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-cursor",
+                                 "Невірний курсор або limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            balance = coin_balance(conn, viewer["id"])
+            rows = conn.execute(
+                "SELECT id, amount, reason, created_at FROM coin_transactions"
+                " WHERE user_id = ? AND (? IS NULL OR id < ?)"
+                " ORDER BY id DESC LIMIT ?",
+                (viewer["id"], before_id, before_id, limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        self._send_json({"data": {
+            "balance": balance,
+            "transactions": [{
+                "id": r["id"], "amount": r["amount"], "reason": r["reason"],
+                "created_at": r["created_at"]} for r in rows],
+            "next_cursor": str(rows[-1]["id"]) if has_more and rows else None,
+        }})
+
+    def api_v1_bookmarks(self) -> None:
+        """Мої збережені дописи (курсор за часом збереження)."""
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+            cursor = self.query.get("cursor", [None])[0]
+            before_id = int(cursor) if cursor else None
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-cursor",
+                                 "Невірний курсор або limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            rows = conn.execute(
+                "SELECT p.id, p.body, p.created_at, p.like_count,"
+                " p.comment_count, u.username, u.display_name"
+                " FROM bookmarks b JOIN posts p ON p.id = b.post_id"
+                " JOIN users u ON u.id = p.author_id"
+                " WHERE b.user_id = ? AND (? IS NULL OR p.id < ?)"
+                " AND p.status = 'published' AND p.held = 0"
+                " AND NOT EXISTS(SELECT 1 FROM blocks bl WHERE"
+                "  (bl.blocker_id = ? AND bl.blocked_id = u.id)"
+                "  OR (bl.blocker_id = u.id AND bl.blocked_id = ?))"
+                " ORDER BY b.created_at DESC, p.id DESC LIMIT ?",
+                (viewer["id"], before_id, before_id,
+                 viewer["id"], viewer["id"], limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        self._send_json({
+            "data": [{
+                "id": r["id"], "public_id": public_id("post", r["id"]),
+                "body": r["body"], "created_at": r["created_at"],
+                "like_count": r["like_count"],
+                "comment_count": r["comment_count"],
+                "author": {"username": r["username"],
+                           "display_name": r["display_name"]}}
+                for r in rows],
+            "next_cursor": str(rows[-1]["id"]) if has_more and rows else None,
+        })
+
+    # -- API v1 фаза 3: партнерські ключі бренду -------------------------
+
+    def _brand_api_user(self, conn, needed: str):
+        """Власник бренду (сесія) або партнерський ключ зі скоупом."""
+        viewer = self.current_user(conn)
+        if viewer is None:
+            self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                          "Потрібна авторизація")
+            return None
+        if not viewer["is_business"] or viewer["age_band"] != "18+":
+            self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                          "Кабінет бренду не знайдено")
+            return None
+        if not self._partner_scope_ok(viewer, needed):
+            self._problem(HTTPStatus.FORBIDDEN, "insufficient-scope",
+                          f"Ключу бракує скоупу {needed}")
+            return None
+        return viewer
+
+    def api_v1_brand_analytics(self) -> None:
+        """Аналітика бренду для партнера: ті самі цифри, що й у кабінеті.
+        Жодних даних про окремих користувачів чи неповнолітніх."""
+        with connect(self.db_path) as conn:
+            viewer = self._brand_api_user(conn, "brand:analytics:read")
+            if viewer is None:
+                return
+            stats = self._brand_stats(conn, viewer["id"])
+        self._send_json({"data": {
+            "brand": viewer["business_name"],
+            "revenue_coins": stats["revenue_coins"],
+            "wearing_now": stats["wearing_now"],
+            "editions": [{
+                "id": e["id"], "title": e["title"],
+                "edition_size": e["edition_size"], "minted": e["minted"],
+                "owners": e["owners"], "resales": e["resales"],
+                "price_coins": e["price_coins"],
+                "release_at": e["release_at"],
+            } for e in stats["editions"]]}})
+
+    def api_v1_brand_products(self) -> None:
+        """Продукти бренду в черзі 3D-конверсії (скоуп catalog:read)."""
+        with connect(self.db_path) as conn:
+            viewer = self._brand_api_user(conn, "brand:catalog:read")
+            if viewer is None:
+                return
+            rows = conn.execute(
+                "SELECT id, title, slot, color, status, edition_size,"
+                " price_coins, review_note, edition_id, created_at,"
+                " updated_at FROM product_submissions"
+                " WHERE brand_id = ? ORDER BY id DESC LIMIT 100",
+                (viewer["id"],)).fetchall()
+        self._send_json({"data": [dict(r) for r in rows]})
+
+    def api_v1_brand_create_product(self) -> None:
+        """Створення продукту партнером (скоуп catalog:write).
+
+        Фото продукту партнер завантажує двофазним медіа-API й передає
+        media_upload_id-и; права на продукт підтверджуються явно
+        (rights_confirmed), без нього — 422, як і у вебформі."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if not user["is_business"] or user["age_band"] != "18+":
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Кабінет бренду не знайдено")
+        if not self._partner_scope_ok(user, "brand:catalog:write"):
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN,
+                                 "insufficient-scope",
+                                 "Ключу бракує скоупу brand:catalog:write")
+        title = str(data.get("title") or "").strip()[:120]
+        slot = str(data.get("slot") or "").strip()
+        if not title or slot not in SLOT_TEMPLATES:
+            conn.close()
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-product",
+                                 "Потрібні title і відомий slot продукту")
+        if data.get("rights_confirmed") is not True:
+            conn.close()
+            return self._problem(
+                HTTPStatus.UNPROCESSABLE_ENTITY, "rights-not-confirmed",
+                "Підтвердьте права на продукт (rights_confirmed)")
+        try:
+            edition_size = int(data.get("edition_size") or 100)
+            price = int(data.get("price_coins") or 100)
+        except (TypeError, ValueError):
+            edition_size, price = 0, 0
+        if not (1 <= edition_size <= 100000 and price > 0):
+            conn.close()
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-product",
+                                 "edition_size 1–100000, price_coins > 0")
+        color = str(data.get("color") or "#22252a").strip()[:16]
+        photos = []
+        upload_ids = data.get("media_upload_ids") or []
+        if not isinstance(upload_ids, list) or len(upload_ids) > 8:
+            conn.close()
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-media",
+                                 "media_upload_ids: список до 8")
+        for upload_id in upload_ids:
+            row = conn.execute(
+                "SELECT * FROM media_uploads WHERE upload_id = ?"
+                " AND user_id = ? AND status = 'uploaded'",
+                (str(upload_id), user["id"])).fetchone()
+            if row is None or row["kind"] != "image":
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "bad-media",
+                    "Медіа не знайдено, не ваше або ще не завантажене")
+            photos.append({"name": row["media_name"],
+                           "width": row["media_width"],
+                           "height": row["media_height"],
+                           "bytes": row["size"]})
+        quality = product_photo_quality(slot, photos)
+        status = "in_review" if quality["ready_for_review"] \
+            else "needs_photos"
+        fit = validate_slot_fit(slot, data.get("fit")) or {}
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO product_submissions (brand_id, title, slot,"
+                " color, status, photos_json, quality_json, fit_json,"
+                " edition_size, price_coins, rights_confirmed,"
+                " created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+                (user["id"], title, slot, color, status,
+                 json.dumps(photos), json.dumps(quality), json.dumps(fit),
+                 edition_size, price, now_iso(), now_iso()))
+            submission_id = cursor.lastrowid
+            for upload_id in upload_ids:
+                conn.execute(
+                    "UPDATE media_uploads SET status = 'consumed'"
+                    " WHERE upload_id = ? AND user_id = ?",
+                    (str(upload_id), user["id"]))
+        conn.close()
+        self._send_json({"data": {"id": submission_id, "status": status,
+                                  "quality": quality}},
+                        HTTPStatus.CREATED)
+
+    # -- API v1: двофазне медіа ------------------------------------------
+
+    def api_v1_media_init(self) -> None:
+        """Фаза 1: оголосити завантаження (kind + розмір) → upload_id
+        і короткий URL фази 2. Файл на цій фазі не приймається."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        kind = str(data.get("kind") or "")
+        try:
+            size = int(data.get("size") or 0)
+        except (TypeError, ValueError):
+            size = 0
+        limit = MAX_IMAGE_BYTES if kind == "image" else \
+            MAX_VIDEO_BYTES if kind == "video" else 0
+        if not limit or not (0 < size <= limit):
+            conn.close()
+            return self._problem(
+                HTTPStatus.BAD_REQUEST, "bad-media-init",
+                "kind: image|video; size у межах ліміту типу")
+        guard = self._media_guard(conn, user, size)
+        if guard:
+            conn.close()
+            return self._problem(HTTPStatus.INSUFFICIENT_STORAGE,
+                                 "media-quota", guard)
+        upload_id = secrets.token_hex(16)
+        expires = (datetime.now(timezone.utc)
+                   + timedelta(hours=MEDIA_UPLOAD_TTL_HOURS)).isoformat(
+                       timespec="seconds")
+        with conn:
+            conn.execute(
+                "INSERT INTO media_uploads (upload_id, user_id, kind,"
+                " declared_size, expires_at, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (upload_id, user["id"], kind, size, expires, now_iso()))
+        conn.close()
+        self._send_json({"data": {
+            "upload_id": upload_id,
+            "upload_url": f"/api/v1/media/uploads/{upload_id}/content",
+            "method": "PUT", "max_bytes": limit, "expires_at": expires}},
+            HTTPStatus.CREATED)
+
+    def api_v1_media_status(self, upload_id: str) -> None:
+        """Стан власного завантаження; чуже — 404 без оракула."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED,
+                                     "unauthorized", "Потрібна авторизація")
+            row = conn.execute(
+                "SELECT upload_id, kind, status, media_name, size,"
+                " media_width, media_height, expires_at"
+                " FROM media_uploads WHERE upload_id = ? AND user_id = ?",
+                (upload_id, viewer["id"])).fetchone()
+        if row is None:
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Завантаження не знайдено")
+        data = dict(row)
+        if data["media_name"]:
+            data["url"] = f"/media/{data['media_name']}"
+        self._send_json({"data": data})
+
+    def api_v1_media_content(self, upload_id: str) -> None:
+        """Фаза 2: сирі байти файлу. Валідація за сигнатурою (не за
+        Content-Type клієнта), EXIF/GPS стрипиться, як у вебзавантаженні.
+        Повтор із тими самими байтами — ідемпотентний успіх; з іншими —
+        409."""
+        conn = connect(self.db_path)
+        user = self.current_user(conn)
+        if user is None:
+            conn.close()
+            return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                 "Потрібна авторизація")
+        if "partner_key_id" in user.keys() and user["partner_key_id"]:
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "forbidden",
+                                 "Партнерським ключам медіа недоступне")
+        if "api_token_id" not in user.keys() or not user["api_token_id"]:
+            supplied = self.headers.get("X-CSRF-Token") or ""
+            if not supplied or not hmac.compare_digest(
+                    supplied, user["csrf_token"] or ""):
+                conn.close()
+                return self._problem(HTTPStatus.FORBIDDEN, "bad-csrf",
+                                     "Потрібен X-CSRF-Token сесії")
+        row = conn.execute(
+            "SELECT * FROM media_uploads WHERE upload_id = ?"
+            " AND user_id = ?", (upload_id, user["id"])).fetchone()
+        if row is None:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Завантаження не знайдено")
+        limit = MAX_IMAGE_BYTES if row["kind"] == "image" \
+            else MAX_VIDEO_BYTES
+        try:
+            length = self._content_length(limit)
+        except ValueError:
+            conn.close()
+            return self._problem(HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                                 "media-too-large", "Файл завеликий")
+        payload = self._read_exactly(length) if length else b""
+        if row["kind"] == "image":
+            inspected = inspect_image(payload)
+            if inspected is None:
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "media-unsupported",
+                    "Зображення лише PNG/JPEG/GIF/WebP за сигнатурою")
+            extension, _mime, width, height = inspected
+        else:
+            video = inspect_video(payload)
+            if video is None:
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "media-unsupported",
+                    "Відео лише MP4/WebM за сигнатурою")
+            extension, _mime = video
+            width = height = 0
+            if video_is_hdr(payload):
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "media-hdr", HDR_VIDEO_ERROR)
+        cleaned = strip_media_metadata(payload, extension)
+        digest = hashlib.sha256(cleaned).hexdigest()
+        if row["status"] == "uploaded":
+            conn.close()
+            if hmac.compare_digest(row["sha256"] or "", digest):
+                return self._send_json({"data": {
+                    "upload_id": upload_id, "status": "uploaded",
+                    "media_name": row["media_name"],
+                    "url": f"/media/{row['media_name']}",
+                    "size": row["size"]}})
+            return self._problem(HTTPStatus.CONFLICT, "media-conflict",
+                                 "Завантаження вже має інший файл")
+        if row["status"] != "initiated" or row["expires_at"] <= now_iso():
+            conn.close()
+            return self._problem(HTTPStatus.GONE, "media-expired",
+                                 "Завантаження прострочене або використане")
+        if row["declared_size"] and len(payload) != row["declared_size"]:
+            conn.close()
+            return self._problem(
+                HTTPStatus.BAD_REQUEST, "media-size-mismatch",
+                "Розмір файлу не збігається з оголошеним у фазі 1")
+        guard = self._media_guard(conn, user, len(payload))
+        if guard:
+            conn.close()
+            return self._problem(HTTPStatus.INSUFFICIENT_STORAGE,
+                                 "media-quota", guard)
+        media_name = f"{secrets.token_hex(16)}.{extension}"
+        upload_dir = Path(self.upload_dir)
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        (upload_dir / media_name).write_bytes(cleaned)
+        with conn:
+            conn.execute(
+                "UPDATE media_uploads SET status = 'uploaded',"
+                " media_name = ?, size = ?, media_width = ?,"
+                " media_height = ?, sha256 = ?, completed_at = ?"
+                " WHERE id = ?",
+                (media_name, len(cleaned), width, height, digest,
+                 now_iso(), row["id"]))
+        conn.close()
+        self._send_json({"data": {
+            "upload_id": upload_id, "status": "uploaded",
+            "media_name": media_name, "url": f"/media/{media_name}",
+            "size": len(cleaned), "width": width, "height": height}},
+            HTTPStatus.CREATED)
+
+    def api_v1_user_posts(self, username: str) -> None:
+        """Дописи публічного дорослого автора; ті самі ворота, що й
+        api_v1_user: приватний/неповнолітній/заблокований — 404."""
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+            cursor = self.query.get("cursor", [None])[0]
+            before_id = int(cursor) if cursor else None
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-cursor",
+                                 "Невірний курсор або limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            author = conn.execute(
+                "SELECT id FROM users WHERE username = ?"
+                " AND is_private = 0 AND age_band = '18+'"
+                " AND NOT EXISTS (SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id = users.id)"
+                "  OR (b.blocker_id = users.id AND b.blocked_id = ?))",
+                (username, viewer["id"], viewer["id"])).fetchone()
+            if author is None:
+                return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                     "Користувача не знайдено")
+            rows = conn.execute(
+                "SELECT id, body, created_at, like_count, comment_count"
+                " FROM posts WHERE author_id = ? AND status = 'published'"
+                " AND held = 0 AND audience = 'public' AND group_id IS NULL"
+                " AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?",
+                (author["id"], before_id, before_id, limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        self._send_json({
+            "data": [{
+                "id": r["id"], "public_id": public_id("post", r["id"]),
+                "body": r["body"], "created_at": r["created_at"],
+                "like_count": r["like_count"],
+                "comment_count": r["comment_count"]} for r in rows],
+            "next_cursor": str(rows[-1]["id"]) if has_more and rows else None,
+        })
+
+    def _api_visible_post(self, conn, user, post_id: int):
+        post = self._post_visible(conn, user["id"], post_id)
+        if post is None or post["status"] != "published" or post["held"]:
+            return None
+        if self._block_between(conn, user["id"], post["author_id"]):
+            return None
+        return post
+
+    def api_v1_set_like(self, post_id: int, liked: bool) -> None:
+        """PUT/DELETE лайка: ідемпотентний стан, не toggle."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        post = self._api_visible_post(conn, user, post_id)
+        if post is None:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Допис не знайдено")
+        with conn:
+            if liked:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO likes (user_id, post_id,"
+                    " created_at) VALUES (?, ?, ?)",
+                    (user["id"], post_id, now_iso()))
+                if cur.rowcount:
+                    self._learn_interests(conn, user["id"], post_id, 0.3, "like")
+                    self._notify(conn, post["author_id"], user["id"], "like",
+                                 post_id=post_id)
+            else:
+                conn.execute(
+                    "DELETE FROM likes WHERE user_id = ? AND post_id = ?",
+                    (user["id"], post_id))
+            count = conn.execute(
+                "SELECT COUNT(*) AS c FROM likes WHERE post_id = ?",
+                (post_id,)).fetchone()["c"]
+        conn.close()
+        self._send_json({"data": {"post_id": post_id,
+                                  "public_id": public_id("post", post_id),
+                                  "liked": liked, "like_count": count}})
+
+    def api_v1_set_bookmark(self, post_id: int, saved: bool) -> None:
+        """PUT/DELETE закладки: повторний PUT безпечний."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        post = self._api_visible_post(conn, user, post_id)
+        if post is None:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Допис не знайдено")
+        with conn:
+            if saved:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO bookmarks (user_id, post_id,"
+                    " created_at) VALUES (?, ?, ?)",
+                    (user["id"], post_id, now_iso()))
+                if cur.rowcount:
+                    self._learn_interests(conn, user["id"], post_id, 1.0, "save")
+                    note_meaningful(conn, user["id"], "save",
+                                    f"{user['id']}:{post_id}")
+            else:
+                conn.execute(
+                    "DELETE FROM bookmarks WHERE user_id = ? AND post_id = ?",
+                    (user["id"], post_id))
+        conn.close()
+        self._send_json({"data": {"post_id": post_id,
+                                  "public_id": public_id("post", post_id),
+                                  "saved": saved}})
+
+    def api_v1_set_follow(self, username: str, want: bool) -> None:
+        """PUT/DELETE підписки: відомий кінцевий стан без toggle.
+
+        PUT на приватного/неповнолітнього створює запит (як POST-версія);
+        повторний PUT стан не змінює. DELETE знімає і підписку, і запит."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        target = conn.execute(
+            "SELECT id, is_private, age_band FROM users"
+            " WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
+        if target is None or target["id"] == user["id"]:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Користувача не знайдено")
+        if self._block_between(conn, user["id"], target["id"]):
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "blocked",
+                                 "Підписка недоступна")
+        existing = conn.execute(
+            "SELECT 1 FROM follows WHERE follower_id = ? AND following_id = ?",
+            (user["id"], target["id"])).fetchone()
+        requested = conn.execute(
+            "SELECT 1 FROM follow_requests WHERE requester_id = ?"
+            " AND target_id = ?", (user["id"], target["id"])).fetchone()
+        if want and not existing and not requested and \
+                (user["age_band"] == "18+") != (target["age_band"] == "18+"):
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "age",
+                                 "Підписка недоступна за віком")
+        with conn:
+            if not want:
+                conn.execute(
+                    "DELETE FROM follows WHERE follower_id = ?"
+                    " AND following_id = ?", (user["id"], target["id"]))
+                conn.execute(
+                    "DELETE FROM follow_requests WHERE requester_id = ?"
+                    " AND target_id = ?", (user["id"], target["id"]))
+                state = "none"
+            elif existing:
+                state = "following"
+            elif requested:
+                state = "requested"
+            elif target["is_private"] or target["age_band"] != "18+":
+                conn.execute(
+                    "INSERT OR IGNORE INTO follow_requests"
+                    " (requester_id, target_id, created_at) VALUES (?, ?, ?)",
+                    (user["id"], target["id"], now_iso()))
+                state = "requested"
+            else:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO follows"
+                    " (follower_id, following_id, created_at) VALUES (?, ?, ?)",
+                    (user["id"], target["id"], now_iso()))
+                self._notify(conn, target["id"], user["id"], "follow")
+                if cur.rowcount:
+                    note_meaningful(conn, user["id"], "follow",
+                                    f"{user['id']}:{target['id']}")
+                state = "following"
+        conn.close()
+        self._send_json({"data": {"username": username, "state": state}})
+
+    def api_v1_delete_post(self, post_id: int) -> None:
+        """DELETE власного допису; чужий — 404 (без оракула існування)."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        post = conn.execute("SELECT * FROM posts WHERE id = ?",
+                            (post_id,)).fetchone()
+        if post is None or post["author_id"] != user["id"]:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Допис не знайдено")
+        with conn:
+            clawback_coins(conn, user["id"], "post", post_id)
+            conn.execute("DELETE FROM posts WHERE id = ?", (post_id,))
+        conn.close()
+        self._remove_media_file(post["image_name"])
+        self._send_json({"data": {"deleted": True,
+                                  "public_id": public_id("post", post_id)}})
+
+    def api_v1_delete_comment(self, comment_id: int) -> None:
+        """DELETE власного коментаря; чужий — 404."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        comment = conn.execute("SELECT * FROM comments WHERE id = ?",
+                               (comment_id,)).fetchone()
+        if comment is None or comment["author_id"] != user["id"]:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Коментар не знайдено")
+        with conn:
+            clawback_coins(conn, user["id"], "comment", comment_id)
+            conn.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+        conn.close()
+        self._send_json({"data": {
+            "deleted": True,
+            "public_id": public_id("comment", comment_id)}})
+
+    def api_v1_trends(self) -> None:
+        """API v1: тренди за унікальними людьми (ті самі агрегати, що /trending)."""
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-limit",
+                                 "Невірний limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            tags = self._trending_tags(conn, limit=limit)
+        self._send_json({"data": [{
+            "tag": t["tag"], "people": t["people"], "uses": t["uses"],
+            "score": t["score"],
+            "url": f"/tags/{quote(t['tag'])}"} for t in tags]})
+
+    @staticmethod
+    def _api_community_row(row) -> dict:
+        return {
+            "slug": row["slug"], "name": row["name"],
+            "description": row["description"], "privacy": row["privacy"],
+            "language": row["language"], "city": row["city"],
+            "category": row["category"], "kind": row["kind"],
+            "member_count": row["member_count"],
+            "post_count": row["post_count"],
+            "is_member": bool(row["is_member"]),
+            "created_at": row["created_at"],
+        }
+
+    def api_v1_communities(self) -> None:
+        """API v1: спільноти. Приватні видно лише учасникам."""
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-limit",
+                                 "Невірний limit")
+        kind = (self.query.get("kind", [""])[0] or "").strip().lower()
+        if kind not in ("community", "campus"):
+            kind = ""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            rows = conn.execute(
+                """
+                SELECT g.slug, g.name, g.description, g.privacy,
+                       g.language, g.city, g.category, g.kind, g.created_at,
+                       (SELECT COUNT(*) FROM group_members gm
+                        WHERE gm.group_id = g.id) AS member_count,
+                       (SELECT COUNT(*) FROM posts p
+                        WHERE p.group_id = g.id
+                          AND p.status = 'published' AND p.held = 0)
+                           AS post_count,
+                       EXISTS(SELECT 1 FROM group_members gm
+                              WHERE gm.group_id = g.id AND gm.user_id = ?)
+                           AS is_member
+                FROM groups g
+                JOIN users o ON o.id = g.owner_id
+                WHERE (g.privacy = 'public' OR EXISTS(
+                           SELECT 1 FROM group_members gm
+                           WHERE gm.group_id = g.id AND gm.user_id = ?))
+                  AND ((o.age_band = '18+') = (? = '18+')
+                       OR EXISTS(SELECT 1 FROM group_members gm
+                                 WHERE gm.group_id = g.id
+                                   AND gm.user_id = ?))
+                  AND (? = '' OR g.kind = ?)
+                ORDER BY member_count DESC, g.created_at ASC
+                LIMIT ?
+                """,
+                (viewer["id"], viewer["id"], viewer["age_band"],
+                 viewer["id"], kind, kind, limit)).fetchall()
+        self._send_json({"data": [self._api_community_row(r) for r in rows]})
+
+    def api_v1_community(self, slug: str) -> None:
+        """API v1: одна спільнота; приватна для не-учасника — 404."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            row = conn.execute(
+                """
+                SELECT g.slug, g.name, g.description, g.privacy, g.rules,
+                       g.language, g.city, g.category, g.kind, g.created_at,
+                       (SELECT COUNT(*) FROM group_members gm
+                        WHERE gm.group_id = g.id) AS member_count,
+                       (SELECT COUNT(*) FROM posts p
+                        WHERE p.group_id = g.id
+                          AND p.status = 'published' AND p.held = 0)
+                           AS post_count,
+                       EXISTS(SELECT 1 FROM group_members gm
+                              WHERE gm.group_id = g.id AND gm.user_id = ?)
+                           AS is_member,
+                       (SELECT u.username FROM users u
+                        WHERE u.id = g.owner_id AND u.is_private = 0
+                          AND u.age_band = '18+') AS owner_username
+                FROM groups g
+                JOIN users o ON o.id = g.owner_id
+                WHERE g.slug = ? COLLATE NOCASE
+                  AND (g.privacy = 'public' OR EXISTS(
+                           SELECT 1 FROM group_members gm
+                           WHERE gm.group_id = g.id AND gm.user_id = ?))
+                  AND ((o.age_band = '18+') = (? = '18+')
+                       OR EXISTS(SELECT 1 FROM group_members gm
+                                 WHERE gm.group_id = g.id
+                                   AND gm.user_id = ?))
+                """,
+                (viewer["id"], slug, viewer["id"], viewer["age_band"],
+                 viewer["id"])).fetchone()
+        if row is None:
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Спільноту не знайдено")
+        data = self._api_community_row(row)
+        data["rules"] = row["rules"]
+        # Власника показуємо лише публічного дорослого: приватні й
+        # неповнолітні власники через API не розкриваються.
+        data["owner"] = ({"username": row["owner_username"]}
+                         if row["owner_username"] else None)
+        self._send_json({"data": data})
+
+    def api_users(self) -> None:
+        query_text = (self.query.get("q", [""])[0] or "").strip()[:LIMITS["search"]]
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._send_json(
+                    {"ok": False, "error": "Потрібно увійти."},
+                    HTTPStatus.UNAUTHORIZED)
+            if not query_text:
+                return self._send_json({"ok": True, "users": []})
+            like = like_pattern(query_text)
+            rows = conn.execute(
+                "SELECT username, display_name, bio FROM users"
+                " WHERE is_private = 0 AND age_band = '18+' AND id != ?"
+                " AND (username LIKE ? ESCAPE '\\'"
+                " OR display_name LIKE ? ESCAPE '\\')"
+                " AND NOT EXISTS (SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id = users.id)"
+                "  OR (b.blocker_id = users.id AND b.blocked_id = ?))"
+                " ORDER BY username ASC LIMIT 20",
+                (viewer["id"], like, like, viewer["id"], viewer["id"]),
+            ).fetchall()
+        self._send_json({"ok": True, "users": [dict(r) for r in rows]})
+
+    # -- дії ------------------------------------------------------------------
+
+    def action_register(self) -> None:
+        try:
+            data = self._read_body()
+        except ValueError:
+            return self._error("Запит завеликий.", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        if self._rate_limited("register", self._client_ip()):
+            return
+        username = str(data.get("username") or "").strip()
+        display_name = strip_bidi(str(data.get("display_name") or "")).strip()
+        email = normalize_email(data.get("email"))
+        password = str(data.get("password") or "")
+        starter = str(data.get("starter_look") or "")
+        outfit = str(data.get("starter_outfit") or "")
+        if outfit in STARTER_LOOKS and starter == f"model-{starter_selection(outfit)[0]}":
+            starter = outfit
+        values = {"username": username, "display_name": display_name, "email": email,
+                  "starter_look": starter, "ref": str(data.get("ref") or ""),
+                  "acquisition_source": str(data.get("acquisition_source") or "")}
+
+        def fail(message: str) -> None:
+            if self._wants_json():
+                self._send_json({"ok": False, "error": message}, HTTPStatus.BAD_REQUEST)
+            else:
+                self._send_html(self._auth_page("register", message, values),
+                                HTTPStatus.BAD_REQUEST)
+
+        if not USERNAME_RE.fullmatch(username):
+            return fail("Ім'я користувача: 3–30 символів, лише латинські літери, цифри або _.")
+        reserved = {name.strip().lower() for name in
+                    os.environ.get("ADMIN_USERNAMES", "").split(",")
+                    if name.strip()}
+        if username.lower() in RESERVED_USERNAMES | reserved:
+            return fail("Це ім'я користувача зарезервоване.")
+        if not display_name or len(display_name) > LIMITS["display_name"]:
+            return fail(f"Ім'я має містити від 1 до {LIMITS['display_name']} символів.")
+        if not LIMITS["password_min"] <= len(password) <= LIMITS["password_max"]:
+            return fail(f"Пароль має містити щонайменше {LIMITS['password_min']} символів.")
+        if email and not is_valid_email(email):
+            return fail("Перевірте адресу email.")
+        if str(data.get("rules_accepted") or "") not in ("1", "true", "on"):
+            return fail("Щоб створити акаунт, прийміть правила спільноти.")
+        dob_raw = str(data.get("date_of_birth") or "").strip()
+        try:
+            dob = datetime.strptime(dob_raw, "%Y-%m-%d").date()
+        except ValueError:
+            return fail("Вкажіть дату народження.")
+        today = datetime.now(timezone.utc).date()
+        age = today.year - dob.year - (
+            (today.month, today.day) < (dob.month, dob.day))
+        if age < 13 or age > 120:
+            return fail("Orysa доступна користувачам від 13 років.")
+        # Зберігаємо лише віковий діапазон, не точну дату (мінімум даних).
+        age_band = "13-15" if age < 16 else "16-17" if age < 18 else "18+"
+        is_private = 1 if age < 18 else 0
+        # Канал залучення — лише груба категорія і лише для дорослих;
+        # неповнолітніх не профілюємо навіть джерелом реєстрації.
+        acquisition_source = (
+            pricing.normalize_acquisition_source(
+                data.get("acquisition_source") or data.get("source")
+                or data.get("utm_source"))
+            if age_band == "18+" else "unknown")
+
+        with connect(self.db_path) as conn:
+            if email and conn.execute(
+                    "SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+                return fail("Цей email уже використовується іншим акаунтом.")
+            # Закрита бета: REGISTRATION_MODE=invite — реєстрація лише за
+            # кодом запрошення. Виняток: перший акаунт (власник) на
+            # порожній базі, інакше нікому створити перший інвайт.
+            invite = None
+            bootstrap_owner = False
+            if os.environ.get("REGISTRATION_MODE", "").strip().lower() == "invite":
+                users_count = conn.execute(
+                    "SELECT COUNT(*) FROM users WHERE is_assistant = 0"
+                ).fetchone()[0]
+                if users_count == 0:
+                    # Bootstrap власника: якщо оператор задав
+                    # BOOTSTRAP_SECRET у середовищі сервера, перший
+                    # акаунт створює лише той, хто знає секрет
+                    # (поле коду запрошення). Без секрету — локальний
+                    # режим розробки, у проді секрет обов'язковий (BETA.md).
+                    secret = os.environ.get("BOOTSTRAP_SECRET") or ""
+                    code = str(data.get("invite_code") or "").strip()
+                    # Fail-closed: invite-режим на порожній базі без
+                    # секрету = публічний URL, де перший акаунт власника
+                    # створить сторонній (ефемерний диск скидає базу
+                    # щоразу). Відкритий bootstrap — лише явно для dev.
+                    if not secret and os.environ.get(
+                            "ALLOW_OPEN_BOOTSTRAP") != "1":
+                        return fail(
+                            "Сервер не налаштовано: оператор має задати"
+                            " BOOTSTRAP_SECRET у середовищі.")
+                    if secret and len(secret) < 32:
+                        return fail(
+                            "BOOTSTRAP_SECRET на сервері закороткий:"
+                            " потрібно щонайменше 32 символи.")
+                    if secret and not secrets.compare_digest(code, secret):
+                        return fail(
+                            "Перший акаунт власника: потрібен код"
+                            " bootstrap із середовища сервера.")
+                    if age_band != "18+":
+                        return fail(
+                            "Перший акаунт власника має бути 18+. "
+                            "Перевірте дату народження — акаунт не створено.")
+                    bootstrap_owner = True
+                if users_count > 0:
+                    code = str(data.get("invite_code") or "").strip()
+                    invite = conn.execute(
+                        "SELECT * FROM beta_invites WHERE code_hash = ?",
+                        (_token_hash(code),)).fetchone() if code else None
+                    if (invite is None or invite["revoked_at"]
+                            or invite["uses"] >= invite["max_uses"]
+                            or (invite["expires_at"]
+                                and invite["expires_at"] < now_iso())):
+                        return fail(
+                            "Закрита бета: потрібен дійсний код запрошення."
+                            " Заявка на участь — на сторінці /beta.")
+            if invite is not None and age_band == "18+" \
+                    and acquisition_source == "unknown":
+                acquisition_source = "beta"
+            try:
+                cursor = conn.execute(
+                    "INSERT INTO users (username, display_name, bio, password_hash,"
+                    " email, age_band, is_private, rules_accepted_at,"
+                    " acquisition_source, beta_tester, beta_wave, is_admin,"
+                    " created_at)"
+                    " VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (username, display_name, hash_password(password), email,
+                     age_band, is_private, now_iso(), acquisition_source,
+                     1 if invite is not None or bootstrap_owner else 0,
+                     invite["wave"] if invite is not None else None,
+                     1 if bootstrap_owner else 0,
+                     now_iso()),
+                )
+                if invite is not None:
+                    used = conn.execute(
+                        "UPDATE beta_invites SET uses = uses + 1"
+                        " WHERE id = ? AND uses < max_uses"
+                        " AND revoked_at IS NULL", (invite["id"],))
+                    if used.rowcount != 1:
+                        conn.rollback()
+                        return fail("Код запрошення вже вичерпаний.")
+                new_user_id = cursor.lastrowid
+                # Remember the sign-up language before onboarding creates preferences.
+                conn.execute("INSERT INTO user_prefs (user_id, language) VALUES (?, ?)",
+                             (new_user_id, self._language()))
+                grant_items(conn, new_user_id, STARTER_ITEMS, "starter")
+                number, starter = starter_selection(starter)
+                if number is not None:
+                    model_studio.save(conn, new_user_id, 0,
+                                      dict(model_studio.DEFAULT, model=number, active=0))
+                if starter in STARTER_LOOKS:
+                    look = STARTER_LOOKS[starter]
+                    if all((key, look[key]) in STARTER_ITEMS for key in ITEM_FIELDS):
+                        conn.execute("UPDATE users SET avatar_config = ? WHERE id = ?",
+                                     (json.dumps(look), new_user_id))
+                # Реферал (dir-growth P0-2): фіксований набір обом,
+                # лише коли обидві сторони дорослі й запрошувач ще не
+                # досяг стелі винагород; код чужий/неіснуючий — тиша.
+                ref = str(data.get("ref") or "").strip()[:32]
+                if ref and age_band == "18+":
+                    ref_row = conn.execute(
+                        "SELECT user_id FROM referral_codes WHERE code = ?",
+                        (ref,)).fetchone()
+                    if ref_row and ref_row[0] != new_user_id:
+                        referrer = conn.execute(
+                            "SELECT age_band, is_assistant FROM users"
+                            " WHERE id = ?", (ref_row[0],)).fetchone()
+                        rewarded_count = conn.execute(
+                            "SELECT COUNT(*) FROM referrals"
+                            " WHERE referrer_id = ? AND rewarded = 1",
+                            (ref_row[0],)).fetchone()[0]
+                        rewarded = 1 if (
+                            referrer is not None
+                            and referrer["age_band"] == "18+"
+                            and not referrer["is_assistant"]
+                            and rewarded_count < REFERRAL_REWARD_CAP) else 0
+                        conn.execute(
+                            "INSERT OR IGNORE INTO referrals"
+                            " (referrer_id, referred_id, rewarded, created_at)"
+                            " VALUES (?, ?, ?, ?)",
+                            (ref_row[0], new_user_id, rewarded, now_iso()))
+                        if rewarded:
+                            grant_items(conn, ref_row[0], REFERRAL_SET,
+                                        "referral")
+                            grant_items(conn, new_user_id, REFERRAL_SET,
+                                        "referral")
+                            self._notify(conn, ref_row[0], new_user_id,
+                                         "referral")
+                record_event(conn, cursor.lastrowid, "account_created",
+                             {"age_band": age_band,
+                              "source": acquisition_source},
+                             f"account_created:{cursor.lastrowid}")
+                if email:
+                    queue_verification_mail(conn, cursor.lastrowid, email)
+                conn.commit()
+            except sqlite3.IntegrityError:
+                return fail("Це ім'я користувача або email вже зайняті.")
+            token, _ = create_session(
+                conn, cursor.lastrowid,
+                self.headers.get("User-Agent") or "")
+        cookie = self._cookie_header(token, SESSION_DAYS * 24 * 3600)
+        if self._wants_json():
+            self._send_json({"ok": True, "username": username},
+                            HTTPStatus.CREATED, [cookie])
+        else:
+            self._redirect("/welcome", [cookie])
+
+    def action_login(self) -> None:
+        try:
+            data = self._read_body()
+        except ValueError:
+            return self._error("Запит завеликий.", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        username = str(data.get("username") or "").strip()
+        password = str(data.get("password") or "")[:LIMITS["password_max"] + 1]
+        ip = self._client_ip()
+        if self._rate_limited("login_ip", ip):
+            return
+        if self._rate_limited("login", f"{ip}:{username.lower()}"):
+            return
+        with connect(self.db_path) as conn:
+            user = conn.execute(
+                "SELECT * FROM users WHERE username = ?"
+                " OR (email = ? AND email_verified_at IS NOT NULL)",
+                (username, normalize_email(username))).fetchone()
+            stored_hash = (user["password_hash"] if user is not None
+                           else _dummy_password_hash())
+            password_ok = verify_password(password, stored_hash)
+            if (user is not None and user["banned_until"]
+                    and user["banned_until"] > now_iso()):
+                message = ("Акаунт заблоковано за порушення правил. "
+                           "Деталі й апеляція — після звернення до підтримки.")
+                if self._wants_json():
+                    return self._send_json({"ok": False, "error": message},
+                                           HTTPStatus.FORBIDDEN)
+                return self._send_html(
+                    self._auth_page("login", message, {"username": username}),
+                    HTTPStatus.FORBIDDEN)
+            if user is None or not password_ok:
+                message = "Невірне ім'я користувача або пароль."
+                if self._wants_json():
+                    return self._send_json({"ok": False, "error": message},
+                                           HTTPStatus.UNAUTHORIZED)
+                return self._send_html(
+                    self._auth_page("login", message, {"username": username}),
+                    HTTPStatus.UNAUTHORIZED)
+            if user["totp_enabled_at"]:
+                code = str(data.get("totp_code") or "").strip()
+                counter = totp_verify(user["totp_secret"], code,
+                                      user["totp_last_counter"])
+                if counter is not None:
+                    with conn:
+                        conn.execute(
+                            "UPDATE users SET totp_last_counter = ?"
+                            " WHERE id = ?", (counter, user["id"]))
+                else:
+                    # Резервний код: одноразовий, у базі лише хеш.
+                    recovery = conn.execute(
+                        "SELECT id FROM recovery_codes WHERE user_id = ?"
+                        " AND code_hash = ? AND used_at IS NULL",
+                        (user["id"],
+                         _token_hash(code.replace("-", "").upper()))
+                        ).fetchone() if code else None
+                    if recovery is None:
+                        message = ("Введіть код двофакторної автентифікації"
+                                   " або резервний код.")
+                        if self._wants_json():
+                            return self._send_json(
+                                {"ok": False, "error": message,
+                                 "requires_2fa": True},
+                                HTTPStatus.UNAUTHORIZED)
+                        return self._send_html(
+                            self._auth_page("login", message,
+                                            {"username": username, "requires_2fa": True}),
+                            HTTPStatus.UNAUTHORIZED)
+                    with conn:
+                        conn.execute(
+                            "UPDATE recovery_codes SET used_at = ?"
+                            " WHERE id = ?", (now_iso(), recovery["id"]))
+            # Ротація: сесія, з якою прийшли на вхід, більше не діє.
+            presented = self._session_cookie_value()
+            if presented:
+                with conn:
+                    conn.execute(
+                        "DELETE FROM sessions WHERE token_hash = ?",
+                        (_token_hash(presented),))
+            token, _ = create_session(
+                conn, user["id"], self.headers.get("User-Agent") or "")
+        # Успішний вхід скидає лічильник спроб для цього імені.
+        self.rate_limiter.reset(f"login:{ip}:{username.lower()}")
+        cookie = self._cookie_header(token, SESSION_DAYS * 24 * 3600)
+        if self._wants_json():
+            self._send_json({"ok": True, "username": user["username"]}, 200, [cookie])
+        else:
+            self._redirect("/", [cookie])
 
     def action_logout(self) -> None:
         try:
