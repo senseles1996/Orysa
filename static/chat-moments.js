@@ -135,6 +135,52 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     dance:'<path fill="#8b58fc" d="M-10-10L15-17V8H10V-8L-5-4V14H-10Z"/><g fill="#ef73ff"><ellipse cx="-12" cy="13" rx="8" ry="6"/><ellipse cx="8" cy="8" rx="8" ry="6"/></g>',
     rain:'<path fill="#7e62ff" d="M-27 0Q0-40 27 0Z"/><path fill="#f486c9" d="M-12 0Q0-39 12 0Z"/><path fill="none" stroke="#ffd789" stroke-width="4" d="M0 0V14Q0 23 8 16"/>'
   };
+  // Each rig uses the same landmarks. Character controls timing, never the intent.
+  const temperaments = {
+    cat:[1,9,5], bunny:[.88,12,7], fox:[.84,15,6], owl:[1.3,18,2],
+    coon:[.93,14,5], hedgehog:[1.12,6,3], bruno:[.78,13,9],
+    panda:[1.38,7,3], nova:[.95,17,8]
+  };
+  function emote(host, feeling, direction=1, delay=0) {
+    host.dataset.feeling = feeling;
+    if (motion.matches || document.hidden) return;
+    const [pace, lean, lift] = temperaments[host.dataset.animal] || temperaments.cat;
+    const gentle = ["tender","tired","sad"].includes(feeling);
+    const tilt = lean * direction * (gentle ? .48 : 1);
+    const height = gentle ? 1 : lift;
+    const duration = (gentle ? 1040 : 780)*pace;
+    function play(selector, frames) {
+      for (const part of host.querySelectorAll(selector)) {
+        part.getAnimations().filter(a=>a.id==="lw-expression").forEach(a=>a.cancel());
+        part.style.transformBox = "fill-box";
+        part.style.transformOrigin = "center";
+        part.animate(frames,{id:"lw-expression",duration,delay,easing:"ease-in-out"});
+      }
+    }
+    const tired = feeling==="tired" || feeling==="sad";
+    play(".lw-expression-head",["none",`translateY(2px) rotate(${-tilt*.45}deg)`,
+      `translateY(${tired ? 4 : -height}px) rotate(${tilt}deg)`, "none"].map(transform=>({transform})));
+    play(".lw-look",[{transform:"none"},{transform:"scaleY(.08)",offset:.16},
+      {transform:`translate(${direction*2}px,${tired?2:-1}px) scaleY(${tired ? .52 : gentle ? .83 : 1.1})`,offset:.34},
+      {transform:`translateX(${direction*2}px)`,offset:.77},{transform:"none"}]);
+    play(".lw-brow",[{transform:"none"},{transform:`translateY(${gentle?1:-3}px) rotate(${gentle?-17:9}deg)`},{transform:"none"}]);
+    play(".lw-cheek",[{opacity:.45},{opacity:1,transform:"scale(1.28)"},{opacity:.45}]);
+    play(".lw-mouth",[{transform:"none"},{transform:feeling==="surprise"?"scale(.7,1.65)":
+      gentle?"scale(.82,.8)":"scale(1.27,1.1)"},{transform:"none"}]);
+    if (host.dataset.animal==="panda" && !tired) {
+      play(".lw-gesture", ["none","translate(3px,-4px)","translate(7px,-14px)","translate(7px,-14px)","none"]
+        .map(transform=>({transform})));
+    } else play(".lw-gesture",[{transform:"none"},{transform:`translate(${gentle?6:-3}px,${gentle?-6:-10}px) rotate(-24deg)`},{transform:"none"}]);
+    if (host.dataset.animal==="cat") play(".lw-ear", [0,-14,8,-5,0].map(a=>({transform:`rotate(${a}deg)`})));
+    if (host.dataset.animal==="bruno") play(".lw-ear", [0,18,-15,12,0].map(a=>({transform:`rotate(${a}deg)`})));
+    if (host.dataset.animal==="nova") play(".lw-orbit", [{transform:"rotate(0deg)"},{transform:"rotate(360deg)"}]);
+  }
+  function mood(id) {
+    if (["night","rain"].includes(id)) return "tired";
+    if (["miss","angry"].includes(id)) return "sad";
+    if (["hug","kiss","love","thanks"].includes(id)) return "tender";
+    return ["find","hey","wow","hmm"].includes(id) ? "surprise" : "play";
+  }
   let serial = 0;
   function draw(host, id, companion, duo=false) {
     const paint = "lw-" + (++serial);
@@ -145,9 +191,12 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       ["owl","#cdc2ff","#6244ca","wow night coffee rain hmm"],
       ["coon","#bdd9f6","#526799","hey find flag car cash beer"],
       ["hedgehog","#ffbb80","#994d32","angry box"],
+      ["bruno","#ffe3a6","#bf602c",""],
+      ["panda","#ffffff","#c1cfde",""],
+      ["nova","#b9fbff","#7855f4",""],
       ["cat","#94fff0","#189aaf","cat miss ten seven ball ice"]
     ];
-    const [animal,light,dark] = cast.find(row => row[0] === companion) || cast.find(row => row[3].split(" ").includes(id));
+    const [animal,light,dark] = cast.find(row => row[0] === companion) || cast.find(row => row[3].split(" ").includes(id)) || cast.at(-1);
     const bunny = animal === "bunny", owl = animal === "owl", spiky = animal === "hedgehog";
     const sad = id === "miss", frown = id === "angry", sleepy = id === "night";
     const badge = {ten:"10",seven:"7",angry:"!",wow:"!",hey:"?",hmm:"?",night:"z",laugh:"ha"}[id];
@@ -155,9 +204,13 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       find:[62,47],night:[25,20],rain:[68,22],car:[50,81],hug:[50,24],
       fire:[73,29],miss:[64,64],sun:[71,26],run:[18,71],ice:[74,28]
     })[id] || [66,72];
-    const ear = bunny ? '<ellipse cx="31" cy="28" rx="10" ry="24" transform="rotate(-16 31 28)"/>'
+    const panda = animal==="panda", dog = animal==="bruno", nova = animal==="nova";
+    const ear = panda ? '<circle cx="24" cy="27" r="14" fill="#24203a"/><circle cx="23" cy="26" r="7" fill="#554760"/>'
+      : dog ? '<path class="lw-ear" fill="#783727" d="M34 25Q11 17 7 39T18 63Q26 62 27 46Z"/>'
+      : nova ? '<g transform="translate(30 17) scale(.75)"><g class="lw-orbit">'+star+'</g></g>'
+      : bunny ? '<ellipse cx="31" cy="28" rx="10" ry="24" transform="rotate(-16 31 28)"/>'
       : animal === "coon" ? '<circle cx="28" cy="33" r="13"/>'
-      : '<path d="M20 46Q13 5 25 16L46 34Z"/>';
+      : '<path class="lw-ear" d="M20 46Q13 5 25 16L46 34Z"/>';
     const eyesClosed = sleepy || ["laugh","hug","thanks","kiss"].includes(id);
     const eye = eyesClosed ? '<path d="M29 49q6 -8 12 0" fill="none" stroke="#312038" stroke-width="4" stroke-linecap="round"/>'
       : `<ellipse cx="35" cy="47" rx="${owl?9:6}" ry="${owl?10:8}" fill="#241b3d"/><circle cx="33" cy="44" r="2.6" fill="white"/>`;
@@ -166,21 +219,28 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       ${id === "run" ? `<g fill="${fur}"><ellipse class="lw-step" cx="37" cy="87" rx="10" ry="7"/><ellipse class="lw-step" cx="61" cy="87" rx="10" ry="7"/></g>` : ""}
       <ellipse cx="48" cy="72" rx="23" ry="19" fill="${fur}"/>
       <ellipse cx="48" cy="74" rx="15" ry="14" fill="#fff5de"/>
-      <g class="lw-head" fill="${fur}">
+      ${dog ? '<path fill="#2780ee" d="M28 62Q48 71 68 62L63 71L48 82L33 71Z"/><circle cx="48" cy="73" r="3" fill="#ffe279"/>' :
+         nova ? '<path fill="#473899" d="M29 63L48 72L67 63L62 81Q48 92 34 81Z"/><g transform="translate(48 78) scale(.4)">'+star+'</g>' :
+         panda ? '<path fill="#57b28c" d="M46 74Q42 64 27 69Q32 81 46 74M50 74Q54 64 69 69Q64 81 50 74"/>' : ""}
+      <g class="lw-head" fill="${fur}"><g class="lw-expression-head">
         ${spiky ? '<path d="M12 49L6 31 21 34 16 14 34 23 43 6 56 22 73 11 72 29 90 26 82 52Z"/>' :
-          sides(ear+`<path fill="#ff999f" d="M24 34Q19 13 26 23L36 32Z"/>`)}
+          panda || dog || nova ? sides(ear) : sides(ear+`<path fill="#ff999f" d="M24 34Q19 13 26 23L36 32Z"/>`)}
         <rect x="14" y="23" width="68" height="47" rx="24"/>
+        ${dog ? '<path fill="#fff3db" d="M42 24Q48 29 54 24L59 47H37Z"/>' : ""}
+        ${nova ? '<path fill="none" stroke="#ecffff" stroke-width="2.5" d="M21 39Q27 26 43 27"/>' : ""}
         <path fill="#fff6e6" d="M18 51Q22 32 48 42Q74 32 78 51C78 76 18 76 18 51"/>
+        ${panda ? sides('<ellipse cx="34" cy="47" rx="11" ry="12" fill="#302943" transform="rotate(27 34 47)"/>') : ""}
         ${animal === "coon" ? sides('<ellipse cx="33" cy="47" rx="13" ry="11" fill="#47517d"/>') : ""}
-        ${sides('<ellipse cx="26" cy="56" rx="5" ry="3" fill="#ff92a1"/>')}
-        <g class="lw-eyes">${sides(eye)}</g>
+        ${sides('<ellipse class="lw-cheek" cx="26" cy="56" rx="5" ry="3" fill="#ff92a1"/>')}
+        <g class="lw-eyes"><g class="lw-look">${sides(eye)}</g></g>
+        ${!frown && id!=="hmm" ? sides('<path class="lw-brow" d="M29 36q5 -4 10 -2" stroke="#42243a" stroke-width="2.4" stroke-linecap="round" fill="none"/>') : ""}
         ${frown ? sides('<path stroke="#392238" stroke-width="4" d="M28 35L42 42"/>') : ""}
         ${id === "hmm" ? '<path stroke="#41284f" stroke-width="4" d="M55 36L68 30"/>' : ""}
         <path fill="${owl?"#f18d24":"#54263c"}" d="M43 51Q48 48 53 51L48 56Z"/>
-        ${id === "laugh" || id === "wow" ? '<ellipse cx="48" cy="61" rx="6" ry="5" fill="#b23757"/>' :
+        <g class="lw-mouth">${id === "laugh" || id === "wow" ? '<ellipse cx="48" cy="61" rx="6" ry="5" fill="#b23757"/>' :
           `<path d="M43 59q5 ${sad||frown?-6:5} 10 0" fill="none" stroke="#522543" stroke-width="2.8" stroke-linecap="round"/>`}
-      </g>
-      ${sides(`<g class="lw-paw"><ellipse cx="27" cy="71" rx="8" ry="9" fill="${fur}"/><ellipse cx="27" cy="70" rx="4" ry="4" fill="#ffabb5"/></g>`)}
+      </g></g></g>
+      ${sides(`<g class="lw-paw"><g class="lw-gesture"><ellipse cx="27" cy="71" rx="8" ry="9" fill="${fur}"/><ellipse cx="27" cy="70" rx="4" ry="4" fill="#ffabb5"/></g></g>`)}
       </g>`;
     host.dataset.animal = animal;
     host.dataset.scene = id;
@@ -192,9 +252,12 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       ${badge ? `<g transform="translate(76 23)"><circle r="16" fill="#34255a"/><text fill="white" x="0" y="7" font-size="20" text-anchor="middle" font-weight="900">${badge}</text></g>` : ""}
       ${[12,86,52].map((cx,i)=>`<g transform="translate(${cx} ${[34,57,18][i]}) scale(.52)"><g class="lw-dust">${id==="rain" ? props.miss : id==="cake" ? `<rect width="10" height="20" fill="${["#fc4684","#66ffe2","#ffca3e"][i]}"/>` : star}</g></g>`).join("")}
     </svg>`;
+    emote(host,mood(id),host.classList.contains("from-right")?-1:1,110);
   }
   function react(host) {
     if (motion.matches) return;
+    const puppet = host.closest("[data-animal]");
+    if (puppet) emote(puppet,mood(puppet.dataset.scene));
     host.getAnimations().filter(a => a.id === "encore").forEach(a => a.cancel());
     host.animate([{transform:"none"},{transform:"translateY(4%) scale(1.08,.84)",offset:.18},
       {transform:"translateY(-14%) rotate(-16deg) scale(1.09)",offset:.45},
@@ -202,9 +265,9 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       {duration:620,easing:"ease-in-out",id:"encore"});
     host.querySelectorAll(".lw-dust").forEach(n => n.getAnimations().forEach(a => {a.currentTime = 0;}));
   }
-  // Keep only the immediately preceding live cue in memory. No transcript or draft scanning.
+  // A single cue and a reference to its row are kept for the next live turn.
   const pairKey = key && box.dataset.inboxId && box.dataset.hidden !== "1" && key + ":pair:" + box.dataset.inboxId;
-  const animals = ["auto","cat","fox","bunny","owl","coon","hedgehog"];
+  const animals = ["auto",...Object.keys(temperaments)];
   let pair = ["auto","auto"];
   try {
     const saved = pairKey && JSON.parse(localStorage.getItem(pairKey));
@@ -249,6 +312,77 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       }
     }
   }
+  // Dialogue rules are directional. Only the current turn and a bounded state are used.
+  const stories = [
+    ["reunion","miss","hug","heart","Зустріч","Reunion","Сумую → Я теж","Miss you → Me too"],
+    ["echo","love","love","heart","Взаємність","Love returned","Люблю тебе → І я тебе","Love you → Me too"],
+    ["onway","find","car","car","Вже в дорозі","On my way","Ти де? → Вже їду","Where are you? → On my way"],
+    ["arrived","car","wave","star","Нарешті тут","Here at last","Вже їду → Чекаю","On my way → Waiting"],
+    ["brew","sun","coffee","coffee","Час на каву","Coffee time","Доброго ранку → Де моя кава?","Morning → Where is my coffee?"],
+    ["serve","coffee","coffee","coffee","Тримай чашку","Your cup","Де моя кава? → Тримай","My coffee? → Here you go"],
+    ["steam","coffee","wow","fire","Обережно, гаряче","Too hot","Тримай → Гаряча!","Here you go → Too hot!"],
+    ["rest","night","hug","star","Я поруч","By your side","Я втомилась → Я поруч","I'm tired → I'm here"],
+    ["blanket","ice","hug","heart","Зігріти","Keep warm","Мені холодно → Обіймаю","I'm cold → Hugs"],
+    ["assist","ball","ball","ball","В один дотик","One touch","Дай пас → Лови","Pass it → Catch"],
+    ["score","ball","cup","star","Гольова передача","Assist","Лови → Гол!","Catch → Goal!"],
+    ["peace","hmm","hug","heart","Миримося","Make up","Вибач → Все добре","Sorry → It's okay"]
+  ].map(([id,a,b,prop,uk,en,uaCue,enCue])=>({id,a,b,prop,uk,en,uaCue,enCue}));
+  const storyById = new Map(stories.map(s=>[s.id,s]));
+  const phrases = [
+    ["tired","night","я втомився|я втомилась|я втомилася|я устал|я устала|i m tired|i am tired|jestem zmęczony|jestem zmęczona"],
+    ["sorry","hmm","вибач|вибач мені|пробач|прости|извини|sorry|i m sorry|przepraszam"],
+    ["where","find","ти де|де ти|ты где|где ты|where are you|gdzie jesteś"],
+    ["driving","car","вже їду|я вже їду|їду|уже еду|on my way|i m on my way|już jadę"],
+    ["morning","sun","доброго ранку|добрий ранок|доброе утро|morning|good morning|dzień dobry"],
+    ["order","coffee","де моя кава|а де моя кава|хочу кави|можна каву|где мой кофе|my coffee|where is my coffee|gdzie moja kawa"],
+    ["pass","ball","дай пас|пасуй|пас мені|дай пас мне|pass it|pass the ball|podaj piłkę"],
+    ["cold","ice","мені холодно|я змерзла|я змерз|мне холодно|i m cold|zimno mi"],
+    ["miss","miss","я за тобою скучив|я за тобою скучила|сумую за тобою|я скучаю|i miss you|tęsknię za tobą|tęsknię"],
+    ["love","love","я тебе кохаю|я тебе люблю|люблю тебе|я тебя люблю|i love you|love you|kocham cię"]
+  ];
+  const replies = [
+    ["miss","reunion","я теж|і я|і я теж|я також|взаємно|я тоже|me too|same here|ja też"],
+    ["love","echo","я теж|і я|і я тебе|я також|взаємно|я тоже|me too|you too|ja też"],
+    ["where","onway","вже їду|я вже їду|їду|уже еду|on my way|i m on my way|już jadę","driving"],
+    ["driving","arrived","чекаю|я чекаю|жду|waiting|i m waiting|czekam"],
+    ["morning","brew","де моя кава|а де моя кава|каву|кава|где мой кофе|my coffee|where is my coffee|coffee|gdzie moja kawa","order"],
+    ["order","serve","тримай|ось|ось твоя кава|держи|here you go|proszę","served"],
+    ["served","steam","гаряча|гаряче|ой гаряча|горячо|too hot|горячий|gorąca"],
+    ["tired","rest","я поруч|відпочинь|обіймаю|я рядом|i m here|rest up|jestem obok"],
+    ["cold","blanket","обіймаю|зігрію|обнимаю|hugs|przytulam"],
+    ["pass","assist","лови|тримай|catch|catch it|łap","passed"],
+    ["passed","score","гол|гооол|забив|забила|goal|gol"],
+    ["sorry","peace","все добре|усе добре|мир|всё хорошо|it s okay|no worries|w porządku"]
+  ];
+  function understand(raw, prior, side, now) {
+    if (mode === "off") return {};
+    const line = normalize(raw);
+    if (!line || line.length>240 || /[«»“”"]/.test(raw)) return {};
+    const has = alternatives => alternatives.split("|").some(s=>(" "+line+" ").includes(" "+s+" "));
+    if (has("помер|померла|померли|загинув|загинула|смерть|похорон|лікарні|співчуваю|умер|умерла|died|passed away|funeral|zmarł|zmarła|жалоба|відчепись|припини|стоп|stop")) return {};
+    if (mode==="all" && ["не можу заснути","я не можу заснути","не могу уснуть","i can t sleep","nie mogę zasnąć"].includes(line)) {
+      return {cue:{id:"night"},intent:"tired"};
+    }
+    if (line!=="не вистачає тебе" && has("не|ні|ніколи|нет|никогда|no|not|never|don t|dont|can t|cannot|nie|nigdy")) return {};
+    if (mode === "cats") return {cue:match(raw)};
+    const turn = prior && prior.side!==side && now-prior.time<60000 && now-prior.started<90000;
+    if (turn && prior.depth<3) {
+      const rule = replies.find(([from,,terms])=>from===prior.intent && terms.split("|").includes(line));
+      if (rule) {
+        const scene = storyById.get(rule[1]);
+        return {cue:{id:scene.b},intent:rule[3],scene,depth:prior.depth+1,started:prior.started};
+      }
+    }
+    const phrase = phrases.find(([, ,terms])=>terms.split("|").includes(line));
+    const local = !phrase && combined(raw);
+    const cue = phrase ? {id:phrase[1]} : match(raw);
+    if (!phrase && !local && cue?.id==="love" && !index.has(line) &&
+        !has("тебе|тебя|you|cię")) return {};
+    if (!cue) return {};
+    if (cue.id==="love" && (raw.includes("?") || has("каву|шоколад|піцу|футбол|coffee|pizza|кофе|kawę"))) return {};
+    const intent = phrase?.[0] || ({find:"where",sun:"morning",miss:"miss",love:"love",coffee:"order",ice:"cold"})[cue.id];
+    return {cue,intent,local,scene:!local && turn && combo(prior.id,cue.id)};
+  }
   const uk = document.documentElement.lang === "uk";
   const pick = (side,id) => {
     if (mode === "cats") return "cat";
@@ -265,10 +399,15 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const exchange = {
       eclipse:[props.night,props.sun], duel:[props.fire,props.ice], rainbow:[props.miss,props.sun],
       party:[props.cake,heart], dawn:[props.sun,props.coffee], victory:[props.flag,props.cup],
+      reunion:[heart,heart], echo:[heart,props.kiss], onway:[props.car,star],
+      arrived:[star,heart], brew:[props.sun,props.coffee], serve:[props.coffee,heart],
+      steam:[props.fire,props.ice], rest:[props.night,heart], blanket:[heart,props.sun],
+      score:[props.cup,star], peace:[star,heart],
       comfort:[props.miss,heart], spell:[props.magic,star], race:[props.car,props.fire]
     }[scene.id];
     token.innerHTML = `<svg viewBox="-24 -24 48 48">${art[scene.prop]}</svg>`;
     one.append(token);
+    const reverse = ["serve","onway","rest","blanket","assist","peace"].includes(scene.id);
     let turn = 0, flight, taps = 0;
     function celebrate(n) {
       const colors = ["#ffd464","#ff96cf","#72fadd","#b7afff"];
@@ -289,15 +428,26 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     }
     function send() {
       if (closed || document.hidden || motion.matches || !actors.every(n=>n.isConnected)) return;
-      const [sender,receiver] = turn++ % 2 ? [two,one] : actors;
+      const [sender,receiver] = (turn++ % 2 === 1) !== reverse ? [two,one] : actors;
       const a = sender.getBoundingClientRect(), b = receiver.getBoundingClientRect();
       const origin = one.getBoundingClientRect();
       const dx = b.left-a.left, dy = b.top-a.top;
       const x = a.left-origin.left, y = a.top-origin.top;
       if (!a.width || !b.width) return;
       const sign = dx < 0 ? -1 : 1;
-      const pass = scene.id === "pass", rhythm = scene.prop === "dance";
-      const duration = pass ? 810 : rhythm ? 720 : 1120;
+      const pass = scene.prop === "ball", rhythm = scene.prop === "dance";
+      const duration = (pass ? 810 : rhythm ? 720 : 1120) * (.8+.2*temperaments[sender.dataset.animal][0]);
+      const soft = scene.prop==="heart" || scene.id==="rest";
+      emote(sender,soft?"tender":"play",sign);
+      // A reply changes the previous actor's expression instead of replaying sadness.
+      if (soft && turn===1 && ["miss","hmm","ice"].includes(one.dataset.scene)) {
+        for (const mouth of one.querySelectorAll(".lw-mouth path")) {
+          mouth.setAttribute("d","M42 58q6 8 12 0");
+          if (one.dataset.scene==="miss") mouth.animate([{opacity:0},{opacity:1}],
+            {duration:340,delay:duration*.55,fill:"backwards",id:"lw-relief"});
+        }
+      }
+      emote(receiver,soft?"tender":scene.id==="steam"?"surprise":"play",-sign,duration*.55);
       // Wide messages leave no continuous corridor. Teleport between two sparks there.
       const portal = Math.abs(dy)>95 || (Math.abs(dy)>22 && Math.abs(dx)>49);
       const vertical = Math.abs(dy)>22;
@@ -307,7 +457,8 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
         const t=i/24, arc=Math.sin(Math.PI*t);
         const rise = vertical ? 0 : rhythm ? Math.abs(Math.sin(2*Math.PI*t))*15 : arc*(pass?24:12+boost);
         const p = portal ? (t<.5 ? 0 : 1) : t;
-        const spin = pass ? 540*t : scene.prop==="star" ? 180*t : 15*Math.sin(2*Math.PI*t);
+        const steady = scene.prop==="coffee" || scene.prop==="car";
+        const spin = steady ? 3*Math.sin(2*Math.PI*t) : pass ? 540*t : scene.prop==="star" ? 180*t : 15*Math.sin(2*Math.PI*t);
         const scale = .62+.55*arc;
         const opacity = Math.min(1,arc*5,portal ? Math.max(0,(Math.abs(t-.5)-.09)*5) : 1);
         points.push({transform:`translate(${x+dx*p}px,${y+dy*p-rise}px) rotate(${sign*spin}deg) scale(${scale})`,opacity});
@@ -328,7 +479,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     }
     for (const n of actors) {
       n.dataset.duet = scene.id;
-      if (n===one) n.classList.add("lw-holding");
+      if (n===(reverse?two:one)) n.classList.add("lw-holding");
       n.setAttribute("aria-label",uk ? scene.uk+" · Передати ще раз" : scene.en+" · Pass again");
       n.addEventListener("click",e => {
         e.stopPropagation();
@@ -389,6 +540,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   function onNew(id) {
     if (!Number.isSafeInteger(id) || id <= latest) return;
     latest = id;
+    clearTimeout(wordTimer);
     const prior = previous;
     previous = null;
     if (quiet()) return;
@@ -396,15 +548,18 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     if (!row?.matches(".bubble-row.bubble-new")) return;
     const body = textBody(row);
     if (!body) return;
-    const cue = match(body.textContent);
-    if (!cue) return;
     const now = performance.now(), side = row.matches(".mine") ? 0 : 1;
-    const local = combined(body.textContent);
-    const scene = !local && mode === "all" && prior && prior.side !== side &&
-      now-prior.time < 60000 && combo(prior.id,cue.id);
-    previous = local ? null : {row,side,id:cue.id,time:now};
-    // One reply may finish a live scene during its solo cooldown, never a chain.
-    const duet = now>=nextDuo && scene;
+    const turn = understand(body.textContent,prior && textBody(prior.row) ? prior : null,side,now);
+    const {cue,local,scene} = turn;
+    if (!cue) {
+      box.querySelectorAll(".moment-word").forEach(n=>n.remove());
+      return;
+    }
+    const continuation = turn.depth>1 && prior?.chain;
+    const duet = (now>=nextDuo || continuation) && scene;
+    const state = {row,side,id:cue.id,time:now,intent:turn.intent,depth:turn.depth||0,
+      started:turn.started??now,chain:!!duet};
+    previous = local || (turn.depth && !turn.intent) ? null : state;
     if (!duet && now < nextWord) return;
     clearTimeout(wordTimer);
     wordTimer = setTimeout(() => {
@@ -414,7 +569,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       const other = duet && space(prior.row);
       const across = other && current.rect.top >= other.rect.bottom &&
         current.rect.top-other.rect.bottom < 34;
-      if (!across && performance.now()<nextWord) return;
+      if (!across && !(duet && turn.depth && textBody(prior.row)) && performance.now()<nextWord) return;
       box.querySelectorAll(".moment-peek,.moment-word").forEach(n=>n.remove());
       const node = actor(current);
       if (across) {
@@ -431,6 +586,11 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
           }
         }
         connectActors(first,node,duet);
+      } else if (duet && turn.depth && textBody(prior.row)) {
+        node.style.width = Math.min(current.room-5,98)+"px";
+        paired(node,duet.a,duet.b,duet,prior.side);
+        node.setAttribute("aria-label",uk ? duet.uk : duet.en);
+        node.addEventListener("click",e=>{e.stopPropagation();node.firstElementChild.click();});
       } else if (local) {
         node.style.width = Math.min(current.room-5,98)+"px";
         paired(node,local.a,local.b,local.scene,side);
@@ -441,7 +601,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
         node.addEventListener("click",e => { e.stopPropagation(); react(node.firstElementChild); });
       }
       nextWord = performance.now()+intervals[frequency];
-      if (across || local) nextDuo = nextWord;
+      if (duet || local) nextDuo = nextWord;
     },420);
   }
   box.addEventListener("chatack", () => onNew(Number(box.dataset.lastId)));
@@ -478,6 +638,10 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   box.addEventListener("chatupdate", ({detail}) => {
     for (const change of detail.changes || []) {
       const row = document.getElementById("msg-" + change.id);
+      if (change.deleted || change.edited || change.edited_at) {
+        if (previous?.row === row) previous = null;
+        if (row?.querySelector(".moment-word")) box.querySelectorAll(".moment-word").forEach(n=>n.remove());
+      }
       if (change.deleted || !box.contains(row)) continue;
       const before = laughs.get(row) || 0;
       const after = count(change.reactions?.join(" "));
@@ -497,7 +661,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова 2.0","Living Words 2.0");
+    title.textContent = t("Живі слова 3.0","Living Words 3.0");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
@@ -513,8 +677,12 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const rate = choice(t("Частота","Frequency"), Object.keys(intervals),
       t(["Рідко","Звичайна","Часто"],["Rarely","Normal","Often"]), frequency);
     rate.disabled = mode === "off";
-    const pairLabels = t(["Авто","Кіт","Лис","Зайчик","Сова","Єнот","Їжак"],
-      ["Auto","Cat","Fox","Bunny","Owl","Raccoon","Hedgehog"]);
+    const names = {
+      auto:t("Авто","Auto"),cat:t("Місо","Miso"),fox:t("Лис","Fox"),bunny:t("Зайчик","Bunny"),
+      owl:t("Сова","Owl"),coon:t("Єнот","Raccoon"),hedgehog:t("Їжак","Hedgehog"),
+      bruno:t("Бруно","Bruno"),panda:t("Панда","Panda"),nova:t("Нова","Nova")
+    };
+    const pairLabels = animals.map(id=>names[id]);
     const mine = choice(t("Мій герой","My companion"),animals,pairLabels,pair[0]);
     const theirs = choice(t("Співрозмовник","Chat partner"),animals,pairLabels,pair[1]);
     const deck = document.createElement("section");
@@ -524,13 +692,12 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     demo.className = "lw-stage";
     const picker = document.createElement("select");
     picker.setAttribute("aria-label",t("Дуети","Duets"));
-    duets.forEach(d=>picker.add(new Option(t(d.uk,d.en),d.id)));
+    const repertoire = [...stories,...duets];
+    repertoire.forEach(d=>picker.add(new Option(t(d.uk,d.en),d.id)));
     const info = document.createElement("small");
-    info.textContent = t("Лише в цьому чаті на цьому пристрої. Спробуйте обидві фрази разом або по черзі впродовж хвилини.",
-      "Only in this chat on this device. Try both phrases together or take turns within a minute.");
     const recipe = document.createElement("strong");
     const label = document.createElement("span");
-    label.textContent = t("Дуети · 16","Duets · 16");
+    label.textContent = t("12 діалогів · 16 дуетів","12 dialogues · 16 duets");
     const hintTap = document.createElement("small");
     hintTap.textContent = t("Три дотики до пари відкривають зорепад","Tap the pair three times for a star shower");
     deck.append(label,picker,demo,recipe,hintTap,info);
@@ -541,9 +708,22 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       mine.disabled = theirs.disabled = !active;
       demo.replaceChildren();
       if (!active || !settings.open || !tools.open) return;
-      const d = duets[picker.selectedIndex];
+      const d = repertoire[picker.selectedIndex];
+      const traits = {
+        cat:t("Місо · допитливий","Miso · curious"),bruno:t("Бруно · енергійний","Bruno · energetic"),
+        panda:t("Панда · спокійна","Panda · mellow"),nova:t("Нова · мрійлива","Nova · dreamy")
+      };
+      const who = [traits[pair[0]] || mine.selectedOptions[0].text,
+        traits[pair[1]] || theirs.selectedOptions[0].text].join("  /  ");
+      info.textContent = who + " · " + (storyById.has(d.id)
+        ? t("Відповідайте по черзі протягом хвилини. Лише на цьому пристрої.","Take turns within a minute. On this device only.")
+        : t("Напишіть разом або по черзі. Лише на цьому пристрої.","Type together or take turns. On this device only."));
       demo.setAttribute("aria-label",t("Повернути пас","Pass back"));
-      recipe.textContent = t(d.uaCue,d.enCue);
+      const full = {
+        steam:["Де моя кава? → Тримай → Гаряча!","My coffee? → Here you go → Too hot!"],
+        score:["Дай пас → Лови → Гол!","Pass it → Catch → Goal!"]
+      }[d.id];
+      recipe.textContent = full ? t(...full) : t(d.uaCue,d.enCue);
       hintTap.hidden = motion.matches;
       paired(demo,d.a,d.b,d);
     }
