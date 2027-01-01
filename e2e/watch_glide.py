@@ -32,8 +32,8 @@ def check(browser, clip, mode):
     page.set_default_timeout(16000)
     page.add_init_script("""Object.defineProperty(navigator, 'connection', {value:Object.assign(new EventTarget(),
         {saveData:%s, effectiveType:'%s', downlink:9})})""" %
-                         ("true" if mode == "save" else "false", "3g" if mode in ("slow", "fallback") else "4g"))
-    videos, posters, errors = [], [], []
+                         ("true" if mode == "save" else "false", "3g" if mode in ("slow", "fallback", "stall") else "4g"))
+    videos, posters, errors, pending = [], [], [], []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
     def handle(route):
@@ -45,6 +45,9 @@ def check(browser, clip, mode):
             return route.fulfill(content_type="image/svg+xml", body=STILL)
         if path.endswith(".webm"):
             videos.append(path)
+            if mode == "stall" and len(videos) == 1:
+                pending.append(route)
+                return
             if (mode == "retry" and len(videos) == 1) or (mode == "fallback" and path == "/media/low.webm"):
                 return route.fulfill(status=503, body="")
             offset = int(route.request.headers.get("range", "bytes=0-").split("=")[1].split("-")[0])
@@ -65,6 +68,41 @@ def check(browser, clip, mode):
         assert not videos, videos
         assert set(posters) == {"/still/0.svg"}, posters
         controls.tap()
+    elif mode == "stall":
+        # A real request that never responds. Repeated notifications must
+        # neither cause a background fetch nor postpone the original deadline.
+        slide = page.locator("#slide-0")
+        expect(slide).to_have_attribute("data-buffering", "")
+        expect(page.locator("#slide-0 .media-curtain img")).to_be_visible()
+        page.wait_for_timeout(3000)
+        first.evaluate("v=>v.dispatchEvent(new Event('stalled'))")
+        expect(controls).to_have_attribute("aria-label", "Retry", timeout=9000)
+        expect(slide.locator(".watch-media-error")).to_have_text("Video is taking too long")
+        for w,h in [(390,844),(568,320),(844,390)]:
+            page.set_viewport_size({"width":w,"height":h})
+            assert controls.evaluate("""b=>{
+                const r=b.getBoundingClientRect();
+                return r.height>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+            }""")
+        # A delayed action after backgrounding or swiping must not reload.
+        assert controls.evaluate("""b=>{
+            const slide=b.closest('.slide');
+            Object.defineProperty(document,'hidden',{value:true,configurable:true});
+            try { b.click(); } finally { delete document.hidden; }
+            if (!b.hasAttribute('data-retry')) return false;
+            const feed=slide.parentElement;
+            feed.scrollTo({top:feed.clientHeight,behavior:'instant'});
+            try {
+                if (slide.getBoundingClientRect().bottom>1) return false;
+                b.click();
+                return b.hasAttribute('data-retry');
+            } finally { feed.scrollTo({top:0,behavior:'instant'}); }
+        }""")
+        assert videos == ["/static/0.webm"] and len(pending)==1, videos
+        page.set_viewport_size({"width":390,"height":844})
+        controls.tap()
+        pending.pop().abort("aborted")
+        expect(slide.locator(".watch-media-error")).to_have_count(0)
     elif mode == "retry":
         expect(page.locator(".watch-media-error")).to_be_visible()
         expect(controls).to_have_attribute("aria-label", "Retry")
@@ -72,7 +110,30 @@ def check(browser, clip, mode):
         expect(page.locator(".watch-media-error")).to_have_count(0)
     expect(first).to_have_js_property("paused", False, timeout=10000)
     expect(page.locator("#slide-0 .media-curtain")).to_have_count(0, timeout=10000)
-    if mode == "fast":
+    if mode == "stall":
+        assert videos == ["/static/0.webm"] * 2, videos
+        # Simulate a decoder error after a real seek. Preserve the original
+        # element, source, mute setting and position across the next load.
+        first.evaluate("""v=>{
+            v.currentTime=3.25;
+            v.muted=false;
+            window.originalPlayer=v;
+        }""")
+        page.wait_for_function("() => !originalPlayer.seeking && originalPlayer.currentTime>=3.2")
+        first.evaluate("""v=>{
+            Object.defineProperty(v,'error',{value:{code:3},configurable:true});
+            v.addEventListener('emptied',()=>delete v.error,{once:true});
+            v.addEventListener('seeked',()=>window.resumedAt=v.currentTime,{once:true});
+            v.dispatchEvent(new Event('error'));
+        }""")
+        controls.tap()
+        page.wait_for_function("() => window.resumedAt>=3.2")
+        assert first.evaluate("v=>v===originalPlayer && !v.muted && !v.paused")
+        assert set(videos) == {"/static/0.webm"}, videos
+        first.evaluate("v=>{v.pause();v.dispatchEvent(new Event('waiting'));}")
+        page.wait_for_timeout(800)
+        assert slide.evaluate("el=>!el.hasAttribute('data-buffering') && !el.querySelector('.watch-media-error')")
+    elif mode == "fast":
         second = feed.locator("video").nth(1)
         expect(second).to_have_js_property("preload", "auto", timeout=10000)
         expect(second).to_have_js_property("paused", True)
@@ -113,6 +174,6 @@ if __name__ == "__main__":
                                     "-threads", "1", "-f", "webm", "pipe:1"])
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
-        for case in ("fast", "save", "reduce", "slow", "fallback", "retry"):
+        for case in ("fast", "save", "reduce", "slow", "fallback", "retry", "stall"):
             check(browser, clip, case)
         browser.close()

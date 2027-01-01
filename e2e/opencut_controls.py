@@ -25,10 +25,14 @@ TOKENS = (
 def check_tokens():
     # The isolated editor build mirrors these tokens, not the main layout CSS.
     editor = EDITOR_CSS.read_text()
-    main = (ROOT / "static/orysa-ui.css").read_text()
+    # Shared dimensions now live in styles.css. Colours are in orysa-ui.css.
+    main = "\n".join((ROOT / "static" / name).read_text()
+                     for name in ("styles.css", "orysa-ui.css"))
     for name in TOKENS:
-        pattern = rf"--{name}:([^;]+);"
-        assert re.search(pattern, editor).group(1) == re.search(pattern, main).group(1), name
+        pattern = rf"--{name}\s*:\s*([^;]+);"
+        local, shared = re.search(pattern, editor), re.search(pattern, main)
+        assert local and shared, f"Missing editor or app token: --{name}"
+        assert local.group(1).strip() == shared.group(1).strip(), name
 
 
 FIXTURE = """<!doctype html><html lang="uk" class="dark"><head>
