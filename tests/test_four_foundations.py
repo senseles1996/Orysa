@@ -61,6 +61,15 @@ class FoundationsTests(unittest.TestCase):
             window.orysaSound.message();assert.equal(plays,2);
             document.hidden=true;document.dispatchEvent(new Event('visibilitychange'));
             assert.equal(paused,2);
+            document.hidden=false;
+            window.orysaSound.sent();window.orysaSound.confirm();assert.equal(plays,2);
+            storage.set('orysa-send-sound','1');window.orysaSound.sent();assert.equal(plays,3);
+            storage.set('orysa-system-sound','1');window.orysaSound.confirm();assert.equal(plays,3);
+            window.orysaSound.stop();window.orysaSound.confirm();assert.equal(plays,4);
+            window.orysaSound.stop();window.orysaSound.confirm();assert.equal(plays,4);
+            now=2000;assert.equal(window.orysaHaptic('goal'),true);
+            const event=new Event('storage');Object.defineProperties(event,{key:{value:'orysa-fluid'},newValue:{value:'off'}});
+            window.dispatchEvent(event);assert.equal(window.orysaHaptic('goal'),false);
         """)
 
     def test_smart_cache_is_bounded_and_never_stores_private_responses(self):
@@ -79,7 +88,7 @@ class FoundationsTests(unittest.TestCase):
             const fetch=async req=>{
               requests++;
               return new Response('abc',{headers:{
-                'Content-Length':'3','Content-Type':'application/javascript',
+                'Content-Length':req.url.includes('large')?'2097152':'3','Content-Type':req.url.includes('html')?'text/html':'application/javascript',
                 'Cache-Control':req.url.includes('private')?'private, no-store':
                   req.url.includes('?v=release')?'public, max-age=31536000, immutable':'public, max-age=3600'
               }});
@@ -107,8 +116,21 @@ class FoundationsTests(unittest.TestCase):
               assert.equal(await issue(path),false,path);
             assert.equal(await issue('/static/test.js?v=release',{headers:{Range:'bytes=0-1'}}),false);
             assert.equal(await issue('/static/test.js?v=release',{headers:{Authorization:'test'}}),false);
+            const before=requests;
+            await Promise.all(Array.from({length:8},()=>issue('/static/concurrent.js?v=release')));
+            assert.equal(requests-before,1);
+            const privateBefore=requests;
+            await Promise.all(Array.from({length:3},()=>issue('/static/private2.js?v=release')));
+            assert.equal(requests-privateBefore,3);
+            await issue('/static/html.js?v=release');
+            assert.equal(map.has(origin+'/static/html.js?v=release'),false);
             for(let i=0;i<110;i++)await issue('/static/d'+i+'.js?v=release');
             assert.equal(map.size,96);
             assert.equal(map.has(origin+'/static/d109.js?v=release'),true);
             assert.equal(map.has(origin+'/static/d0.js?v=release'),false);
+            for(let i=0;i<16;i++)await issue('/static/large'+i+'.js?v=release');
+            const total=[...map.values()].reduce((n,r)=>n+Number(r.headers.get('Content-Length')),0);
+            assert.ok(total<=24*1024*1024,total);
+            assert.equal(map.size,12);
+            assert.equal(map.has(origin+'/static/large15.js?v=release'),true);
         """)

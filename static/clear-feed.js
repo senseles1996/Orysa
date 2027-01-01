@@ -334,7 +334,7 @@
         const start=caption.clientHeight;
         caption.classList.add("caption-open");
         const gap=caption.clientHeight-start;
-        if(gap>0)window.orysaCue?.(caption,[{clipPath:'inset(0 0 '+gap+'px 0)'},{clipPath:'inset(0)'}],245);
+        if(gap>0)window.orysaMotion?.cue(caption,[{clipPath:'inset(0 0 '+gap+'px 0)'},{clipPath:'inset(0)'}],"caption");
       }else caption.classList.toggle("caption-open",open);
       more.setAttribute("aria-expanded",String(open));
       more.textContent = open ? label("Згорнути", "Show less") : label("Читати далі", "Read more");

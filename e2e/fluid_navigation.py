@@ -207,6 +207,10 @@ def check(port):
         check_stalled_tab(page, base)
         assert not errors and not writes, (errors, writes)
         check_scroll_motion(port, browser, user)
+        # Sound preferences, semantic motion gates and versioned offline shell
+        # are part of the same device-local navigation contract.
+        from four_foundations import check as check_foundations
+        check_foundations(browser, port)
         browser.close()
 
 

@@ -2,12 +2,18 @@
 (() => {
   "use strict";
   window.orysaSound?.dispose();
-  const key = "orysa-message-sound";
+  const catalog = Object.freeze({
+    message: {file:"orysa-message.mp3", interval:1600},
+    send: {file:"orysa-send.mp3", interval:450},
+    system: {file:"orysa-confirm.mp3", interval:900}
+  });
+  const key = kind => "orysa-" + kind + "-sound";
   const scope = new AbortController();
   const {signal} = scope;
-  let current = null, last = -Infinity;
-  const enabled = () => {
-    try { return localStorage.getItem(key) === "1"; } catch { return false; }
+  let current = null, currentKind = null;
+  const last = new Map();
+  const enabled = kind => {
+    try { return localStorage.getItem(key(kind)) === "1"; } catch { return false; }
   };
   const busy = () => document.hidden || window.orysaRingtone?.active ||
     document.body.classList.contains("call-page") ||
@@ -17,42 +23,69 @@
     if (!current) return;
     const audio = current;
     current = null;
+    currentKind = null;
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
   }
-  function message(preview = false) {
-    if ((!preview && !enabled()) || busy() || current ||
-        (!preview && performance.now() - last < 1600)) return;
-    last = performance.now();
-    const audio = current = new Audio("/static/orysa-message.mp3");
+  function cue(kind, preview = false) {
+    if (!Object.hasOwn(catalog, kind)) return;
+    const spec = catalog[kind];
+    if ((!preview && !enabled(kind)) || busy() ||
+        (!preview && (current || performance.now() - (last.get(kind) ?? -Infinity) < spec.interval))) return;
+    if (preview) stop();
+    last.set(kind, performance.now());
+    const audio = current = new Audio("/static/" + spec.file);
+    currentKind = kind;
     audio.preload = "none";
     audio.volume = .65;
     const finish = () => { if (current === audio) stop(); };
+    const failed = () => {
+      if (current !== audio) return;
+      finish();
+      if (preview) window.orysaAnnounce?.(document.documentElement.lang === "uk"
+        ? "Не вдалося відтворити звук" : "Could not play sound");
+    };
     audio.addEventListener("ended", finish, {once:true});
-    audio.addEventListener("error", finish, {once:true});
-    audio.play().catch(finish);
+    audio.addEventListener("error", failed, {once:true});
+    audio.play().catch(failed);
   }
   function sync() {
-    const input = document.querySelector("[data-orysa-message-sound]");
-    if (input) input.checked = enabled();
+    for (const kind of Object.keys(catalog)) {
+      const input = document.querySelector("[data-orysa-" + kind + "-sound]");
+      if (input) input.checked = enabled(kind);
+    }
   }
   sync();
   document.addEventListener("change", event => {
-    if (!event.target.matches("[data-orysa-message-sound]")) return;
-    try { localStorage.setItem(key, event.target.checked ? "1" : "0"); } catch {}
-    sync();
-    if (!enabled()) stop();
+    for (const kind of Object.keys(catalog)) {
+      if (!event.target.matches("[data-orysa-" + kind + "-sound]")) continue;
+      try { localStorage.setItem(key(kind), event.target.checked ? "1" : "0"); } catch {}
+      sync();
+      if (currentKind === kind && !enabled(kind)) stop();
+      break;
+    }
   }, {signal});
   document.addEventListener("click", event => {
-    if (event.target.closest("[data-orysa-sound-preview]")) message(true);
+    const button = event.target.closest("[data-orysa-sound-preview]");
+    if (button) cue(button.dataset.orysaSoundPreview, true);
   }, {signal});
   for (const name of ["orysa:ring","orysa:radio-play","orysa:apple-player","recordstart","play"])
     document.addEventListener(name, stop, {capture:true,signal});
   document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); }, {signal});
-  window.addEventListener("storage", event => { if (event.key === key) { sync(); if (!enabled()) stop(); } }, {signal});
+  window.addEventListener("storage", event => {
+    if (event.key === null || Object.keys(catalog).some(kind => key(kind) === event.key)) {
+      sync();
+      if (currentKind && !enabled(currentKind)) stop();
+    }
+  }, {signal});
   window.addEventListener("pagehide", stop, {signal});
   const dispose = () => { stop(); scope.abort(); };
   window.addEventListener("orysa:depart", dispose, {signal,once:true});
-  window.orysaSound = Object.freeze({message,stop,dispose});
+  window.orysaSound = Object.freeze({
+    message: preview => cue("message", preview),
+    sent: preview => cue("send", preview),
+    confirm: preview => cue("system", preview),
+    stop,dispose
+  });
 })();

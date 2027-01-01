@@ -79,13 +79,17 @@ function offlinePage(request) {
 // of the browser HTTP cache. Keep the offline shell even under a cache quota.
 const MAX_DYNAMIC_ENTRIES = 96;
 const MAX_TRANSFER_BYTES = 2 * 1024 * 1024;
+const MAX_DYNAMIC_TRANSFER_BYTES = 24 * 1024 * 1024;
+const pending = new Map();
 const pinned = new Set(SHELL.map(path => new URL(path, self.location.origin).href));
 let writes = Promise.resolve();
 function publicStatic(response, versioned) {
   const control = response.headers.get("Cache-Control") || "";
   const vary = response.headers.get("Vary") || "";
   const length = Number(response.headers.get("Content-Length"));
+  const type = response.headers.get("Content-Type") || "";
   return response.status === 200 && !response.redirected &&
+    !/^text\/html\b/i.test(type) &&
     /(?:^|,)\s*public\s*(?:,|$)/i.test(control) &&
     !/\b(?:private|no-store|no-cache)\b/i.test(control) &&
     (!versioned || /\bimmutable\b/i.test(control)) &&
@@ -105,7 +109,23 @@ function remember(cache, request, response) {
     }
     const dynamic = (await cache.keys()).filter(key => !pinned.has(key.url) && key.url !== request.url);
     if (!pinned.has(request.url)) {
-      while (dynamic.length >= MAX_DYNAMIC_ENTRIES) await cache.delete(dynamic.shift());
+      const entries = [];
+      let total = Number(response.headers.get("Content-Length"));
+      for (const key of dynamic) {
+        const existing = await cache.match(key);
+        const size = Number(existing?.headers.get("Content-Length"));
+        if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_TRANSFER_BYTES) {
+          await cache.delete(key);
+          continue;
+        }
+        total += size;
+        entries.push({key,size});
+      }
+      while (entries.length && (entries.length >= MAX_DYNAMIC_ENTRIES || total > MAX_DYNAMIC_TRANSFER_BYTES)) {
+        const entry = entries.shift();
+        await cache.delete(entry.key);
+        total -= entry.size;
+      }
     }
     await cache.put(request, response);
   });
@@ -133,11 +153,31 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(CACHE).catch(() => null);
       const cached = await cache?.match(request).catch(() => null);
       if (cached && versioned) return {response:cached};
-      const network = fetch(request).then(response => ({
+      const fetchOne = () => fetch(request).then(response => ({
         response,
         write: cache && publicStatic(response, versioned)
           ? remember(cache, request, response.clone()) : undefined
       }));
+      // Share only successful public immutable cache entries, never a raw
+      // network response. Non-cacheable (including private) responses stay
+      // independent even if the URL matches.
+      const networkKey = JSON.stringify([request.url, request.mode, request.credentials,
+        request.destination, request.integrity, request.cache, request.redirect]);
+      if (cache && versioned) {
+        const existing = pending.get(networkKey);
+        if (existing) {
+          await existing.catch(() => {});
+          const shared = await cache.match(request).catch(() => null);
+          if (shared) return {response:shared};
+          return fetchOne();
+        }
+        const network = fetchOne();
+        const settled = network.then(value => value.write).catch(() => {});
+        pending.set(networkKey, settled);
+        settled.then(() => { if (pending.get(networkKey) === settled) pending.delete(networkKey); });
+        return network;
+      }
+      const network = fetchOne();
       if (cached) return {response:cached, write:network.then(value => value.write).catch(() => {})};
       return network;
     })();

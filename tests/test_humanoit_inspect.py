@@ -32,3 +32,29 @@ class HumanoitInventoryTests(unittest.TestCase):
             model.write_bytes(raw[:-1])
             with self.assertRaises(ValueError):
                 inspect_glb(model)
+
+
+    def test_rig_contract_on_existing_reference_assets(self):
+        root = Path(__file__).resolve().parents[1] / "static" / "models"
+        a, b = [inspect_glb(root / name, rig=True)["rig"] for name in ("marta.glb", "denys.glb")]
+        self.assertTrue(a["structural_match"])
+        self.assertTrue(b["structural_match"])
+        self.assertEqual(set(a["bone_roles"]), set(b["bone_roles"]))
+        self.assertEqual(len(a["bone_roles"]), 54)
+        self.assertEqual(len(a["face_controls"]), 27)
+        self.assertEqual(len(b["face_controls"]), 23)
+        self.assertTrue(a["face_contract_complete"])
+        self.assertFalse(b["face_contract_complete"])
+        self.assertFalse(a["production_ready"])
+
+    def test_hierarchy_and_role_ambiguity(self):
+        from scripts.humanoit_rig import rig_contract
+        with self.assertRaisesRegex(ValueError, "cyclic"):
+            rig_contract({"nodes":[{"children":[1]}, {"children":[0]}]})
+        with self.assertRaisesRegex(ValueError, "duplicate joint"):
+            rig_contract({"nodes":[{}], "skins":[{"joints":[0,0]}]})
+        broken = rig_contract({"nodes":[{"name":"Hips"}, {"name":"Hips"}],
+                               "skins":[{"joints":[0,1]}]})
+        self.assertEqual(broken["ambiguous_bones"], ["hips"])
+        self.assertIn("disconnected_joints", broken["issues"])
+        self.assertFalse(broken["structural_match"])

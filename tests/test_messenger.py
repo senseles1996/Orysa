@@ -180,6 +180,36 @@ class MessengerTest(unittest.TestCase):
         self.assertEqual(a.post_json("/messages/bob/"+str(mid)+"/delete")[0], 200)
         self.assertIsNone(self.db.execute("SELECT quote_text FROM messages").fetchone()[0])
 
+    def test_foreground_sound_claim_respects_silent_mute_and_concurrent_polls(self):
+        a, b = self.register("alice"), self.register("bob")
+        def send(silent=False):
+            code, _, raw = a.post_json("/messages/bob", {"body": "Test", "silent": silent})
+            self.assertEqual(code, 201)
+            return json.loads(raw)["id"]
+
+        def poll():
+            return json.loads(b.request("GET", "/messages/alice/poll?after=0")[2])
+
+        normal, silent = send(), send(True)
+        with ThreadPoolExecutor(2) as pool:
+            polls = list(pool.map(lambda _: poll(), range(2)))
+        self.assertEqual([i for data in polls for i in data.get("sound_ids", [])], [normal])
+        self.assertTrue(all({normal, silent} <= {m["id"] for m in data["messages"]} for data in polls))
+        self.assertFalse(poll().get("sound_ids"))
+        a_id, b_id = (self.db.execute("SELECT id FROM users WHERE username=?", (name,)).fetchone()[0]
+                      for name in ("alice", "bob"))
+        send()
+        with self.db:
+            self.db.execute("INSERT INTO dm_preferences(user_id,peer_id,choice) VALUES(?,?,'mute')", (b_id, a_id))
+        self.assertFalse(poll().get("sound_ids"))
+        with self.db:
+            self.db.execute("DELETE FROM dm_preferences WHERE user_id=? AND peer_id=?", (b_id, a_id))
+        send()
+        with self.db:
+            self.db.execute("INSERT INTO user_prefs(user_id,notify_messages) VALUES(?,0)"
+                            " ON CONFLICT(user_id) DO UPDATE SET notify_messages=0", (b_id,))
+        self.assertFalse(poll().get("sound_ids"))
+
     def test_unread_across_conversations(self):
         a, b = self.register("alice"), self.register("bob")
 

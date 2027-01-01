@@ -10527,7 +10527,13 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       drag.bubble.classList.remove("reply-ready");
       return;
     }
-    if (reduced?.matches) return;
+    if (window.orysaFluidStill?.() || reduced?.matches) {
+      drag.bubble.style.translate = "";
+      drag.bubble.classList.remove("reply-drag", "reply-ready");
+      drag.cue?.remove();
+      drag.cue = null;
+      return;
+    }
     if (!drag.cue) {
       const cue = document.createElement("span");
       cue.setAttribute("aria-hidden","true");
@@ -10793,7 +10799,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     box.dataset.lastId = String(last);
     const sent = pendingId && last >= pendingId;
     if (sent) pendingId = 0;
-    if (incoming.length && !data.ringing) window.orysaSound?.message();
+    if (!data.ringing && Array.isArray(data.sound_ids) && incoming.some(id => data.sound_ids.includes(id))) window.orysaSound?.message();
     if (follow || sent) showLatest();
     else rememberIncoming(incoming);
   }
@@ -11151,6 +11157,10 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       }, outgoing.signal);
       if (!form.isConnected) return;
       if (!result.ok || !result.id) throw new Error(T.requestError);
+      if (!result.replayed) {
+        if (result.scheduled) window.orysaSound?.confirm();
+        else window.orysaSound?.sent();
+      }
       markUncertain("");
       if (revision === draftRevision && input.value === body) {
         input.value = "";

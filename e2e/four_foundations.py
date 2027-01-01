@@ -21,7 +21,7 @@ def check(browser, port):
       const OriginalAudio=window.Audio;
       window.Audio=function(url) {
         const el=new OriginalAudio(url);
-        if (url==='/static/orysa-message.mp3') {
+        if (['/static/orysa-message.mp3','/static/orysa-send.mp3','/static/orysa-confirm.mp3'].includes(url)) {
           el.play=()=>{window.playedCues++;return Promise.resolve()};
         }
         return el;
@@ -36,13 +36,14 @@ def check(browser, port):
     page.evaluate("orysaSound.message()")
     assert page.evaluate("playedCues")==0
     opt.check()
-    page.locator("[data-orysa-sound-preview]").click()
+    page.locator('[data-orysa-sound-preview="message"]').click()
     assert page.evaluate("playedCues")==1
     page.evaluate("orysaSound.stop()")
     page.evaluate("orysaSound.message()")
     assert page.evaluate("playedCues")==1 # coalesces recent cue
     page.reload()
-    page.locator("#sound-identity > summary").click()
+    if page.locator("#sound-identity").get_attribute("open") is None:
+        page.locator("#sound-identity > summary").click()
     expect(opt).to_be_checked()
     page.evaluate("orysaSound.message()")
     assert page.evaluate("playedCues")==1
@@ -53,6 +54,19 @@ def check(browser, port):
     assert page.evaluate("playedCues")==1
     opt.uncheck()
     assert page.evaluate("localStorage.getItem('orysa-message-sound')")== "0"
+    send = page.locator("[data-orysa-send-sound]")
+    confirm = page.locator("[data-orysa-system-sound]")
+    expect(send).not_to_be_checked()
+    expect(confirm).not_to_be_checked()
+    page.evaluate("orysaRingtone.active=false; orysaSound.sent(); orysaSound.confirm()")
+    assert page.evaluate("playedCues")==1
+    send.check()
+    page.locator('[data-orysa-sound-preview="send"]').click()
+    assert page.evaluate("playedCues")==2
+    confirm.check()
+    page.locator('[data-orysa-sound-preview="system"]').click()
+    assert page.evaluate("playedCues")==3
+    page.evaluate("orysaSound.stop()")
     page.evaluate("document.documentElement.dataset.fluid='lively'")
     assert page.evaluate("orysaFluidStill() && orysaCueTime(150)===0")
     assert page.evaluate("orysaHaptic('reaction')===false && haptics===0")
@@ -89,7 +103,7 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp)/"test.db"))
         threading.Thread(target=server.serve_forever,daemon=True).start()
         try:
-            browser=pw.chromium.launch(executable_path=which("chromium"))
+            browser=pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
             check(browser,server.server_port)
             browser.close()
         finally:

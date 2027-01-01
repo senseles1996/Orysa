@@ -12,7 +12,7 @@ from pathlib import Path
 MAX_METADATA = 8 * 1024 * 1024
 
 
-def inspect_glb(path: Path) -> dict:
+def inspect_glb(path: Path, *, rig: bool = False) -> dict:
     size = path.stat().st_size
     with path.open("rb") as handle:
         header = handle.read(20)
@@ -46,7 +46,7 @@ def inspect_glb(path: Path) -> dict:
             raise ValueError("invalid vertex count")
         return value
     # Use max per primitive, not sum: shared face targets are not distinct names.
-    return {
+    result = {
         "schema": "orysa-humanoit-inventory/1",
         "sha256": digest.hexdigest(),
         "bytes": size,
@@ -63,14 +63,22 @@ def inspect_glb(path: Path) -> dict:
         "rights_review": "required",
         "production_ready": False,
     }
+    if rig:
+        if __package__:
+            from .humanoit_rig import rig_contract
+        else:
+            from humanoit_rig import rig_contract
+        result["rig"] = rig_contract(doc)
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("models", type=Path, nargs="+")
+    parser.add_argument("--rig", action="store_true", help="include semantic rig and face mappings")
     args = parser.parse_args()
     # Output no filesystem paths or embedded model/author names.
-    print(json.dumps([inspect_glb(path) for path in args.models], indent=2))
+    print(json.dumps([inspect_glb(path, rig=args.rig) for path in args.models], indent=2))
 
 
 if __name__ == "__main__":
