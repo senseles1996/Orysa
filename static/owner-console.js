@@ -82,9 +82,9 @@
   observer.observe(document.body, {childList:true, subtree:true});
   function measure() {
     const path = pages.includes(location.pathname) ? location.pathname : 'Інший екран';
-    const overflow = Math.max(0, document.documentElement.scrollWidth - innerWidth);
+    const overflow = Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth);
     const broken = [...document.images].filter(i => i.currentSrc && i.complete && !i.naturalWidth).length;
-    return path + ' · ' + innerWidth + '×' + innerHeight + ' · вихід за межі ' + overflow +
+    return path + ' · ' + document.documentElement.clientWidth + '×' + document.documentElement.clientHeight + ' · вихід за межі ' + overflow +
       'px · помилки JS ' + errors + ' · биті фото ' + broken +
       ' · відновлено ' + restored + ' · звужено ' + resized.size;
   }
