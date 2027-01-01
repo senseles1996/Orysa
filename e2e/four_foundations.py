@@ -16,7 +16,7 @@ def check(browser, port):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     context.add_cookies([{"name": k, "value": v, "url": base} for k,v in user.cookies.items()])
-    page.add_init_script("""() => {
+    page.add_init_script("""(() => {
       window.playedCues=0;
       const OriginalAudio=window.Audio;
       window.Audio=function(url) {
@@ -28,7 +28,7 @@ def check(browser, port):
       };
       window.haptics=0;
       Object.defineProperty(navigator,'vibrate',{value:()=>{window.haptics++;return true},configurable:true});
-    }""")
+    })();""")
     page.goto(base+"/settings")
     page.locator("#sound-identity > summary").click()
     opt=page.locator("[data-orysa-message-sound]")
@@ -48,7 +48,7 @@ def check(browser, port):
     page.evaluate("orysaSound.message()")
     assert page.evaluate("playedCues")==1
     page.evaluate("""() => {
-      orysaSound.stop(); window.orysaRingtone={active:true};
+      orysaSound.stop(); window.savedRingtone=window.orysaRingtone; window.orysaRingtone={active:true};
       orysaSound.message(true);
     }""")
     assert page.evaluate("playedCues")==1
@@ -58,7 +58,7 @@ def check(browser, port):
     confirm = page.locator("[data-orysa-system-sound]")
     expect(send).not_to_be_checked()
     expect(confirm).not_to_be_checked()
-    page.evaluate("orysaRingtone.active=false; orysaSound.sent(); orysaSound.confirm()")
+    page.evaluate("window.orysaRingtone=window.savedRingtone; orysaSound.sent(); orysaSound.confirm()")
     assert page.evaluate("playedCues")==1
     send.check()
     page.locator('[data-orysa-sound-preview="send"]').click()
@@ -72,8 +72,7 @@ def check(browser, port):
     assert page.evaluate("orysaHaptic('reaction')===false && haptics===0")
     page.emulate_media(reduced_motion="no-preference")
     page.evaluate("document.documentElement.dataset.fluid='fluid'")
-    assert page.evaluate("orysaMotion.duration.tab===240 && orysaHaptic('reaction') && haptics===1")
-    assert page.evaluate("orysaHaptic('hold')===false && haptics===1")
+    assert page.evaluate("orysaMotion.duration.tab===240 && orysaHaptic('reaction') && haptics===1 && orysaHaptic('hold')===false && haptics===1")
     page.goto(base+"/static/manifest.json")
     page.evaluate("""async () => {
       await navigator.serviceWorker.register('/sw.js');
