@@ -21,6 +21,7 @@ import live_guests
 import live_gifts
 import regional
 import diagnostics
+import owner_console
 import grades
 import radio_directory
 import radio_stations
@@ -6585,6 +6586,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     pass
 
     def _route(self, method: str, path: str) -> None:
+        if method == "POST" and path == "/developer/chat":
+            return owner_console.chat(self, connect)
         self._profile_pictures = {}
         self._radio_page = False
         self._radio_view = False
@@ -7985,6 +7988,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             nav = (f'<a href="/notifications" aria-label="{notif_label}">'
                    f'{icon("bell")}{notif_badge}</a>')
             csrf_meta = f'<meta name="csrf-token" content="{esc(user["csrf_token"])}">'
+            if owner_console.allowed(user):
+                csrf_meta += '<script defer src="/static/owner-console.js"></script>'
             if diagnostics.enabled():
                 csrf_meta += '<meta name="orysa-diagnostics" content="1">'
             if self.server.wakeups.enabled:
