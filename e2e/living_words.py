@@ -25,7 +25,7 @@ def check(port, pw):
     def instrument(route):
         response = route.fetch()
         script = response.text().replace("  let latest = Number(box.dataset.lastId)",
-            "  window.auditWords = {match,catalog,index}; let latest = Number(box.dataset.lastId)")
+            "  window.auditWords = {match,catalog,index,combined,duets}; let latest = Number(box.dataset.lastId)")
         route.fulfill(response=response, body=script)
 
     page.route("**/chat-moments.js*", instrument)
@@ -89,6 +89,48 @@ def check(port, pw):
     send.tap()
     expect(page.locator(".bubble").last).to_contain_text("Кіт")
     page.wait_for_timeout(800)
+    expect(page.locator(".moment-word")).to_have_count(0)
+    assert page.evaluate("""() => {
+      const {duets,combined} = auditWords;
+      return duets.length===16 && duets.every(d=>[d.uaCue,d.enCue].every(phrase=>
+        combined(phrase)?.scene === d && combined(phrase.split(" + ").reverse().join(" "))?.scene === d))
+        && !combined("love") && combined("Мессі та Роналду").scene.id==="pass";
+    }""")
+    page.emulate_media(reduced_motion="no-preference")
+    page.reload()
+    page.locator(".chat-more").first.tap()
+    page.locator(".moments-settings summary").tap()
+    choices = page.locator(".moments-settings label select")
+    choices.nth(2).select_option("bunny")
+    choices.nth(3).select_option("owl")
+    stage = page.locator(".lw-stage")
+    expect(stage.locator("[data-animal=bunny]")).to_have_count(1)
+    expect(stage.locator("[data-animal=owl]")).to_have_count(1)
+    for width in [320,390,430]:
+        page.set_viewport_size({"width":width,"height":800})
+        assert page.locator(".lw-deck").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    page.keyboard.press("Escape")
+    page.reload()
+    expect(choices.nth(2)).to_have_value("bunny")
+    expect(choices.nth(3)).to_have_value("owl")
+    editor.fill("Футбол")
+    send.tap()
+    expect(page.locator(".moment-word[data-animal=bunny]")).to_be_visible()
+    assert b.post_json("/messages/lilia_demo", {"body":"Гол!"})[0] == 201
+    duo = page.locator(".moment-word[data-duet=pass]")
+    expect(duo).to_have_count(2, timeout=15000)
+    expect(duo.last).to_have_attribute("data-animal","owl")
+    page.wait_for_function("""() => document.querySelector('.moment-word .lw-token')
+        ?.getAnimations().some(a=>a.id==='lw-flight')""")
+    for i in range(3):
+        duo.nth(i%2).tap()
+    expect(page.locator(".moment-word .lw-comet")).to_have_count(24)
+    page.reload()
+    expect(page.locator(".moment-word")).to_have_count(0)
+    editor.fill("Сумую, обіймаю")
+    send.tap()
+    expect(page.locator(".moment-word [data-duet=comfort]")).to_have_count(2)
+    page.emulate_media(reduced_motion="reduce")
     expect(page.locator(".moment-word")).to_have_count(0)
     assert not errors, errors
     browser.close()
