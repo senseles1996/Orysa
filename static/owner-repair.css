@@ -1,0 +1,4 @@
+:is(main,article) :is(img,video).orysa-owner-fit {
+  max-width: min(100%, 100vw) !important;
+  height: auto !important;
+}
