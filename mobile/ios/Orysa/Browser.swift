@@ -13,6 +13,7 @@ private final class CallBridge: NSObject, WKScriptMessageHandler {
 final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let routes = Routes(host: Bundle.main.object(forInfoDictionaryKey: "OrysaHost") as! String)
     private let ink = UIColor(red: 0.071, green: 0.063, blue: 0.102, alpha: 1)
+    private let launchMark = UIImageView(image: UIImage(named: "LaunchMark"))
     private let progress = UIProgressView(progressViewStyle: .bar)
     private lazy var radioGlow = RadioGlow(routes: routes)
     private let recovery = UIStackView()
@@ -67,7 +68,12 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = ink
+        view.backgroundColor = UIColor(named: "LaunchInk") ?? ink
+        // Behind the very first page only. A form can paint and accept input
+        // even while WebKit is waiting for slow subresources.
+        launchMark.isAccessibilityElement = false
+        launchMark.isUserInteractionEnabled = false
+        launchMark.contentMode = .center
         let config = WKWebViewConfiguration()
         config.applicationNameForUserAgent = "OrysaIOS/1"
         config.allowsInlineMediaPlayback = true
@@ -93,11 +99,12 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isOpaque = false
-        web.backgroundColor = ink
-        web.scrollView.backgroundColor = ink
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.allowsBackForwardNavigationGestures = true
         progress.progressTintColor = UIColor(red: 0.78, green: 0.64, blue: 1, alpha: 1)
+        progress.accessibilityLabel = "Завантаження Orysa"
         progress.trackTintColor = .clear
         progress.isHidden = true
         progressObserver = web.observe(\.estimatedProgress, options: [.new]) { [weak self] web, _ in
@@ -129,12 +136,14 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         recovery.spacing = 20
         recovery.isHidden = true
         for item: UIView in [symbol, title, retry] { recovery.addArrangedSubview(item) }
-        for item: UIView in [web, progress, recovery, radioGlow] {
+        for item: UIView in [launchMark, web, progress, recovery, radioGlow] {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
         }
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
+            launchMark.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            launchMark.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             radioGlow.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             radioGlow.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             radioGlow.topAnchor.constraint(equalTo: view.topAnchor),
@@ -202,10 +211,22 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         progress.isHidden = false
     }
 
+    private func endLaunch() {
+        guard launchMark.superview != nil else { return }
+        launchMark.removeFromSuperview()
+        view.backgroundColor = ink
+        web.backgroundColor = ink
+        web.scrollView.backgroundColor = ink
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if navigation === activeNavigation { progress.isHidden = true }
+        guard navigation === activeNavigation else { return }
+        endLaunch()
+        progress.isHidden = true
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["ORYSA_CHECK_LOGIN"] == "1",
+           launchMark.image != nil, UIColor(named: "LaunchInk") != nil,
+           launchMark.superview == nil, !webView.isHidden, recovery.isHidden,
            routes.trusted(webView.url), webView.url?.path == "/login" {
             webView.evaluateJavaScript("!!document.querySelector('input[type=password]')") { result, _ in
                 if result as? Bool == true {
@@ -231,6 +252,7 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     private func recover(_ navigation: WKNavigation?, _ error: Error) {
         guard navigation === activeNavigation, (error as NSError).code != NSURLErrorCancelled else { return }
+        endLaunch()
         radioGlow.stop()
         releaseCall()
         progress.isHidden = true
