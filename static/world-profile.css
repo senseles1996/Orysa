@@ -1879,6 +1879,11 @@ dialog.miso.chalet header .pet-picker {position:absolute;left:50%;transform:tran
   body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room.pm-active .loft-hero:has(.pm-set) {
     min-height:0;grid-template-rows:clamp(196px,27svh,310px) auto;
   }
+  /* Keep the companion's centre below the wardrobe even in a short Safari viewport.
+     The floor target is 80% of its width and sits 5px above the cover edge. */
+  body.loft-ready.world-profile:not(.in-loft,.pm-editing) #world-room.pm-active .loft-hero:has(.pm-set):has(.miso-floor:not([hidden])) {
+    grid-template-rows:max(clamp(196px,27svh,310px),calc(146px + var(--miso-size) * .4 + env(safe-area-inset-top))) auto;
+  }
   body.loft-ready.world-profile:not(.in-loft) #world-room .loft-idbar:has(.loft-wardrobe) {
     display:grid;grid-template-columns:var(--portrait-size) minmax(0,1fr) auto;
     gap:clamp(7px,2vw,12px);align-items:center;

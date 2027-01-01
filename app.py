@@ -116,7 +116,8 @@ def static_version() -> str:
     if _static_version_cache[1] and now - _static_version_cache[0] < 1.0:
         return _static_version_cache[1]
     parts = []
-    for name in ("styles.css", "orysa-ui.css", "app.js", "feed-views.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
+    for name in ("sw.js", "manifest.json", "icon-192.png", "icon-512.png", "orysa-infinity.svg",
+                 "styles.css", "orysa-ui.css", "app.js", "feed-views.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
                  "live-room.js", "live-sfu.js", "camera-tools.js",
                  "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
@@ -6738,7 +6739,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if (method, path) in (("GET", "/api/v1/bot/updates"), ("POST", "/api/v1/bot/reply")):
             return self.group_bot_api(method == "POST")
         if method == "GET" and path == "/sw.js":
-            self.serve_static("sw.js")
+            self.serve_static("sw.js", root_worker=True)
             return
         if method == "GET" and (path == "/opencut" or path.startswith("/opencut/")):
             return self.serve_opencut(path)
@@ -10064,7 +10065,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_bytes(target.read_bytes(), types[target.suffix],
                          extra_headers=[("Cache-Control", cache)])
 
-    def serve_static(self, name: str) -> None:
+    def serve_static(self, name: str, *, root_worker: bool = False) -> None:
         if Path(name).name.lower() in live_gifts.PRIVATE_FILES:
             return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         if ((name.endswith(".mp4") and name[:-4] in studio_films.FILMS)
@@ -10122,14 +10123,16 @@ class SocialHandler(BaseHTTPRequestHandler):
         # Версіонований URL (?v=mtime+розмір) ніколи не змінює вміст:
         # immutable на рік. Моделі .glb без версії — доба + SWR, щоб
         # повторні візити не качали мегабайти, а оновлення підхоплювалось.
-        if self.query.get("v", [""])[0] == static_version():
-            cache_control = "public, max-age=31536000, immutable"
-        elif target.name == "sw.js":
-            # Сервіс-воркер не можна тримати в кеші годину: браузер має
-            # перепровіряти sw.js при кожному завантаженні (ETag вище
-            # лишає це дешевим — 304 без тіла), інакше оновлення
-            # застосунку не доходять до встановлених PWA.
+        if target.name == "sw.js":
+            # /static/sw.js remains the exact source verified by Railway.
+            # Only the root registration receives the shell revision. Recompute
+            # its validator before choosing a cached gzip representation.
+            if root_worker:
+                data = data.replace(b"__SW_VERSION__", static_version().encode("ascii"))
+                etag = '"' + hashlib.sha256(data).hexdigest()[:32] + '"'
             cache_control = "no-cache"
+        elif self.query.get("v", [""])[0] == static_version():
+            cache_control = "public, max-age=31536000, immutable"
         elif target.suffix == ".glb":
             cache_control = ("public, max-age=86400, "
                              "stale-while-revalidate=604800")
