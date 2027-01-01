@@ -1,10 +1,10 @@
 name: Living Words dialogue
 on:
   pull_request:
-    paths: ['static/chat-moments.*', 'e2e/living_dialogue.py', '.github/workflows/living-dialogue.yml']
+    paths: ['static/chat-moments.*', 'e2e/living_dialogue.py', 'e2e/living_words.py', 'app.py', '.github/workflows/living-dialogue.yml']
   push:
     branches: [main]
-    paths: ['static/chat-moments.*', 'e2e/living_dialogue.py', '.github/workflows/living-dialogue.yml']
+    paths: ['static/chat-moments.*', 'e2e/living_dialogue.py', 'e2e/living_words.py', 'app.py', '.github/workflows/living-dialogue.yml']
 permissions:
   contents: read
 jobs:
@@ -22,3 +22,7 @@ jobs:
       - run: python -m pip install playwright==1.55.0
       - run: python -m playwright install --with-deps chromium
       - run: python e2e/living_dialogue.py
+      - run: python scripts/decode_assets.py
+      - run: PYTHONPATH=tests python -m unittest test_app.SocialNetworkTest.test_direct_messages
+      - name: Verify two accounts, persisted heroes, semantic replies and mirrored taps
+        run: python e2e/living_words.py
