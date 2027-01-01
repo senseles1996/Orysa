@@ -266,38 +266,97 @@
     const errorText = document.createElement("p");
     errorText.className = "watch-media-error";
     errorText.setAttribute("role", "status");
-    let wait;
+    let wait, deadline, waitingAt, resumeAt, timedOut = false, attempt = 0;
+    function inView() {
+      if (away || document.hidden || !feed.isConnected || !feed.contains(video)) return false;
+      const rect = slide.getBoundingClientRect();
+      return rect.top <= innerHeight / 2 && rect.bottom >= innerHeight / 2;
+    }
+    function stalled() {
+      return !video.paused && !video.ended && !video.error &&
+        video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
+    }
     function buffered() {
       clearTimeout(wait);
+      clearTimeout(deadline);
+      wait = deadline = undefined;
       slide.removeAttribute("data-buffering");
+      if (timedOut) {
+        timedOut = false;
+        refresh();
+      }
     }
-    video.addEventListener("waiting", () => {
-      buffered();
+    function waiting() {
+      // Browsers may repeat waiting/stalled without making any progress.
+      // Keep the first deadline. A timeout only offers a manual retry.
+      if (deadline || timedOut || !stalled() || !inView()) return;
+      waitingAt = video.currentTime;
       wait = setTimeout(() => {
-        if (!video.paused && video.readyState < 3 && !video.error) slide.setAttribute("data-buffering", "");
+        if (!stalled() || !inView()) return buffered();
+        slide.setAttribute("data-buffering", "");
       }, 600);
+      deadline = setTimeout(() => {
+        if (!stalled() || !inView()) return buffered();
+        slide.removeAttribute("data-buffering");
+        timedOut = true;
+        refresh();
+      }, 10000);
+    }
+    for (const type of ["play","waiting","stalled"]) video.addEventListener(type,waiting);
+    for (const type of ["playing","pause","error","emptied","ended"]) video.addEventListener(type,buffered);
+    video.addEventListener("timeupdate", () => {
+      if (deadline && !video.seeking && video.readyState >= 2 && video.currentTime !== waitingAt) buffered();
     });
-    for (const type of ["playing","pause","error","emptied"]) video.addEventListener(type,buffered);
     function refresh() {
       const full = slide.classList.contains("watch-framed");
-      const failed = !!video.error;
+      const failed = !!video.error || timedOut;
       video.controls = full;
-      play.hidden = full;
+      play.hidden = full && !failed;
       sound.hidden = full || failed || slide.hasAttribute("data-studio-film");
-      if (failed && !full) {
-        errorText.textContent = uk ? "Відео не завантажилося. Натисніть, щоб повторити." : "Video unavailable. Tap to retry.";
+      if (failed) {
+        errorText.textContent = timedOut ? (uk ? "Відео довго завантажується" : "Video is taking too long")
+          : (uk ? "Відео не завантажилося" : "Video could not load");
         if (!errorText.isConnected) slide.append(errorText);
       } else errorText.remove();
       sound.setAttribute("aria-pressed", String(!video.muted));
-      play.classList.toggle("is-playing", !video.paused);
+      play.toggleAttribute("data-retry", failed);
+      play.classList.toggle("is-playing", !failed && !video.paused);
       play.setAttribute("aria-label", failed ? (uk ? "Повторити" : "Retry") :
         video.paused ? (uk ? "Відтворити" : "Play") : (uk ? "Пауза" : "Pause"));
     }
+    function resume() {
+      if (resumeAt == null || video.paused || !inView() || video.readyState < 1) return;
+      const end = Math.min(video.duration, limit);
+      const position = resumeAt >= end ? start : Math.max(start, resumeAt);
+      // Streaming WebM can report an infinite duration while fully seekable.
+      // Never jump outside a moving live stream's available ranges.
+      const ranges = video.seekable;
+      if (Number.isFinite(end) && end > start) video.currentTime = position;
+      else for (let i = 0; i < ranges.length; i++) {
+        if (ranges.start(i) <= position && position < ranges.end(i)) {
+          video.currentTime = position;
+          break;
+        }
+      }
+      resumeAt = undefined;
+    }
+    video.addEventListener("loadedmetadata", resume);
+    video.addEventListener("play", resume);
     function toggle() {
-      if (video.error) video.load();
-      if (!video.paused) return video.pause();
+      if (video.error || timedOut) {
+        if (!inView()) return;
+        cancelTap();
+        // Keep the same source, mute state, captions and HLS fallback.
+        resumeAt = video.currentTime || resumeAt;
+        buffered();
+        video.load();
+        refresh();
+      } else if (!video.paused) return video.pause();
+      const id = ++attempt;
       video.play().catch(error => {
-        if (!video.error && error.name !== "AbortError") {
+        if (id !== attempt || error.name === "AbortError") return;
+        buffered();
+        if (!video.error && inView()) {
           video.controls = true;
           showToast(uk ? "Не вдалося відтворити відео" : "Could not play video", "error");
         }

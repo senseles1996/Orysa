@@ -77,6 +77,14 @@ def check(tmp, port):
                 }).map(a => a.className || a.href)
             """)
             assert not blocked, (width, blocked)
+            assert page.locator("nav.bottom-nav").evaluate("""nav => {
+                const dock = nav.getBoundingClientRect();
+                const labels = [...nav.querySelectorAll("a > span:last-child")];
+                return labels.length && labels.every(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.height > 0 && r.bottom <= dock.bottom+1 && r.top >= dock.top-1;
+                });
+            }"""), ("Cropped Watch navigation", width, height)
             assert page.evaluate("""() => {
                 const top = document.querySelector('.bottom-nav').getBoundingClientRect().top;
                 return [...document.querySelectorAll('.watch-seek,.slide .watch-progress,.slide .watch-time')]

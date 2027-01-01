@@ -212,7 +212,7 @@ body.watch-page nav.bottom-nav a > span:last-child {
   max-height: none; opacity: 1; display: block; transform: none; white-space: nowrap;
 }
 .watch-page .watch-media-error {
-  position: absolute; z-index: 4; top: 54%; inset-inline: 16%; margin: auto;pointer-events:none;
+  position:absolute;z-index:4;bottom:calc(56% + 36px);inset-inline:14%;margin:auto;pointer-events:none;
   max-width: 24rem; text-align: center; color: white; line-height: 1.4;
 }
 
@@ -366,4 +366,16 @@ dialog.mood-picker {
   .mood-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
   .mood-picker .mood-hint {margin-block:6px 10px}
   .mood-choice strong {font-size:.86rem}
+}
+
+/* A retry is a deliberate action, separate from pause and the poster frame. */
+body.watch-page .slide .watch-play[data-retry] {
+  width:auto;min-width:112px;height:46px;border-radius:30px;padding:0 21px;
+  background:#f0e7ff;color:#281c36;font:650 1rem/1.25 system-ui;
+}
+body.watch-page .watch-play[data-retry] > * {display:none}
+body.watch-page .watch-play[data-retry]::after {content:attr(aria-label)}
+@media (max-height:450px) {
+  body.watch-page .slide .watch-play[data-retry] {top:40%}
+  .watch-page .watch-media-error {bottom:calc(60% + 29px);font-size:.9rem}
 }
