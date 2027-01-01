@@ -3,6 +3,7 @@ import json
 import os
 import threading
 import time
+import urllib.error
 import urllib.request
 
 _lock = threading.Lock()
@@ -79,6 +80,20 @@ def chat(handler, connect):
                           if part["type"] == "output_text").strip()
         if not reply:
             raise ValueError()
+    except urllib.error.HTTPError as exc:
+        with exc:
+            try:
+                code = json.loads(exc.read(8192))["error"]["code"]
+            except (ValueError, TypeError, KeyError, OSError):
+                code = None
+        message = {
+            401: "OpenAI відхилив ключ. Перевір налаштування сервера.",
+            403: "OpenAI відмовив у доступі. Перевір дозволи ключа та моделі.",
+            429: "Забагато запитів до OpenAI. Спробуй пізніше.",
+        }.get(exc.code, "Помилка сервісу OpenAI. Спробуй пізніше.")
+        if code in ("insufficient_quota", "billing_hard_limit_reached"):
+            message = "Вичерпано квоту OpenAI API. Перевір баланс і ліміти проєкту."
+        return handler._send_json({"error": message}, 502)
     except (OSError, ValueError, KeyError, TypeError):
         return handler._send_json({"error": "OpenAI не відповів. Перевір підключення API."}, 502)
     return handler._send_json({"reply": reply})
