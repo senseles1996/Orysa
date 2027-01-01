@@ -273,3 +273,28 @@ body.direct-chat .lw-comet {width:5px;height:5px;border-radius:50%;margin:-2.5px
   @keyframes lw-nuzzle {24% {transform:rotate(-12deg)} 72% {transform:translateY(3px) rotate(9deg)}}
   @keyframes lw-five {38%,56% {transform:translate(-14px,-28px) rotate(-30deg)}}
 }
+
+/* Living Words 3.0: same action, distinct body language. */
+.lw-deck > span {min-width:0;white-space:normal;font:650 12px/1.35 system-ui}
+.lw-deck > strong {white-space:normal;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  [data-animal=panda] .lw-body {animation-duration:1.55s}
+  [data-animal=panda] .lw-paw {animation-duration:1.45s}
+  [data-animal=bruno] .lw-body {animation-duration:.69s}
+  [data-animal=bruno] .lw-paw {animation-duration:.58s}
+  [data-animal=nova] .lw-body {animation:lw-hover-orbit 1.6s ease-in-out 3}
+  [data-animal=cat] .lw-head {animation-duration:1.08s}
+  [data-feeling=tired] .lw-body,[data-feeling=sad] .lw-body,
+  [data-feeling=tender] .lw-body {animation:lw-breathe 1.8s ease-in-out 2}
+  [data-feeling=tired] .lw-paw,[data-feeling=sad] .lw-paw {animation:none}
+  [data-duet=steam] .lw-head {animation:lw-shake .18s 4}
+  [data-duet=peace] .lw-head {animation:lw-bow 1.35s ease-in-out 2}
+  [data-duet=rest] .lw-paw {animation:none}
+}
+@keyframes lw-hover-orbit {
+  0%,100% {transform:translateY(0)}
+  50% {transform:translateY(-5%) rotate(4deg)}
+}
+body.direct-chat .lw-deck > :is(span,select) {grid-column:1/-1}
+body.direct-chat .lw-deck > span {text-align:center;letter-spacing:.02em}
+body.direct-chat .lw-deck > select {padding-inline:10px}
