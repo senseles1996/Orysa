@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 
+import managed_turn
 import media_bucket
 import studio_films
 
@@ -60,7 +61,7 @@ def live_provider() -> dict:
                  and _env("LIVEKIT_API_SECRET"))
     return {"transport": "livekit" if ready else "mesh",
             "ready": ready,
-            "turn": turn_config() is not None}
+            "turn": turn_config() is not None or managed_turn.config() is not None}
 
 
 def database_provider() -> dict:

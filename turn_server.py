@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 import app
 import providers
+import managed_turn
 
 
 def admitted(path: str, status: int, data: dict) -> bool:
@@ -27,7 +28,7 @@ def admitted(path: str, status: int, data: dict) -> bool:
 def issue_turn() -> dict | None:
     config = providers.turn_config()
     if not config:
-        return None
+        return managed_turn.issue()
     urls, secret = config
     # coturn REST uses a Unix expiry and HMAC-SHA1. No profile identifier.
     username = f"{int(time.time()) + 3600}:{secrets.token_hex(12)}"

@@ -163,6 +163,27 @@ def process(conn, job, ffmpeg: str, ffprobe: str | None, *, uploads=None) -> str
     return "done" if ok else "failed"
 
 
+def reclaim_idle_wal(conn, db):
+    """Only checkpoint an oversized WAL when SQLite can do so without waiting."""
+    wal = Path(str(db) + "-wal")
+    if conn.in_transaction:
+        return
+    try:
+        before = wal.stat().st_size
+        if before <= 2 * 1024 * 1024:
+            return
+        previous = int(conn.execute("PRAGMA busy_timeout").fetchone()[0])
+        try:
+            conn.execute("PRAGMA busy_timeout=0")
+            busy, _, _ = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        finally:
+            conn.execute(f"PRAGMA busy_timeout={previous}")
+        if not busy:
+            print("SQLite WAL reclaimed bytes", max(0, before - wal.stat().st_size))
+    except (sqlite3.Error, OSError):
+        return
+
+
 def main() -> int:
     conn = sqlite3.connect(DB)
     conn.row_factory = sqlite3.Row
@@ -193,6 +214,7 @@ def main() -> int:
                      (status, job["id"]))
     conn.commit()
     video_archive.drain(conn, UPLOADS, process, ffmpeg, ffprobe)
+    reclaim_idle_wal(conn, DB)
     conn.close()
     studio_films.sync_archive(UPLOADS)
     print(f"оброблено завдань: {len(jobs)}")

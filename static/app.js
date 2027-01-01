@@ -4502,7 +4502,9 @@ window.orysaHoldPoster = function (video) {
   const ratios = new Map();
   const playing = new Set();
   function syncPlayback() {
-    const manual = motion?.matches || navigator.connection?.saveData;
+    const net = navigator.connection;
+    const manual = motion?.matches || window.orysaFluidStill?.() || net?.saveData ||
+      /^(slow-)?2g$/.test(net?.effectiveType || "") || (net?.downlink > 0 && net.downlink < .5);
     let best = null, bestRatio = .6, userPausedVisible = false;
     ratios.forEach((ratio, video) => {
       if (ratio >= .6 && video.dataset.userPaused) userPausedVisible = true;
@@ -4561,6 +4563,8 @@ window.orysaHoldPoster = function (video) {
     if (!listening) {
       document.addEventListener("visibilitychange", syncPlayback);
       window.addEventListener("pageshow", syncPlayback);
+      navigator.connection?.addEventListener?.("change", syncPlayback);
+      motion?.addEventListener?.("change", syncPlayback);
       listening = true;
     }
     fresh.forEach(video => {
@@ -11157,7 +11161,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       }, outgoing.signal);
       if (!form.isConnected) return;
       if (!result.ok || !result.id) throw new Error(T.requestError);
-      if (!result.replayed) {
+      if (!result.replayed && !receipt.silent) {
         if (result.scheduled) window.orysaSound?.confirm();
         else window.orysaSound?.sent();
       }

@@ -29,7 +29,7 @@
     audio.load();
   }
   function cue(kind, preview = false) {
-    if (!Object.hasOwn(catalog, kind)) return;
+    if (signal.aborted || !Object.hasOwn(catalog, kind)) return;
     const spec = catalog[kind];
     if ((!preview && !enabled(kind)) || busy() ||
         (!preview && (current || performance.now() - (last.get(kind) ?? -Infinity) < spec.interval))) return;
@@ -48,7 +48,7 @@
     };
     audio.addEventListener("ended", finish, {once:true});
     audio.addEventListener("error", failed, {once:true});
-    audio.play().catch(failed);
+    try { Promise.resolve(audio.play()).catch(failed); } catch { failed(); }
   }
   function sync() {
     for (const kind of Object.keys(catalog)) {

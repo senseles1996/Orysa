@@ -3019,6 +3019,8 @@ def connect(db_path: str, *, reusable: bool = False) -> sqlite3.Connection:
     # останніх транзакцій при втраті живлення ОС, не пошкодження),
     # більший кеш сторінок і тимчасові таблиці в пам'яті.
     conn.execute("PRAGMA synchronous = NORMAL")
+    # Limit retained journal space after a reset, never truncate active frames.
+    conn.execute("PRAGMA journal_size_limit = 2097152")
     conn.execute("PRAGMA cache_size = -4000")
     conn.execute("PRAGMA temp_store = MEMORY")
     conn.execute("PRAGMA mmap_size = 16777216")
