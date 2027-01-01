@@ -9,17 +9,37 @@ _lock = threading.Lock()
 _next = 0.0
 
 
-def allowed(user):
-    return bool(user is not None and "is_admin" in user.keys() and user["is_admin"]
+def allowed(user, conn=None):
+    eligible = bool(user is not None and "is_admin" in user.keys() and user["is_admin"]
                 and not {"api_token_id", "partner_key_id"}.intersection(user.keys())
-                and str(user["id"]) == os.getenv("ORYSA_DEVELOPER_USER_ID"))
+                and "id" in user.keys())
+    if not eligible:
+        return False
+    configured = os.getenv("ORYSA_DEVELOPER_USER_ID")
+    if configured != "bootstrap":
+        return str(user["id"]) == configured
+    if conn is None or os.getenv("ORYSA_BOOTSTRAP_OWNER") != "1":
+        return False
+    rows = conn.execute(
+        "SELECT DISTINCT user_id FROM audit_log WHERE action = 'admin_grant' "
+        "AND detail = 'operator:bootstrap-no-admin' LIMIT 2").fetchall()
+    return len(rows) == 1 and rows[0][0] == user["id"]
+
+
+def show(user, connect, db_path):
+    if os.getenv("ORYSA_DEVELOPER_USER_ID") != "bootstrap":
+        return allowed(user)
+    if "is_admin" not in user.keys() or not user["is_admin"]:
+        return False
+    with connect(db_path) as conn:
+        return allowed(user, conn)
 
 
 def chat(handler, connect):
     global _next
     with connect(handler.db_path) as conn:
         user = handler.current_user(conn)
-        if not allowed(user):
+        if not allowed(user, conn):
             handler.close_connection = True
             return handler._send_json({"error": "Доступ закрито"}, 403)
         handler._content_length(32768)
