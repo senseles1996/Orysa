@@ -45,7 +45,8 @@ esac
 export REGISTRATION_MODE
 
 server=app.py
-if [ -n "${TURN_URL:-}" ] && [ -n "${TURN_SHARED_SECRET:-}" ]; then
+if { [ -n "${TURN_URL:-}" ] && [ -n "${TURN_SHARED_SECRET:-}" ]; } ||
+   { [ -n "${CF_TURN_KEY_ID:-}" ] && [ -n "${CF_TURN_API_TOKEN:-}" ]; }; then
     server=turn_server.py
 fi
 

@@ -58,6 +58,7 @@
 
 // One transient cue per visual element. Never delay route, focus or network work.
 (() => {
+  window.orysaMotion?.dispose?.();
   const cues = new WeakMap();
   const running = new Set();
   const cancelAll = () => { for (const animation of running) animation.cancel(); running.clear(); };
@@ -81,7 +82,8 @@
     return animation;
   };
   window.orysaMotion = Object.freeze({
-    duration: Object.freeze({press:150, panel:260, tab:240, reaction:180, celebration:310, caption:245, garment:205, emblem:285, reveal:245, roomLabel:220}),
+    duration: Object.freeze({press:150, panel:260, tab:240, reaction:180, celebration:310, caption:245, garment:205, emblem:285, reveal:245, roomLabel:220, flight:320}),
+    dispose() { cancelAll(); scope.abort(); },
     cue(el, frames, kind, delay=0) {
       const ms = this.duration[kind];
       if (Number.isFinite(ms)) return window.orysaCue(el, frames, ms, delay);
@@ -89,6 +91,7 @@
   });
   const scope = new AbortController();
   const {signal} = scope;
+  window.addEventListener("pagehide", cancelAll, {signal});
   reduce.addEventListener?.("change", () => { if (reduce.matches) cancelAll(); }, {signal});
   document.addEventListener("visibilitychange", () => { if (document.hidden) cancelAll(); }, {signal});
   document.getElementById("motion")?.addEventListener("change", () => {

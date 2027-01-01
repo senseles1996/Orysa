@@ -23,13 +23,14 @@
       if (!main.contains(photo)) { near.delete(photo); photos.unobserve(photo); continue; }
       const rect = photo.getBoundingClientRect();
       if (rect.bottom <= 0 || rect.top > innerHeight + ahead || !rect.width) continue;
+      if (!photo.complete && rect.top >= innerHeight && active && !active.paused) continue;
       near.delete(photo);
       photos.unobserve(photo);
       if (!photo.complete) {
         // Only promote visible work. A single screen of lookahead uses
         // normal priority and never competes with an active video.
         if (rect.top < innerHeight) photo.fetchPriority = "high";
-        else if (active && !active.paused) continue;
+
         photo.loading = "eager";
       }
       photo.decode?.().catch(() => {}); // Native error/alt rendering stays available.
@@ -53,6 +54,7 @@
     active = null;
     visibility?.unobserve(video);
     if (!video.paused) video.pause();
+    preparePhotos();
   }
   const visibility = window.IntersectionObserver && new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -70,6 +72,7 @@
     if (active !== target || !target.paused) return;
     visibility?.unobserve(target);
     active = null;
+    preparePhotos();
   }, {capture:true,signal});
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && active && !floating(active)) pause();

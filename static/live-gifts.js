@@ -217,7 +217,12 @@
         }
         if(ac){
           master.gain.value=.23;
-          ac.resume().then(()=>{unlocked=true;paint();}).catch(()=>{});
+          ac.resume().then(()=>{
+            if(!wanted || document.hidden) return suspend();
+            unlocked=ac.state==="running";
+            blocked=!unlocked;
+            paint();
+          }).catch(()=>{if(wanted&&!document.hidden){blocked=true;paint();}});
         }
       }catch{}
     }
@@ -246,6 +251,9 @@
       if(document.hidden)suspend();else if(wanted&&unlocked)prime();
     });
     window.addEventListener("pagehide",suspend);
+    window.addEventListener("pageshow",event=>{
+      if(event.persisted && wanted && unlocked && !document.hidden) prime();
+    });
     paint();
     const play=kind=>{
       if(!wanted||!ac||!master.gain.value||ac.state!=="running")return;

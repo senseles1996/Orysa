@@ -2363,7 +2363,7 @@ function chatMusicCard(content, link, t) {
         const adding=button.getAttribute("aria-pressed")!=="true";
         if (group) { await change("react",{emoji}); chatPulse(); }
         else await react(row, emoji);
-        const duration=window.orysaCueTime?.(320) ?? (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 320);
+        const duration=window.orysaCueTime?.(window.orysaMotion?.duration.flight ?? 320) ?? (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 320);
         if (!adding || !row.isConnected || !duration) return;
         const to=(row.querySelector(".reaction-chip") || row.querySelector(".bubble")).getBoundingClientRect();
         const flight=element("span","dm-flight",emoji);
@@ -2372,9 +2372,10 @@ function chatMusicCard(content, link, t) {
         const arc=(x,y,k)=>"translate("+x+"px,"+y+"px) scale("+k+")";
         const lift=Math.min(46,Math.hypot(to.left-from.left,to.top-from.top)*.22);
         const landing=row.querySelector(".reaction-chip[aria-pressed=true]");
-        const trip=flight.animate([{transform:arc(from.left,from.top,1)},
+        const trip=window.orysaMotion?.cue(flight,[{transform:arc(from.left,from.top,1)},
           {transform:arc((from.left+to.left)/2,Math.max(0,(from.top+to.top)/2-lift),1.16),offset:.46},
-          {transform:arc(to.left,to.top,.56),opacity:0}],{duration,easing:"ease-in-out"});
+          {transform:arc(to.left,to.top,.56),opacity:0}],"flight");
+        if(!trip){ flight.remove(); return; }
         trip.finished.then(()=>{
           flight.remove();
           window.orysaMotion?.cue(landing,[{opacity:.52},{opacity:1}],"reaction");

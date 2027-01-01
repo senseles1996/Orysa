@@ -141,3 +141,32 @@ def rig_contract(doc):
             "issues": issues, "structural_match": not (issues or missing or ambiguous),
             "face_contract_complete": all(n in controls for n in FACE),
             "production_ready": False, "rights_review": "required"}
+
+
+def transfer_expression(source, target, weights):
+    """Retarget a dense head morph frame by meaning, never by index alone.
+
+    Returns sparse destination weights for a neutral destination head. Unsupported
+    nonzero controls are reported, never guessed from other facial movements.
+    """
+    import math
+    for rig in (source, target):
+        if rig.get("schema") != "orysa-humanoit-rig/1" or not rig.get("structural_match"):
+            raise ValueError("incompatible rig")
+    if not isinstance(weights, (list, tuple)) or any(
+            type(w) not in (int, float) or not 0 <= w <= 1 or not math.isfinite(w) for w in weights):
+        raise ValueError("expected normalized facial weights")
+    result, missing = [], []
+    for name in FACE:
+        origin = source["face_controls"].get(name)
+        if origin is None:
+            continue
+        if origin["target"] >= len(weights):
+            raise ValueError("incomplete source frame")
+        value = weights[origin["target"]]
+        dest = target["face_controls"].get(name)
+        if dest:
+            result.append({**dest, "weight": value})
+        elif value:
+            missing.append(name)
+    return {"channels": result, "unsupported_active": missing}
