@@ -12,6 +12,9 @@ targets:
       - path: build/weights.gguf
         buildPhase: resources
     dependencies:
+      - sdk: UIKit.framework
+      - sdk: Foundation.framework
+      - sdk: CoreGraphics.framework
       - framework: build/build-apple/llama.xcframework
         embed: true
         codeSign: true
