@@ -146,7 +146,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     host.dataset.feeling = feeling;
     if (motion.matches || document.hidden) return;
     const [pace, lean, lift] = temperaments[host.dataset.animal] || temperaments.cat;
-    const gentle = ["tender","tired","sad"].includes(feeling);
+    const gentle = ["tender","tired","sad","attentive","relieved"].includes(feeling);
     const tilt = lean * direction * (gentle ? .48 : 1);
     const height = gentle ? 1 : lift;
     const duration = (gentle ? 1040 : 780)*pace;
@@ -158,6 +158,10 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
         part.animate(frames,{id:"lw-expression",duration,delay,easing:"ease-in-out"});
       }
     }
+    if (feeling==="sad") {
+      for (const path of host.querySelectorAll(".lw-mouth path"))
+        path.setAttribute("d","M43 60q5 -5 10 0");
+    }
     const tired = feeling==="tired" || feeling==="sad";
     play(".lw-expression-head",["none",`translateY(2px) rotate(${-tilt*.45}deg)`,
       `translateY(${tired ? 4 : -height}px) rotate(${tilt}deg)`, "none"].map(transform=>({transform})));
@@ -168,6 +172,22 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     play(".lw-cheek",[{opacity:.45},{opacity:1,transform:"scale(1.28)"},{opacity:.45}]);
     play(".lw-mouth",[{transform:"none"},{transform:feeling==="surprise"?"scale(.7,1.65)":
       gentle?"scale(.82,.8)":"scale(1.27,1.1)"},{transform:"none"}]);
+    if (feeling==="attentive" || feeling==="relieved" || feeling==="proud") {
+      const proud = feeling==="proud", calm = feeling==="relieved";
+      const nod = proud ? -lift : calm ? 3 : 2;
+      const beats = ["owl","panda","hedgehog"].includes(host.dataset.animal) ? 1 : 2;
+      const frames = ["none"];
+      for (let i=0;i<(calm?1:beats);i++) {
+        frames.push(`translateY(${nod}px) rotate(${tilt/(i+1)}deg)`, "none");
+      }
+      play(".lw-expression-head",frames.map(transform=>({transform})));
+      play(".lw-look",["none",`translateX(${direction*2}px) scaleY(${calm ? .08:proud ? .55:.92})`,
+        `translateX(${direction*2}px) scaleY(${calm ? .12:1})`,"none"].map(transform=>({transform})));
+      if (calm || proud) {
+        for (const path of host.querySelectorAll(".lw-mouth path"))
+          path.setAttribute("d",proud?"M40 57q8 12 16 0":"M42 58q6 6 12 0");
+      }
+    }
     if (host.dataset.animal==="panda" && !tired) {
       play(".lw-gesture", ["none","translate(3px,-4px)","translate(7px,-14px)","translate(7px,-14px)","none"]
         .map(transform=>({transform})));
@@ -371,6 +391,11 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     ["blanket","ice","hug","heart","Зігріти","Keep warm","Мені холодно → Обіймаю","I'm cold → Hugs"],
     ["assist","ball","ball","ball","В один дотик","One touch","Дай пас → Лови","Pass it → Catch"],
     ["score","ball","cup","star","Гольова передача","Assist","Лови → Гол!","Catch → Goal!"],
+    ["listen","hmm","hug","star","Слухаю тебе","Listening","Я хвилююся → Я поруч","I'm nervous → I'm here"],
+    ["ease","hug","sun","sun","Полегшення","Relief","Я поруч → Мені вже краще","I'm here → I feel better"],
+    ["steady","hug","hmm","star","Без поспіху","Take your time","Я поруч → Досі хвилююся","I'm here → Still nervous"],
+    ["proud","cup","thanks","star","Пишаюся тобою","Proud of you","У мене вийшло → Пишаюся тобою","I did it → Proud of you"],
+    ["shareWin","thanks","cup","cup","Спільна перемога","Shared win","Вітаю → Разом змогли","Congrats → We did it together"],
     ["peace","hmm","hug","heart","Миримося","Make up","Вибач → Все добре","Sorry → It's okay"]
   ].map(([id,a,b,prop,uk,en,uaCue,enCue])=>({id,a,b,prop,uk,en,uaCue,enCue}));
   const storyById = new Map(stories.map(s=>[s.id,s]));
@@ -428,6 +453,18 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     if (prior && !raw.includes("?")) {
       const from = prior.intent;
       if (raw.includes("🙄") || has("жартую|сарказм|just kidding|just joking|шучу|żartuję")) return {};
+      if (from==="worried" && (care || has("слухаю тебе|я слухаю|я в тебе вірю|i m listening|i believe in you|я слушаю|słucham cię")))
+        return answer("listen","supported");
+      if (from==="supported") {
+        if (has("досі хвилююся|все ще хвилююсь|мені досі страшно|still nervous|still worried|всё ещё волнуюсь|nadal się boję"))
+          return answer("steady","worried");
+        if (has("мені вже краще|стало легше|мені легше|я заспокоїлась|я заспокоївся|i feel better|i m calmer|мне легче|już mi lepiej"))
+          return answer("ease");
+      }
+      if (from==="achieved" && has("вітаю|молодець|пишаюся тобою|пишаюсь тобою|congrats|congratulations|proud of you|поздравляю|gratulacje"))
+        return answer("proud","praised");
+      if (from==="praised" && has("разом змогли|це наша перемога|ми це зробили|we did it together|мы смогли|razem daliśmy radę"))
+        return answer("shareWin");
       if (from==="where" && driving) return answer("onway","driving");
       if (from==="driving" && any("чекаю","зустрічаю","жду","waiting","czekam")) return answer("arrived");
       if (from==="served" && any("гаряча","гаряче","гарячий","пече","hot","горячо","gorąca")) return answer("steam");
@@ -450,6 +487,12 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
           if (from==="offerHug") return answer("acceptHug");
         }
       }
+    }
+    if (!raw.includes("?") && !has("жартую|сарказм|just kidding") && !raw.includes("🙄")) {
+      if (has("я хвилююся|я хвилююсь|мені тривожно|мені страшно|я нервую|i m nervous|i am nervous|i m worried|я волнуюсь|я боюсь|boję się"))
+        return opening("worried","hmm");
+      if (has("у мене вийшло|в мене вийшло|я впорався|я впоралась|я впоралася|i did it|i made it|у меня получилось|udało mi się"))
+        return opening("achieved","cup");
     }
     if (prior?.intent==="morning" && coffee) return answer("brew","order");
     if (has("де ти|ти де|where are you|где ты|ты где|gdzie jesteś")) {
@@ -484,6 +527,13 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     }
     if (!["не вистачає тебе","мені не вистачає тебе","чому б і ні"].includes(line) && has("не|ні|ніколи|нет|никогда|no|not|never|don t|dont|can t|cannot|nie|nigdy")) return {};
     if (mode === "cats") return {cue:match(raw)};
+    // A short follow-up from the same speaker may clarify the source of worry.
+    // Keep the original deadline, without retaining the additional text.
+    if (prior?.intent==="worried" && prior.side===side && !prior.bridged &&
+        now>=prior.time && now-prior.time<20000 && !raw.includes("?") &&
+        ["завтра іспит","завтра співбесіда","через іспит","через співбесіду","через роботу",
+         "перед виступом","exam tomorrow","interview tomorrow","about work","завтра экзамен","jutro egzamin"].includes(line))
+      return {bridge:true,clarification:true};
     const turn = prior && prior.side!==side && now>=prior.time && now-prior.time<60000 && now-prior.started<90000;
     const read = meaning(line,raw,turn && prior.depth<3 ? prior : null);
     if (read) return read;
@@ -532,7 +582,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     }[scene.id];
     token.innerHTML = `<svg viewBox="-24 -24 48 48">${art[scene.prop]}</svg>`;
     one.append(token);
-    const reverse = ["serve","onway","rest","blanket","assist","peace"].includes(scene.id);
+    const reverse = ["serve","onway","rest","blanket","assist","peace","listen","proud"].includes(scene.id);
     let turn = 0, flight, taps = 0;
     function celebrate(n) {
       const colors = ["#ffd464","#ff96cf","#72fadd","#b7afff"];
@@ -563,7 +613,13 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       const pass = scene.prop === "ball", rhythm = scene.prop === "dance";
       const duration = (pass ? 810 : rhythm ? 720 : 1120) * (.8+.2*temperaments[sender.dataset.animal][0]);
       const soft = scene.prop==="heart" || scene.id==="rest";
-      emote(sender,soft?"tender":"play",sign);
+      // Keep emotional roles fixed when tapping sends the token back.
+      const roles = {
+        listen:["sad","attentive"], steady:["attentive","sad"],
+        ease:["tender","relieved"], proud:["surprise","proud"], shareWin:["proud","proud"]
+      }[scene.id];
+      const feeling = (actor,fallback) => roles ? roles[actor===one?0:1] : fallback;
+      emote(sender,feeling(sender,soft?"tender":"play"),sign);
       // A reply changes the previous actor's expression instead of replaying sadness.
       if (soft && turn===1 && ["miss","hmm","ice"].includes(one.dataset.scene)) {
         for (const mouth of one.querySelectorAll(".lw-mouth path")) {
@@ -572,7 +628,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
             {duration:340,delay:duration*.55,fill:"backwards",id:"lw-relief"});
         }
       }
-      emote(receiver,soft?"tender":scene.id==="steam"?"surprise":"play",-sign,duration*.55);
+      emote(receiver,feeling(receiver,soft?"tender":scene.id==="steam"?"surprise":"play"),-sign,duration*.55);
       // Wide messages leave no continuous corridor. Teleport between two sparks there.
       const portal = Math.abs(dy)>95 || (Math.abs(dy)>22 && Math.abs(dx)>49);
       const vertical = Math.abs(dy)>22;
@@ -709,10 +765,10 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     // Use the server's message timestamps, not the arrival time of a poll batch.
     const sent = Date.parse(row.querySelector("time.bubble-time")?.dateTime || "");
     const clock = Number.isFinite(sent) ? sent : now;
-    const valid = prior && textBody(prior.row) && clock>=prior.time && now-prior.seen<90000;
+    const valid = prior && textBody(prior.row) && (!prior.origin || textBody(prior.origin)) && clock>=prior.time && now-prior.seen<90000;
     const turn = understand(body.textContent,valid ? prior : null,side,clock);
     if (turn.bridge) {
-      previous = {...prior,bridged:true};
+      previous = {...prior,bridged:true,row:turn.clarification ? row : prior.row,origin:prior.row};
       return;
     }
     const {cue,local,scene} = turn;
@@ -766,6 +822,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
         node.addEventListener("click",e=>{e.stopPropagation();node.firstElementChild.click();});
       } else {
         draw(node,cue.id,pick(side,cue.id));
+        if (turn.intent==="worried") emote(node,"sad");
         node.addEventListener("click",e => { e.stopPropagation(); react(node.firstElementChild); });
       }
       nextWord = performance.now()+intervals[frequency];
@@ -815,7 +872,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     for (const change of detail.changes || []) {
       const row = document.getElementById("msg-" + change.id);
       if (change.deleted || change.edited || change.edited_at) {
-        if (previous?.row === row) previous = null;
+        if (previous?.row === row || previous?.origin === row) previous = null;
         if (row?.querySelector(".moment-word")) box.querySelectorAll(".moment-word").forEach(n=>n.remove());
       }
       if (change.deleted || !box.contains(row)) continue;
@@ -837,7 +894,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова 3.1","Living Words 3.1");
+    title.textContent = t("Живі слова 4.0","Living Words 4.0");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
