@@ -377,3 +377,8 @@ body.direct-chat .lw8 .lw8-board button {min-height:52px;font-size:22px;font-wei
 @media (prefers-reduced-motion: no-preference) {
   body.direct-chat .lw8 button:active {scale:.96}
 }
+
+/* Listening has no flying token or celebratory bounce. Keep the
+   expressive rig free for the short, coordinated two-person gestures. */
+body.direct-chat [data-duet].lw-quiet :is(.lw-body,.lw-paw,.lw-head) {animation:none}
+body.direct-chat [data-duet].lw-quiet :is(.lw-prop,.lw-dust) {visibility:hidden}

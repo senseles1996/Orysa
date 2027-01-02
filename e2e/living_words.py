@@ -106,14 +106,48 @@ def check(port, pw):
     }""")
     page.emulate_media(reduced_motion="no-preference")
     page.reload()
-    page.locator(".chat-more").first.tap()
-    page.locator(".moments-settings summary").tap()
     choices = page.locator(".moments-settings label select")
     peer = browser.new_page(viewport={"width": 430, "height": 900}, is_mobile=True,
                             has_touch=True, locale="uk-UA", service_workers="block")
     peer.context.add_cookies([{"name": k, "value": v, "url": base} for k,v in b.cookies.items()])
     peer.on("pageerror", lambda e: errors.append(str(e)))
     peer.goto(base + "/messages/lilia_demo")
+    # First encounter. A conversation creates both characters with zero setup,
+    # including several linked replies inside the regular single-word cooldown.
+    writes=[]
+    def check_writes(request):
+        if request.method=="POST" and '/living-cast' in request.url:
+            writes.append(request.url)
+    for view in (page,peer):
+        view.on("request",check_writes)
+    for client,line,scene in [
+        (page,"Після роботи може сходимо в кіно?",None),
+        (peer,"О котрій тобі зручно?","life-time"),
+        (page,"О 19:30","life-clock"),
+        (peer,"Домовились","life-agree")
+    ]:
+        client.locator("#reply-box").fill(line)
+        client.locator(".message-form button[type=submit]").tap()
+        pairs=[]
+        for view in (page,peer):
+            expect(view.locator(".bubble").last).to_contain_text(line,timeout=15000)
+            if scene:
+                heroes=view.locator(f'[data-duet="{scene}"]')
+                expect(heroes).to_have_count(2,timeout=10000)
+                pairs.append(heroes.evaluate_all("ns=>ns.map(n=>n.dataset.animal)"))
+        if scene:
+            assert pairs[0]==pairs[1] and set(pairs[0])=={"cat","fox"},pairs
+    for view in (page,peer):
+        expect(view.locator('[data-acting="promise"]')).to_have_count(2,timeout=5000)
+        assert view.locator('[data-acting="promise"]').evaluate_all("""ns=>ns.every(n=>
+          n.getAnimations({subtree:true}).filter(a=>a.id==="lw-together").length>=4)""")
+        expect(view.locator('.moment-word .lw-token')).to_have_count(0)
+        expect(view.locator('#reply-box')).to_have_value('')
+    assert not writes,writes
+    page.reload()
+    peer.reload()
+    page.locator(".chat-more").first.tap()
+    page.locator(".moments-settings summary").tap()
     peer.locator(".chat-more").first.tap()
     peer.locator(".moments-settings summary").tap()
     other = peer.locator(".moments-settings label select")
