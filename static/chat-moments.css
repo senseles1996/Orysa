@@ -385,6 +385,11 @@ body.direct-chat .lw9-talk {
   gap:6px; align-items:center; pointer-events:none; user-select:none; isolation:isolate;
   font:500 14px/1.25 system-ui,sans-serif; text-align:left;
 }
+.lw9-talk.lw9-docked::before {
+  content:"";position:absolute;inset:-3px 0;z-index:-1;border-radius:22px;
+  background:#1b1c34ef;box-shadow:0 5px 15px #07071442;
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+}
 .lw9-face {display:block; width:100%; transition:opacity .15s, transform .15s; transform:scale(.87); opacity:.84}
 .lw9-face svg {width:100%;height:auto;display:block;filter:drop-shadow(0 3px 5px #0004)}
 .lw9-face g[class] {transform-box:fill-box;transform-origin:center}

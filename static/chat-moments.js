@@ -38,7 +38,7 @@
   function peek() {
     if (!enabled()) return;
     timer = setTimeout(peek, 7500);
-    if (quiet() || main.querySelector(".lw9-talk") || box.querySelector(".moment-word") || navigator.connection?.saveData || box.dataset.chatPet === "none") return;
+    if (quiet() || document.querySelector(".lw9-talk") || box.querySelector(".moment-word") || navigator.connection?.saveData || box.dataset.chatPet === "none") return;
     const top = portrait.closest(".conversation-head").getBoundingClientRect().bottom;
     const bottom = editor.form.getBoundingClientRect().top;
     const candidates = box.querySelectorAll(".bubble-row[id]:not(.ob-row,.four-row,.duel-row) > .bubble:has(> p,.note-disc,.voice-note,.chat-photo):not(:has(dialog[open]))");
@@ -3416,9 +3416,13 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       const plan = local || (intent && dialogue.plan({...request,intent}));
       if (!plan) return;
       const rect = row.getBoundingClientRect(), area = box.getBoundingClientRect();
-      if (rect.bottom<=area.top || rect.top>=area.bottom || area.height<172) return;
-      // Anchor to free space on a short thread, otherwise above the newest row.
-      // Never insert a fake message or change the conversation's scroll geometry.
+      // The conversation grows with the document and can start far above
+      // the viewport. The sticky header and composer bound its visible part.
+      const visibleTop = Math.max(0,area.top,portrait.closest(".conversation-head").getBoundingClientRect().bottom);
+      const visibleBottom = Math.min(innerHeight,area.bottom,editor.form.getBoundingClientRect().top);
+      if (rect.bottom<=visibleTop || rect.top>=visibleBottom || visibleBottom-visibleTop<172) return;
+      const below = visibleBottom-rect.bottom>=110;
+      if (!below && rect.top<visibleTop+108) return;
       const stage = document.createElement("div");
       stage.className = "lw9-talk";
       stage.dataset.topic = plan.intent;
@@ -3445,16 +3449,19 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       stage.append(actors[0],balloon,actors[1],dismiss);
       stage.style.width = Math.min(356,area.width)+"px";
       stage.style.left = (area.left+area.width/2)+"px";
-      stage.style.top = (area.bottom-rect.bottom>=110 ? rect.bottom+9 : area.top+9)+"px";
-      if (rect.bottom+110>area.bottom && rect.top<area.top+108) return;
+      stage.style.top = (below ? rect.bottom+9 : visibleTop+9)+"px";
+      stage.classList.toggle("lw9-docked",!below);
       box.querySelectorAll(".moment-peek,.moment-word").forEach(n=>n.remove());
       clearTimeout(wordTimer);
-      main.append(stage);
+      // The transformed main establishes its own fixed positioning context.
+      // Keep the temporary overlay viewport-relative and outside the message log.
+      document.body.append(stage);
       let timer;
       signal.addEventListener("abort",()=>{ clearTimeout(timer); stage.remove(); },{once:true});
       const hide = () => endTalk();
       dismiss.addEventListener("click",hide,{signal});
       box.addEventListener("scroll",hide,{signal,passive:true});
+      window.addEventListener("scroll",hide,{signal,passive:true});
       window.addEventListener("resize",hide,{signal,passive:true});
       tools?.addEventListener("toggle",()=>{if(tools.open)hide();},{signal});
       const now = performance.now();

@@ -17,6 +17,10 @@ def check(server, driver):
     port = server.server_port
     base = f"http://127.0.0.1:{port}"
     a, b, c = [register(port, n) for n in ("marta_test", "denys_test", "vika_test")]
+    # The first chat scrolls past a full screen. The other one stays short.
+    history = 18
+    for index in range(history):
+        assert b.post_json("/messages/marta_test", {"body": f"Повідомлення для прокручування {index}"})[0] == 201
     b.post_json("/messages/marta_test", {"body": "Як ти там після зміни?"})
     c.post_json("/messages/marta_test", {"body": "Гарного вечора!"})
     browser = driver.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH") or which("chromium") or which("google-chrome"))
@@ -44,7 +48,10 @@ def check(server, driver):
         expect(talk.locator(".lw9-face")).to_have_count(2)
         assert talk.evaluate("""el=>{
             const r=el.getBoundingClientRect(), b=document.querySelector('.message-form').getBoundingClientRect();
-            return r.left>=0 && r.right<=innerWidth+1 && r.bottom<=b.top+2 && el.scrollWidth<=el.clientWidth+1
+            const head=document.querySelector('.conversation-head').getBoundingClientRect();
+            const last=[...document.querySelectorAll('.bubble-row')].at(-1).getBoundingClientRect();
+            return r.top>=head.bottom && r.left>=0 && r.right<=innerWidth+1 && r.bottom<=b.top+2
+              && (r.bottom<=last.top || r.top>=last.bottom) && el.scrollWidth<=el.clientWidth+1
               && !el.closest('.bubble-row,.conversation,.message-form');
         }""")
         return talk
@@ -54,6 +61,7 @@ def check(server, driver):
     ac = view(a, "vika_test", 320, 640)
     send(ab, "Я сьогодні так замахався на роботі, ледве доповз додому.")
     talk = stage(ab, "tired")
+    assert ab.evaluate("scrollY>0")
     original = ab.locator(".bubble").last.bounding_box()
     first = talk.locator(".lw9-balloon b").inner_text()
     other = stage(ba, "tired")
@@ -63,14 +71,14 @@ def check(server, driver):
     expect(talk).to_have_attribute("data-speaker", "1", timeout=5500)
     assert talk.locator(".lw9-balloon b").inner_text() != first
     assert ab.locator(".bubble").last.bounding_box() == original
-    assert ab.locator(".bubble-row").count() == 2
+    assert ab.locator(".bubble-row").count() == history + 2
     expect(ab.locator("#reply-box")).to_have_value("")
     expect(talk).to_have_count(0, timeout=7500)
     ab.reload()
     ba.reload()
     expect(ab.locator(".lw9-talk")).to_have_count(0)
     with social_app.connect(server.RequestHandlerClass.db_path) as conn:
-        assert conn.execute("SELECT count(*) FROM messages").fetchone()[0] == 3
+        assert conn.execute("SELECT count(*) FROM messages").fetchone()[0] == history + 3
 
     if living_minilm.ready():
         # No exact match in the JS dictionary. MiniLM handles these two chats independently.
