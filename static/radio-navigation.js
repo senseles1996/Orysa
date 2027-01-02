@@ -24,6 +24,7 @@
     "together-video","video-notes","duel-chat","chat-gallery","chat-table","chat-four","chat-together",
     "sports-core","chat-arena","chat-tower","chat-pool","chat-rally","chat-penalty","chat-live","chat-puzzle","chat-play","chat-practice",
     "chat-sky","chat-catapult","chat-resolve","chat-stickers","chat-boards","chat-cards","chat-fleet","chat-adventures","chat-moments",
+    "chat-moments.world","chat-moments.games",
     "story-studio","chat-portraits","orysa-ui","fluid-motion","sound-identity","filters","radio","radio-room",...stable]);
 
   function validate(doc){
@@ -37,7 +38,7 @@
     doc.querySelectorAll("noscript").forEach(node=>node.remove());
     const scripts=[];
     for(const node of doc.body.querySelectorAll("script")){
-      const match=/^\/static\/([a-z0-9-]+)\.js\?v=([a-f0-9]+)$/.exec(node.getAttribute("src")||"");
+      const match=/^\/static\/([a-z0-9-]+|chat-moments\.(?:world|games))\.js\?v=([a-f0-9]+)$/.exec(node.getAttribute("src")||"");
       if(!match||!files.has(match[1])||match[2]!==build||!node.defer||scripts.includes(match[1]))return null;
       scripts.push(match[1]);
       node.remove();
