@@ -813,6 +813,1345 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
     "що робиш зараз|шо робиш|що поробляєш|wyd|what are you up to"
   ];
   variants.forEach((row,i)=>row.split("|").forEach(w=>questions.set(wordKey(w),{intent:"short"+i,cue:{id:quick[i][0].a}})));
+  // The original 26 conversation paths and 29 six-answer sets share scene IDs.
+  // Store translations as phrases, not rendered markup or duplicate animation data.
+  // Each block starts with two rows completing the first six quick sets,
+  // two rows for linked stories, then 23 rows of question + six answers.
+  const phraseBooks=new Map(`
+es
+Acabo de llegar a casa|Sigo en camino|Te espero|En el trabajo|Ya estoy libre|Ya comí|Pidamos pizza|Aún lo pienso
+Sin energía|Ya descansé|Un minuto|Vamos|Siempre|Te escucho|Qué pasó|Claro
+Estoy nervioso|Bailamos|Jugamos al fútbol|Te puedo abrazar|Mi café|Aquí tienes|Qué rico|Dónde estás|Voy en camino|Espero|Está muy caliente
+Estoy cansado|Tengo frío|Abrazos|Pásamela|Atrapa|Gol|Me siento mejor|Sigo nervioso|Lo logré|Estoy orgulloso de ti|Felicidades|Lo hicimos juntos|No pasa nada
+Qué haces|Trabajando|Cocinando|Paseando|Estoy acostado|Leyendo|Nada
+Cómo estás de ánimo|Excelente|Triste|Regular|Aburrido|Enojado|De maravilla
+Cómo dormiste|Bien|Mal|Genial|Muy poco|Tuve pesadillas|Soñé contigo
+Qué estás tomando|Café|Té|Agua|Chocolate caliente|Jugo|Café con leche
+Cuándo llegas|Pronto|En cinco minutos|En una hora|Ya estoy aquí|Voy tarde|No sé
+Nos vemos|Hoy|Mañana|Este fin de semana|Eso espero|Por supuesto|Lo dudo
+Adónde vamos|Al cine|Al parque|A la playa|A bailar|A una cafetería|A casa
+Quieres jugar|Claro|Estoy listo|Después del trabajo|Tú primero|Revancha|Paso
+Cómo estuvo el partido|Ganamos|Perdimos|Empate|Fue difícil|Metí un gol|Qué partido
+Alguna novedad|Me dieron el trabajo|Aprobé|Nada por ahora|Una sorpresa|Todo cambió|Espero una respuesta
+Qué tal el trabajo|Hasta arriba|Todo en orden|Me ascendieron|Estoy harto|Difícil|Nueva idea
+Te gustó|Muchísimo|Increíble|Una obra maestra|Esperaba más|No es lo mío|Guau
+Qué hay en la caja|Sorpresa|Un regalo para ti|Adivina|Un libro|Fotos|Secreto
+A quién extrañas|A ti|A mis amigos|A mi familia|A todos|A mi gato|Mi hogar
+Necesitas apoyo|Quédate conmigo|Solo escucha|Tengo miedo|Un poco|Ya estoy mejor|Gracias
+Qué te pasa|Discutimos|Se me olvidó|Me equivoqué|Fue mi culpa|Estoy atascado|Es injusto
+Estás enojado|Todavía un poco|Me dolió|Ya no|Es irritante|Tengo celos|Ya basta
+Estás seguro|Totalmente|Quiero intentarlo|Tengo dudas|No me lo creo|Algo anda mal|Ya veremos
+Cómo te sientes|Estoy encantado|Estoy confundido|Me siento incómodo|Me da vergüenza|Estoy nervioso|Estoy desesperado
+Qué planes tienes|Estudiar|Descansar|Sueño con un viaje|Voy a entrenar|Sin planes|Quiero un cambio
+Por qué sonríes|Recordé un chiste|Pienso en ti|Me hicieron un cumplido|Ahora entiendo|Estoy feliz|Me emocionaste
+Qué tiempo hace|Llueve|Hace sol|Hay tormenta|Nieva|Hace frío|Hace calor
+Ya duermes|Aún no|Casi|No puedo dormir|Pensando|Me estoy durmiendo|Te espero
+
+de
+Gerade heimgekommen|Noch unterwegs|Ich warte auf dich|Bei der Arbeit|Jetzt hab ich Zeit|Schon gegessen|Bestellen wir Pizza|Ich überlege noch
+Keine Energie|Jetzt bin ich ausgeruht|Eine Minute|Los geht's|Immer|Ich höre zu|Was ist passiert|Natürlich
+Ich bin nervös|Wollen wir tanzen|Spielen wir Fußball|Darf ich dich umarmen|Mein Kaffee|Bitte schön|Lecker|Wo bist du|Bin unterwegs|Ich warte|Zu heiß
+Ich bin müde|Mir ist kalt|Fühl dich gedrückt|Spiel ab|Fang|Tor|Mir geht's besser|Immer noch nervös|Ich hab's geschafft|Bin stolz auf dich|Glückwunsch|Wir haben es zusammen geschafft|Schon gut
+Was machst du|Ich arbeite|Ich koche|Ich gehe spazieren|Ich liege im Bett|Ich lese|Nichts
+Wie ist deine Stimmung|Ausgezeichnet|Traurig|Geht so|Gelangweilt|Wütend|Fantastisch
+Wie hast du geschlafen|Gut|Schlecht|Super|Zu wenig|Ich hatte Albträume|Hab von dir geträumt
+Was trinkst du|Kaffee|Tee|Wasser|Kakao|Saft|Latte macchiato
+Wann kommst du an|Bald|In fünf Minuten|In einer Stunde|Bin schon da|Ich verspäte mich|Weiß nicht
+Sehen wir uns|Heute|Morgen|Dieses Wochenende|Ich hoffe es|Auf jeden Fall|Das bezweifle ich
+Wohin gehen wir|Ins Kino|In den Park|Ans Meer|Tanzen|Ins Café|Nach Hause
+Lust zu spielen|Klar|Bin bereit|Nach der Arbeit|Du zuerst|Revanche|Ich passe
+Wie war das Spiel|Wir haben gewonnen|Wir haben verloren|Unentschieden|Es war schwer|Ich hab ein Tor geschossen|Was für ein Spiel
+Gibt's was Neues|Ich hab den Job|Bestanden|Bisher alles ruhig|Eine Überraschung|Alles hat sich geändert|Warte auf eine Antwort
+Wie läuft die Arbeit|Ich versinke in Arbeit|Alles nach Plan|Ich wurde befördert|Hab die Nase voll|Anstrengend|Neue Idee
+Hat es dir gefallen|Sehr|Unglaublich|Ein Meisterwerk|Hab mehr erwartet|Nicht mein Ding|Einfach wow
+Was ist in der Kiste|Überraschung|Ein Geschenk für dich|Rate mal|Ein Buch|Fotos|Geheimnis
+Wen vermisst du|Dich|Meine Freunde|Meine Familie|Alle|Meine Katze|Mein Zuhause
+Brauchst du Unterstützung|Bleib bei mir|Hör einfach zu|Ich habe Angst|Ein bisschen|Jetzt geht's besser|Danke
+Was ist los|Wir haben gestritten|Vergessen|Ich lag falsch|Meine Schuld|Ich komme nicht weiter|Das ist unfair
+Bist du sauer|Noch ein bisschen|Ich bin verletzt|Nicht mehr|Es nervt|Ich bin eifersüchtig|Jetzt reicht's
+Bist du sicher|Absolut|Ich will es versuchen|Ich habe Zweifel|Ich glaube es nicht|Da stimmt was nicht|Mal sehen
+Wie fühlst du dich|Ich bin begeistert|Ich bin verwirrt|Mir ist unwohl|Mir ist das peinlich|Ich bin nervös|Ich bin verzweifelt
+Was hast du vor|Lernen|Ausruhen|Träume von einer Reise|Gehe zum Training|Keine Pläne|Will was verändern
+Warum lächelst du|Mir ist ein Witz eingefallen|Ich denke an dich|Hab ein Kompliment bekommen|Jetzt verstehe ich's|Ich bin glücklich|Du hast mich gerührt
+Wie ist das Wetter|Es regnet|Sonnig|Gewitter|Es schneit|Kalt|Warm
+Schläfst du schon|Noch nicht|Fast|Kann nicht schlafen|Ich denke nach|Schlafe gerade ein|Ich warte auf dich
+
+fr
+Je viens de rentrer|Encore en route|Je t'attends|Au travail|Je suis libre maintenant|J'ai déjà mangé|On commande une pizza|Je réfléchis encore
+Plus d'énergie|Je me suis reposé|Une minute|On y va|Toujours|Je t'écoute|Que s'est-il passé|Bien sûr
+Je suis nerveux|On danse|On joue au foot|Je peux te faire un câlin|Mon café|Tiens|Délicieux|Tu es où|J'arrive|J'attends|Trop chaud
+Je suis fatigué|J'ai froid|Câlins|Fais la passe|Attrape|But|Je me sens mieux|Toujours nerveux|J'ai réussi|Fier de toi|Félicitations|On a réussi ensemble|C'est pas grave
+Tu fais quoi|Je travaille|Je cuisine|Je me promène|Je suis allongé|Je lis|Rien
+De quelle humeur es-tu|Excellente|Triste|Bof|Je m'ennuie|En colère|Au top
+Tu as bien dormi|Bien|Mal|Super bien|Pas assez|J'ai fait des cauchemars|J'ai rêvé de toi
+Tu bois quoi|Café|Thé|Eau|Chocolat chaud|Jus|Café au lait
+Tu arrives quand|Bientôt|Dans cinq minutes|Dans une heure|Déjà là|Je suis en retard|Je sais pas
+On se voit|Aujourd'hui|Demain|Ce week-end|J'espère|Certainement|J'en doute
+On va où|Au cinéma|Au parc|À la mer|Danser|Au café|À la maison
+Tu veux jouer|Bien sûr|Je suis prêt|Après le travail|Toi d'abord|Revanche|Je passe
+C'était comment le match|On a gagné|On a perdu|Match nul|C'était dur|J'ai marqué|Quel match
+Du nouveau|J'ai eu le poste|J'ai réussi l'examen|Rien pour l'instant|Une surprise|Tout a changé|J'attends une réponse
+Ça va le boulot|Je suis débordé|Tout est en bonne voie|J'ai eu une promotion|J'en ai marre|Difficile|Nouvelle idée
+Ça t'a plu|Beaucoup|Incroyable|Un chef-d'œuvre|Je m'attendais à mieux|Pas mon truc|Juste waouh
+Il y a quoi dans la boîte|Surprise|Un cadeau pour toi|Devine|Un livre|Des photos|C'est secret
+Qui te manque|Toi|Mes amis|Ma famille|Tout le monde|Mon chat|Ma maison
+Besoin de soutien|Reste avec moi|Écoute-moi juste|J'ai peur|Un peu|Ça va mieux|Merci
+Qu'est-ce qui ne va pas|On s'est disputés|J'ai oublié|J'avais tort|C'est ma faute|Je suis bloqué|C'est injuste
+Tu es fâché|Encore un peu|Ça m'a blessé|Plus maintenant|Ça m'énerve|Je suis jaloux|Ça suffit
+Tu es sûr|Absolument|Je veux essayer|J'ai des doutes|J'y crois pas|Un truc cloche|On verra
+Comment tu te sens|Je suis ravi|Je suis perdu|Je suis mal à l'aise|J'ai honte|Je suis nerveux|Je suis désespéré
+Tu as des projets|Étudier|Me reposer|Je rêve d'un voyage|Je pars m'entraîner|Rien de prévu|Envie de changement
+Pourquoi tu souris|J'ai repensé à une blague|Je pense à toi|On m'a fait un compliment|Je viens de comprendre|Je suis heureux|Tu m'as ému
+Quel temps fait-il|Il pleut|Il fait beau|Il y a de l'orage|Il neige|Il fait froid|Il fait chaud
+Tu dors déjà|Pas encore|Presque|J'arrive pas à dormir|Je réfléchis|Je m'endors|Je t'attends
+
+pt
+Acabei de chegar em casa|Ainda estou a caminho|Estou te esperando|No trabalho|Agora estou livre|Já comi|Vamos pedir pizza|Ainda estou pensando
+Sem energia|Já descansei|Um minuto|Vamos lá|Sempre|Estou ouvindo|O que aconteceu|Claro
+Estou nervoso|Vamos dançar|Vamos jogar futebol|Posso te abraçar|Meu café|Aqui está|Uma delícia|Onde você está|Estou a caminho|Estou esperando|Quente demais
+Estou cansado|Estou com frio|Abraços|Passa a bola|Pega|Gol|Estou me sentindo melhor|Ainda nervoso|Consegui|Tenho orgulho de você|Parabéns|Conseguimos juntos|Tudo bem
+O que você está fazendo|Trabalhando|Cozinhando|Caminhando|Deitado|Lendo|Nada
+Como está seu humor|Excelente|Triste|Mais ou menos|Entediado|Com raiva|Maravilhoso
+Como dormiu|Bem|Mal|Muito bem|Pouco|Tive pesadelos|Sonhei com você
+O que está bebendo|Café|Chá|Água|Chocolate quente|Suco|Café com leite
+Quando você chega|Logo|Em cinco minutos|Em uma hora|Já cheguei|Estou atrasado|Não sei
+Vamos nos ver|Hoje|Amanhã|Neste fim de semana|Espero que sim|Com certeza|Duvido
+Aonde vamos|Ao cinema|Ao parque|À praia|Dançar|A uma cafeteria|Pra casa
+Quer jogar|Claro|Estou pronto|Depois do trabalho|Você primeiro|Revanche|Vou passar
+Como foi o jogo|Ganhamos|Perdemos|Empate|Foi difícil|Fiz um gol|Que jogo
+Alguma novidade|Consegui o emprego|Passei|Tudo quieto por enquanto|Uma surpresa|Tudo mudou|Esperando uma resposta
+Como vai o trabalho|Cheio de serviço|Tudo nos conformes|Fui promovido|Estou de saco cheio|Difícil|Ideia nova
+Gostou|Muito|Incrível|Uma obra-prima|Esperava mais|Não é minha praia|Uau
+O que tem na caixa|Surpresa|Um presente pra você|Adivinha|Um livro|Fotos|Segredo
+De quem você sente falta|De você|Dos meus amigos|Da minha família|De todo mundo|Do meu gato|De casa
+Precisa de apoio|Fica comigo|Só me escuta|Estou com medo|Um pouco|Melhor agora|Obrigado
+O que houve|Brigamos|Esqueci|Eu estava errado|Culpa minha|Estou travado|É injusto
+Está bravo|Um pouco ainda|Estou magoado|Não mais|Isso irrita|Estou com ciúmes|Já chega
+Tem certeza|Absoluta|Quero tentar|Tenho dúvidas|Não acredito|Tem algo estranho|Vamos ver
+Como você se sente|Estou encantado|Estou confuso|Estou desconfortável|Estou com vergonha|Estou nervoso|Estou desesperado
+Quais são os planos|Estudar|Descansar|Sonhando com uma viagem|Vou treinar|Sem planos|Quero mudar
+Por que está sorrindo|Lembrei de uma piada|Pensando em você|Recebi um elogio|Agora entendi|Estou feliz|Você me emocionou
+Como está o tempo|Chovendo|Ensolarado|Trovoada|Nevando|Frio|Calor
+Já dormiu|Ainda não|Quase|Não consigo dormir|Pensando|Pegando no sono|Estou te esperando
+
+it
+Sono appena tornato a casa|Sono ancora per strada|Ti aspetto|Al lavoro|Ora sono libero|Ho già mangiato|Ordiniamo una pizza|Ci sto ancora pensando
+Senza energie|Mi sono riposato|Un minuto|Andiamo|Sempre|Ti ascolto|Cos'è successo|Certo
+Sono nervoso|Balliamo|Giochiamo a calcio|Posso abbracciarti|Il mio caffè|Tieni|Buonissimo|Dove sei|Sto arrivando|Aspetto|Troppo caldo
+Sono stanco|Ho freddo|Abbracci|Passamela|Prendi|Gol|Mi sento meglio|Ancora nervoso|Ce l'ho fatta|Sono fiero di te|Complimenti|Ce l'abbiamo fatta insieme|Non fa niente
+Che fai|Lavoro|Cucino|Passeggio|Sono sdraiato|Leggo|Niente
+Di che umore sei|Ottimo|Triste|Così così|Annoiato|Arrabbiato|Fantastico
+Come hai dormito|Bene|Male|Benissimo|Poco|Ho avuto degli incubi|Ti ho sognato
+Cosa bevi|Caffè|Tè|Acqua|Cioccolata calda|Succo|Caffellatte
+Quando arrivi|Presto|Tra cinque minuti|Tra un'ora|Sono già qui|Sono in ritardo|Non lo so
+Ci vediamo|Oggi|Domani|Questo fine settimana|Spero di sì|Sicuramente|Ne dubito
+Dove andiamo|Al cinema|Al parco|Al mare|A ballare|Al bar|A casa
+Ti va di giocare|Certo|Sono pronto|Dopo il lavoro|Prima tu|Rivincita|Passo
+Com'è andata la partita|Abbiamo vinto|Abbiamo perso|Pareggio|È stata dura|Ho segnato|Che partita
+Novità|Mi hanno assunto|Ho passato l'esame|Per ora tutto tranquillo|Una sorpresa|È cambiato tutto|Aspetto una risposta
+Come va il lavoro|Sono sommerso|Tutto secondo i piani|Mi hanno promosso|Non ne posso più|Difficile|Nuova idea
+Ti è piaciuto|Tantissimo|Incredibile|Un capolavoro|Mi aspettavo di più|Non fa per me|Semplicemente wow
+Cosa c'è nella scatola|Sorpresa|Un regalo per te|Indovina|Un libro|Foto|Segreto
+Chi ti manca|Tu|I miei amici|La mia famiglia|Tutti|Il mio gatto|Casa mia
+Hai bisogno di supporto|Resta con me|Ascoltami e basta|Ho paura|Un po'|Ora va meglio|Grazie
+Cosa c'è che non va|Abbiamo litigato|Mi sono dimenticato|Avevo torto|Colpa mia|Sono bloccato|È ingiusto
+Sei arrabbiato|Ancora un po'|Mi ha ferito|Non più|È irritante|Sono geloso|Ora basta
+Sei sicuro|Assolutamente|Voglio provare|Ho dei dubbi|Non ci credo|Qualcosa non va|Vedremo
+Come ti senti|Sono entusiasta|Sono confuso|Mi sento a disagio|Mi vergogno|Sono nervoso|Sono disperato
+Che programmi hai|Studiare|Riposare|Sogno un viaggio|Vado ad allenarmi|Nessun programma|Voglio cambiare
+Perché sorridi|Ho ricordato una battuta|Penso a te|Mi hanno fatto un complimento|Ora capisco|Sono felice|Mi hai commosso
+Che tempo fa|Piove|C'è il sole|Temporale|Nevica|Fa freddo|Fa caldo
+Dormi già|Non ancora|Quasi|Non riesco a dormire|Penso|Mi sto addormentando|Ti aspetto
+
+pl
+Właśnie wróciłem do domu|Jeszcze w drodze|Czekam na ciebie|W pracy|Mam już czas|Już jadłem|Zamówmy pizzę|Jeszcze myślę
+Brak sił|Już odpocząłem|Minutkę|Ruszajmy|Zawsze|Słucham cię|Co się stało|Oczywiście
+Denerwuję się|Zatańczymy|Zagramy w piłkę|Mogę cię przytulić|Moja kawa|Proszę bardzo|Pyszne|Gdzie jesteś|Już jadę|Czekam|Za gorące
+Jestem zmęczony|Zimno mi|Przytulam|Podaj|Łap|Gol|Czuję się lepiej|Nadal się denerwuję|Udało mi się|Jestem z ciebie dumny|Gratulacje|Zrobiliśmy to razem|W porządku
+Co robisz|Pracuję|Gotuję|Spaceruję|Leżę|Czytam|Nic
+Jaki masz nastrój|Świetny|Smutno mi|Tak sobie|Nudzi mi się|Jestem zły|Rewelacyjny
+Jak ci się spało|Dobrze|Źle|Super|Za krótko|Miałem koszmary|Śniłeś mi się
+Co pijesz|Kawę|Herbatę|Wodę|Kakao|Sok|Latte
+Kiedy będziesz|Niedługo|Za pięć minut|Za godzinę|Już jestem|Spóźnię się|Nie wiem
+Spotkamy się|Dziś|Jutro|W ten weekend|Mam nadzieję|Na pewno|Wątpię
+Dokąd pójdziemy|Do kina|Do parku|Nad morze|Potańczyć|Do kawiarni|Do domu
+Gramy|Jasne|Jestem gotowy|Po pracy|Ty pierwszy|Rewanż|Pasuję
+Jak poszedł mecz|Wygraliśmy|Przegraliśmy|Remis|Było ciężko|Strzeliłem gola|Ale mecz
+Co nowego|Dostałem pracę|Zdałem|Na razie cisza|Niespodzianka|Wszystko się zmieniło|Czekam na odpowiedź
+Jak w pracy|Mam urwanie głowy|Wszystko zgodnie z planem|Dostałem awans|Mam dość|Ciężko|Nowy pomysł
+Podobało ci się|Bardzo|Niesamowite|Arcydzieło|Spodziewałem się więcej|Nie dla mnie|Po prostu wow
+Co jest w pudełku|Niespodzianka|Prezent dla ciebie|Zgadnij|Książka|Zdjęcia|Tajemnica
+Za kim tęsknisz|Za tobą|Za przyjaciółmi|Za rodziną|Za wszystkimi|Za moim kotem|Za domem
+Potrzebujesz wsparcia|Zostań ze mną|Po prostu posłuchaj|Boję się|Trochę|Już lepiej|Dziękuję
+Co jest nie tak|Pokłóciliśmy się|Zapomniałem|Myliłem się|Moja wina|Utknąłem|To niesprawiedliwe
+Złościsz się|Jeszcze trochę|Zabolało mnie to|Już nie|To irytujące|Jestem zazdrosny|Już wystarczy
+Jesteś pewien|Zdecydowanie|Chcę spróbować|Mam wątpliwości|Nie wierzę|Coś tu nie gra|Zobaczymy
+Jak się czujesz|Jestem zachwycony|Pogubiłem się|Czuję się niezręcznie|Wstyd mi|Denerwuję się|Jestem zrozpaczony
+Jakie masz plany|Nauka|Odpoczynek|Marzę o podróży|Idę na trening|Brak planów|Chcę zmiany
+Czemu się uśmiechasz|Przypomniał mi się żart|Myślę o tobie|Usłyszałem komplement|Teraz rozumiem|Jestem szczęśliwy|Wzruszyłeś mnie
+Jaka pogoda|Pada deszcz|Słonecznie|Burza|Pada śnieg|Zimno|Ciepło
+Już śpisz|Jeszcze nie|Prawie|Nie mogę zasnąć|Myślę|Zasypiam|Czekam na ciebie
+
+zh
+刚到家|还在路上|等你呢|在上班|现在有空了|吃过了|叫披萨吧|还在想
+没力气了|休息好了|等我一分钟|走吧|一直都是|我在听|发生什么了|当然
+我好紧张|跳舞吗|踢足球吗|可以抱抱你吗|我的咖啡呢|给你|真好喝|你在哪|在路上|等着呢|太烫了
+我累了|我好冷|抱抱|传球|接住|进球了|好多了|还是紧张|我做到了|为你骄傲|恭喜|我们一起做到了|没关系
+在干嘛|在工作|在做饭|在散步|躺着呢|在看书|没干嘛
+心情怎么样|很好|难过|一般般|无聊|生气|超开心
+睡得怎么样|挺好|不好|特别好|没睡够|做噩梦了|梦到你了
+在喝什么|咖啡|茶|水|可可|果汁|拿铁
+什么时候到|快了|五分钟后|一小时后|已经到了|要迟到了|不知道
+能见面吗|今天|明天|这周末|希望能|当然能|估计不行
+我们去哪|去看电影|去公园|去海边|去跳舞|去咖啡馆|回家
+要玩吗|好呀|我准备好了|下班后|你先来|再来一局|我不玩了
+比赛怎么样|我们赢了|我们输了|平局|很难打|我进球了|太精彩了
+有新消息吗|我被录用了|我通过了|还没动静|有个惊喜|一切都变了|在等回复
+工作怎么样|忙疯了|一切顺利|升职了|受够了|很难|有新想法
+喜欢吗|很喜欢|太厉害了|简直是杰作|没达到预期|不太适合我|哇太棒了
+盒子里是什么|惊喜|给你的礼物|你猜|一本书|照片|秘密
+你想谁了|你|朋友们|家人|大家|我的猫|家
+需要人陪吗|陪着我吧|听我说就好|我害怕|有一点|现在好多了|谢谢你
+怎么了|吵架了|忘了|我错了|是我的错|卡住了|不公平
+生气了吗|还有点|我很受伤|消气了|真烦|我吃醋了|够了
+确定吗|非常确定|我想试试|我有疑虑|我不信|感觉不对劲|到时候再说
+你现在什么感觉|我好开心|我有点懵|好尴尬|我不好意思|我好紧张|我绝望了
+有什么计划|学习|休息|想去旅行|去训练|没计划|想改变一下
+为什么笑|想起个笑话|在想你|有人夸我|现在懂了|我很开心|你让我很感动
+天气怎么样|下雨|晴天|雷雨|下雪|冷|暖和
+睡了吗|还没|快了|睡不着|在想事情|快睡着了|等你呢
+
+ja
+今帰ったよ|まだ移動中|待ってるよ|仕事中|今なら空いてる|もう食べた|ピザ頼もう|まだ考え中
+もう力が出ない|ゆっくり休めた|ちょっと待って|行こう|いつでも|聞いてるよ|何があったの|もちろん
+緊張してる|踊ろうか|サッカーしようか|ハグしていい|私のコーヒーは|はいどうぞ|おいしい|今どこ|向かってる|待ってる|熱すぎる
+疲れたよ|寒いよ|ぎゅー|パスして|受け取って|ゴール|楽になった|まだ緊張してる|できたよ|誇りに思うよ|おめでとう|一緒にやり遂げたね|大丈夫だよ
+何してる|仕事してる|料理してる|散歩してる|横になってる|本読んでる|何もしてない
+今日の気分は|最高|悲しい|いまいち|退屈|イライラする|すごくいい
+よく眠れた|眠れたよ|あまり眠れなかった|ぐっすり|寝足りない|悪夢を見た|君の夢を見た
+何飲んでる|コーヒー|お茶|水|ココア|ジュース|ラテ
+いつ着く|もうすぐ|あと5分|1時間後|もう着いた|遅れそう|わからない
+会えるかな|今日|明日|今週末|会えるといいな|もちろん会えるよ|難しいかも
+どこ行こうか|映画館|公園|海|踊りに行こう|カフェ|家に帰ろう
+遊ばない|いいよ|準備できたよ|仕事の後で|先にどうぞ|もう一勝負|やめとく
+試合どうだった|勝った|負けた|引き分け|大変だった|ゴール決めた|すごい試合だった
+何か進展あった|採用された|合格した|まだ何もない|サプライズがあるよ|全部変わった|返事待ち
+仕事どう|忙しすぎる|順調|昇進した|もううんざり|大変|いいこと思いついた
+気に入った|すごく|信じられない|傑作だね|もっと期待してた|好みじゃない|ただただすごい
+箱の中身は|お楽しみ|君へのプレゼント|当ててみて|本|写真|秘密
+誰に会いたい|君だよ|友達|家族|みんな|うちの猫|実家が恋しい
+支えが必要かな|そばにいて|聞いてくれるだけでいい|怖い|少しだけ|もう大丈夫|ありがとう
+どうしたの|ケンカした|忘れた|間違えた|私のせい|行き詰まった|不公平だよ
+怒ってる|まだちょっと|傷ついた|もう怒ってない|腹が立つ|やきもち焼いてる|もういいよ
+本当にいいの|絶対に|試してみたい|迷ってる|信じてない|なんか変|様子を見よう
+今どんな気持ち|うれしい|混乱してる|気まずい|恥ずかしい|緊張してる|絶望してる
+予定ある|勉強する|休む|旅行に行きたいな|練習に行く|予定なし|変化がほしい
+なんで笑ってるの|冗談を思い出した|君のこと考えてた|褒められた|今わかった|幸せだよ|君に感動した
+天気はどう|雨|晴れ|雷雨|雪|寒い|暖かい
+もう寝た|まだだよ|もうすぐ|眠れない|考え事してる|寝落ちしそう|待ってるよ
+
+ko
+방금 집에 왔어|아직 가는 중이야|너 기다리고 있어|회사야|지금은 시간 돼|벌써 먹었어|피자 시키자|아직 생각 중이야
+기운이 없어|이제 푹 쉬었어|잠깐만|가자|언제나|듣고 있어|무슨 일 있었어|물론이지
+나 긴장돼|같이 춤출까|축구할까|안아도 돼|내 커피는|여기 있어|맛있어|어디야|가는 중이야|기다릴게|너무 뜨거워
+나 피곤해|나 추워|꼭 안아줄게|패스해 줘|받아|골이다|좀 나아졌어|아직 긴장돼|해냈어|네가 자랑스러워|축하해|우리 같이 해냈어|괜찮아
+뭐 해|일하고 있어|요리 중이야|산책 중이야|누워 있어|책 읽어|아무것도 안 해
+오늘 기분 어때|아주 좋아|슬퍼|그냥 그래|심심해|화나|최고야
+잘 잤어|잘 잤지|잘 못 잤어|푹 잤어|잠이 부족해|악몽 꿨어|네 꿈 꿨어
+뭐 마셔|커피|차|물|코코아|주스|라테
+언제 도착해|곧|5분 뒤에|한 시간 뒤에|이미 왔어|좀 늦을 것 같아|모르겠어
+우리 만날 수 있을까|오늘|내일|이번 주말|그랬으면 좋겠다|물론이지|힘들 것 같아
+어디 갈까|영화 보러|공원으로|바다로|춤추러|카페로|집으로
+같이 놀래|좋아|난 준비됐어|퇴근하고|너 먼저|한 판 더|난 빠질게
+경기 어땠어|이겼어|졌어|비겼어|힘들었어|내가 골 넣었어|대단한 경기였어
+새 소식 있어|취직했어|합격했어|아직 소식 없어|깜짝 소식이 있어|다 바뀌었어|답장 기다리는 중
+일은 어때|너무 바빠|순조로워|승진했어|지겨워|힘들어|새로운 생각이 났어
+마음에 들었어|정말 많이|대단해|걸작이야|기대에 못 미쳤어|내 취향은 아니야|진짜 감탄했어
+상자 안에 뭐가 있어|깜짝 선물|네 선물이야|맞혀 봐|책 한 권|사진|비밀이야
+누가 보고 싶어|너|친구들|가족|다들|우리 고양이|집이 그리워
+힘이 필요해|옆에 있어 줘|그냥 들어 줘|무서워|조금|이제 좀 나아|고마워
+무슨 일이야|우리 다퉜어|깜빡했어|내가 잘못했어|내 탓이야|막혔어|불공평해
+화났어|아직 조금|상처받았어|이젠 아니야|짜증 나|질투 나|이제 그만해
+확실해|그럼|시도해 보고 싶어|의심스러워|안 믿어|뭔가 이상해|두고 보자
+지금 어떤 느낌이야|너무 기뻐|혼란스러워|어색해|창피해|긴장돼|절망적이야
+계획 있어|공부할 거야|쉴 거야|여행 가고 싶어|훈련하러 가|계획 없어|변화가 필요해
+왜 웃어|농담이 생각났어|네 생각 중이야|칭찬받았어|이제 알겠어|행복해|네 덕분에 감동했어
+날씨 어때|비 와|맑아|천둥 번개 쳐|눈 와|추워|따뜻해
+벌써 자|아직|거의|잠이 안 와|생각 중이야|잠들 것 같아|너 기다리고 있어
+
+hi
+अभी घर पहुँचा|अभी रास्ते में हूँ|तुम्हारा इंतज़ार है|काम पर हूँ|अब फुर्सत है|खा लिया|पिज़्ज़ा मँगाएँ|अभी सोच रहा हूँ
+दम नहीं है|अब आराम मिल गया|एक मिनट|चलो|हमेशा|सुन रहा हूँ|क्या हुआ|बिल्कुल
+घबराहट हो रही है|डांस करें|फुटबॉल खेलें|गले लगा लूँ|मेरी कॉफी|ये लो|बहुत स्वादिष्ट|कहाँ हो|आ रहा हूँ|इंतज़ार कर रहा हूँ|बहुत गरम है
+थक गया हूँ|ठंड लग रही है|झप्पी|पास दो|पकड़ो|गोल|अब बेहतर लग रहा है|अभी भी घबराहट है|मैंने कर दिखाया|तुम पर गर्व है|बधाई हो|हमने मिलकर कर दिखाया|कोई बात नहीं
+क्या कर रहे हो|काम कर रहा हूँ|खाना बना रहा हूँ|टहल रहा हूँ|लेटा हूँ|पढ़ रहा हूँ|कुछ नहीं
+मूड कैसा है|बढ़िया|उदास हूँ|बस ठीक ठाक|बोर हो रहा हूँ|गुस्सा है|ज़बरदस्त
+नींद कैसी आई|अच्छी|बुरी|बहुत अच्छी|पूरी नहीं हुई|डरावने सपने आए|सपने में तुम आए
+क्या पी रहे हो|कॉफी|चाय|पानी|कोको|जूस|लाते
+कब पहुँचोगे|जल्द ही|पाँच मिनट में|एक घंटे में|पहुँच गया|देर हो रही है|पता नहीं
+मिलेंगे क्या|आज|कल|इस वीकेंड|उम्मीद तो है|ज़रूर|लगता नहीं
+कहाँ चलें|फ़िल्म देखने|पार्क में|समुद्र किनारे|डांस करने|कैफ़े में|घर
+खेलोगे|हाँ ज़रूर|मैं तैयार हूँ|काम के बाद|पहले तुम|फिर से खेलें|मैं नहीं खेलूँगा
+मैच कैसा रहा|हम जीत गए|हम हार गए|बराबरी रही|मुश्किल था|मैंने गोल किया|क्या मैच था
+कोई खबर|नौकरी मिल गई|पास हो गया|अभी कुछ नहीं|सरप्राइज़ है|सब बदल गया|जवाब का इंतज़ार है
+काम कैसा चल रहा है|बहुत काम है|ठीक चल रहा है|प्रमोशन मिला|तंग आ गया हूँ|मुश्किल है|नया आइडिया आया
+पसंद आया|बहुत ज़्यादा|कमाल का|शाहकार है|और उम्मीद थी|मेरी पसंद का नहीं|बस वाह
+डिब्बे में क्या है|सरप्राइज़|तुम्हारे लिए तोहफ़ा|अंदाज़ा लगाओ|एक किताब|तस्वीरें|राज़ है
+किसकी याद आ रही है|तुम्हारी|दोस्तों की|परिवार की|सबकी|मेरी बिल्ली की|घर की
+साथ चाहिए|मेरे पास रहो|बस सुनो|डर लग रहा है|थोड़ा सा|अब ठीक हूँ|शुक्रिया
+क्या परेशानी है|हमारी बहस हुई|भूल गया|मैं गलत था|मेरी गलती है|फँस गया हूँ|ये नाइंसाफ़ी है
+नाराज़ हो|अभी भी थोड़ा|बुरा लगा|अब नहीं|चिढ़ हो रही है|जलन हो रही है|बस बहुत हुआ
+पक्का है|एकदम पक्का|कोशिश करना चाहता हूँ|शक है|यकीन नहीं होता|कुछ गड़बड़ है|देखेंगे
+कैसा महसूस कर रहे हो|बहुत खुश हूँ|उलझन में हूँ|अजीब लग रहा है|शर्म आ रही है|घबरा रहा हूँ|बेबस हूँ
+क्या प्लान है|पढ़ाई|आराम|घूमने के सपने|ट्रेनिंग पर जा रहा हूँ|कोई प्लान नहीं|बदलाव चाहिए
+मुस्कुरा क्यों रहे हो|चुटकुला याद आया|तुम्हारा ख्याल आया|तारीफ़ मिली|अब समझ आया|खुश हूँ|तुमने दिल छू लिया
+मौसम कैसा है|बारिश हो रही है|धूप है|आँधी तूफ़ान|बर्फ़ पड़ रही है|ठंड है|गरमी है
+सो गए क्या|अभी नहीं|लगभग|नींद नहीं आ रही|सोच रहा हूँ|आँख लग रही है|तुम्हारा इंतज़ार है
+
+ar
+وصلت البيت للتو|ما زلت في الطريق|أنتظرك|في العمل|تفرغت الآن|أكلت بالفعل|لنطلب بيتزا|ما زلت أفكر
+لا طاقة لي|ارتحت الآن|دقيقة واحدة|هيا بنا|دائما|أنا أستمع|ماذا حدث|بالتأكيد
+أنا متوتر|هل نرقص|هل نلعب كرة القدم|هل يمكنني أن أحضنك|قهوتي|تفضل|لذيذ|أين أنت|في الطريق|أنتظر|ساخنة جدا
+أنا متعب|أشعر بالبرد|أحضنك|مرر الكرة|خذها|هدف|أشعر بتحسن|ما زلت متوترا|نجحت|أنا فخور بك|مبروك|نجحنا معا|لا بأس
+ماذا تفعل|أعمل|أطبخ|أتمشى|مستلقي|أقرأ|لا شيء
+كيف مزاجك|ممتاز|حزين|عادي|أشعر بالملل|غاضب|رائع
+كيف نمت|جيدا|بشكل سيئ|رائع|لم أنم كفاية|رأيت كوابيس|حلمت بك
+ماذا تشرب|قهوة|شاي|ماء|كاكاو|عصير|لاتيه
+متى تصل|قريبا|بعد خمس دقائق|بعد ساعة|وصلت|سأتأخر|لا أعرف
+هل سنلتقي|اليوم|غدا|نهاية الأسبوع|أتمنى ذلك|طبعا|أشك في ذلك
+إلى أين نذهب|إلى السينما|إلى الحديقة|إلى البحر|لنرقص|إلى المقهى|إلى البيت
+هل نلعب|أكيد|أنا جاهز|بعد العمل|أنت أولا|أريد جولة أخرى|سأعتذر هذه المرة
+كيف كانت المباراة|فزنا|خسرنا|تعادل|كانت صعبة|سجلت هدفا|يا لها من مباراة
+هل من جديد|حصلت على الوظيفة|نجحت في الامتحان|لا جديد بعد|مفاجأة|تغير كل شيء|أنتظر الرد
+كيف العمل|غارق في العمل|حسب الخطة|حصلت على ترقية|سئمت|صعب|فكرة جديدة
+هل أعجبك|جدا|لا يصدق|تحفة|توقعت أكثر|ليس من ذوقي|مذهل
+ماذا في الصندوق|مفاجأة|هدية لك|خمن|كتاب|صور|سر
+من تشتاق إليه|إليك|أصدقائي|عائلتي|الجميع|قطتي|البيت
+تحتاج دعما|ابق معي|فقط استمع|أنا خائف|قليلا|أفضل الآن|شكرا لك
+ما الخطب|تشاجرنا|نسيت|كنت مخطئا|غلطي|أنا عالق|هذا ظلم
+هل أنت غاضب|ما زلت غاضبا قليلا|أنا مجروح|لم أعد غاضبا|هذا مزعج|أنا أغار|كفى
+هل أنت متأكد|تماما|أريد المحاولة|لدي شكوك|لا أصدق|هناك شيء غريب|سنرى
+بماذا تشعر|أنا مسرور|أنا حائر|أشعر بعدم الارتياح|أنا محرج|أنا متوتر|أنا يائس
+ما خططك|أدرس|أرتاح|أحلم برحلة|ذاهب للتمرين|بلا خطط|أريد التغيير
+لماذا تبتسم|تذكرت نكتة|أفكر فيك|تلقيت مديحا|فهمت الآن|أنا سعيد|تأثرت بك
+كيف الطقس|تمطر|مشمس|عاصفة رعدية|ثلج|بارد|دافئ
+هل نمت|ليس بعد|تقريبا|لا أستطيع النوم|أفكر|يغلبني النوم|كنت أنتظرك
+
+he
+הרגע הגעתי הביתה|עדיין בדרך|מחכה לך|בעבודה|פנוי עכשיו|כבר אכלתי|נזמין פיצה|עדיין חושב
+אין לי כוח|נחתי עכשיו|רק דקה|בוא נלך|תמיד|אני מקשיב|מה קרה|כמובן
+אני לחוץ|נרקוד|נשחק כדורגל|אפשר לחבק אותך|הקפה שלי|בבקשה|טעים|איפה אתה|בדרך|מחכה|חם מדי
+אני עייף|קר לי|חיבוקים|תמסור|תפוס|גול|אני מרגיש טוב יותר|עדיין לחוץ|הצלחתי|גאה בך|כל הכבוד|עשינו את זה ביחד|זה בסדר
+מה אתה עושה|עובד|מבשל|מטייל|שוכב|קורא|כלום
+איך מצב הרוח|מצוין|עצוב|ככה ככה|משועמם|כועס|מדהים
+איך ישנת|טוב|גרוע|מעולה|לא מספיק|היו לי סיוטים|חלמתי עליך
+מה אתה שותה|קפה|תה|מים|קקאו|מיץ|לאטה
+מתי תגיע|בקרוב|בעוד חמש דקות|בעוד שעה|כבר פה|אני מאחר|לא יודע
+ניפגש|היום|מחר|בסוף השבוע|מקווה שכן|בטח|בספק
+לאן נלך|לקולנוע|לפארק|לים|לרקוד|לבית קפה|הביתה
+רוצה לשחק|בכיף|אני מוכן|אחרי העבודה|אתה קודם|עוד סיבוב|אוותר
+איך היה המשחק|ניצחנו|הפסדנו|תיקו|היה קשה|הבקעתי|איזה משחק
+מה חדש|התקבלתי לעבודה|עברתי|בינתיים שקט|הפתעה|הכל השתנה|מחכה לתשובה
+איך בעבודה|עמוס מאוד|לפי התוכנית|קיבלתי קידום|נמאס לי|קשה|רעיון חדש
+אהבת|מאוד|לא ייאמן|יצירת מופת|ציפיתי ליותר|לא בשבילי|פשוט וואו
+מה בקופסה|הפתעה|מתנה בשבילך|תנחש|ספר|תמונות|סוד
+למי אתה מתגעגע|אליך|לחברים|למשפחה|לכולם|לחתול שלי|לבית
+צריך תמיכה|תישאר איתי|רק תקשיב|אני מפחד|קצת|עכשיו יותר טוב|תודה לך
+מה לא בסדר|רבנו|שכחתי|טעיתי|באשמתי|אני תקוע|זה לא הוגן
+אתה כועס|עדיין קצת|נפגעתי|כבר לא|זה מעצבן|אני מקנא|די כבר
+אתה בטוח|לגמרי|אני רוצה לנסות|יש לי ספקות|אני לא מאמין|משהו מוזר|נראה
+איך אתה מרגיש|אני מאושר|אני מבולבל|לא נעים לי|אני נבוך|אני לחוץ|אני מיואש
+יש תוכניות|לומד|נח|חולם על טיול|יוצא לאימון|אין תוכניות|רוצה שינוי
+למה אתה מחייך|נזכרתי בבדיחה|חושב עליך|קיבלתי מחמאה|עכשיו הבנתי|אני שמח|ריגשת אותי
+איך מזג האוויר|יורד גשם|יש שמש|סופת רעמים|שלג|קר|חמים
+כבר ישן|עוד לא|כמעט|לא נרדם|חושב|מתחיל להירדם|חיכיתי לך
+
+fa
+تازه رسیدم خونه|هنوز تو راهم|منتظرتم|سر کارم|الان آزادم|غذا خوردم|پیتزا سفارش بدیم|هنوز دارم فکر می‌کنم
+انرژی ندارم|الان استراحت کردم|یه دقیقه|بریم|همیشه|گوش می‌دم|چی شد|حتما
+استرس دارم|برقصیم|فوتبال بازی کنیم|می‌تونم بغلت کنم|قهوه من|بفرما|خوشمزه‌ست|کجایی|تو راهم|منتظرم|خیلی داغه
+خسته‌ام|سردمه|بغلت می‌کنم|پاس بده|بگیر|گل|بهتر شدم|هنوز استرس دارم|انجامش دادم|بهت افتخار می‌کنم|تبریک|با هم انجامش دادیم|اشکالی نداره
+چیکار می‌کنی|کار می‌کنم|آشپزی می‌کنم|قدم می‌زنم|دراز کشیدم|کتاب می‌خونم|هیچی
+حس و حالت چطوره|عالی|ناراحتم|معمولی|حوصله‌ام سر رفته|عصبانیم|فوق‌العاده
+چطور خوابیدی|خوب|بد|عالی|کم خوابیدم|کابوس دیدم|خوابت رو دیدم
+چی می‌نوشی|قهوه|چای|آب|کاکائو|آبمیوه|لاته
+کی می‌رسی|به زودی|پنج دقیقه دیگه|یه ساعت دیگه|رسیدم|دیر می‌رسم|نمی‌دونم
+همدیگه رو می‌بینیم|امروز|فردا|آخر هفته|امیدوارم|حتما|شک دارم
+کجا بریم|سینما|پارک|دریا|رقص|کافه|خونه
+بازی کنیم|باشه|آماده‌ام|بعد از کار|اول تو|دوباره بازی کنیم|من نیستم
+بازی چطور بود|بردیم|باختیم|مساوی شد|سخت بود|گل زدم|چه بازی‌ای
+چه خبر|استخدام شدم|قبول شدم|فعلا خبری نیست|یه سورپرایز|همه چیز عوض شد|منتظر جوابم
+کار چطوره|سرم شلوغه|طبق برنامه|ترفیع گرفتم|کلافه شدم|سخته|ایده جدید
+خوشت اومد|خیلی|باورنکردنی|شاهکاره|بیشتر انتظار داشتم|سلیقه من نیست|واقعا محشره
+توی جعبه چیه|سورپرایز|هدیه برای تو|حدس بزن|کتاب|عکس|رازه
+دلت برای کی تنگ شده|تو|دوستام|خانواده‌ام|همه|گربه‌ام|خونه
+حمایت می‌خوای|کنارم بمون|فقط گوش بده|می‌ترسم|کمی|الان بهترم|ممنونم
+مشکل چیه|دعوامون شد|یادم رفت|اشتباه کردم|تقصیر منه|گیر کردم|منصفانه نیست
+عصبانی هستی|هنوز یه کم|دلم شکسته|دیگه نه|اعصابم رو خرد می‌کنه|حسودیم می‌شه|دیگه بسه
+مطمئنی|کاملا|می‌خوام امتحان کنم|شک دارم|باورم نمی‌شه|یه چیزی درست نیست|می‌بینیم
+چه حسی داری|خیلی خوشحالم|گیج شدم|معذبم|خجالت می‌کشم|استرس دارم|ناامیدم
+چه برنامه‌ای داری|درس می‌خونم|استراحت می‌کنم|رویای سفر دارم|می‌رم تمرین|برنامه‌ای ندارم|تغییر می‌خوام
+چرا می‌خندی|یاد یه جوک افتادم|به تو فکر می‌کنم|ازم تعریف کردن|الان فهمیدم|خوشحالم|تحت تاثیرم قرار دادی
+هوا چطوره|بارون میاد|آفتابیه|رعد و برق|برف|سرده|گرمه
+خوابیدی|هنوز نه|تقریبا|خوابم نمی‌بره|فکر می‌کنم|دارم خوابم می‌بره|منتظرت بودم
+
+ur
+ابھی گھر پہنچا|ابھی راستے میں ہوں|تمہارا انتظار ہے|کام پر ہوں|اب فارغ ہوں|کھا لیا|پیزا منگواتے ہیں|ابھی سوچ رہا ہوں
+ہمت نہیں|اب آرام کر لیا|ایک منٹ|چلو|ہمیشہ|سن رہا ہوں|کیا ہوا|ضرور
+گھبرا رہا ہوں|ناچیں|فٹ بال کھیلیں|گلے لگا لوں|میری کافی|یہ لو|مزے دار|کہاں ہو|راستے میں ہوں|انتظار ہے|بہت گرم
+میں تھکا ہوں|سردی لگ رہی ہے|گلے لگاتا ہوں|پاس دو|پکڑو|گول|اب بہتر ہوں|اب بھی گھبراہٹ ہے|میں نے کر دکھایا|تم پر فخر ہے|مبارک ہو|ہم نے مل کر کیا|کوئی بات نہیں
+کیا کر رہے ہو|کام کر رہا ہوں|کھانا بنا رہا ہوں|ٹہل رہا ہوں|لیٹا ہوں|پڑھ رہا ہوں|کچھ نہیں
+مزاج کیسا ہے|بہترین|اداس|بس ٹھیک|بور ہو رہا ہوں|غصے میں ہوں|زبردست
+نیند کیسی رہی|اچھی|بری|بہترین|پوری نہیں ہوئی|ڈراؤنے خواب آئے|تمہارا خواب دیکھا
+کیا پی رہے ہو|کافی|چائے|پانی|کوکو|جوس|لاتے
+کب پہنچو گے|جلد|پانچ منٹ میں|ایک گھنٹے میں|پہنچ گیا|دیر ہو رہی ہے|پتا نہیں
+ملیں گے|آج|کل|ہفتے کے آخر میں|امید ہے|ضرور|شک ہے
+کہاں چلیں|سینما|پارک|سمندر پر|ناچنے|کیفے|گھر
+کھیلنا ہے|بالکل|میں تیار ہوں|کام کے بعد|پہلے تم|دوبارہ مقابلہ|میں نہیں کھیلوں گا
+میچ کیسا رہا|جیت گئے|ہار گئے|برابر رہا|مشکل تھا|میں نے گول کیا|کیا میچ تھا
+کوئی خبر|نوکری مل گئی|پاس ہو گیا|ابھی خاموشی ہے|ایک سرپرائز|سب بدل گیا|جواب کا انتظار ہے
+کام کیسا ہے|بہت کام ہے|منصوبے کے مطابق|ترقی مل گئی|تنگ آ گیا|مشکل|نیا خیال
+پسند آیا|بہت زیادہ|ناقابل یقین|شاہکار|زیادہ امید تھی|میرے لیے نہیں|واہ
+ڈبے میں کیا ہے|سرپرائز|تمہارے لیے تحفہ|اندازہ لگاؤ|کتاب|تصویریں|راز
+کس کی یاد آتی ہے|تمہاری|دوستوں کی|گھر والوں کی|سب کی|اپنی بلی کی|گھر کی
+سہارے کی ضرورت ہے|میرے ساتھ رہو|بس سنو|مجھے ڈر لگ رہا ہے|تھوڑا|اب بہتر ہے|شکریہ
+کیا مسئلہ ہے|ہماری لڑائی ہوئی|بھول گیا|میں غلط تھا|میری غلطی|پھنس گیا|یہ ناانصافی ہے
+ناراض ہو|ابھی تھوڑا|دل دکھا ہے|اب نہیں|چڑ ہوتی ہے|مجھے حسد ہے|بس کرو
+یقین ہے|بالکل|کوشش کرنا چاہتا ہوں|شک ہے|یقین نہیں آتا|کچھ گڑبڑ ہے|دیکھیں گے
+کیسا محسوس کر رہے ہو|بہت خوش ہوں|الجھن میں ہوں|عجیب لگ رہا ہے|شرمندہ ہوں|گھبرا رہا ہوں|مایوس ہوں
+کیا ارادہ ہے|پڑھائی|آرام|سفر کا خواب|ورزش کرنے جا رہا ہوں|کوئی منصوبہ نہیں|تبدیلی چاہتا ہوں
+کیوں مسکرا رہے ہو|ایک لطیفہ یاد آیا|تمہارا خیال آیا|تعریف ہوئی|اب سمجھ آیا|میں خوش ہوں|تم نے دل چھو لیا
+موسم کیسا ہے|بارش|دھوپ|گرج چمک|برف|سردی|گرمی
+سو گئے|ابھی نہیں|تقریباً|نیند نہیں آ رہی|سوچ رہا ہوں|نیند آ رہی ہے|تمہارا انتظار تھا
+
+tr
+Eve yeni geldim|Hâlâ yoldayım|Seni bekliyorum|İşteyim|Artık müsaitim|Yemek yedim|Pizza söyleyelim|Hâlâ düşünüyorum
+Halim kalmadı|Dinlendim artık|Bir dakika|Hadi gidelim|Her zaman|Dinliyorum|Ne oldu|Tabii ki
+Çok heyecanlıyım|Dans edelim mi|Futbol oynayalım mı|Sana sarılabilir miyim|Kahvem nerede|Buyur|Çok lezzetli|Neredesin|Yoldayım|Bekliyorum|Çok sıcak
+Yoruldum|Üşüyorum|Sarıldım|Pas ver|Yakala|Gol|Daha iyiyim|Hâlâ heyecanlıyım|Başardım|Seninle gurur duyuyorum|Tebrikler|Birlikte başardık|Sorun değil
+Ne yapıyorsun|Çalışıyorum|Yemek yapıyorum|Yürüyorum|Uzanıyorum|Kitap okuyorum|Hiç
+Keyfin nasıl|Harika|Üzgünüm|Eh işte|Sıkıldım|Kızgınım|Muhteşem
+Nasıl uyudun|İyi|Kötü|Çok iyi|Yetmedi|Kabus gördüm|Rüyamda seni gördüm
+Ne içiyorsun|Kahve|Çay|Su|Kakao|Meyve suyu|Latte
+Ne zaman geleceksin|Yakında|Beş dakikaya|Bir saate|Geldim bile|Gecikiyorum|Bilmiyorum
+Görüşecek miyiz|Bugün|Yarın|Bu hafta sonu|Umarım|Kesinlikle|Sanmıyorum
+Nereye gidelim|Sinemaya|Parka|Deniz kenarına|Dansa|Kafeye|Eve
+Oynayalım mı|Olur|Hazırım|İşten sonra|Önce sen|Rövanş|Ben pas
+Maç nasıldı|Kazandık|Kaybettik|Berabere|Zordu|Gol attım|Ne maçtı
+Haber var mı|İşe alındım|Geçtim|Şimdilik sessiz|Sürpriz var|Her şey değişti|Cevap bekliyorum
+İşler nasıl|Başımı kaşıyacak vaktim yok|Yolunda|Terfi aldım|Bıktım|Zor|Yeni bir fikrim var
+Beğendin mi|Çok|İnanılmaz|Şaheser|Daha fazlasını bekliyordum|Bana göre değil|Vay be
+Kutuda ne var|Sürpriz|Sana hediye|Tahmin et|Bir kitap|Fotoğraflar|Sır
+Kimi özledin|Seni|Arkadaşlarımı|Ailemi|Herkesi|Kedimi|Evimi
+Desteğe ihtiyacın var mı|Yanımda kal|Sadece dinle|Korkuyorum|Biraz|Şimdi daha iyiyim|Teşekkür ederim
+Sorun ne|Tartıştık|Unuttum|Yanıldım|Benim hatam|Takıldım|Bu haksızlık
+Kızgın mısın|Hâlâ biraz|Kırıldım|Artık değil|Sinir bozucu|Kıskanıyorum|Yeter artık
+Emin misin|Kesinlikle|Denemek istiyorum|Şüphelerim var|İnanmıyorum|Bir tuhaflık var|Göreceğiz
+Nasıl hissediyorsun|Çok sevindim|Kafam karıştı|Tuhaf hissediyorum|Utandım|Gerginim|Çaresizim
+Planın var mı|Ders çalışacağım|Dinleneceğim|Seyahat hayali kuruyorum|Antrenmana gidiyorum|Planım yok|Değişiklik istiyorum
+Neden gülümsüyorsun|Bir fıkra hatırladım|Seni düşünüyorum|İltifat aldım|Şimdi anladım|Mutluyum|Beni duygulandırdın
+Hava nasıl|Yağmurlu|Güneşli|Gök gürültülü sağanak|Kar yağıyor|Soğuk|Ilık
+Uyudun mu|Henüz değil|Neredeyse|Uyuyamıyorum|Düşünüyorum|Uykuya dalıyorum|Seni bekliyorum
+
+id
+Baru sampai rumah|Masih di jalan|Nunggu kamu|Di kantor|Sekarang sudah luang|Sudah makan|Pesan pizza yuk|Masih mikir
+Habis tenaga|Sudah cukup istirahat|Sebentar|Ayo berangkat|Selalu|Aku dengarkan|Ada apa tadi|Tentu saja
+Aku gugup|Mau menari bareng|Main bola yuk|Boleh aku peluk|Kopiku mana|Ini dia|Enak banget|Kamu di mana|Lagi di jalan|Menunggu|Terlalu panas
+Aku lelah|Aku kedinginan|Peluk dulu|Umpan ke sini|Tangkap|Gol|Sudah lebih baik|Masih gugup|Aku berhasil|Bangga padamu|Selamat|Kita berhasil bersama|Tidak apa-apa
+Lagi apa|Lagi kerja|Masak|Jalan-jalan|Rebahan|Baca buku|Tidak ngapa-ngapain
+Suasana hatimu gimana|Bagus banget|Sedih|Biasa saja|Bosan|Marah|Luar biasa
+Tidurmu gimana|Nyenyak|Kurang nyenyak|Pulas sekali|Kurang tidur|Mimpi buruk|Mimpiin kamu
+Minum apa|Kopi|Teh|Air putih|Cokelat panas|Jus|Latte
+Kapan sampai|Sebentar lagi|Lima menit lagi|Satu jam lagi|Sudah sampai|Terlambat nih|Tidak tahu
+Kita jadi ketemu|Hari ini|Besok|Akhir pekan ini|Semoga|Pasti|Sepertinya tidak
+Kita ke mana|Ke bioskop|Ke taman|Ke pantai|Pergi menari|Ke kafe|Pulang
+Mau main|Boleh|Aku siap|Sepulang kerja|Kamu duluan|Main lagi|Aku lewat dulu
+Gimana pertandingannya|Kita menang|Kita kalah|Seri|Berat|Aku cetak gol|Seru banget
+Ada kabar baru|Aku diterima kerja|Aku lulus|Belum ada kabar|Ada kejutan|Semua berubah|Menunggu balasan
+Kerjaan gimana|Menumpuk|Sesuai rencana|Naik jabatan|Sudah muak|Sulit|Ada ide baru
+Kamu suka|Suka banget|Luar biasa|Mahakarya|Harapanku lebih tinggi|Bukan seleraku|Wah keren
+Apa isi kotaknya|Kejutan|Hadiah untukmu|Coba tebak|Buku|Foto|Rahasia
+Kangen siapa|Kamu|Teman-temanku|Keluargaku|Semuanya|Kucingku|Rumah
+Butuh dukungan|Temani aku|Dengarkan saja|Aku takut|Sedikit|Sekarang mendingan|Terima kasih
+Ada masalah apa|Kami bertengkar|Lupa|Aku keliru|Salahku|Aku buntu|Tidak adil
+Kamu marah|Masih sedikit|Aku sakit hati|Sudah tidak|Bikin kesal|Aku cemburu|Sudah cukup
+Kamu yakin|Yakin sekali|Aku mau coba|Aku ragu|Aku tidak percaya|Ada yang aneh|Kita lihat saja
+Apa yang kamu rasakan|Aku senang sekali|Aku bingung|Aku canggung|Aku malu|Aku gugup|Aku putus asa
+Ada rencana|Belajar|Istirahat|Ingin liburan|Mau latihan|Tidak ada rencana|Ingin perubahan
+Kenapa senyum|Ingat lelucon|Lagi mikirin kamu|Dapat pujian|Sekarang aku paham|Aku bahagia|Aku terharu karenamu
+Cuacanya gimana|Hujan|Cerah|Hujan petir|Salju|Dingin|Hangat
+Sudah tidur|Belum|Hampir|Tidak bisa tidur|Lagi mikir|Hampir tertidur|Menunggu kamu
+
+vi
+Vừa về nhà|Vẫn đang trên đường|Đang đợi bạn|Đang ở chỗ làm|Giờ rảnh rồi|Ăn rồi|Đặt pizza nhé|Vẫn đang nghĩ
+Hết sức rồi|Nghỉ đủ rồi|Chờ một phút|Đi thôi|Lúc nào cũng vậy|Mình đang nghe|Có chuyện gì vậy|Tất nhiên
+Mình hồi hộp quá|Nhảy cùng nhau nhé|Đá bóng không|Mình ôm bạn được không|Cà phê của mình đâu|Của bạn đây|Ngon quá|Bạn ở đâu|Đang tới|Đang đợi|Nóng quá
+Mình mệt rồi|Mình lạnh quá|Ôm nhé|Chuyền đi|Bắt lấy|Vào rồi|Thấy đỡ hơn rồi|Vẫn hồi hộp|Mình làm được rồi|Tự hào về bạn|Chúc mừng|Chúng ta cùng làm được rồi|Không sao đâu
+Đang làm gì|Đang làm việc|Đang nấu ăn|Đang đi dạo|Đang nằm|Đang đọc sách|Không làm gì cả
+Tâm trạng thế nào|Rất tốt|Buồn|Bình thường|Chán|Bực mình|Tuyệt vời
+Ngủ thế nào|Ngon|Không ngon|Rất ngon|Chưa đủ giấc|Gặp ác mộng|Mơ thấy bạn
+Đang uống gì|Cà phê|Trà|Nước|Ca cao|Nước ép|Latte
+Khi nào đến|Sắp rồi|Năm phút nữa|Một tiếng nữa|Đến rồi|Sắp trễ rồi|Không biết
+Mình có gặp nhau không|Hôm nay|Ngày mai|Cuối tuần này|Mong là vậy|Chắc chắn rồi|Chắc khó
+Mình đi đâu đây|Đi xem phim|Ra công viên|Ra biển|Đi nhảy|Ra quán cà phê|Về nhà
+Chơi không|Chơi chứ|Mình sẵn sàng rồi|Tan làm nhé|Bạn trước đi|Đấu lại|Mình xin kiếu
+Trận đấu thế nào|Thắng rồi|Thua rồi|Hòa|Khó lắm|Mình ghi bàn|Trận đấu quá hay
+Có tin gì mới không|Mình được nhận rồi|Mình đậu rồi|Vẫn im ắng|Có bất ngờ|Mọi thứ thay đổi rồi|Đang chờ hồi âm
+Công việc thế nào|Bận túi bụi|Đúng tiến độ|Được thăng chức|Chán ngấy rồi|Khó|Có ý tưởng mới
+Thích không|Rất thích|Không thể tin nổi|Một kiệt tác|Mình kỳ vọng hơn|Không hợp gu mình|Quá đỉnh
+Trong hộp có gì|Bất ngờ|Quà cho bạn|Đoán xem|Một cuốn sách|Ảnh|Bí mật
+Bạn nhớ ai|Bạn|Bạn bè|Gia đình|Mọi người|Mèo nhà mình|Nhớ nhà
+Cần người bên cạnh không|Ở lại với mình|Chỉ cần lắng nghe|Mình sợ|Một chút|Giờ đỡ rồi|Cảm ơn
+Sao vậy|Bọn mình cãi nhau|Quên mất|Mình sai rồi|Lỗi của mình|Mình bí rồi|Không công bằng
+Bạn giận à|Vẫn còn một chút|Mình bị tổn thương|Hết rồi|Bực thật|Mình ghen|Đủ rồi
+Bạn chắc chứ|Chắc chắn|Mình muốn thử|Mình còn nghi ngờ|Mình không tin|Có gì đó không ổn|Để xem
+Bạn cảm thấy thế nào|Mình vui lắm|Mình bối rối|Mình thấy khó xử|Mình ngượng quá|Mình hồi hộp|Mình tuyệt vọng
+Có kế hoạch gì không|Học bài|Nghỉ ngơi|Mơ đi du lịch|Đi tập|Chưa có kế hoạch|Muốn thay đổi
+Sao bạn cười|Nhớ ra một câu chuyện cười|Đang nghĩ về bạn|Được khen|Giờ hiểu rồi|Mình hạnh phúc|Bạn làm mình cảm động
+Thời tiết thế nào|Mưa|Nắng|Mưa giông|Có tuyết|Lạnh|Ấm
+Ngủ chưa|Chưa|Sắp rồi|Không ngủ được|Đang suy nghĩ|Sắp ngủ rồi|Đang đợi bạn
+
+ru
+Только что вернулся домой|Ещё в пути|Жду тебя|На работе|Уже свободен|Уже поел|Давай закажем пиццу|Ещё думаю
+Нет сил|Уже отдохнул|Минутку|Поехали|Всегда|Я слушаю|Что случилось|Конечно
+Я волнуюсь|Потанцуем|Сыграем в футбол|Можно тебя обнять|Мой кофе|Держи|Вкусно|Ты где|Уже еду|Жду|Слишком горячо
+Я устал|Мне холодно|Обнимаю|Дай пас|Лови|Гол|Мне уже лучше|Всё ещё волнуюсь|У меня получилось|Горжусь тобой|Поздравляю|Мы сделали это вместе|Всё в порядке
+Что делаешь|Работаю|Готовлю|Гуляю|Лежу|Читаю|Ничего
+Как настроение|Отличное|Грустно|Так себе|Скучно|Злюсь|Потрясающее
+Как спалось|Хорошо|Плохо|Прекрасно|Мало|Снились кошмары|Ты мне приснилась
+Что пьёшь|Кофе|Чай|Воду|Какао|Сок|Латте
+Когда будешь|Скоро|Через пять минут|Через час|Уже здесь|Опаздываю|Не знаю
+Увидимся|Сегодня|Завтра|На выходных|Надеюсь|Обязательно|Сомневаюсь
+Куда пойдём|В кино|В парк|На море|Танцевать|В кафе|Домой
+Поиграем|Давай|Я готов|После работы|Ты первый|Реванш|Я пас
+Как игра|Мы выиграли|Проиграли|Ничья|Было тяжело|Я забил|Вот это матч
+Есть новости|Меня взяли на работу|Я сдал|Пока тихо|Есть сюрприз|Всё изменилось|Жду ответа
+Как работа|Завал|Всё по плану|Меня повысили|Надоело|Сложно|Новая идея
+Понравилось|Очень|Невероятно|Шедевр|Ожидал большего|Не моё|Просто вау
+Что в коробке|Сюрприз|Подарок для тебя|Угадай|Книга|Фотографии|Секрет
+По кому скучаешь|По тебе|По друзьям|По семье|По всем|По коту|По дому
+Нужна поддержка|Побудь со мной|Просто послушай|Мне страшно|Немного|Уже легче|Спасибо
+Что не так|Поссорились|Забыл|Я ошибся|Моя вина|Я застрял|Это несправедливо
+Сердишься|Ещё немного|Мне обидно|Уже нет|Это раздражает|Ревную|Хватит уже
+Ты уверен|Абсолютно|Хочу попробовать|Есть сомнения|Не верю|Что-то не так|Посмотрим
+Как ты себя чувствуешь|Я в восторге|Я растерян|Мне неловко|Мне стыдно|Я волнуюсь|Я в отчаянии
+Какие планы|Учиться|Отдыхать|Мечтаю о путешествии|Иду на тренировку|Без планов|Хочу перемен
+Почему улыбаешься|Вспомнил шутку|Думаю о тебе|Мне сделали комплимент|Теперь понял|Я счастлив|Ты меня растрогала
+Как погода|Дождь|Солнечно|Гроза|Снег|Холодно|Тепло
+Уже спишь|Ещё нет|Почти|Не спится|Думаю|Засыпаю|Жду тебя
+
+bn
+এইমাত্র বাড়ি এলাম|এখনও পথে আছি|তোমার অপেক্ষায় আছি|কাজে আছি|এখন ফাঁকা|খেয়ে নিয়েছি|পিৎজা অর্ডার করি|এখনও ভাবছি
+শক্তি নেই|এখন বিশ্রাম হয়ে গেছে|এক মিনিট|চলো|সবসময়|শুনছি|কী হয়েছে|অবশ্যই
+খুব দুশ্চিন্তা হচ্ছে|নাচবে|ফুটবল খেলবে|তোমাকে জড়িয়ে ধরি|আমার কফি|এই নাও|দারুণ স্বাদ|কোথায় আছো|আসছি|অপেক্ষা করছি|বড্ড গরম
+আমি ক্লান্ত|ঠান্ডা লাগছে|জড়িয়ে ধরলাম|পাস দাও|ধরো|গোল|এখন ভালো লাগছে|এখনও চিন্তা হচ্ছে|আমি পেরেছি|তোমাকে নিয়ে গর্বিত|অভিনন্দন|আমরা একসাথে পেরেছি|ঠিক আছে
+কী করছো|কাজ করছি|রান্না করছি|হাঁটছি|শুয়ে আছি|পড়ছি|কিছু না
+মন কেমন|চমৎকার|মন খারাপ|এই তো|বোর লাগছে|রাগ হচ্ছে|অসাধারণ
+ঘুম কেমন হলো|ভালো|খারাপ|দারুণ|ঘুম হয়নি ঠিকমতো|দুঃস্বপ্ন দেখেছি|তোমাকে স্বপ্নে দেখেছি
+কী খাচ্ছো এখন|কফি|চা|জল|কোকো|জুস|লাতে
+কখন পৌঁছাবে|শিগগিরই|পাঁচ মিনিটে|এক ঘণ্টায়|পৌঁছে গেছি|দেরি হচ্ছে|জানি না
+দেখা হবে|আজ|কাল|এই সপ্তাহান্তে|আশা করি হবে|নিশ্চয়ই|সন্দেহ আছে
+কোথায় যাব|সিনেমা দেখতে|পার্কে|সমুদ্রের ধারে|নাচতে|ক্যাফেতে|বাড়ি
+খেলবে|নিশ্চয়ই|আমি তৈরি|কাজের পরে|আগে তুমি|আবার খেলি|আমি থাকছি না
+খেলা কেমন হলো|আমরা জিতেছি|আমরা হেরেছি|ড্র হয়েছে|কঠিন ছিল|গোল করেছি|কী ম্যাচ ছিল
+কোনো খবর|চাকরি পেয়েছি|পাস করেছি|এখনও কিছু না|একটা চমক|সব বদলে গেছে|উত্তরের অপেক্ষায়
+কাজ কেমন চলছে|অনেক চাপ|ঠিক চলছে|প্রমোশন পেয়েছি|আর পারছি না|কঠিন|নতুন ভাবনা
+পছন্দ হয়েছে|খুবই|অবিশ্বাস্য|অনবদ্য সৃষ্টি|আরও আশা করেছিলাম|আমার পছন্দের নয়|এক কথায় দারুণ
+বাক্সে কী আছে|সারপ্রাইজ|তোমার জন্য উপহার|আন্দাজ করো|একটা বই|ছবি|গোপন কথা
+কার কথা মনে পড়ছে|তোমার|বন্ধুদের|পরিবারের|সবার|আমার বিড়ালের|বাড়ির
+পাশে কাউকে দরকার|আমার পাশে থাকো|শুধু শোনো|ভয় লাগছে|একটু|এখন ভালো|ধন্যবাদ
+কী সমস্যা|ঝগড়া হয়েছে|ভুলে গেছি|আমি ভুল ছিলাম|আমার দোষ|আটকে গেছি|এটা অন্যায়
+রাগ করেছো|এখনও একটু|কষ্ট পেয়েছি|এখন আর না|বিরক্ত লাগছে|হিংসে হচ্ছে|অনেক হয়েছে
+তুমি নিশ্চিত|একদম|চেষ্টা করতে চাই|সন্দেহ আছে|বিশ্বাস হচ্ছে না|কিছু একটা ঠিক নেই|দেখা যাবে
+কেমন লাগছে|ভীষণ খুশি|বুঝতে পারছি না|অস্বস্তি লাগছে|লজ্জা লাগছে|নার্ভাস লাগছে|অসহায় লাগছে
+কী প্ল্যান|পড়াশোনা|বিশ্রাম|বেড়ানোর স্বপ্ন দেখছি|প্র্যাকটিসে যাচ্ছি|কিছু ভাবিনি|পরিবর্তন চাই
+হাসছো কেন|একটা কৌতুক মনে পড়ল|তোমার কথা ভাবছি|প্রশংসা পেলাম|এবার বুঝেছি|আমি খুশি|তুমি মন ছুঁয়ে গেলে
+আবহাওয়া কেমন|বৃষ্টি হচ্ছে|রোদ উঠেছে|বজ্রঝড়|তুষারপাত|ঠান্ডা|গরম
+ঘুমিয়ে পড়েছো|এখনও না|প্রায়|ঘুম আসছে না|ভাবছি|ঘুমিয়ে পড়ছি|তোমার অপেক্ষায় আছি
+
+nl
+Net thuis|Nog onderweg|Ik wacht op je|Op het werk|Nu vrij|Al gegeten|Laten we pizza bestellen|Ik denk nog na
+Geen energie|Nu uitgerust|Eén minuutje|Laten we gaan|Altijd|Ik luister|Wat is er gebeurd|Natuurlijk
+Ik ben zenuwachtig|Zullen we dansen|Zullen we voetballen|Mag ik je knuffelen|Mijn koffie|Alsjeblieft|Heerlijk|Waar ben je|Ik ben onderweg|Ik wacht|Te heet
+Ik ben moe|Ik heb het koud|Knuffels|Speel over|Vang|Doelpunt|Ik voel me beter|Nog steeds zenuwachtig|Het is me gelukt|Trots op je|Gefeliciteerd|We hebben het samen gedaan|Het is oké
+Wat doe je|Werken|Koken|Wandelen|Ik lig op bed|Lezen|Niks
+Hoe is je humeur|Uitstekend|Verdrietig|Gaat wel|Ik verveel me|Boos|Fantastisch
+Hoe heb je geslapen|Goed|Slecht|Heerlijk|Te weinig|Nachtmerries gehad|Van je gedroomd
+Wat drink je|Koffie|Thee|Water|Chocolademelk|Sap|Latte
+Wanneer ben je er|Straks|Over vijf minuten|Over een uur|Ik ben er al|Ik ben wat later|Weet ik niet
+Zien we elkaar|Vandaag|Morgen|Dit weekend|Ik hoop het|Zeker|Ik betwijfel het
+Waar gaan we heen|Naar de bioscoop|Naar het park|Naar zee|Dansen|Naar een café|Naar huis
+Zin om te spelen|Tuurlijk|Ik ben er klaar voor|Na het werk|Jij eerst|Revanche|Ik pas
+Hoe was de wedstrijd|We hebben gewonnen|We hebben verloren|Gelijkspel|Het was zwaar|Ik heb gescoord|Wat een wedstrijd
+Nog nieuws|Ik heb de baan|Ik ben geslaagd|Nog niets|Een verrassing|Alles is veranderd|Ik wacht op antwoord
+Hoe gaat het op je werk|Ik kom om in het werk|Alles volgens plan|Promotie gekregen|Ik ben het zat|Zwaar|Nieuw idee
+Vond je het leuk|Heel erg|Ongelooflijk|Een meesterwerk|Ik had meer verwacht|Niks voor mij|Gewoon wauw
+Wat zit er in de doos|Verrassing|Een cadeau voor jou|Raad eens|Een boek|Foto's|Geheim
+Wie mis je|Jou|Mijn vrienden|Mijn familie|Iedereen|Mijn kat|Thuis
+Heb je steun nodig|Blijf bij me|Luister gewoon|Ik ben bang|Een beetje|Nu beter|Dank je
+Wat is er aan de hand|We hadden ruzie|Vergeten|Ik had het mis|Mijn schuld|Ik zit vast|Dat is niet eerlijk
+Ben je boos|Nog een beetje|Ik ben gekwetst|Niet meer|Het irriteert me|Ik ben jaloers|Nu is het genoeg
+Weet je het zeker|Absoluut|Ik wil het proberen|Ik twijfel|Ik geloof het niet|Er klopt iets niet|We zullen zien
+Hoe voel je je|Ik ben dolblij|Ik ben in de war|Ik voel me ongemakkelijk|Ik schaam me|Ik ben zenuwachtig|Ik ben wanhopig
+Nog plannen|Studeren|Uitrusten|Ik droom van een reis|Ik ga trainen|Geen plannen|Ik wil verandering
+Waarom glimlach je|Ik moest aan een grap denken|Ik denk aan je|Ik kreeg een compliment|Nu snap ik het|Ik ben blij|Je raakte me
+Hoe is het weer|Het regent|Zonnig|Onweer|Het sneeuwt|Koud|Warm
+Slaap je al|Nog niet|Bijna|Ik kan niet slapen|Aan het nadenken|Ik val in slaap|Ik wacht op je
+
+sv
+Kom precis hem|Fortfarande på väg|Väntar på dig|På jobbet|Ledig nu|Har redan ätit|Vi beställer pizza|Jag funderar fortfarande
+Ingen energi|Utvilad nu|En minut|Nu kör vi|Alltid|Jag lyssnar|Vad hände|Självklart
+Jag är nervös|Ska vi dansa|Ska vi spela fotboll|Får jag krama dig|Mitt kaffe|Varsågod|Jättegott|Var är du|På väg|Jag väntar|För varmt
+Jag är trött|Jag fryser|Kramar|Passa|Fånga|Mål|Jag mår bättre|Fortfarande nervös|Jag klarade det|Stolt över dig|Grattis|Vi gjorde det tillsammans|Det är okej
+Vad gör du|Jobbar|Lagar mat|Promenerar|Ligger ner|Läser|Inget
+Hur är humöret|Utmärkt|Ledsen|Sådär|Uttråkad|Arg|Fantastiskt
+Hur sov du|Bra|Dåligt|Jättebra|För lite|Hade mardrömmar|Drömde om dig
+Vad dricker du|Kaffe|Te|Vatten|Varm choklad|Juice|Latte
+När kommer du|Snart|Om fem minuter|Om en timme|Redan här|Jag blir sen|Vet inte
+Ska vi ses|Idag|Imorgon|I helgen|Jag hoppas det|Absolut|Jag tvivlar på det
+Vart ska vi gå|På bio|Till parken|Till havet|Ut och dansa|Till ett kafé|Hem
+Vill du spela|Visst|Jag är redo|Efter jobbet|Du först|Revansch|Jag avstår
+Hur gick matchen|Vi vann|Vi förlorade|Oavgjort|Det var tufft|Jag gjorde mål|Vilken match
+Något nytt|Jag fick jobbet|Jag klarade provet|Tyst än så länge|En överraskning|Allt har förändrats|Väntar på svar
+Hur går det på jobbet|Fullt upp|Allt går enligt plan|Jag blev befordrad|Jag är less|Tufft|Ny idé
+Gillade du det|Väldigt mycket|Otroligt|Ett mästerverk|Hade väntat mig mer|Inte min grej|Bara wow
+Vad är det i lådan|Överraskning|En present till dig|Gissa|En bok|Foton|Hemligt
+Vem saknar du|Dig|Mina vänner|Min familj|Alla|Min katt|Mitt hem
+Behöver du stöd|Stanna hos mig|Bara lyssna|Jag är rädd|Lite|Bättre nu|Tack
+Vad är fel|Vi bråkade|Glömde|Jag hade fel|Mitt fel|Jag har fastnat|Det är orättvist
+Är du arg|Lite fortfarande|Jag är sårad|Inte längre|Det är irriterande|Jag är svartsjuk|Nu räcker det
+Är du säker|Absolut|Jag vill försöka|Jag tvivlar|Jag tror inte på det|Något känns fel|Vi får se
+Hur känner du dig|Jag är överlycklig|Jag är förvirrad|Jag känner mig obekväm|Jag skäms|Jag är nervös|Jag är desperat
+Några planer|Plugga|Vila|Drömmer om en resa|Ska träna|Inga planer|Jag vill ha förändring
+Varför ler du|Kom på ett skämt|Tänker på dig|Fick en komplimang|Nu fattar jag|Jag är glad|Du rörde mig
+Hur är vädret|Det regnar|Soligt|Åska|Det snöar|Kallt|Varmt
+Sover du redan|Inte än|Nästan|Kan inte sova|Funderar|Håller på att somna|Väntar på dig
+
+cs
+Právě jsem přišel domů|Ještě jsem na cestě|Čekám na tebe|V práci|Teď mám čas|Už jsem jedl|Objednáme si pizzu|Ještě přemýšlím
+Nemám sílu|Už jsem si odpočinul|Minutku|Jdeme na to|Vždycky|Poslouchám tě|Co se stalo|Samozřejmě
+Jsem nervózní|Zatančíme si|Zahrajeme si fotbal|Můžu tě obejmout|Moje káva|Tady máš|Výborné|Kde jsi|Už jedu|Čekám|Moc horké
+Jsem unavený|Je mi zima|Objímám tě|Přihraj|Chytej|Gól|Je mi líp|Pořád jsem nervózní|Dokázal jsem to|Jsem na tebe hrdý|Gratuluju|Dokázali jsme to spolu|To je v pohodě
+Co děláš|Pracuju|Vařím|Jdu na procházku|Ležím|Čtu|Nic
+Jakou máš náladu|Výbornou|Je mi smutno|Nic moc|Nudím se|Mám vztek|Úžasnou
+Jak ses vyspal|Dobře|Špatně|Skvěle|Málo|Měl jsem noční můry|Zdálo se mi o tobě
+Co piješ|Kávu|Čaj|Vodu|Kakao|Džus|Latte
+Kdy dorazíš|Brzy|Za pět minut|Za hodinu|Už jsem tady|Mám zpoždění|Nevím
+Uvidíme se|Dnes|Zítra|O víkendu|Doufám|Určitě|Pochybuju
+Kam půjdeme|Do kina|Do parku|K moři|Tancovat|Do kavárny|Domů
+Zahrajeme si|Jasně|Jsem připravený|Po práci|Ty první|Odveta|Vynechám to
+Jak dopadl zápas|Vyhráli jsme|Prohráli jsme|Remíza|Bylo to těžké|Dal jsem gól|To byl zápas
+Něco nového|Dostal jsem tu práci|Udělal jsem zkoušku|Zatím ticho|Překvapení|Všechno se změnilo|Čekám na odpověď
+Jak je v práci|Mám toho moc|Všechno jde podle plánu|Povýšili mě|Už toho mám dost|Náročné|Nový nápad
+Líbilo se ti to|Moc|Neuvěřitelné|Mistrovské dílo|Čekal jsem víc|Nic pro mě|Prostě wow
+Co je v krabici|Překvapení|Dárek pro tebe|Hádej|Kniha|Fotky|Tajemství
+Kdo ti chybí|Ty|Kamarádi|Rodina|Všichni|Moje kočka|Domov
+Potřebuješ podporu|Zůstaň se mnou|Jen poslouchej|Mám strach|Trochu|Už je líp|Díky
+Co se děje|Pohádali jsme se|Zapomněl jsem|Mýlil jsem se|Moje chyba|Nevím si rady|To není fér
+Zlobíš se|Ještě trochu|Mrzí mě to|Už ne|Štve mě to|Žárlím|Už dost
+Jsi si jistý|Naprosto|Chci to zkusit|Mám pochybnosti|Nevěřím tomu|Něco nehraje|Uvidíme
+Jak se cítíš|Jsem nadšený|Jsem zmatený|Je mi trapně|Stydím se|Jsem nervózní|Jsem zoufalý
+Jaké máš plány|Učit se|Odpočívat|Sním o cestování|Jdu na trénink|Žádné plány|Chci změnu
+Proč se usmíváš|Vzpomněl jsem si na vtip|Myslím na tebe|Někdo mě pochválil|Už chápu|Jsem šťastný|Dojalo mě to
+Jaké je počasí|Prší|Slunečno|Bouřka|Sněží|Zima|Teplo
+Už spíš|Ještě ne|Skoro|Nemůžu usnout|Přemýšlím|Usínám|Čekám na tebe
+
+el
+Μόλις γύρισα σπίτι|Ακόμα στον δρόμο|Σε περιμένω|Στη δουλειά|Τώρα μπορώ|Έφαγα ήδη|Ας παραγγείλουμε πίτσα|Ακόμα το σκέφτομαι
+Δεν έχω ενέργεια|Ξεκουράστηκα|Ένα λεπτό|Πάμε|Πάντα|Σε ακούω|Τι έγινε|Φυσικά
+Έχω άγχος|Χορεύουμε|Παίζουμε ποδόσφαιρο|Να σε αγκαλιάσω|Ο καφές μου|Ορίστε|Νόστιμο|Πού είσαι|Στον δρόμο|Περιμένω|Πολύ ζεστό
+Είμαι κουρασμένος|Κρυώνω|Αγκαλιές|Δώσε πάσα|Πιάσε|Γκολ|Νιώθω καλύτερα|Ακόμα έχω άγχος|Τα κατάφερα|Είμαι περήφανος για σένα|Συγχαρητήρια|Τα καταφέραμε μαζί|Δεν πειράζει
+Τι κάνεις τώρα|Δουλεύω|Μαγειρεύω|Περπατάω|Ξαπλώνω|Διαβάζω|Τίποτα
+Πώς είναι η διάθεσή σου|Άριστη|Θλιμμένη|Έτσι κι έτσι|Βαριέμαι|Θυμωμένος|Καταπληκτική
+Πώς κοιμήθηκες|Καλά|Άσχημα|Τέλεια|Λίγο|Είδα εφιάλτες|Σε είδα στον ύπνο μου
+Τι πίνεις|Καφέ|Τσάι|Νερό|Κακάο|Χυμό|Λάτε
+Πότε φτάνεις|Σύντομα|Σε πέντε λεπτά|Σε μια ώρα|Έφτασα|Θα αργήσω|Δεν ξέρω
+Θα βρεθούμε|Σήμερα|Αύριο|Το Σαββατοκύριακο|Το ελπίζω|Σίγουρα|Αμφιβάλλω
+Πού να πάμε|Σινεμά|Στο πάρκο|Στη θάλασσα|Για χορό|Για καφέ|Σπίτι
+Θες να παίξουμε|Φυσικά|Είμαι έτοιμος|Μετά τη δουλειά|Πρώτα εσύ|Ρεβάνς|Πάσο
+Πώς ήταν ο αγώνας|Κερδίσαμε|Χάσαμε|Ισοπαλία|Ήταν δύσκολο|Έβαλα γκολ|Τι ματς
+Κανένα νέο|Πήρα τη δουλειά|Πέρασα|Ησυχία μέχρι τώρα|Μια έκπληξη|Όλα άλλαξαν|Περιμένω απάντηση
+Πώς πάει η δουλειά|Πνίγομαι|Όλα βάσει σχεδίου|Πήρα προαγωγή|Αγανάκτησα|Δύσκολα|Νέα ιδέα
+Σου άρεσε|Πάρα πολύ|Απίστευτο|Αριστούργημα|Περίμενα περισσότερα|Δεν είναι για μένα|Απλά ουάου
+Τι έχει το κουτί|Έκπληξη|Δώρο για σένα|Μάντεψε|Βιβλίο|Φωτογραφίες|Μυστικό
+Ποιος σου λείπει|Εσύ|Οι φίλοι μου|Η οικογένειά μου|Όλοι|Η γάτα μου|Το σπίτι μου
+Χρειάζεσαι στήριξη|Μείνε μαζί μου|Απλά άκου|Φοβάμαι|Λίγο|Καλύτερα τώρα|Ευχαριστώ
+Τι συμβαίνει|Μαλώσαμε|Ξέχασα|Έκανα λάθος|Φταίω εγώ|Κόλλησα|Είναι άδικο
+Είσαι θυμωμένος|Λίγο ακόμα|Πληγώθηκα|Όχι πια|Είναι εκνευριστικό|Ζηλεύω|Αρκετά πια
+Είσαι σίγουρος|Απόλυτα|Θέλω να δοκιμάσω|Έχω αμφιβολίες|Δεν το πιστεύω|Κάτι δεν πάει καλά|Θα δούμε
+Πώς νιώθεις|Χαίρομαι πολύ|Μπερδεύτηκα|Νιώθω άβολα|Ντρέπομαι|Έχω άγχος|Είμαι απελπισμένος
+Έχεις σχέδια|Μελετάω|Ξεκουράζομαι|Ονειρεύομαι ταξίδι|Πάω για προπόνηση|Κανένα σχέδιο|Θέλω αλλαγή
+Γιατί χαμογελάς|Θυμήθηκα ένα αστείο|Σε σκέφτομαι|Μου έκαναν κομπλιμέντο|Τώρα κατάλαβα|Είμαι χαρούμενος|Με συγκίνησες
+Πώς είναι ο καιρός|Βρέχει|Λιακάδα|Καταιγίδα|Χιόνι|Κρύο|Ζέστη
+Κοιμάσαι ήδη|Όχι ακόμα|Σχεδόν|Δεν με παίρνει ο ύπνος|Σκέφτομαι|Με παίρνει ο ύπνος|Σε περίμενα
+
+th
+เพิ่งถึงบ้าน|ยังเดินทางอยู่|รอเธออยู่|อยู่ที่ทำงาน|ตอนนี้ว่างแล้ว|กินแล้ว|สั่งพิซซ่ากัน|ยังคิดอยู่
+หมดแรง|พักพอแล้ว|ขอหนึ่งนาที|ไปกันเถอะ|เสมอ|ฟังอยู่|เกิดอะไรขึ้น|แน่นอน
+ตื่นเต้นจัง|เต้นรำกันไหม|เตะบอลกันไหม|ขอกอดได้ไหม|กาแฟของฉันล่ะ|นี่ไง|อร่อยมาก|อยู่ไหน|กำลังไป|รออยู่|ร้อนเกินไป
+เหนื่อยจัง|หนาวจัง|กอดนะ|ส่งบอลมา|รับนะ|เข้าประตูแล้ว|ดีขึ้นแล้ว|ยังตื่นเต้นอยู่|ทำได้แล้ว|ภูมิใจในตัวเธอ|ยินดีด้วย|เราทำได้ด้วยกัน|ไม่เป็นไร
+ทำอะไรอยู่|ทำงานอยู่|ทำอาหาร|เดินเล่น|นอนเล่น|อ่านหนังสือ|ไม่ได้ทำอะไร
+วันนี้อารมณ์เป็นไง|ดีมาก|เศร้า|เฉยๆ|เบื่อ|โกรธ|สุดยอด
+เมื่อคืนหลับเป็นไงบ้าง|หลับดี|หลับไม่ดี|หลับสนิทมาก|นอนไม่พอ|ฝันร้าย|ฝันถึงเธอ
+ดื่มอะไรอยู่|กาแฟ|ชา|น้ำเปล่า|โกโก้|น้ำผลไม้|ลาเต้
+จะถึงเมื่อไหร่|อีกไม่นาน|อีกห้านาที|อีกหนึ่งชั่วโมง|ถึงแล้ว|จะไปสาย|ไม่รู้
+เราจะได้เจอกันไหม|วันนี้|พรุ่งนี้|สุดสัปดาห์นี้|หวังว่าจะได้เจอ|แน่นอน|คงยาก
+ไปไหนกันดี|ไปดูหนัง|ไปสวนสาธารณะ|ไปทะเล|ไปเต้นรำ|ไปร้านกาแฟ|กลับบ้าน
+มาเล่นกันไหม|เอาสิ|พร้อมแล้ว|หลังเลิกงาน|เธอก่อน|ขอแก้มือ|ขอผ่าน
+แข่งเป็นไงบ้าง|เราชนะ|เราแพ้|เสมอกัน|ยากมาก|ยิงประตูได้|มันสุดๆ
+มีข่าวอะไรใหม่ไหม|ได้งานแล้ว|สอบผ่านแล้ว|ยังเงียบอยู่|มีเซอร์ไพรส์|ทุกอย่างเปลี่ยนไปแล้ว|รอคำตอบอยู่
+งานเป็นไงบ้าง|งานล้นมือ|ตามแผน|ได้เลื่อนตำแหน่ง|เบื่อเต็มที|ยาก|มีไอเดียใหม่
+ชอบไหม|ชอบมาก|เหลือเชื่อ|ผลงานชิ้นเอก|คาดหวังไว้มากกว่านี้|ไม่ใช่แนวฉัน|ว้าวมาก
+ในกล่องมีอะไร|เซอร์ไพรส์|ของขวัญให้เธอ|ทายสิ|หนังสือ|รูปถ่าย|ความลับ
+คิดถึงใคร|เธอ|เพื่อนๆ|ครอบครัว|ทุกคน|แมวของฉัน|บ้าน
+อยากได้กำลังใจไหม|อยู่เป็นเพื่อนหน่อย|แค่ฟังก็พอ|กลัว|นิดหน่อย|ตอนนี้ดีขึ้นแล้ว|ขอบคุณ
+เป็นอะไรไป|ทะเลาะกัน|ลืม|ฉันคิดผิด|ความผิดฉันเอง|ไปต่อไม่ถูก|ไม่ยุติธรรม
+โกรธอยู่ไหม|ยังนิดหน่อย|เสียใจนะ|หายแล้ว|น่าหงุดหงิด|หึงนะ|พอได้แล้ว
+แน่ใจไหม|แน่ใจที่สุด|อยากลอง|ยังสงสัยอยู่|ไม่เชื่อ|รู้สึกแปลกๆ|ไว้ดูกัน
+รู้สึกยังไงบ้าง|ดีใจมาก|สับสน|อึดอัด|เขิน|ประหม่า|หมดหวัง
+มีแผนอะไรไหม|เรียน|พักผ่อน|ฝันอยากไปเที่ยว|ไปซ้อม|ไม่มีแผน|อยากเปลี่ยนแปลง
+ยิ้มทำไม|นึกถึงมุกตลก|กำลังคิดถึงเธอ|มีคนชม|เข้าใจแล้ว|มีความสุข|เธอทำให้ฉันซึ้งใจ
+อากาศเป็นไงบ้าง|ฝนตก|แดดออก|ฝนฟ้าคะนอง|หิมะตก|หนาว|อบอุ่น
+หลับหรือยัง|ยังเลย|เกือบแล้ว|นอนไม่หลับ|กำลังคิด|กำลังจะหลับ|รอเธออยู่
+
+sw
+Nimefika nyumbani sasa hivi|Bado niko njiani|Nakusubiri|Niko kazini|Sasa niko huru|Nimeshakula|Tuagize piza|Bado nawaza
+Sina nguvu|Nimepumzika sasa|Dakika moja|Twende|Daima|Nakusikiliza|Nini kilitokea|Bila shaka
+Nina wasiwasi|Tucheze dansi|Tucheze mpira|Naweza kukukumbatia|Kahawa yangu iko wapi|Hii hapa|Ni tamu|Uko wapi|Niko njiani|Nasubiri|Ina joto sana
+Nimechoka|Ninasikia baridi|Nakukumbatia|Piga pasi|Daka|Goli|Najisikia vizuri zaidi|Bado nina wasiwasi|Nimefanikiwa|Najivunia wewe|Hongera|Tumefanikiwa pamoja|Ni sawa
+Unafanya nini|Nafanya kazi|Napika|Natembea|Nimelala kitandani|Nasoma kitabu|Hakuna
+Leo una hisia gani|Vizuri sana|Nina huzuni|Hivi hivi|Nimechoshwa|Nina hasira|Ajabu sana
+Ulilalaje|Vizuri|Vibaya|Vizuri sana|Sikulala vya kutosha|Niliota ndoto mbaya|Nilikuota
+Unakunywa nini|Kahawa|Chai|Maji|Kakao|Juisi|Kahawa ya maziwa
+Utafika lini|Hivi karibuni|Baada ya dakika tano|Baada ya saa moja|Nimefika tayari|Ninachelewa|Sijui
+Tutaonana|Leo|Kesho|Mwishoni mwa wiki hii|Natumaini hivyo|Hakika|Nina shaka
+Twende wapi|Sinema|Bustani|Pwani|Tukacheze dansi|Mkahawani|Nyumbani
+Unataka kucheza|Sawa|Niko tayari|Baada ya kazi|Wewe kwanza|Turudie mchezo|Nitapita zamu hii
+Mechi ilikuwaje|Tulishinda|Tulishindwa|Sare|Ilikuwa ngumu|Nilifunga goli|Mechi ya kusisimua
+Kuna habari mpya|Nimepata kazi|Nimefaulu|Bado kimya|Kuna jambo la kushangaza|Kila kitu kimebadilika|Nasubiri jibu
+Kazi inaendaje|Nina kazi nyingi sana|Inaenda vizuri|Nimepandishwa cheo|Nimechoshwa nayo|Ngumu|Wazo jipya
+Uliipenda|Sana|Haiaminiki|Kazi ya kiwango cha juu|Nilitarajia zaidi|Siipendi sana|Nimevutiwa sana
+Kuna nini kwenye sanduku|Mshangao|Zawadi yako|Bahatisha|Kitabu|Picha|Siri
+Unamkosa nani|Wewe|Marafiki zangu|Familia yangu|Kila mtu|Paka wangu|Nyumbani
+Unahitaji msaada|Kaa nami|Nisikilize tu|Naogopa|Kidogo|Sasa nafuu|Asante
+Kuna shida gani|Tuligombana|Nilisahau|Nilikosea|Kosa langu|Nimekwama|Si haki
+Una hasira|Bado kidogo|Nimeumia|Sina tena|Inakera|Nina wivu|Imetosha sasa
+Una uhakika|Kabisa|Nataka kujaribu|Nina mashaka|Siamini|Kuna kitu hakiko sawa|Tutaona
+Unajisikiaje|Nimefurahi sana|Nimechanganyikiwa|Najisikia vibaya|Nina aibu|Nina wasiwasi|Nimekata tamaa
+Una mipango gani|Kusoma|Kupumzika|Naota kuhusu safari|Naenda mazoezini|Sina mipango|Nataka mabadiliko
+Kwa nini unatabasamu|Nimekumbuka mzaha|Nakuwaza|Nimesifiwa|Sasa nimeelewa|Nina furaha|Umenigusa moyo
+Hali ya hewa ikoje|Mvua inanyesha|Kuna jua|Mvua ya radi|Theluji|Baridi|Joto la wastani
+Umelala tayari|Bado|Karibu|Siwezi kulala|Nawaza|Naanza kusinzia|Nakusubiri
+
+ro
+Tocmai am ajuns acasă|Încă pe drum|Te aștept|La serviciu|Acum sunt liber|Am mâncat deja|Hai să comandăm pizza|Încă mă gândesc
+N-am energie|M-am odihnit|Un minut|Hai să mergem|Mereu|Te ascult|Ce s-a întâmplat|Desigur
+Am emoții|Dansăm|Jucăm fotbal|Pot să te îmbrățișez|Cafeaua mea|Poftim|Delicios|Unde ești|Sunt pe drum|Aștept|Prea fierbinte
+Sunt obosit|Mi-e frig|Îmbrățișări|Pasează|Prinde|Gol|Mă simt mai bine|Încă am emoții|Am reușit|Sunt mândru de tine|Felicitări|Am reușit împreună|E în regulă
+Ce faci acum|Lucrez|Gătesc|Mă plimb|Stau întins|Citesc|Nimic
+Cum stai cu moralul|Excelent|Sunt trist|Așa și așa|Mă plictisesc|Sunt furios|Minunat
+Cum ai dormit|Bine|Prost|Foarte bine|Prea puțin|Am avut coșmaruri|Te-am visat
+Ce bei|Cafea|Ceai|Apă|Cacao|Suc|Latte
+Când ajungi|În curând|În cinci minute|Într-o oră|Am ajuns deja|Întârzii|Nu știu
+Ne vedem|Azi|Mâine|În weekend|Sper că da|Sigur|Mă îndoiesc
+Unde mergem|La cinema|În parc|La mare|La dans|La o cafenea|Acasă
+Vrei să ne jucăm|Sigur|Sunt gata|După muncă|Tu primul|Revanșă|Zic pas
+Cum a fost meciul|Am câștigat|Am pierdut|Egal|A fost greu|Am dat gol|Ce meci
+Ceva noutăți|Am primit postul|Am trecut examenul|Deocamdată liniște|O surpriză|Totul s-a schimbat|Aștept un răspuns
+Cum e la muncă|Sunt plin de treabă|Totul merge conform planului|Am fost promovat|M-am săturat|Greu|O idee nouă
+Ți-a plăcut|Foarte mult|Incredibil|O capodoperă|Mă așteptam la mai mult|Nu e pentru mine|Pur și simplu wow
+Ce e în cutie|Surpriză|Un cadou pentru tine|Ghicește|O carte|Poze|Secret
+De cine ți-e dor|De tine|De prieteni|De familie|De toți|De pisica mea|De casă
+Ai nevoie de sprijin|Stai cu mine|Doar ascultă|Mi-e frică|Puțin|Acum e mai bine|Mulțumesc
+Ce nu e în regulă|Ne-am certat|Am uitat|Am greșit|Vina mea|M-am blocat|Nu e corect
+Ești supărat|Încă puțin|M-a durut|Nu mai sunt|Mă enervează|Sunt gelos|Ajunge
+Ești sigur|Absolut|Vreau să încerc|Am îndoieli|Nu cred|Ceva nu e în regulă|Mai vedem
+Cum te simți|Sunt încântat|Sunt confuz|Mă simt stânjenit|Mi-e rușine|Am emoții|Sunt disperat
+Ce planuri ai|Învăț|Mă odihnesc|Visez la o călătorie|Merg la antrenament|Niciun plan|Vreau o schimbare
+De ce zâmbești|Mi-am amintit o glumă|Mă gândesc la tine|Am primit un compliment|Acum înțeleg|Sunt fericit|M-ai emoționat
+Cum e vremea|Plouă|E soare|Furtună|Ninge|E frig|E cald
+Dormi deja|Încă nu|Aproape|Nu pot să adorm|Mă gândesc|Adorm|Te aștept
+
+hu
+Most értem haza|Még úton vagyok|Várlak|Dolgozom|Most ráérek|Már ettem|Rendeljünk pizzát|Még gondolkodom
+Semmi erőm|Kipihentem magam|Egy perc|Induljunk|Mindig|Figyelek|Mi történt|Persze
+Izgulok|Táncolunk|Focizunk|Megölelhetlek|A kávém|Tessék|Finom|Hol vagy|Úton vagyok|Várok|Túl forró
+Fáradt vagyok|Fázom|Ölellek|Passzolj|Kapd el|Gól|Jobban vagyok|Még izgulok|Sikerült|Büszke vagyok rád|Gratulálok|Együtt sikerült|Semmi baj
+Mit csinálsz|Dolgozom|Főzök|Sétálok|Fekszem|Olvasok|Semmit
+Milyen a kedved|Kitűnő|Szomorú|Elmegy|Unatkozom|Dühös|Fantasztikus
+Hogy aludtál|Jól|Rosszul|Remekül|Keveset|Rémálmaim voltak|Rólad álmodtam
+Mit iszol|Kávét|Teát|Vizet|Kakaót|Gyümölcslevet|Tejeskávét
+Mikor érsz ide|Hamarosan|Öt perc múlva|Egy óra múlva|Már itt vagyok|Kések|Nem tudom
+Találkozunk|Ma|Holnap|Hétvégén|Remélem|Biztosan|Kétlem
+Hova menjünk|Moziba|A parkba|A tengerhez|Táncolni|Kávézóba|Haza
+Játszunk|Persze|Készen állok|Munka után|Te kezdj|Visszavágót kérek|Kihagyom
+Milyen volt a meccs|Nyertünk|Vesztettünk|Döntetlen|Nehéz volt|Gólt rúgtam|Micsoda meccs
+Van valami hír|Megkaptam az állást|Átmentem|Eddig csend van|Meglepetés|Minden megváltozott|Válaszra várok
+Hogy megy a munka|El vagyok havazva|Terv szerint|Előléptettek|Elegem van|Nehéz|Új ötlet
+Tetszett|Nagyon|Hihetetlen|Mestermű|Többet vártam|Nem nekem való|Egyszerűen hú
+Mi van a dobozban|Meglepetés|Ajándék neked|Találd ki|Könyv|Fényképek|Titok
+Ki hiányzik|Te|A barátaim|A családom|Mindenki|A macskám|Az otthonom
+Kell támogatás|Maradj velem|Csak hallgass meg|Félek|Egy kicsit|Már jobb|Köszönöm
+Mi a baj|Összevesztünk|Elfelejtettem|Tévedtem|Az én hibám|Elakadtam|Ez igazságtalan
+Haragszol|Még egy kicsit|Rosszul esett|Már nem|Idegesítő|Féltékeny vagyok|Elég már
+Biztos vagy benne|Teljesen|Kipróbálnám|Vannak kétségeim|Nem hiszem el|Valami nem stimmel|Meglátjuk
+Hogy érzed magad|Nagyon örülök|Összezavarodtam|Kínosan érzem magam|Zavarban vagyok|Izgulok|Kétségbe vagyok esve
+Van terved|Tanulok|Pihenek|Utazásról álmodom|Edzésre megyek|Nincs tervem|Változást akarok
+Miért mosolyogsz|Eszembe jutott egy vicc|Rád gondolok|Megdicsértek|Most már értem|Boldog vagyok|Meghatottál
+Milyen az idő|Esik|Napos|Zivatar|Havazik|Hideg|Meleg
+Alszol már|Még nem|Majdnem|Nem tudok aludni|Gondolkodom|Elalszom|Rád vártam
+
+da
+Lige kommet hjem|Stadig på vej|Venter på dig|På arbejde|Har fri nu|Har allerede spist|Lad os bestille pizza|Jeg tænker stadig
+Ingen energi|Frisk igen|Et øjeblik|Så går vi|Altid|Jeg lytter|Hvad skete der|Selvfølgelig
+Jeg er nervøs|Skal vi danse|Skal vi spille fodbold|Må jeg give dig et kram|Min kaffe|Værsgo|Lækkert|Hvor er du|På vej|Jeg venter|For varmt
+Jeg er træt|Jeg fryser|Kram|Aflever|Grib|Mål|Jeg har det bedre|Stadig nervøs|Jeg klarede det|Stolt af dig|Tillykke|Vi gjorde det sammen|Det er okay
+Hvad laver du|Arbejder|Laver mad|Går en tur|Ligger ned|Læser|Ingenting
+Hvordan er humøret|Fremragende|Trist|Sådan lidt blandet|Jeg keder mig|Sur|Fantastisk
+Hvordan sov du|Godt|Dårligt|Rigtig godt|For lidt|Havde mareridt|Drømte om dig
+Hvad drikker du|Kaffe|Te|Vand|Kakao|Juice|Latte
+Hvornår kommer du|Snart|Om fem minutter|Om en time|Er her allerede|Jeg er forsinket|Ved ikke
+Skal vi ses|I dag|I morgen|I weekenden|Det håber jeg|Helt sikkert|Det tvivler jeg på
+Hvor skal vi tage hen|I biografen|I parken|Til havet|Ud at danse|På café|Hjem
+Vil du spille|Selvfølgelig|Jeg er klar|Efter arbejde|Dig først|Revanche|Jeg springer over
+Hvordan gik kampen|Vi vandt|Vi tabte|Uafgjort|Det var hårdt|Jeg scorede|Sikke en kamp
+Noget nyt|Jeg fik jobbet|Jeg bestod|Stille indtil videre|En overraskelse|Alt har ændret sig|Venter på svar
+Hvordan går det på arbejdet|Har alt for travlt|Alt går efter planen|Jeg blev forfremmet|Jeg er træt af det|Hårdt|Ny idé
+Kunne du lide det|Meget|Utroligt|Et mesterværk|Havde forventet mere|Ikke lige mig|Bare wow
+Hvad er der i kassen|Overraskelse|En gave til dig|Gæt|En bog|Billeder|Hemmelighed
+Hvem savner du|Dig|Mine venner|Min familie|Alle|Min kat|Mit hjem
+Har du brug for støtte|Bliv hos mig|Bare lyt|Jeg er bange|Lidt|Bedre nu|Tak
+Hvad er der galt|Vi skændtes|Det glemte jeg|Jeg tog fejl|Min skyld|Jeg sidder fast|Det er uretfærdigt
+Er du sur|Stadig lidt|Jeg er såret|Ikke længere|Det er irriterende|Jeg er jaloux|Nu er det nok
+Er du sikker|Absolut|Jeg vil prøve|Jeg er i tvivl|Jeg tror ikke på det|Noget er galt|Vi får se
+Hvordan føler du dig|Jeg er begejstret|Jeg er forvirret|Jeg føler mig akavet|Jeg er flov|Jeg er nervøs|Jeg er desperat
+Har du planer|Læse op|Slappe af|Drømmer om en rejse|Skal til træning|Ingen planer|Jeg vil have forandring
+Hvorfor smiler du|Kom i tanke om en vittighed|Tænker på dig|Fik et kompliment|Nu forstår jeg|Jeg er glad|Du rørte mig
+Hvordan er vejret|Det regner|Solskin|Tordenvejr|Det sner|Koldt|Varmt
+Sover du allerede|Ikke endnu|Næsten|Kan ikke sove|Tænker|Falder i søvn|Venter på dig
+
+pa
+ਹੁਣੇ ਘਰ ਪਹੁੰਚਿਆ|ਹਾਲੇ ਰਾਹ ਵਿੱਚ ਹਾਂ|ਤੇਰੀ ਉਡੀਕ ਹੈ|ਕੰਮ ਤੇ ਹਾਂ|ਹੁਣ ਵਿਹਲਾ ਹਾਂ|ਖਾ ਲਿਆ|ਪੀਜ਼ਾ ਮੰਗਵਾਈਏ|ਅਜੇ ਸੋਚ ਰਿਹਾ ਹਾਂ
+ਹਿੰਮਤ ਨਹੀਂ ਰਹੀ|ਹੁਣ ਆਰਾਮ ਕਰ ਲਿਆ|ਇੱਕ ਮਿੰਟ|ਚੱਲੋ|ਹਮੇਸ਼ਾ|ਸੁਣ ਰਿਹਾ ਹਾਂ|ਕੀ ਹੋਇਆ|ਬਿਲਕੁਲ
+ਘਬਰਾਹਟ ਹੋ ਰਹੀ ਹੈ|ਨੱਚੀਏ|ਫੁੱਟਬਾਲ ਖੇਡੀਏ|ਜੱਫੀ ਪਾ ਲਵਾਂ|ਮੇਰੀ ਕੌਫੀ|ਆਹ ਲੈ|ਬੜਾ ਸਵਾਦ|ਕਿੱਥੇ ਹੋ|ਆ ਰਿਹਾ ਹਾਂ|ਉਡੀਕ ਰਿਹਾ ਹਾਂ|ਬਹੁਤ ਗਰਮ ਹੈ
+ਥੱਕ ਗਿਆ ਹਾਂ|ਠੰਢ ਲੱਗ ਰਹੀ ਹੈ|ਜੱਫੀਆਂ|ਪਾਸ ਦੇ|ਫੜ|ਗੋਲ|ਹੁਣ ਚੰਗਾ ਲੱਗ ਰਿਹਾ ਹੈ|ਹਾਲੇ ਵੀ ਘਬਰਾਹਟ ਹੈ|ਮੈਂ ਕਰ ਵਿਖਾਇਆ|ਤੇਰੇ ਤੇ ਮਾਣ ਹੈ|ਵਧਾਈਆਂ|ਅਸੀਂ ਮਿਲ ਕੇ ਕਰ ਵਿਖਾਇਆ|ਕੋਈ ਗੱਲ ਨਹੀਂ
+ਕੀ ਕਰ ਰਹੇ ਹੋ|ਕੰਮ ਕਰ ਰਿਹਾ ਹਾਂ|ਰੋਟੀ ਬਣਾ ਰਿਹਾ ਹਾਂ|ਸੈਰ ਕਰ ਰਿਹਾ ਹਾਂ|ਲੰਮਾ ਪਿਆ ਹਾਂ|ਪੜ੍ਹ ਰਿਹਾ ਹਾਂ|ਕੁਝ ਨਹੀਂ
+ਮੂਡ ਕਿਵੇਂ ਹੈ|ਵਧੀਆ|ਉਦਾਸ ਹਾਂ|ਬਸ ਠੀਕ ਠਾਕ|ਬੋਰ ਹੋ ਰਿਹਾ ਹਾਂ|ਗੁੱਸੇ ਵਿੱਚ ਹਾਂ|ਕਮਾਲ
+ਨੀਂਦ ਕਿਵੇਂ ਆਈ|ਚੰਗੀ|ਮਾੜੀ|ਬਹੁਤ ਵਧੀਆ|ਪੂਰੀ ਨਹੀਂ ਹੋਈ|ਡਰਾਉਣੇ ਸੁਪਨੇ ਆਏ|ਸੁਪਨੇ ਵਿੱਚ ਤੂੰ ਆਇਆ
+ਕੀ ਪੀ ਰਹੇ ਹੋ|ਕੌਫੀ|ਚਾਹ|ਪਾਣੀ|ਕੋਕੋ|ਜੂਸ|ਲਾਤੇ
+ਕਦੋਂ ਪਹੁੰਚੋਗੇ|ਛੇਤੀ|ਪੰਜ ਮਿੰਟਾਂ ਵਿੱਚ|ਇੱਕ ਘੰਟੇ ਵਿੱਚ|ਪਹੁੰਚ ਗਿਆ|ਦੇਰ ਹੋ ਰਹੀ ਹੈ|ਪਤਾ ਨਹੀਂ
+ਮਿਲਾਂਗੇ|ਅੱਜ|ਕੱਲ੍ਹ|ਇਸ ਵੀਕਐਂਡ|ਉਮੀਦ ਤਾਂ ਹੈ|ਜ਼ਰੂਰ|ਸ਼ੱਕ ਹੈ
+ਕਿੱਥੇ ਚੱਲੀਏ|ਫ਼ਿਲਮ ਦੇਖਣ|ਪਾਰਕ ਵਿੱਚ|ਸਮੁੰਦਰ ਕੰਢੇ|ਨੱਚਣ|ਕੈਫੇ|ਘਰ
+ਖੇਡੋਗੇ|ਜ਼ਰੂਰ|ਮੈਂ ਤਿਆਰ ਹਾਂ|ਕੰਮ ਤੋਂ ਬਾਅਦ|ਪਹਿਲਾਂ ਤੂੰ|ਦੁਬਾਰਾ ਖੇਡੀਏ|ਮੈਂ ਨਹੀਂ ਖੇਡਣਾ
+ਮੈਚ ਕਿਵੇਂ ਰਿਹਾ|ਅਸੀਂ ਜਿੱਤ ਗਏ|ਅਸੀਂ ਹਾਰ ਗਏ|ਬਰਾਬਰ ਰਿਹਾ|ਔਖਾ ਸੀ|ਮੈਂ ਗੋਲ ਕੀਤਾ|ਕੀ ਮੈਚ ਸੀ
+ਕੋਈ ਖ਼ਬਰ|ਨੌਕਰੀ ਮਿਲ ਗਈ|ਪਾਸ ਹੋ ਗਿਆ|ਹਾਲੇ ਕੁਝ ਨਹੀਂ|ਸਰਪ੍ਰਾਈਜ਼ ਹੈ|ਸਭ ਬਦਲ ਗਿਆ|ਜਵਾਬ ਦੀ ਉਡੀਕ ਹੈ
+ਕੰਮ ਕਿਵੇਂ ਚੱਲ ਰਿਹਾ|ਬਹੁਤ ਕੰਮ ਹੈ|ਠੀਕ ਚੱਲ ਰਿਹਾ|ਤਰੱਕੀ ਹੋ ਗਈ|ਅੱਕ ਗਿਆ ਹਾਂ|ਔਖਾ ਹੈ|ਨਵਾਂ ਖ਼ਿਆਲ ਆਇਆ
+ਪਸੰਦ ਆਇਆ|ਬਹੁਤ ਜ਼ਿਆਦਾ|ਯਕੀਨ ਨਹੀਂ ਹੁੰਦਾ|ਸ਼ਾਹਕਾਰ ਹੈ|ਹੋਰ ਉਮੀਦ ਸੀ|ਮੇਰੀ ਪਸੰਦ ਦਾ ਨਹੀਂ|ਬੱਸ ਵਾਹ
+ਡੱਬੇ ਵਿੱਚ ਕੀ ਹੈ|ਸਰਪ੍ਰਾਈਜ਼|ਤੇਰੇ ਲਈ ਤੋਹਫ਼ਾ|ਅੰਦਾਜ਼ਾ ਲਾ|ਕਿਤਾਬ|ਫੋਟੋਆਂ|ਰਾਜ਼ ਹੈ
+ਕਿਸਦੀ ਯਾਦ ਆ ਰਹੀ ਹੈ|ਤੇਰੀ|ਦੋਸਤਾਂ ਦੀ|ਪਰਿਵਾਰ ਦੀ|ਸਭ ਦੀ|ਮੇਰੀ ਬਿੱਲੀ ਦੀ|ਘਰ ਦੀ
+ਸਾਥ ਚਾਹੀਦਾ|ਮੇਰੇ ਕੋਲ ਰਹਿ|ਬਸ ਸੁਣ|ਡਰ ਲੱਗ ਰਿਹਾ ਹੈ|ਥੋੜ੍ਹਾ|ਹੁਣ ਠੀਕ ਹਾਂ|ਧੰਨਵਾਦ
+ਕੀ ਗੱਲ ਹੈ|ਬਹਿਸ ਹੋ ਗਈ|ਭੁੱਲ ਗਿਆ|ਮੈਂ ਗਲਤ ਸੀ|ਮੇਰੀ ਗਲਤੀ ਹੈ|ਫਸ ਗਿਆ ਹਾਂ|ਇਹ ਬੇਇਨਸਾਫ਼ੀ ਹੈ
+ਨਾਰਾਜ਼ ਹੋ|ਅਜੇ ਥੋੜ੍ਹਾ|ਦਿਲ ਦੁਖਿਆ|ਹੁਣ ਨਹੀਂ|ਖਿਝ ਆ ਰਹੀ ਹੈ|ਈਰਖਾ ਹੋ ਰਹੀ ਹੈ|ਬੱਸ ਬਹੁਤ ਹੋ ਗਿਆ
+ਪੱਕਾ ਯਕੀਨ ਹੈ|ਇੱਕਦਮ|ਕੋਸ਼ਿਸ਼ ਕਰਨੀ ਹੈ|ਮੈਨੂੰ ਸ਼ੱਕ ਹੈ|ਮੰਨਣ ਨੂੰ ਜੀ ਨਹੀਂ ਕਰਦਾ|ਕੁਝ ਗੜਬੜ ਹੈ|ਦੇਖਾਂਗੇ
+ਕਿਵੇਂ ਮਹਿਸੂਸ ਕਰ ਰਹੇ ਹੋ|ਬਹੁਤ ਖ਼ੁਸ਼ ਹਾਂ|ਉਲਝਣ ਹੈ|ਅਜੀਬ ਲੱਗ ਰਿਹਾ ਹੈ|ਸ਼ਰਮ ਆ ਰਹੀ ਹੈ|ਘਬਰਾ ਰਿਹਾ ਹਾਂ|ਬੇਵੱਸ ਹਾਂ
+ਕੀ ਪਲਾਨ ਹੈ|ਪੜ੍ਹਾਈ|ਆਰਾਮ|ਘੁੰਮਣ ਦੇ ਸੁਪਨੇ|ਟ੍ਰੇਨਿੰਗ ਤੇ ਚੱਲਿਆ|ਕੋਈ ਪਲਾਨ ਨਹੀਂ|ਬਦਲਾਅ ਚਾਹੀਦਾ
+ਮੁਸਕਰਾ ਕਿਉਂ ਰਹੇ ਹੋ|ਚੁਟਕਲਾ ਯਾਦ ਆਇਆ|ਤੇਰੇ ਬਾਰੇ ਸੋਚ ਰਿਹਾ ਹਾਂ|ਤਾਰੀਫ਼ ਹੋਈ|ਹੁਣ ਸਮਝ ਆਈ|ਖ਼ੁਸ਼ ਹਾਂ|ਤੂੰ ਦਿਲ ਛੂਹ ਲਿਆ
+ਮੌਸਮ ਕਿਵੇਂ ਹੈ|ਮੀਂਹ ਪੈ ਰਿਹਾ|ਧੁੱਪ ਹੈ|ਗਰਜ ਨਾਲ ਮੀਂਹ|ਬਰਫ਼ ਪੈ ਰਹੀ|ਠੰਢ ਹੈ|ਨਿੱਘਾ ਹੈ
+ਸੌਂ ਗਏ|ਅਜੇ ਨਹੀਂ|ਲਗਭਗ|ਨੀਂਦ ਨਹੀਂ ਆਉਂਦੀ|ਸੋਚ ਰਿਹਾ ਹਾਂ|ਅੱਖ ਲੱਗ ਰਹੀ ਹੈ|ਤੇਰੀ ਉਡੀਕ ਹੈ
+
+mr
+आत्ताच घरी आलो|अजून वाटेत आहे|तुझी वाट बघतोय|कामावर आहे|आता मोकळा आहे|जेवण झालं|पिझ्झा मागवूया|अजून विचार करतोय
+त्राण नाही|आता आराम झाला|एक मिनिट|चल जाऊया|नेहमीच|ऐकतोय|काय झालं|नक्कीच
+धाकधूक होतेय|नाचूया का|फुटबॉल खेळूया का|मिठी मारू का|माझी कॉफी|हे घे|खूप चविष्ट|कुठे आहेस|येतोय|वाट बघतोय|खूप गरम आहे
+दमलोय|थंडी वाजतेय|मिठी|पास दे|पकड|गोल|आता बरं वाटतंय|अजून धाकधूक होतेय|मी करून दाखवलं|तुझा अभिमान आहे|अभिनंदन|आपण मिळून केलं|ठीक आहे
+काय करतोयस|काम करतोय|स्वयंपाक करतोय|फिरतोय|आडवा झालोय|वाचतोय|काही नाही
+मूड कसा आहे|उत्तम|उदास आहे|ठीकठाक|कंटाळा आलाय|राग आलाय|एकदम भारी
+झोप कशी झाली|चांगली|वाईट|मस्त|पुरी नाही झाली|वाईट स्वप्नं पडली|तुझं स्वप्न पडलं
+काय पितोयस|कॉफी|चहा|पाणी|कोको|ज्यूस|लाते
+कधी पोहोचशील|लवकरच|पाच मिनिटांत|तासाभरात|पोहोचलो|उशीर होतोय|माहीत नाही
+भेटूया का|आज|उद्या|या वीकेंडला|तशी आशा आहे|नक्की|शंका आहे
+कुठे जाऊया|सिनेमाला|बागेत|समुद्रकिनारी|नाचायला|कॅफेत|घरी
+खेळणार का|नक्की|मी तयार आहे|कामानंतर|आधी तू|पुन्हा खेळूया|मी राहू देतो
+सामना कसा झाला|आम्ही जिंकलो|आम्ही हरलो|बरोबरी झाली|कठीण होता|मी गोल केला|काय सामना होता
+काही बातमी|नोकरी मिळाली|पास झालो|अजून काही नाही|सरप्राइज आहे|सगळं बदललं|उत्तराची वाट बघतोय
+काम कसं चाललंय|भरपूर काम आहे|सुरळीत चाललंय|बढती मिळाली|वैतागलोय|अवघड आहे|नवी कल्पना सुचली
+आवडलं का|खूपच|अविश्वसनीय|उत्कृष्ट कलाकृती|जास्त अपेक्षा होत्या|माझ्या आवडीचं नाही|फक्त वा
+डब्यात काय आहे|सरप्राइज|तुझ्यासाठी भेट|ओळख बघू|पुस्तक|फोटो|गुपित
+कोणाची आठवण येतेय|तुझी|मित्रांची|घरच्यांची|सगळ्यांची|माझ्या मांजरीची|घराची
+आधार हवाय का|सोबत राहा|फक्त ऐक|भीती वाटतेय|थोडा|आता ठीक आहे|धन्यवाद
+काय अडचण आहे|आमचं भांडण झालं|विसरलो|मी चुकलो|दोष माझा आहे|अडकलोय|हा अन्याय आहे
+रागावलास का|अजून थोडा|मन दुखलं|आता नाही|चिडचिड होतेय|हेवा वाटतोय|बस झालं
+खात्री आहे का|अगदी|प्रयत्न करायचाय|शंका आहे|विश्वास बसत नाही|काहीतरी चुकतंय|बघूया
+कसं वाटतंय|खूप आनंद झालाय|गोंधळलोय|अवघडल्यासारखं वाटतंय|लाज वाटतेय|दडपण आलंय|हताश झालोय
+काय बेत आहे|अभ्यास|विश्रांती|सहलीची स्वप्नं|सरावाला निघालो|काही ठरलं नाही|बदल हवा आहे
+का हसतोयस|विनोद आठवला|तुझा विचार करतोय|कौतुक झालं|आता कळलं|खुश आहे|तुझ्यामुळे मन भरून आलं
+हवामान कसं आहे|पाऊस पडतोय|ऊन पडलंय|विजांचा कडकडाट|बर्फ पडतोय|थंडी आहे|उबदार
+झोपलास का|अजून नाही|जवळजवळ|झोप येत नाही|विचार करतोय|डोळा लागतोय|तुझी वाट बघतोय
+
+te
+ఇప్పుడే ఇంటికొచ్చా|ఇంకా దారిలోనే ఉన్నా|నీ కోసం చూస్తున్నా|పనిలో ఉన్నా|ఇప్పుడు ఖాళీ|తినేశా|పిజ్జా తెప్పిద్దాం|ఇంకా ఆలోచిస్తున్నా
+ఓపిక లేదు|ఇప్పుడు విశ్రాంతి తీసుకున్నా|ఒక్క నిమిషం|వెళ్దాం|ఎప్పుడూ|వింటున్నా|ఏమైంది|తప్పకుండా
+టెన్షన్‌గా ఉంది|డాన్స్ చేద్దామా|ఫుట్‌బాల్ ఆడదామా|నిన్ను కౌగిలించుకోవచ్చా|నా కాఫీ|ఇదిగో|భలే రుచిగా ఉంది|ఎక్కడున్నావు|వస్తున్నా|ఎదురు చూస్తున్నా|చాలా వేడిగా ఉంది
+అలసిపోయా|చలి వేస్తోంది|కౌగిలింతలు|పాస్ ఇవ్వు|పట్టుకో|గోల్|ఇప్పుడు కాస్త బాగుంది|ఇంకా టెన్షన్‌గా ఉంది|నేను సాధించా|నిన్ను చూస్తే గర్వంగా ఉంది|అభినందనలు|కలిసి సాధించాం|పర్లేదు
+ఏం చేస్తున్నావు|పని చేస్తున్నా|వంట చేస్తున్నా|నడుస్తున్నా|పడుకున్నా|చదువుతున్నా|ఏమీ లేదు
+మూడ్ ఎలా ఉంది|అద్భుతం|బాధగా ఉంది|ఏదో అలా|బోర్ కొడుతోంది|కోపంగా ఉంది|సూపర్
+నిద్ర ఎలా పట్టింది|బాగా|సరిగా పట్టలేదు|హాయిగా|సరిపోలేదు|పీడకలలు వచ్చాయి|నువ్వు కలలోకి వచ్చావు
+ఏం తాగుతున్నావు|కాఫీ|టీ|నీళ్లు|కోకో|జ్యూస్|లాటే
+ఎప్పుడు చేరుకుంటావు|త్వరలోనే|ఐదు నిమిషాల్లో|గంటలో|వచ్చేశా|ఆలస్యమవుతోంది|తెలీదు
+కలుద్దామా|ఇవాళ|రేపు|ఈ వారాంతంలో|అనే ఆశిస్తున్నా|తప్పకుండా|అనుమానమే
+ఎక్కడికి వెళ్దాం|సినిమాకి|పార్కుకి|సముద్ర తీరానికి|డాన్స్ చేయడానికి|కేఫేకి|ఇంటికి
+ఆడదామా|సరే|నేను రెడీ|పని అయ్యాక|ముందు నువ్వు|మళ్లీ ఆడదాం|నేను ఆడను
+మ్యాచ్ ఎలా జరిగింది|మేము గెలిచాం|మేము ఓడాం|డ్రా అయింది|కష్టంగా అనిపించింది|గోల్ కొట్టా|ఏం మ్యాచ్
+ఏమైనా వార్తలు|ఉద్యోగం వచ్చింది|పాస్ అయ్యా|ఇంకా ఏమీ లేదు|ఒక సర్‌ప్రైజ్|అంతా మారిపోయింది|జవాబు కోసం చూస్తున్నా
+పని ఎలా సాగుతోంది|పని బోలెడు|సజావుగా ఉంది|ప్రమోషన్ వచ్చింది|విసుగెత్తింది|కష్టంగా ఉంది|కొత్త ఆలోచన
+నచ్చిందా|చాలా బాగా|నమ్మలేకపోతున్నా|గొప్ప కళాఖండం|ఇంకా ఆశించా|నా అభిరుచి కాదు|వావ్ అంతే
+పెట్టెలో ఏముంది|సర్‌ప్రైజ్|నీ కోసం బహుమతి|ఊహించు|పుస్తకం|ఫోటోలు|రహస్యం
+ఎవరు గుర్తొస్తున్నారు|నువ్వు|నా స్నేహితులు|మా వాళ్లు|అందరూ|నా పిల్లి|మా ఇల్లు
+తోడు కావాలా|నా పక్కనే ఉండు|వింటే చాలు|భయంగా ఉంది|కొంచెం|ఇప్పుడు బాగుంది|ధన్యవాదాలు
+సమస్య ఏంటి|గొడవ పడ్డాం|మర్చిపోయా|నేను పొరబడ్డా|నా తప్పు|ఇరుక్కుపోయా|ఇది అన్యాయం
+కోపం వచ్చిందా|ఇంకా కొంచెం|బాధపడ్డా|ఇప్పుడు లేదు|చిరాకుగా ఉంది|అసూయగా ఉంది|ఇక చాలు
+ఖచ్చితమేనా|కచ్చితంగా|ప్రయత్నించాలని ఉంది|సందేహంగా ఉంది|నేను నమ్మను|ఏదో తేడాగా ఉంది|చూద్దాం
+ఎలా అనిపిస్తోంది|చాలా సంతోషంగా ఉంది|అయోమయంగా ఉంది|ఇబ్బందిగా ఉంది|సిగ్గుగా ఉంది|కంగారుగా ఉంది|దిక్కుతోచడం లేదు
+ఏమైనా ప్లాన్స్|చదువుకోవాలి|విశ్రాంతి|యాత్ర గురించి కలలు కంటున్నా|సాధనకు వెళ్తున్నా|ఏమీ లేవు|మార్పు కావాలి
+ఎందుకు నవ్వుతున్నావు|జోక్ గుర్తొచ్చింది|నీ గురించే ఆలోచిస్తున్నా|ప్రశంస దక్కింది|ఇప్పుడు అర్థమైంది|సంతోషంగా ఉన్నా|నా మనసు తాకావు
+వాతావరణం ఎలా ఉంది|వర్షం పడుతోంది|ఎండగా ఉంది|ఉరుములతో వాన|మంచు పడుతోంది|చల్లగా ఉంది|వెచ్చగా ఉంది
+నిద్రపోయావా|ఇంకా లేదు|దాదాపు|నిద్ర పట్టడం లేదు|ఆలోచిస్తున్నా|నిద్ర వస్తోంది|నీ కోసం చూస్తున్నా
+
+ta
+இப்போதான் வீட்டுக்கு வந்தேன்|இன்னும் வழியில்தான் இருக்கேன்|உனக்காகக் காத்திருக்கேன்|வேலையில் இருக்கேன்|இப்போ நேரம் இருக்கு|சாப்பிட்டாச்சு|பீட்சா ஆர்டர் பண்ணலாம்|இன்னும் யோசிக்கிறேன்
+தெம்பே இல்லை|இப்போ ஓய்வெடுத்தாச்சு|ஒரு நிமிஷம்|போகலாம்|எப்போதும்|கேட்கிறேன்|என்ன ஆச்சு|கண்டிப்பா
+பதற்றமா இருக்கு|நடனமாடலாமா|கால்பந்து விளையாடலாமா|உன்னைக் கட்டிப்பிடிக்கலாமா|என் காபி|இந்தா|ரொம்ப சுவையா இருக்கு|எங்க இருக்க|வந்துட்டு இருக்கேன்|காத்திருக்கேன்|ரொம்பச் சூடா இருக்கு
+களைப்பா இருக்கு|குளிருது|கட்டிப்பிடிக்கிறேன்|பாஸ் பண்ணு|பிடி|கோல்|இப்போ பரவாயில்லை|இன்னும் பதற்றமா இருக்கு|சாதிச்சிட்டேன்|உன்னை நினைச்சா பெருமையா இருக்கு|வாழ்த்துகள்|சேர்ந்து சாதிச்சோம்|பரவாயில்லை
+என்ன செய்ற|வேலை செய்றேன்|சமைக்கிறேன்|நடக்கிறேன்|படுத்திருக்கேன்|படிக்கிறேன்|ஒண்ணுமில்லை
+மனநிலை எப்படி இருக்கு|அருமை|சோகமா இருக்கு|ஏதோ சுமாரா|போர் அடிக்குது|கோபமா இருக்கு|அசத்தல்
+தூக்கம் எப்படி இருந்தது|நல்லா|மோசம்|அருமையா|போதலை|கெட்ட கனவு வந்தது|கனவில் நீ வந்தாய்
+என்ன குடிக்கிற|காபி|டீ|தண்ணீர்|கோகோ|ஜூஸ்|லாட்டே
+எப்போ வருவ|சீக்கிரம்|ஐந்து நிமிஷத்தில்|ஒரு மணி நேரத்தில்|வந்தாச்சு|தாமதமாகுது|தெரியலை
+சந்திக்கலாமா|இன்று|நாளை|இந்த வார இறுதியில்|நம்புறேன்|நிச்சயமா|சந்தேகம்தான்
+எங்கே போகலாம்|சினிமாவுக்கு|பூங்காவுக்கு|கடற்கரைக்கு|நடனமாட|கஃபேக்கு|வீட்டுக்கு
+விளையாடலாமா|சரி|நான் தயார்|வேலை முடிந்ததும்|முதலில் நீ|மறுபடியும் ஆடலாம்|நான் வரலை
+போட்டி எப்படி இருந்தது|ஜெயிச்சோம்|தோற்றோம்|சமன்|கடினமா இருந்தது|கோல் போட்டேன்|என்ன ஒரு போட்டி
+ஏதும் செய்தி இருக்கா|வேலை கிடைச்சது|தேர்ச்சி பெற்றேன்|இன்னும் ஒண்ணுமில்லை|ஒரு ஆச்சரியம்|எல்லாம் மாறிடுச்சு|பதிலுக்குக் காத்திருக்கேன்
+வேலை எப்படி போகுது|நிறைய வேலை|சரியா போகுது|பதவி உயர்வு கிடைச்சது|வெறுத்துப் போச்சு|கஷ்டம்|புது யோசனை
+பிடிச்சதா|ரொம்பவே|நம்ப முடியலை|தலைசிறந்த படைப்பு|இன்னும் எதிர்பார்த்தேன்|எனக்கு ஒத்து வரலை|வாவ்
+பெட்டியில் என்ன இருக்கு|சர்ப்ரைஸ்|உனக்கு ஒரு பரிசு|ஊகித்துப் பார்|ஒரு புத்தகம்|படங்கள்|ரகசியம்
+யார் நினைவு வருது|நீ|என் நண்பர்கள்|என் குடும்பம்|எல்லாரும்|என் பூனை|என் வீடு
+துணை வேணுமா|என்னுடன் இரு|கேட்டால் போதும்|பயமா இருக்கு|கொஞ்சம்|இப்போ நல்லா இருக்கு|நன்றி
+என்ன பிரச்சினை|சண்டை போட்டோம்|மறந்துட்டேன்|நான் தவறிட்டேன்|என் தவறு|மாட்டிக்கிட்டேன்|இது அநியாயம்
+கோபமா இருக்கியா|இன்னும் கொஞ்சம்|மனசு வலிக்குது|இப்போ இல்லை|எரிச்சலா இருக்கு|பொறாமையா இருக்கு|போதும்
+உறுதியா|நிச்சயம்|முயற்சி செய்ய விருப்பம்|சந்தேகம் இருக்கு|நம்ப மாட்டேன்|ஏதோ சரியில்லை|பார்க்கலாம்
+எப்படி உணர்கிறாய்|ரொம்ப மகிழ்ச்சி|குழப்பமா இருக்கு|சங்கடமா இருக்கு|வெட்கமா இருக்கு|பதறுகிறேன்|வழியே தெரியலை
+ஏதும் திட்டம் இருக்கா|படிப்பு|ஓய்வு|பயணக் கனவு|பயிற்சிக்குப் போறேன்|திட்டம் இல்லை|மாற்றம் வேணும்
+ஏன் சிரிக்கிற|ஜோக் நினைவுக்கு வந்தது|உன்னை நினைச்சேன்|பாராட்டு கிடைச்சது|இப்போ புரியுது|சந்தோஷமா இருக்கேன்|மனசைத் தொட்டுட்டாய்
+வானிலை எப்படி இருக்கு|மழை பெய்யுது|வெயில்|இடி மின்னலுடன் மழை|பனி பொழியுது|குளிர்|இதமான சூடு
+தூங்கிட்டியா|இன்னும் இல்லை|கிட்டத்தட்ட|தூக்கம் வரலை|யோசிக்கிறேன்|தூக்கம் வருது|உனக்காகக் காத்திருக்கேன்
+
+gu
+હમણાં જ ઘરે પહોંચ્યો|હજુ રસ્તામાં છું|તારી રાહ જોઉં છું|કામ પર છું|હવે નવરો છું|જમી લીધું|પિઝા મંગાવીએ|હજુ વિચારું છું
+શક્તિ નથી|હવે આરામ કરી લીધો|એક મિનિટ|ચાલો|હંમેશાં|સાંભળું છું|શું થયું|ચોક્કસ
+ગભરામણ થાય છે|ડાન્સ કરીએ|ફૂટબોલ રમીએ|તને ભેટી શકું|મારી કોફી|આ લે|બહુ સ્વાદિષ્ટ|ક્યાં છો|આવું છું|રાહ જોઉં છું|બહુ ગરમ છે
+થાકી ગયો છું|ઠંડી લાગે છે|વહાલભરી ઝપ્પી|પાસ આપ|પકડી લે|ગોલ|હવે સારું લાગે છે|હજુ ગભરામણ થાય છે|મેં કરી બતાવ્યું|તારા પર ગર્વ છે|અભિનંદન|આપણે સાથે કરી બતાવ્યું|કંઈ વાંધો નહીં
+શું કરો છો|કામ કરું છું|રસોઈ કરું છું|ચાલવા નીકળ્યો છું|આડો પડ્યો છું|વાંચું છું|કંઈ નહીં
+મૂડ કેવો છે|સરસ|ઉદાસ છું|બસ ઠીકઠાક|કંટાળો આવે છે|ગુસ્સો આવે છે|જબરદસ્ત
+ઊંઘ કેવી આવી|સારી|ખરાબ|મસ્ત|પૂરતી નહીં|ડરામણાં સપનાં આવ્યાં|તારું સપનું આવ્યું
+શું પીઓ છો|કોફી|ચા|પાણી|કોકો|જ્યૂસ|લાતે
+ક્યારે પહોંચશો|જલદી|પાંચ મિનિટમાં|એક કલાકમાં|પહોંચી ગયો|મોડું થાય છે|ખબર નથી
+મળીશું|આજે|કાલે|આ વીકએન્ડમાં|આશા છે|જરૂર|શંકા છે
+ક્યાં જઈએ|ફિલ્મ જોવા|બગીચામાં|દરિયાકિનારે|ડાન્સ કરવા|કાફેમાં|ઘરે
+રમવું છે|જરૂર|હું તૈયાર છું|કામ પછી|પહેલાં તું|ફરી રમીએ|હું નહીં રમું
+મેચ કેવી રહી|અમે જીત્યા|અમે હાર્યા|ડ્રો થઈ|અઘરી હતી|મેં ગોલ કર્યો|શું મેચ હતી
+કંઈ સમાચાર|નોકરી મળી ગઈ|પાસ થઈ ગયો|હજુ કંઈ નથી|એક સરપ્રાઇઝ|બધું બદલાઈ ગયું|જવાબની રાહ જોઉં છું
+કામ કેવું ચાલે છે|ખૂબ કામ છે|બરાબર ચાલે છે|પ્રમોશન મળ્યું|કંટાળી ગયો છું|અઘરું છે|નવો વિચાર
+ગમ્યું|બહુ જ|માની ન શકાય એવું|ઉત્કૃષ્ટ કૃતિ|વધુ અપેક્ષા હતી|મને ન ફાવે|બસ વાહ
+ડબ્બામાં શું છે|સરપ્રાઇઝ|તારા માટે ભેટ|અંદાજ લગાવ|એક પુસ્તક|ફોટા|રહસ્ય છે
+કોની યાદ આવે છે|તારી|મિત્રોની|પરિવારની|બધાની|મારી બિલાડીની|ઘરની
+સાથ જોઈએ છે|મારી સાથે રહે|બસ સાંભળ|ડર લાગે છે|થોડો|હવે સારું છે|આભાર
+શું તકલીફ છે|ઝઘડો થયો|ભૂલી ગયો|હું ખોટો હતો|મારી ભૂલ છે|અટકી ગયો છું|આ અન્યાય છે
+ગુસ્સે છો|હજુ થોડો|મને દુઃખ થયું|હવે નહીં|ચીડ આવે છે|ઈર્ષ્યા થાય છે|બસ બહુ થયું
+ખાતરી છે|એકદમ|પ્રયત્ન કરવો છે|મને શંકા છે|હું માનતો નથી|કંઈક ખોટું લાગે છે|જોઈશું
+કેવું લાગે છે|ખૂબ ખુશ છું|મૂંઝવણ છે|અજીબ લાગે છે|શરમ આવે છે|ઘબરાઉં છું|લાચાર છું
+શું પ્લાન છે|ભણવાનું|આરામ|ફરવા જવાનાં સપનાં|પ્રેક્ટિસ કરવા જાઉં છું|કોઈ પ્લાન નથી|ફેરફાર જોઈએ છે
+કેમ હસો છો|જોક યાદ આવ્યો|તારા વિશે વિચારું છું|વખાણ થયાં|હવે સમજાયું|ખુશ છું|તેં દિલ જીતી લીધું
+હવામાન કેવું છે|વરસાદ પડે છે|તડકો છે|ગાજવીજ સાથે વરસાદ|બરફ પડે છે|ઠંડી છે|ગરમ છે
+સૂઈ ગયા|હજુ નહીં|લગભગ|ઊંઘ નથી આવતી|વિચારું છું|આંખ મીંચાય છે|તારી રાહ જોઉં છું
+
+kn
+ಈಗಷ್ಟೇ ಮನೆಗೆ ಬಂದೆ|ಇನ್ನೂ ದಾರಿಯಲ್ಲಿದ್ದೇನೆ|ನಿನಗಾಗಿ ಕಾಯುತ್ತಿದ್ದೇನೆ|ಕೆಲಸದಲ್ಲಿದ್ದೇನೆ|ಈಗ ಬಿಡುವಿದೆ|ತಿಂದು ಆಯಿತು|ಪಿಜ್ಜಾ ತರಿಸೋಣ|ಇನ್ನೂ ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ
+ಶಕ್ತಿ ಇಲ್ಲ|ಈಗ ವಿಶ್ರಾಂತಿ ಪಡೆದೆ|ಒಂದು ನಿಮಿಷ|ಹೋಗೋಣ|ಯಾವಾಗಲೂ|ಕೇಳುತ್ತಿದ್ದೇನೆ|ಏನಾಯಿತು|ಖಂಡಿತ
+ಆತಂಕವಾಗುತ್ತಿದೆ|ಡಾನ್ಸ್ ಮಾಡೋಣವಾ|ಫುಟ್ಬಾಲ್ ಆಡೋಣವಾ|ನಿನ್ನನ್ನು ಅಪ್ಪಿಕೊಳ್ಳಬಹುದಾ|ನನ್ನ ಕಾಫಿ|ಇಗೋ ತಗೋ|ತುಂಬಾ ರುಚಿ|ಎಲ್ಲಿದ್ದೀಯ|ಬರುತ್ತಿದ್ದೇನೆ|ಕಾಯುತ್ತಿದ್ದೇನೆ|ತುಂಬಾ ಬಿಸಿ
+ದಣಿದಿದ್ದೇನೆ|ಚಳಿಯಾಗುತ್ತಿದೆ|ಅಪ್ಪುಗೆ|ಪಾಸ್ ಮಾಡು|ಹಿಡಿ|ಗೋಲ್|ಈಗ ಚೆನ್ನಾಗಿದೆ|ಇನ್ನೂ ಆತಂಕವಿದೆ|ನಾನು ಸಾಧಿಸಿದೆ|ನಿನ್ನ ಬಗ್ಗೆ ಹೆಮ್ಮೆ ಇದೆ|ಅಭಿನಂದನೆಗಳು|ನಾವು ಒಟ್ಟಿಗೆ ಸಾಧಿಸಿದೆವು|ಪರವಾಗಿಲ್ಲ
+ಏನು ಮಾಡುತ್ತಿದ್ದೀಯ|ಕೆಲಸ ಮಾಡುತ್ತಿದ್ದೇನೆ|ಅಡುಗೆ ಮಾಡುತ್ತಿದ್ದೇನೆ|ನಡೆಯುತ್ತಿದ್ದೇನೆ|ಮಲಗಿದ್ದೇನೆ|ಓದುತ್ತಿದ್ದೇನೆ|ಏನೂ ಇಲ್ಲ
+ಮೂಡ್ ಹೇಗಿದೆ|ಚೆನ್ನಾಗಿದೆ|ಬೇಸರವಾಗಿದೆ|ಹೇಗೋ ಇದೆ|ಬೋರ್ ಆಗುತ್ತಿದೆ|ಸಿಟ್ಟಾಗಿದೆ|ಅದ್ಭುತ
+ನಿದ್ರೆ ಹೇಗಿತ್ತು|ಚೆನ್ನಾಗಿತ್ತು|ಕೆಟ್ಟದಾಗಿತ್ತು|ತುಂಬಾ ಚೆನ್ನಾಗಿತ್ತು|ಸಾಲಲಿಲ್ಲ|ಕೆಟ್ಟ ಕನಸು ಕಂಡೆ|ನಿನ್ನ ಕನಸು ಕಂಡೆ
+ಏನು ಕುಡಿಯುತ್ತಿದ್ದೀಯ|ಕಾಫಿ|ಚಹಾ|ನೀರು|ಕೋಕೋ|ಜ್ಯೂಸ್|ಲಾಟೆ
+ಯಾವಾಗ ತಲುಪುವೆ|ಬೇಗನೆ|ಐದು ನಿಮಿಷಗಳಲ್ಲಿ|ಒಂದು ಗಂಟೆಯಲ್ಲಿ|ಬಂದೇ ಬಿಟ್ಟೆ|ತಡವಾಗುತ್ತಿದೆ|ಗೊತ್ತಿಲ್ಲ
+ಭೇಟಿಯಾಗೋಣವಾ|ಇಂದು|ನಾಳೆ|ಈ ವಾರಾಂತ್ಯದಲ್ಲಿ|ಅಂತ ಆಶಿಸುತ್ತೇನೆ|ಖಂಡಿತ|ಅನುಮಾನ ಇದೆ
+ಎಲ್ಲಿಗೆ ಹೋಗೋಣ|ಸಿನಿಮಾಗೆ|ಪಾರ್ಕಿಗೆ|ಸಮುದ್ರ ತೀರಕ್ಕೆ|ಡಾನ್ಸ್ ಮಾಡಲು|ಕೆಫೆಗೆ|ಮನೆಗೆ
+ಆಡೋಣವಾ|ಸರಿ|ನಾನು ಸಿದ್ಧ|ಕೆಲಸದ ನಂತರ|ಮೊದಲು ನೀನು|ಮತ್ತೆ ಆಡೋಣ|ನಾನು ಆಡುವುದಿಲ್ಲ
+ಪಂದ್ಯ ಹೇಗಿತ್ತು|ನಾವು ಗೆದ್ದೆವು|ನಾವು ಸೋತೆವು|ಡ್ರಾ ಆಯಿತು|ಕಷ್ಟವಾಗಿತ್ತು|ನಾನು ಗೋಲ್ ಹೊಡೆದೆ|ಎಂಥ ಪಂದ್ಯ
+ಏನಾದರೂ ಸುದ್ದಿ|ಕೆಲಸ ಸಿಕ್ಕಿತು|ಪಾಸ್ ಆದೆ|ಇನ್ನೂ ಏನೂ ಇಲ್ಲ|ಒಂದು ಸರ್ಪ್ರೈಸ್|ಎಲ್ಲವೂ ಬದಲಾಯಿತು|ಉತ್ತರಕ್ಕಾಗಿ ಕಾಯುತ್ತಿದ್ದೇನೆ
+ಕೆಲಸ ಹೇಗೆ ನಡೆಯುತ್ತಿದೆ|ತುಂಬಾ ಕೆಲಸವಿದೆ|ಸರಿಯಾಗಿ ಸಾಗುತ್ತಿದೆ|ಬಡ್ತಿ ಸಿಕ್ಕಿತು|ಸಾಕಾಗಿದೆ|ಕಷ್ಟ|ಹೊಸ ಯೋಚನೆ
+ಇಷ್ಟವಾಯಿತಾ|ತುಂಬಾನೇ|ನಂಬಲಸಾಧ್ಯ|ಅದ್ಭುತ ಕೃತಿ|ಹೆಚ್ಚು ನಿರೀಕ್ಷೆ ಇತ್ತು|ನನ್ನ ರುಚಿಗೆ ತಕ್ಕದಲ್ಲ|ವಾವ್
+ಪೆಟ್ಟಿಗೆಯಲ್ಲಿ ಏನಿದೆ|ಸರ್ಪ್ರೈಸ್|ನಿನಗಾಗಿ ಉಡುಗೊರೆ|ಊಹಿಸು|ಒಂದು ಪುಸ್ತಕ|ಫೋಟೋಗಳು|ಗುಟ್ಟು
+ಯಾರು ನೆನಪಾಗುತ್ತಿದ್ದಾರೆ|ನೀನು|ನನ್ನ ಸ್ನೇಹಿತರು|ನನ್ನ ಕುಟುಂಬ|ಎಲ್ಲರೂ|ನನ್ನ ಬೆಕ್ಕು|ಮನೆ
+ಬೆಂಬಲ ಬೇಕಾ|ನನ್ನ ಜೊತೆಯಲ್ಲಿರು|ಸುಮ್ಮನೆ ಕೇಳು|ಭಯವಾಗುತ್ತಿದೆ|ಸ್ವಲ್ಪ|ಈಗ ವಾಸಿ|ಧನ್ಯವಾದಗಳು
+ಏನು ತೊಂದರೆ|ಜಗಳವಾಯಿತು|ಮರೆತುಬಿಟ್ಟೆ|ನಾನು ತಪ್ಪಾಗಿ ತಿಳಿದೆ|ನನ್ನ ತಪ್ಪು|ಸಿಕ್ಕಿಹಾಕಿಕೊಂಡಿದ್ದೇನೆ|ಇದು ಅನ್ಯಾಯ
+ಸಿಟ್ಟಾಗಿದ್ದೀಯಾ|ಇನ್ನೂ ಸ್ವಲ್ಪ|ನೋವಾಗಿದೆ|ಈಗ ಇಲ್ಲ|ಕಿರಿಕಿರಿಯಾಗುತ್ತಿದೆ|ಅಸೂಯೆಯಾಗುತ್ತಿದೆ|ಇನ್ನು ಸಾಕು
+ಖಚಿತವಾಗಿದೆಯಾ|ಖಂಡಿತವಾಗಿಯೂ|ಪ್ರಯತ್ನಿಸಬೇಕು|ಅನುಮಾನವಿದೆ|ನಾನು ನಂಬುವುದಿಲ್ಲ|ಏನೋ ಸರಿಯಿಲ್ಲ|ನೋಡೋಣ
+ಹೇಗೆ ಅನಿಸುತ್ತಿದೆ|ತುಂಬಾ ಸಂತೋಷವಾಗಿದೆ|ಗೊಂದಲವಾಗಿದೆ|ಮುಜುಗರವಾಗುತ್ತಿದೆ|ನಾಚಿಕೆಯಾಗುತ್ತಿದೆ|ಗಾಬರಿಯಾಗಿದೆ|ದಿಕ್ಕೇ ತೋಚುತ್ತಿಲ್ಲ
+ಏನು ಯೋಜನೆ|ಓದು|ವಿಶ್ರಾಂತಿ|ಪ್ರವಾಸದ ಕನಸು|ಅಭ್ಯಾಸಕ್ಕೆ ಹೊರಟೆ|ಏನೂ ಯೋಜನೆ ಇಲ್ಲ|ಬದಲಾವಣೆ ಬೇಕು
+ಯಾಕೆ ನಗುತ್ತಿದ್ದೀಯ|ಹಾಸ್ಯ ನೆನಪಾಯಿತು|ನಿನ್ನ ಬಗ್ಗೆ ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ|ಹೊಗಳಿಕೆ ಸಿಕ್ಕಿತು|ಈಗ ಅರ್ಥವಾಯಿತು|ಖುಷಿಯಾಗಿದೆ|ಮನ ಮುಟ್ಟಿದೆ ನೀನು
+ಹವಾಮಾನ ಹೇಗಿದೆ|ಮಳೆ ಬರುತ್ತಿದೆ|ಬಿಸಿಲಿದೆ|ಗುಡುಗು ಸಹಿತ ಮಳೆ|ಹಿಮ ಬೀಳುತ್ತಿದೆ|ಚಳಿ|ಬೆಚ್ಚಗಿದೆ
+ನಿದ್ರೆ ಬಂತಾ|ಇನ್ನೂ ಇಲ್ಲ|ಬಹುತೇಕ|ನಿದ್ರೆ ಬರುತ್ತಿಲ್ಲ|ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ|ನಿದ್ರೆ ಬರುತ್ತಿದೆ|ನಿನಗಾಗಿ ಕಾಯುತ್ತಿದ್ದೇನೆ
+
+ml
+ഇപ്പോൾ വീട്ടിലെത്തി|ഇപ്പോഴും വഴിയിലാണ്|നിന്നെ കാത്തിരിക്കുന്നു|ജോലിയിലാണ്|ഇപ്പോൾ ഒഴിവുണ്ട്|കഴിച്ചു|പിസ്സ ഓർഡർ ചെയ്യാം|ഇപ്പോഴും ആലോചിക്കുന്നു
+ശക്തിയില്ല|ഇപ്പോൾ വിശ്രമിച്ചു|ഒരു മിനിറ്റ്|പോകാം|എപ്പോഴും|ഞാൻ കേൾക്കുന്നു|എന്തു പറ്റി|തീർച്ചയായും
+എനിക്ക് ആശങ്കയുണ്ട്|നൃത്തം ചെയ്യാമോ|ഫുട്ബോൾ കളിക്കാമോ|ഞാൻ കെട്ടിപ്പിടിക്കട്ടെ|എന്റെ കാപ്പി|ഇതാ|രുചിയുണ്ട്|എവിടെയാണ്|വഴിയിലാണ്|കാത്തിരിക്കുന്നു|നല്ല ചൂട്
+ഞാൻ ക്ഷീണിച്ചു|എനിക്ക് തണുക്കുന്നു|കെട്ടിപ്പിടിക്കുന്നു|പാസ് താ|പിടിക്കൂ|ഗോൾ|ഇപ്പോൾ ആശ്വാസമുണ്ട്|ഇപ്പോഴും ആശങ്കയുണ്ട്|ഞാൻ ചെയ്തു|നിന്നെക്കുറിച്ച് അഭിമാനമുണ്ട്|അഭിനന്ദനങ്ങൾ|നാം ഒരുമിച്ച് ചെയ്തു|സാരമില്ല
+എന്ത് ചെയ്യുന്നു|ജോലി ചെയ്യുന്നു|പാചകം ചെയ്യുന്നു|നടക്കുന്നു|കിടക്കുന്നു|വായിക്കുന്നു|ഒന്നുമില്ല
+മാനസികാവസ്ഥ എങ്ങനെ|നന്നായിരിക്കുന്നു|ദുഃഖം|അങ്ങനെ പോകുന്നു|ബോറടിക്കുന്നു|ദേഷ്യം|ഗംഭീരം
+ഉറക്കം എങ്ങനെയായിരുന്നു|നന്നായി|മോശം|അടിപൊളി|മതിയായില്ല|ദുഃസ്വപ്നങ്ങൾ കണ്ടു|നിന്നെ സ്വപ്നം കണ്ടു
+എന്താണ് കുടിക്കുന്നത്|കാപ്പി|ചായ|വെള്ളം|കൊക്കോ|ജ്യൂസ്|ലാറ്റെ
+എപ്പോൾ എത്തും|ഉടൻ|അഞ്ചു മിനിറ്റിൽ|ഒരു മണിക്കൂറിൽ|എത്തിക്കഴിഞ്ഞു|വൈകുന്നു|അറിയില്ല
+നമുക്ക് കാണാമോ|ഇന്ന്|നാളെ|ഈ വാരാന്ത്യം|പ്രതീക്ഷിക്കുന്നു|ഉറപ്പായും|സംശയമുണ്ട്
+എവിടെ പോകാം|സിനിമയ്ക്ക്|പാർക്കിൽ|കടൽത്തീരത്ത്|നൃത്തത്തിന്|കഫേയിൽ|വീട്ടിലേക്ക്
+കളിക്കണോ|ശരി|ഞാൻ തയ്യാർ|ജോലി കഴിഞ്ഞ്|ആദ്യം നീ|വീണ്ടും കളിക്കാം|ഞാനില്ല
+കളി എങ്ങനെയായിരുന്നു|ജയിച്ചു|തോറ്റു|സമനില|ബുദ്ധിമുട്ടായിരുന്നു|ഞാൻ ഗോളടിച്ചു|എന്തൊരു കളി
+എന്തെങ്കിലും വാർത്തയുണ്ടോ|ജോലി കിട്ടി|പാസായി|ഇതുവരെ ഒന്നുമില്ല|ഒരു സർപ്രൈസ്|എല്ലാം മാറി|മറുപടിക്കായി കാത്തിരിക്കുന്നു
+ജോലി എങ്ങനെ|വലിയ തിരക്ക്|പദ്ധതി പോലെ|സ്ഥാനക്കയറ്റം കിട്ടി|മടുത്തു|പ്രയാസം|പുതിയ ആശയം
+ഇഷ്ടപ്പെട്ടോ|ഒരുപാട്|വിശ്വസിക്കാനാകുന്നില്ല|മികച്ച സൃഷ്ടി|കൂടുതൽ പ്രതീക്ഷിച്ചു|എനിക്ക് ചേരില്ല|വൗ
+പെട്ടിയിൽ എന്താ|സർപ്രൈസ്|നിനക്കൊരു സമ്മാനം|ഊഹിക്കൂ|പുസ്തകം|ഫോട്ടോകൾ|രഹസ്യം
+ആരെയാണ് ഓർക്കുന്നത്|നിന്നെ|കൂട്ടുകാരെ|കുടുംബത്തെ|എല്ലാവരെയും|എന്റെ പൂച്ചയെ|വീടിനെ
+സഹായം വേണോ|കൂടെ ഇരിക്കൂ|ഒന്നു കേൾക്കൂ|പേടിയാകുന്നു|കുറച്ച്|ഇപ്പോൾ ഭേദമാണ്|നന്ദി
+എന്താണ് പ്രശ്നം|വഴക്കിട്ടു|മറന്നു|എനിക്ക് തെറ്റി|എന്റെ തെറ്റ്|കുടുങ്ങി|ഇത് അനീതിയാണ്
+ദേഷ്യമാണോ|ഇനിയും കുറച്ച്|വിഷമമായി|ഇപ്പോൾ ഇല്ല|ശല്യമാണ്|അസൂയ തോന്നുന്നു|ഇനി മതി
+ഉറപ്പാണോ|തീർച്ചയായും|ശ്രമിക്കണം|സംശയങ്ങളുണ്ട്|വിശ്വസിക്കുന്നില്ല|എന്തോ ശരിയല്ല|കാണാം
+എന്ത് തോന്നുന്നു|വളരെ സന്തോഷം|ആശയക്കുഴപ്പമുണ്ട്|അസ്വസ്ഥത തോന്നുന്നു|നാണമാകുന്നു|എനിക്ക് ആശങ്കയുണ്ട്|നിരാശയാണ്
+എന്താ പരിപാടി|പഠിക്കുന്നു|വിശ്രമിക്കുന്നു|യാത്ര സ്വപ്നം കാണുന്നു|പരിശീലനത്തിന് പോകുന്നു|പദ്ധതിയില്ല|മാറ്റം വേണം
+എന്താ ചിരിക്കുന്നത്|തമാശ ഓർമ്മ വന്നു|നിന്നെ ഓർക്കുന്നു|പ്രശംസ കിട്ടി|ഇപ്പോൾ മനസ്സിലായി|സന്തോഷത്തിലാണ്|നീ മനസ്സിൽ തൊട്ടു
+കാലാവസ്ഥ എങ്ങനെ|മഴ|വെയിൽ|ഇടിമിന്നൽ|മഞ്ഞ്|തണുപ്പ്|ചൂട്
+ഉറങ്ങിയോ|ഇതുവരെ ഇല്ല|ഏതാണ്ട്|ഉറക്കം വരുന്നില്ല|ആലോചിക്കുന്നു|ഉറങ്ങാൻ പോകുന്നു|നിന്നെ കാത്തിരുന്നു
+
+ms
+Baru sampai rumah|Masih dalam perjalanan|Tunggu awak|Di tempat kerja|Dah lapang sekarang|Dah makan|Jom pesan piza|Masih fikir
+Dah tak larat|Dah cukup rehat|Tunggu sekejap|Jom pergi|Sentiasa|Saya dengar|Apa yang berlaku|Mestilah
+Saya gementar|Nak menari bersama|Jom main bola|Boleh saya peluk awak|Mana kopi saya|Ini dia|Sedapnya|Awak di mana|Dalam perjalanan|Sedang menunggu|Terlalu panas
+Saya penat|Saya kesejukan|Peluk sikit|Hantar bola|Sambut|Gol|Dah rasa lega|Masih gementar|Saya berjaya|Bangga dengan awak|Tahniah|Kita berjaya bersama|Tak apa
+Tengah buat apa|Tengah kerja|Memasak|Berjalan-jalan|Berbaring|Membaca|Tak buat apa-apa
+Macam mana mood awak|Bagus sangat|Sedih|Biasa saja|Bosan|Marah|Hebat
+Tidur lena tak|Lena|Tak lena|Sangat lena|Tak cukup tidur|Mimpi buruk|Mimpikan awak
+Minum apa tu|Kopi|Teh|Air kosong|Koko|Jus|Latte
+Bila nak sampai|Sekejap lagi|Lima minit lagi|Sejam lagi|Dah sampai|Agak lewat|Tak tahu
+Kita jadi jumpa tak|Hari ini|Esok|Hujung minggu ini|Harap begitulah|Sudah tentu|Rasanya tak
+Kita nak ke mana|Ke pawagam|Ke taman|Ke pantai|Pergi menari|Ke kafe|Balik rumah
+Nak main tak|Boleh|Saya dah bersedia|Lepas kerja|Awak dulu|Lawan semula|Saya tak ikut
+Macam mana perlawanan tadi|Kita menang|Kita kalah|Seri|Susah juga|Saya jaringkan gol|Hebat betul perlawanan
+Ada berita baru|Saya dapat kerja|Saya lulus|Masih senyap|Ada kejutan|Semuanya berubah|Tunggu jawapan
+Kerja macam mana|Banyak sangat kerja|Ikut rancangan|Naik pangkat|Dah muak|Susah|Ada idea baru
+Awak suka tak|Suka sangat|Luar biasa|Karya agung|Saya harap lebih lagi|Bukan cita rasa saya|Memang hebat
+Apa dalam kotak tu|Kejutan|Hadiah untuk awak|Cuba teka|Sebuah buku|Gambar|Rahsia
+Rindu siapa|Awak|Kawan-kawan|Keluarga|Semua orang|Kucing saya|Rumah
+Perlukan sokongan|Temankan saya|Dengar saja|Saya takut|Sikit|Dah okey sekarang|Terima kasih
+Apa masalahnya|Kami bergaduh|Terlupa|Saya silap|Salah saya|Saya buntu|Tak adil
+Awak marah ke|Masih sikit|Saya terasa hati|Dah tak marah|Geram betul|Saya cemburu|Cukuplah
+Awak pasti ke|Memang pasti|Saya nak cuba|Saya ragu-ragu|Saya tak percaya|Rasa macam ada yang tak kena|Kita tengok nanti
+Apa yang awak rasa|Saya gembira sangat|Saya keliru|Saya rasa kekok|Saya malu|Saya gementar|Saya putus asa
+Ada rancangan tak|Belajar|Berehat|Teringin nak melancong|Pergi berlatih|Tiada rancangan|Nak perubahan
+Kenapa awak senyum|Teringat lawak|Teringat awak|Dapat pujian|Sekarang saya faham|Saya bahagia|Awak buat saya terharu
+Cuaca macam mana|Hujan|Cerah|Ribut petir|Salji|Sejuk|Panas suam
+Dah tidur ke|Belum lagi|Hampir|Tak boleh tidur|Tengah fikir|Hampir tertidur|Tunggu awak
+
+tl
+Kakauwi ko lang|Nasa daan pa|Hinihintay kita|Nasa trabaho|Puwede na ako ngayon|Kumain na ako|Order tayo ng pizza|Nag-iisip pa
+Wala na akong lakas|Nakapagpahinga na|Sandali lang|Tara na|Lagi|Nakikinig ako|Anong nangyari|Siyempre
+Kinakabahan ako|Sayaw tayo|Laro tayo ng football|Puwede ba kitang yakapin|Nasaan ang kape ko|Heto na|Ang sarap|Nasaan ka|Papunta na ako|Naghihintay|Napakainit
+Pagod na ako|Nilalamig ako|Yakap|Ipasa mo|Saluhin mo|Gol|Mas mabuti na ang pakiramdam ko|Kinakabahan pa rin|Nagawa ko|Proud ako sa iyo|Binabati kita|Nagawa natin nang magkasama|Ayos lang
+Anong ginagawa mo|Nagtatrabaho|Nagluluto|Naglalakad|Nakahiga|Nagbabasa|Wala lang
+Kumusta ang mood mo|Napakaganda|Malungkot|Sakto lang|Nababagot|Galit|Ang saya
+Kumusta ang tulog mo|Maayos|Hindi maganda|Mahimbing|Kulang|Binangungot ako|Napanaginipan kita
+Anong iniinom mo|Kape|Tsaa|Tubig|Kakaw|Katas ng prutas|Latte
+Kailan ka darating|Malapit na|Limang minuto pa|Isang oras pa|Nandito na|Mahuhuli ako|Di ko alam
+Magkikita ba tayo|Ngayon|Bukas|Ngayong katapusan ng linggo|Sana|Sigurado|Parang hindi
+Saan tayo pupunta|Sa sinehan|Sa parke|Sa dagat|Sasayaw tayo|Sa kapihan|Uwi na
+Gusto mong maglaro|Sige|Handa na ako|Pagkatapos ng trabaho|Ikaw muna|Bawi tayo|Pass muna ako
+Kumusta ang laro|Nanalo kami|Natalo kami|Tabla|Mahirap|Nakaiskor ako|Ang ganda ng laban
+May balita ba|Natanggap ako sa trabaho|Pumasa ako|Tahimik pa|May sorpresa|Nagbago ang lahat|Naghihintay ng sagot
+Kumusta ang trabaho|Tambak ang gawain|Nasa plano ang lahat|Na-promote ako|Sawa na ako|Mahirap|May bagong ideya
+Nagustuhan mo ba|Sobra|Di kapani-paniwala|Isang obra maestra|Mas mataas ang inaasahan ko|Hindi ko hilig|Ang galing
+Ano ang laman ng kahon|Sorpresa|Regalo para sa iyo|Hulaan mo|Libro|Mga litrato|Sikreto
+Sino ang nami-miss mo|Ikaw|Mga kaibigan ko|Pamilya ko|Lahat|Pusa ko|Bahay namin
+Kailangan mo ng suporta|Samahan mo ako|Makinig ka lang|Natatakot ako|Kaunti|Mas maayos na|Salamat
+Anong problema|Nag-away kami|Nakalimutan ko|Mali ako|Kasalanan ko|Di ako makausad|Hindi patas
+Galit ka ba|Kaunti pa|Nasaktan ako|Hindi na|Nakakainis|Nagseselos ako|Tama na
+Sigurado ka ba|Siguradong sigurado|Gusto kong subukan|Nagdududa ako|Hindi ako naniniwala|Parang may mali|Tingnan natin
+Anong nararamdaman mo|Tuwang-tuwa ako|Nalilito ako|Naiilang ako|Nahihiya ako|Kinakabahan ako|Desperado ako
+May plano ka ba|Mag-aaral|Magpapahinga|Nangangarap maglakbay|Pupunta sa ensayo|Walang plano|Gusto ko ng pagbabago
+Bakit ka nakangiti|May naalala akong biro|Iniisip kita|May pumuri sa akin|Nakuha ko na|Masaya ako|Naantig mo ang puso ko
+Kumusta ang panahon|Umuulan|Maaraw|May pagkulog at pagkidlat|Umuulan ng niyebe|Malamig|Medyo mainit
+Tulog ka na ba|Hindi pa|Malapit na|Hindi ako makatulog|Nag-iisip|Nakakatulog na|Hinihintay kita
+
+ps
+اوس کور ته ورسېدم|لا په لاره یم|ستا په تمه یم|په کار کې یم|اوس وزګار یم|ډوډۍ مې خوړلې|پیزا راوغواړو|لا فکر کوم
+ځواک نه لرم|اوس مې آرام وکړ|یوه دقیقه|ځو|تل|اورم دې|څه وشول|خامخا
+اندېښمن یم|نڅا وکړو|فوټبال وکړو|غېږ درکړم|زما قهوه|دا واخله|خوندوره ده|چېرته یې|په لاره یم|منتظر یم|ډېره ګرمه ده
+ستړی یم|یخ مې کېږي|غېږ درکوم|پاس راکړه|ونیسه|ګول|اوس ښه یم|لا اندېښمن یم|ومې کړ|ویاړ درباندې کوم|مبارک شه|په ګډه مو وکړ|پروا نه لري
+څه کوې|کار کوم|پخلی کوم|ګرځم|پروت یم|کتاب لولم|هېڅ
+مزاج دې څنګه دی|ډېر ښه|خفه یم|عادي|زړه مې تنګ دی|غوسه یم|په زړه پورې
+خوب دې څنګه و|ښه|بد|عالي|لږ و|بد خوبونه مې ولیدل|په خوب کې مې ولیدې
+څه څښې|قهوه|چای|اوبه|کاکاو|جوس|لاته
+کله رارسېږې|ژر|پنځه دقیقې وروسته|یو ساعت وروسته|راورسېدم|ناوخته کېږي|نه پوهېږم
+سره ګورو|نن|سبا|د اونۍ په پای کې|هیله لرم|خامخا|شک لرم
+چېرته لاړ شو|سینما ته|پارک ته|سمندر ته|نڅا ته|کافې ته|کور ته
+لوبه وکړو|بالکل|چمتو یم|له کار وروسته|لومړی ته|بیا سیالي|زه نه لوبېږم
+لوبه څنګه وه|وګټله|وبایلله|مساوي شوه|سخته وه|ګول مې وواهه|څه لوبه وه
+څه خبر|دنده مې وموندله|بریالی شوم|تر اوسه چوپتیا ده|یو حیرانتیا|هر څه بدل شول|ځواب ته منتظر یم
+کار څنګه دی|ډېر کار دی|له پلان سره سم|ترقي مې وکړه|تنګ شوم|سخت دی|نوی نظر
+خوښ دې شو|ډېر|باور نه کېږي|شاهکار|ډېره تمه مې لرله|زما د خوښې نه دی|واو
+په بکس کې څه دي|حیرانتیا|ستا لپاره ډالۍ|اټکل وکړه|کتاب|عکسونه|راز
+څوک دې یادېږي|ته|ملګري مې|کورنۍ مې|ټول|پیشو مې|کور
+ملاتړ ته اړتیا لرې|راسره پاتې شه|یوازې واوره|وېرېږم|لږ|اوس ښه یم|مننه
+ستونزه څه ده|شخړه مو وکړه|هېر مې کړل|زه غلط وم|زما تېروتنه وه|بند پاتې یم|دا بې انصافي ده
+غوسه یې|لا لږ|زړه مې خوږ دی|نور نه|ځوروي مې|حسد کوم|بس دی
+ډاډه یې|پوره ډاډه|هڅه کول غواړم|شک لرم|باور نه کوم|یو څه سم نه دي|وبه ګورو
+څنګه احساس کوې|ډېر خوښ یم|ګنګس یم|ناآرامه یم|شرمېږم|اندېښمن یم|ناهیلی یم
+څه پلان لرې|زده کړه کوم|آرام کوم|د سفر خوب وینم|تمرین ته ځم|پلان نه لرم|بدلون غواړم
+ولې موسکېږې|ټوکه مې یاده شوه|ستا په فکر کې یم|ستاینه مې وشوه|اوس پوه شوم|خوشحاله یم|زړه دې راته نرم کړ
+هوا څنګه ده|باران دی|لمر دی|تندر دی|واوره|یخ دی|توده ده
+ویده شوې|لا نه|نږدې|خوب نه راځي|فکر کوم|خوب راځي|ستا په تمه وم
+`.trim().split("\n\n").map(block=>{
+    const [code,...rows]=block.split("\n");
+    return [code,rows.map(row=>row.split("|"))];
+  }));
+  function dialoguesFor(code) {
+    if (code==="uk" || code==="en")
+      return stories.map(d=>(code==="uk"?d.uaCue:d.enCue).split(" → "));
+    const [first,more,events,replies,...questions]=phraseBooks.get(code);
+    const [,hi,thanks,,morning,love,miss,too,check,fine,hard,care,sorry,coffee,yes,no]=languages.find(l=>l[0]===code);
+    const [,home,busy,hungry,tired,ready,talk,later,very,almost,bit]=translations.find(l=>l[0]===code);
+    const [nervous,dance,play,hug,mine,here,tasty,where,coming,wait,hot]=events;
+    const [spent,cold,hugs,pass,catchIt,goal,better,still,won,proud,congrats,together,okay]=replies;
+    const ask=word=>word+(["zh","ja"].includes(code)?"？":["ar","fa","ur","ps"].includes(code)?"؟":code==="el"?";":"?");
+    const [homeNow,road,waiting,work,free,ate,pizza,thinking]=first;
+    const [weak,rested,minute,go,always,listening,what,sure]=more;
+    const starts=[
+      [home,yes,no,homeNow,road,almost,waiting],
+      [busy,yes,no,later,bit,work,free],
+      [hungry,yes,no,very,ate,pizza,thinking],
+      [tired,yes,no,very,bit,weak,rested],
+      [ready,yes,no,almost,minute,go,always],
+      [talk,yes,no,later,listening,what,sure]
+    ];
+    return [
+      [hi,hi],[ask(check),fine],[ask(check),hard],[nervous,care,thanks],
+      [ask(coffee),yes],[ask(dance),yes],[ask(play),yes],[ask(hug),sure],
+      [ask(mine),here,tasty],[miss,too],[love,too],[ask(where),coming],
+      [coming,wait],[morning,ask(mine)],[ask(mine),here],[ask(mine),here,hot],
+      [spent,care],[cold,hugs],[pass,catchIt],[pass,catchIt,goal],[nervous,care],
+      [nervous,care,better],[nervous,care,still],[won,proud],[won,congrats,together],[sorry,okay],
+      ...starts.concat(questions).flatMap(([q,...answers])=>answers.map(a=>[ask(q),a]))
+    ];
+  }
+
+  // Only exact full-utterance matches participate in these additional transitions.
+  // The partner's UI language never changes which story plays.
+  const startsByWord=new Map(), continuations=new Map();
+  function openingFor(word,intent,id) {
+    startsByWord.set(wordKey(word),{intent,cue:{id}});
+  }
+  function follow(intent,word,id,next) {
+    if (!continuations.has(intent)) continuations.set(intent,new Map());
+    continuations.get(intent).set(wordKey(word),{scene:storyById.get(id),intent:next});
+  }
+  for (const [code,rows] of phraseBooks) {
+    const [nervous,dance,play,hug,mine,here,tasty,where,coming,wait,hot]=rows[2];
+    const [spent,cold,hugs,pass,catchIt,goal,better,still,won,proud,congrats,together,okay]=rows[3];
+    for (const [word,intent,id] of [
+      [nervous,"worried","hmm"],[dance,"offerDance","dance"],[play,"offerGame","ball"],
+      [hug,"offerHug","hmm"],[mine,"order","coffee"],[where,"where","find"],
+      [coming,"driving","car"],[spent,"tired","night"],[cold,"cold","ice"],
+      [pass,"pass","ball"],[won,"achieved","cup"]
+    ]) openingFor(word,intent,id);
+    follow("offerHug",rows[1][7],"acceptHug");
+    follow("order",here,"serve","served");
+    follow("served",tasty,"savour");
+    follow("served",hot,"steam");
+    follow("where",coming,"onway","driving");
+    follow("driving",wait,"arrived");
+    follow("morning",mine,"brew","order");
+    follow("cold",hugs,"blanket");
+    follow("pass",catchIt,"assist","passed");
+    follow("passed",goal,"score");
+    follow("supported",better,"ease");
+    follow("supported",still,"steady","worried");
+    follow("achieved",proud,"proud","praised");
+    follow("achieved",congrats,"proud","praised");
+    follow("praised",together,"shareWin");
+    follow("sorry",okay,"peace");
+    dialoguesFor(code).slice(26).forEach(([q,a],i)=>{
+      const scene=stories[i+26];
+      const intent="short"+Math.floor(i/6);
+      questions.set(wordKey(q),{intent,cue:{id:scene.a}});
+      responses.get(intent).set(wordKey(a),scene);
+    });
+  }
+  function continuationFor(raw,prior) {
+    if (!prior || raw.includes("🙄")) return;
+    const beat=continuations.get(prior.intent)?.get(wordKey(raw));
+    if (!beat || (/[?？؟]/.test(raw) && !["brew","unwrap"].includes(beat.scene.id))) return;
+    return {...beat,cue:{id:beat.scene.b},started:prior.started,depth:prior.depth+1};
+  }
+  // Every story advances only on a new reply from the other participant.
+  const scripts=`
+uk|Наздожени мене|Біжу за тобою|Я ховаюсь|Я тебе знайшов|Ми посварилися|Давай помиримося|Я тобі пробачаю|Знову друзі|Маю для тебе подарунок|Що всередині|Маленька зірочка|Загадай бажання
+en|Catch me|I'm chasing you|I'm hiding|Found you|We argued|Let's make peace|I forgive you|Friends again|A gift for you|What's inside|A little star|Make a wish
+es|Atrápame|Voy a por ti|Me estoy escondiendo|Te encontré|Nos peleamos|Hagamos las paces|Te perdono|Amigos otra vez|Un regalo para ti|Qué hay dentro|Una estrellita|Pide un deseo
+de|Fang mich|Ich jage dich|Ich verstecke mich|Hab dich gefunden|Wir haben gestritten|Vertragen wir uns wieder|Ich verzeihe dir|Wieder Freunde|Ein Geschenk für dich|Was ist drin|Ein kleiner Stern|Wünsch dir was
+fr|Attrape-moi|Je te cours après|Je me cache|Je t'ai trouvé|On s'est disputés|Faisons la paix|Je te pardonne|De nouveau amis|Un cadeau pour toi|Qu'est-ce qu'il y a dedans|Une petite étoile|Fais un vœu
+pt|Me pega|Estou correndo atrás de você|Estou me escondendo|Te achei|A gente brigou|Vamos fazer as pazes|Eu te perdoo|Amigos de novo|Um presente para você|O que tem dentro|Uma estrelinha|Faça um pedido
+it|Prendimi|Ti sto inseguendo|Mi nascondo|Ti ho trovato|Abbiamo litigato|Facciamo pace|Ti perdono|Di nuovo amici|Un regalo per te|Cosa c'è dentro|Una stellina|Esprimi un desiderio
+pl|Złap mnie|Gonię cię|Chowam się|Mam cię|Pokłóciliśmy się|Pogódźmy się|Wybaczam ci|Znów przyjaciele|Prezent dla ciebie|Co jest w środku|Mała gwiazdka|Pomyśl życzenie
+zh|来抓我呀|我在追你|我躲起来了|找到你了|我们吵架了|我们和好吧|我原谅你了|又是好朋友了|送你一个礼物|里面是什么|一颗小星星|许个愿吧
+ja|捕まえてみて|追いかけてるよ|隠れてるよ|見つけたよ|ケンカしちゃったね|仲直りしよう|許すよ|また友達だね|君にプレゼント|中身は何|小さな星|願い事をして
+ko|나 잡아 봐|쫓아가고 있어|나 숨었어|찾았다|우리 싸웠잖아|우리 화해하자|용서할게|다시 친구야|널 위한 선물이야|안에 뭐가 있어|작은 별 하나|소원을 빌어 봐
+hi|मुझे पकड़ो|मैं तुम्हारे पीछे दौड़ रहा हूँ|मैं छिप रहा हूँ|तुम्हें ढूँढ लिया|हमारा झगड़ा हुआ|चलो सुलह करें|मैंने तुम्हें माफ़ किया|फिर से दोस्त|तुम्हारे लिए एक तोहफ़ा|अंदर क्या है|एक छोटा सा तारा|कोई मुराद माँगो
+ar|امسكني|أنا أركض خلفك|أنا أختبئ|وجدتك|تشاجرنا|لنتصالح|سامحتك|أصدقاء من جديد|هدية لك|ماذا بداخلها|نجمة صغيرة|تمن أمنية
+he|תפוס אותי|אני רץ אחריך|אני מתחבא|מצאתי אותך|רבנו|בוא נשלים|אני סולח לך|שוב חברים|מתנה בשבילך|מה יש בפנים|כוכב קטן|תבקש משאלה
+fa|منو بگیر|دارم دنبالت می‌دوم|دارم قایم می‌شم|پیدات کردم|دعوامون شد|بیا آشتی کنیم|بخشیدمت|دوباره دوستیم|یه هدیه برات دارم|توش چیه|یه ستاره کوچولو|یه آرزو کن
+ur|مجھے پکڑو|میں تمہارے پیچھے بھاگ رہا ہوں|میں چھپ رہا ہوں|تمہیں ڈھونڈ لیا|ہماری لڑائی ہو گئی|چلو صلح کر لیں|میں نے تمہیں معاف کیا|پھر سے دوست|تمہارے لیے ایک تحفہ|اندر کیا ہے|ایک ننھا سا ستارہ|کوئی خواہش مانگو
+tr|Yakala beni|Peşinden koşuyorum|Saklanıyorum|Seni buldum|Tartıştık|Hadi barışalım|Seni affettim|Yine arkadaşız|Sana bir hediye|İçinde ne var|Küçük bir yıldız|Bir dilek tut
+id|Tangkap aku|Aku mengejarmu|Aku bersembunyi|Ketemu kamu|Kita bertengkar|Yuk baikan|Aku memaafkanmu|Berteman lagi|Hadiah untukmu|Apa isinya|Bintang kecil|Ucapkan permintaan
+vi|Bắt mình đi|Mình đang đuổi theo bạn|Mình đang trốn|Tìm thấy bạn rồi|Chúng mình cãi nhau|Làm hòa nhé|Mình tha thứ cho bạn|Lại là bạn bè|Quà cho bạn đây|Bên trong có gì|Một ngôi sao nhỏ|Ước một điều đi
+ru|Догони меня|Бегу за тобой|Я прячусь|Нашёл тебя|Мы поссорились|Давай помиримся|Я тебя прощаю|Снова друзья|Подарок для тебя|Что внутри|Маленькая звёздочка|Загадай желание
+bn|আমাকে ধরো|আমি তোমার পিছু ছুটছি|আমি লুকোচ্ছি|তোমাকে পেয়ে গেছি|আমাদের ঝগড়া হয়েছে|চলো মিটমাট করি|তোমাকে ক্ষমা করলাম|আবার বন্ধু|তোমার জন্য একটা উপহার|ভেতরে কী আছে|একটা ছোট্ট তারা|মনে মনে কিছু চাও
+nl|Pak me dan|Ik ren achter je aan|Ik verstop me|Ik heb je gevonden|We hadden ruzie|Laten we het goedmaken|Ik vergeef je|Weer vrienden|Een cadeautje voor jou|Wat zit erin|Een klein sterretje|Doe een wens
+sv|Fånga mig|Jag jagar dig|Jag gömmer mig|Jag hittade dig|Vi bråkade|Ska vi bli sams|Jag förlåter dig|Vänner igen|En present till dig|Vad är det i|En liten stjärna|Önska dig något
+cs|Chyť mě|Honím tě|Schovávám se|Mám tě|Pohádali jsme se|Usmiřme se|Odpouštím ti|Zase kamarádi|Dárek pro tebe|Co je uvnitř|Malá hvězdička|Něco si přej
+el|Πιάσε με|Σε κυνηγάω|Κρύβομαι|Σε βρήκα|Μαλώσαμε|Ας τα βρούμε|Σε συγχωρώ|Πάλι φίλοι|Ένα δώρο για σένα|Τι έχει μέσα|Ένα μικρό αστέρι|Κάνε μια ευχή
+th|จับฉันให้ได้สิ|กำลังวิ่งไล่เธออยู่|ฉันซ่อนอยู่|เจอเธอแล้ว|เราทะเลาะกัน|เราดีกันนะ|ฉันให้อภัยเธอ|เป็นเพื่อนกันอีกครั้ง|ของขวัญให้เธอ|ข้างในมีอะไร|ดาวดวงเล็ก|อธิษฐานสิ
+sw|Nikamate|Ninakukimbiza|Nimejificha|Nimekupata|Tuligombana|Tupatane|Nimekusamehe|Marafiki tena|Zawadi kwa ajili yako|Kuna nini ndani|Nyota ndogo|Tamani kitu
+ro|Prinde-mă|Alerg după tine|Mă ascund|Te-am găsit|Ne-am certat|Hai să ne împăcăm|Te iert|Iar prieteni|Un cadou pentru tine|Ce e înăuntru|O steluță|Pune-ți o dorință
+hu|Kapj el|Kergetlek|Elbújok|Megtaláltalak|Összevesztünk|Béküljünk ki|Megbocsátok|Megint barátok|Ajándék neked|Mi van benne|Egy kis csillag|Kívánj valamit
+da|Fang mig|Jeg løber efter dig|Jeg gemmer mig|Jeg fandt dig|Vi skændtes|Lad os blive gode venner igen|Jeg tilgiver dig|Venner igen|En gave til dig|Hvad er der indeni|En lille stjerne|Ønsk dig noget
+pa|ਮੈਨੂੰ ਫੜ|ਮੈਂ ਤੇਰੇ ਪਿੱਛੇ ਦੌੜ ਰਿਹਾ ਹਾਂ|ਮੈਂ ਲੁਕ ਰਿਹਾ ਹਾਂ|ਤੈਨੂੰ ਲੱਭ ਲਿਆ|ਸਾਡੀ ਲੜਾਈ ਹੋ ਗਈ|ਚਲ ਸੁਲ੍ਹਾ ਕਰੀਏ|ਮੈਂ ਤੈਨੂੰ ਮਾਫ਼ ਕੀਤਾ|ਫਿਰ ਤੋਂ ਦੋਸਤ|ਤੇਰੇ ਲਈ ਇੱਕ ਤੋਹਫ਼ਾ|ਅੰਦਰ ਕੀ ਹੈ|ਇੱਕ ਨਿੱਕਾ ਤਾਰਾ|ਕੋਈ ਮੁਰਾਦ ਮੰਗ
+mr|मला पकड|मी तुझ्या मागे धावतोय|मी लपतोय|तुला शोधलं|आपलं भांडण झालं|चल समेट करूया|मी तुला माफ केलं|पुन्हा मित्र|तुझ्यासाठी एक भेट|आत काय आहे|एक छोटासा तारा|मनात इच्छा धर
+te|నన్ను పట్టుకో|నీ వెనక పరిగెడుతున్నా|నేను దాక్కుంటున్నా|నిన్ను కనిపెట్టా|మనం గొడవపడ్డాం|రాజీ పడదాం|నిన్ను క్షమించా|మళ్లీ స్నేహితులం|నీకో బహుమతి|లోపల ఏముంది|ఓ చిన్న నక్షత్రం|ఒక కోరిక కోరుకో
+ta|என்னைப் பிடி|உன்னைத் துரத்துகிறேன்|நான் ஒளிந்திருக்கிறேன்|உன்னைக் கண்டுபிடித்தேன்|நாம் சண்டை போட்டோம்|சமாதானம் ஆகலாம்|உன்னை மன்னித்தேன்|மீண்டும் நண்பர்கள்|உனக்காக ஒரு பரிசு|உள்ளே என்ன இருக்கு|ஒரு குட்டி நட்சத்திரம்|ஒரு ஆசையை நினைத்துக்கொள்
+gu|મને પકડ|હું તારી પાછળ દોડું છું|હું સંતાઈ રહ્યો છું|તને શોધી લીધો|આપણો ઝઘડો થયો|ચાલ સમાધાન કરીએ|મેં તને માફ કર્યો|ફરી મિત્રો|તારા માટે એક ભેટ|અંદર શું છે|એક નાનકડો તારો|એક ઇચ્છા કર
+kn|ನನ್ನನ್ನು ಹಿಡಿ|ನಿನ್ನ ಹಿಂದೆ ಓಡುತ್ತಿದ್ದೇನೆ|ನಾನು ಅಡಗುತ್ತಿದ್ದೇನೆ|ನಿನ್ನನ್ನು ಹುಡುಕಿದೆ|ನಾವು ಜಗಳವಾಡಿದೆವು|ರಾಜಿಯಾಗೋಣ|ನಿನ್ನನ್ನು ಕ್ಷಮಿಸಿದೆ|ಮತ್ತೆ ಸ್ನೇಹಿತರು|ನಿನಗೊಂದು ಉಡುಗೊರೆ|ಒಳಗೆ ಏನಿದೆ|ಒಂದು ಪುಟ್ಟ ನಕ್ಷತ್ರ|ಒಂದು ಆಸೆ ಕೇಳಿಕೋ
+ml|എന്നെ പിടിക്കൂ|നിന്റെ പിന്നാലെ ഓടുന്നു|ഞാൻ ഒളിക്കുകയാണ്|നിന്നെ കണ്ടുപിടിച്ചു|നമ്മൾ വഴക്കിട്ടു|നമുക്ക് പിണക്കം മാറ്റാം|ഞാൻ നിന്നോട് ക്ഷമിച്ചു|വീണ്ടും കൂട്ടുകാർ|നിനക്കൊരു സമ്മാനം|അകത്ത് എന്താണ്|ഒരു കുഞ്ഞു നക്ഷത്രം|ഒരു ആഗ്രഹം മനസ്സിൽ വിചാരിക്കൂ
+ms|Tangkap saya|Saya mengejar awak|Saya sedang bersembunyi|Dah jumpa awak|Kita bergaduh|Mari berbaik semula|Saya maafkan awak|Kita kawan semula|Hadiah untuk awak|Apa di dalamnya|Sebiji bintang kecil|Buat satu permintaan
+tl|Hulihin mo ako|Hinahabol kita|Nagtatago ako|Nahanap kita|Nag-away tayo|Magbati na tayo|Pinapatawad kita|Magkaibigan ulit|Regalo para sa iyo|Ano ang laman|Isang munting bituin|Humiling ka
+ps|ما ونیسه|زه درپسې منډې وهم|زه پټېږم|پیدا مې کړې|موږ شخړه وکړه|راځه روغه وکړو|ما وبخښلې|بیا ملګري شوو|ستا لپاره ډالۍ|دننه څه دي|یو کوچنی ستوری|یوه هیله وکړه
+`.trim().split("\n").map(row=>row.split("|"));
+  const chapters=[
+    [["chase","run","run","star","Навздогін","Catch me"],["hideout","run","find","magic","Хованки","Hide"],["found","find","wave","sun","Знайшлися","Found you"]],
+    [["truce","angry","hmm","star","Крок назустріч","A first step"],["forgive","hmm","thanks","heart","Пробачення","Forgiveness"],["friends","thanks","wave","sun","Знову друзі","Friends again"]],
+    [["unwrap","box","hmm","box","Що всередині?","What's inside?"],["starlight","hmm","magic","star","Зірочка","A little star"],["wish","magic","wow","magic","Бажання","Make a wish"]]
+  ];
+  const journeys=chapters.flatMap((parts,i)=>parts.map(([id,a,b,prop,uk,en],j)=>{
+    const scene={id,a,b,prop,uk,en,part:j+1};
+    storyById.set(id,scene);
+    return scene;
+  }));
+  function scriptFor(code) {
+    const row=scripts.find(r=>r[0]===code);
+    return chapters.map((_,i)=>row.slice(1+i*4,5+i*4));
+  }
+  for (const [code] of scripts) {
+    scriptFor(code).forEach(([start,...rest],i)=>{
+      const first=chapters[i][0];
+      openingFor(start,first[0],first[1]);
+      rest.forEach((word,j)=>{
+        const id=chapters[i][j][0];
+        follow(id,word,id,chapters[i][j+1]?.[0]);
+      });
+    });
+  }
+  for (const [id,...forms] of [
+    ["chase","Біжу","Наздожену","Already chasing"],
+    ["hideout","Я ховаюся","Ховаюся","I am hiding"],
+    ["found","Знайшов","Знайшла","Я тебе знайшла","Знайшов тебе","Знайшла тебе","I found you"],
+    ["truce","Миримось","Давай миритись","Давай помиримось","Let's make up"],
+    ["forgive","Пробачаю","Я пробачаю","Прощаю тебе"],
+    ["friends","Знов друзі","Ми знову друзі"],
+    ["unwrap","А що там","Що там","What's in it"],
+    ["starlight","Зірочка","Зірка","A star"],
+    ["wish","Загадуй бажання","Загадай щось"]
+  ]) {
+    const chapter=chapters.find(parts=>parts.some(p=>p[0]===id));
+    const next=chapter[chapter.findIndex(p=>p[0]===id)+1]?.[0];
+    for (const phrase of forms) follow(id,phrase,id,next);
+  }
+  openingFor("Наздожени","chase","run");
+  openingFor("Ми посварились","truce","angry");
+  openingFor("Подарунок для тебе","unwrap","box");
+
+  const feelings=new Map();
+  const emotionWords=`
+uk|радість|смуток|злість|нудьга|захват|страх|здивування|полегшення|самотність|гордість|збентеження|натхнення
+en|happy|sadness|anger|boredom|excited|scared|surprised|relieved|lonely|proud|embarrassed|inspired
+es|felicidad|tristeza|enojo|aburrimiento|entusiasmo|miedo|asombro|alivio|soledad|orgullo|vergüenza|inspiración
+de|Freude|Traurigkeit|Wut|Langeweile|Begeisterung|Angst|Erstaunen|Erleichterung|Einsamkeit|Stolz|Verlegenheit|Inspiration
+fr|joie|tristesse|colère|ennui|enthousiasme|peur|étonnement|soulagement|solitude|fierté|gêne|inspiration
+pt|felicidade|tristeza|raiva|tédio|empolgação|medo|espanto|alívio|solidão|orgulho|vergonha|inspiração
+it|felicità|tristezza|rabbia|noia|entusiasmo|paura|stupore|sollievo|solitudine|orgoglio|imbarazzo|ispirazione
+pl|radość|smutek|złość|nuda|ekscytacja|strach|zdziwienie|ulga|samotność|duma|zakłopotanie|inspiracja
+zh|开心|伤心|愤怒|好无聊|兴奋|害怕|惊讶|松了口气|孤独|自豪|尴尬|灵感
+ja|喜び|悲しみ|怒り|退屈だな|わくわく|恐怖|びっくり|安心|寂しい|誇らしい|照れくさい|ひらめき
+ko|행복|슬픔|분노|지루함|설렘|두려움|놀람|안도감|외로움|자부심|부끄러움|영감
+hi|खुशी|उदासी|गुस्सा|ऊब|उत्साह|डर|हैरानी|राहत|अकेलापन|गर्व|शर्मिंदगी|प्रेरणा
+ar|فرح|حزن|غضب|ملل|حماس|خوف|دهشة|ارتياح|وحدة|فخر|إحراج|إلهام
+he|שמחה|עצב|כעס|שעמום|התרגשות|פחד|תדהמה|הקלה|בדידות|גאווה|מבוכה|השראה
+fa|شادی|غم|خشم|بی‌حوصلگی|هیجان|ترس|تعجب|آسودگی|تنهایی|افتخار|خجالت|الهام
+ur|خوشی|اداسی|غصہ|بوریت|جوش|خوف|حیرت|سکون|تنہائی|فخر|شرمندگی|الہام
+tr|mutluluk|üzüntü|öfke|can sıkıntısı|heyecan|korku|şaşkınlık|rahatlama|yalnızlık|gurur|utanç|ilham
+id|bahagia|kesedihan|amarah|kebosanan|antusias|takut|terkejut|lega|kesepian|bangga|malu|terinspirasi
+vi|hạnh phúc|buồn bã|tức giận|chán nản|háo hức|sợ hãi|ngạc nhiên|nhẹ nhõm|cô đơn|tự hào|xấu hổ|cảm hứng
+ru|радость|грусть|злость|скука|восторг|страх|удивление|облегчение|одиночество|гордость|смущение|вдохновение
+bn|আনন্দ|দুঃখ|রাগ|একঘেয়েমি|উত্তেজনা|ভয়|বিস্ময়|স্বস্তি|একাকিত্ব|গর্ব|লজ্জা|অনুপ্রেরণা
+nl|blijdschap|verdriet|woede|verveling|enthousiasme|angst|verbazing|opluchting|eenzaamheid|trots|schaamte|inspiratie
+sv|glädje|sorg|ilska|tristess|upprymdhet|rädsla|förvåning|lättnad|ensamhet|stolthet|förlägenhet|inspiration
+cs|radost|smutek|vztek|nuda|nadšení|strach|údiv|úleva|samota|hrdost|rozpaky|inspirace
+el|χαρά|λύπη|θυμός|βαρεμάρα|ενθουσιασμός|φόβος|έκπληκτος|ανακούφιση|μοναξιά|περηφάνια|αμηχανία|έμπνευση
+th|ความสุข|ความเศร้า|ความโกรธ|ความเบื่อ|ตื่นเต้น|ความกลัว|ประหลาดใจ|โล่งใจ|ความเหงา|ภูมิใจ|อับอาย|แรงบันดาลใจ
+sw|furaha|huzuni|hasira|nimeboeka|msisimko|hofu|nimeshangaa|nafuu|upweke|fahari|aibu|msukumo
+ro|bucurie|tristețe|furie|plictiseală|entuziasm|frică|uimire|ușurare|singurătate|mândrie|jenă|inspirație
+hu|öröm|szomorúság|harag|unalom|izgatottság|félelem|meglepettség|megkönnyebbülés|magány|büszkeség|zavarban|ihlet
+da|glæde|tristhed|vrede|kedsomhed|begejstring|frygt|forundring|lettelse|ensomhed|stolthed|forlegenhed|inspiration
+pa|ਖੁਸ਼ੀ|ਉਦਾਸੀ|ਗੁੱਸਾ|ਬੋਰੀਅਤ|ਉਤਸ਼ਾਹ|ਡਰ|ਹੈਰਾਨੀ|ਰਾਹਤ|ਇਕੱਲਾਪਣ|ਮਾਣ|ਸ਼ਰਮਿੰਦਗੀ|ਪ੍ਰੇਰਣਾ
+mr|आनंद|दुःख|राग|कंटाळा|उत्साह|भीती|आश्चर्य|दिलासा|एकटेपणा|अभिमान|संकोच|प्रेरणा
+te|సంతోషం|విచారం|కోపం|విసుగు|ఉత్సాహం|భయం|ఆశ్చర్యం|ఉపశమనం|ఒంటరితనం|గర్వం|సిగ్గు|ప్రేరణ
+ta|மகிழ்ச்சி|சோகம்|கோபம்|சலிப்பு|உற்சாகம்|பயம்|ஆச்சரியம்|நிம்மதி|தனிமை|பெருமை|சங்கடம்|உத்வேகம்
+gu|ખુશી|ઉદાસી|ગુસ્સો|કંટાળો|ઉત્સાહ|ડર|આશ્ચર્ય|રાહત|એકલતા|ગર્વ|શરમ|પ્રેરણા
+kn|ಸಂತೋಷ|ದುಃಖ|ಕೋಪ|ಬೇಸರ|ಉತ್ಸಾಹ|ಭಯ|ಆಶ್ಚರ್ಯ|ನೆಮ್ಮದಿ|ಒಂಟಿತನ|ಹೆಮ್ಮೆ|ಮುಜುಗರ|ಸ್ಫೂರ್ತಿ
+ml|സന്തോഷം|സങ്കടം|കോപം|മടുപ്പ്|ആവേശം|ഭയം|അത്ഭുതം|ആശ്വാസം|ഏകാന്തത|അഭിമാനം|ചമ്മൽ|പ്രചോദനം
+ms|gembira|kesedihan|kemarahan|kebosanan|teruja|takut|terkejut|lega|kesunyian|bangga|malu|terinspirasi
+tl|saya|lungkot|pagkagalit|pagkainip|sabik|takot|gulat|ginhawa|pangungulila|pagmamalaki|nahihiya|inspirasyon
+ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|ډاډ|یوازیتوب|ویاړ|شرم|الهام
+`.trim().split("\n").map(row=>row.split("|"));
+  const emotionIds=[0,60,80,93,2,71,40,51,62,22,47,5];
+  for (const m of moods) for (const w of [m.uk,m.en]) feelings.set(wordKey(w),m);
+  for (const [, ...words] of emotionWords)
+    words.forEach((w,i)=>feelings.set(wordKey(w),moods[emotionIds[i]]));
+  for (const [code,forms] of [
+    [0,"я щаслива|я щасливий|щаслива|щасливий|мені радісно|i'm happy|so happy"],
+    [2,"я в захваті|неймовірно круто|я вражена|я вражений|thrilled"],
+    [5,"я натхненний|я натхненна|я надихнувся|я надихнулася|feeling inspired"],
+    [22,"я пишаюся собою|пишаюсь собою|proud of myself"],
+    [47,"мені ніяково|незручно вийшло|i'm embarrassed"],
+    [51,"нарешті видихнула|нарешті видихнув|мені полегшало|what a relief"],
+    [60,"сумненько|засмутилася|засмутився|я засмучена|я засмучений|feeling down"],
+    [62,"мені самотньо|так самотньо|я почуваюсь самотньо|i feel lonely"],
+    [71,"мені лячно|страшнувато|мені страшно|i'm scared"],
+    [80,"злюся|я злюсь|я злюся|i'm angry"],
+    [93,"мені нудно|сумую від нудьги|i'm bored"]
+  ]) for (const w of forms.split("|")) feelings.set(wordKey(w),moods[code]);
+  function emotionalWord(raw) {
+    if (/[?؟？🙄]/u.test(raw)) return;
+    const mood=feelings.get(wordKey(raw));
+    if (mood) return {cue:{id:mood.b},mood,intent:[6,7].includes(mood.family)?"worried":undefined};
+  }
   function shortReply(raw,prior) {
     const key=wordKey(raw);
     if (!key || /🙄|🤡/.test(raw)) return;
@@ -864,13 +2203,14 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
     if (!line || line.length>240 || /[«»“”"]/.test(raw)) return {};
     const has = alternatives => alternatives.split("|").some(s=>(" "+line+" ").includes(" "+s+" "));
     if (has("помер|померла|померли|загинув|загинула|смерть|похорон|лікарні|співчуваю|умер|умерла|died|passed away|funeral|zmarł|zmarła|жалоба|відчепись|припини|стоп|stop")) return {};
-    if (mode==="all" && ["не можу заснути","я не можу заснути","не могу уснуть","i can t sleep","nie mogę zasnąć"].includes(line)) {
+    if (mode==="all" && !responses.has(prior?.intent) && ["не можу заснути","я не можу заснути","не могу уснуть","i can t sleep","nie mogę zasnąć"].includes(line)) {
       return {cue:{id:"night"},intent:"tired"};
     }
     if (mode==="all") {
       const context = prior && prior.side!==side && now>=prior.time && now-prior.time<60000 &&
         now-prior.started<90000 && prior.depth<3 ? prior : null;
-      const common=shortReply(raw,context) || everyday(raw,context);
+      const common=continuationFor(raw,context) || shortReply(raw,context) ||
+        (!raw.includes("🙄") && startsByWord.get(wordKey(raw))) || everyday(raw,context) || emotionalWord(raw);
       if (common) return common;
     }
     if (!["не вистачає тебе","мені не вистачає тебе","чому б і ні"].includes(line) && has("не|ні|ніколи|нет|никогда|no|not|never|don t|dont|can t|cannot|nie|nigdy")) return {};
@@ -980,7 +2320,95 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
       if (actors[1]) setTimeout(()=>{ if (ready()) improvise(actors[1],1); },880);
     },actors.length===2?3580:1920);
   }
-  function connectActors(one,two,scene) {
+  // Traverse the shared gutter only after the second automatic token has landed.
+  // Move the buttons themselves so their hit targets always follow the artwork.
+  function directTravel(one,two,scene,route) {
+    const actors=[one,two], animations=[], stamp=activity;
+    const preview=one.closest(".lw-stage");
+    // Hundreds of preview options can be stepped through with the keyboard.
+    // Reuse no listeners when a preview is replaced.
+    if (preview) preview.dispatchEvent(new Event("lw-preview-stop"));
+    const kind=["chase","race","assist","kickoff","pass"].includes(scene.id) ? "chase" :
+      ["hideout","found"].includes(scene.id) ? scene.id :
+      ["score","victory","proud","shareWin"].includes(scene.id) ? "cheer" :
+      ["brew","serve","steam","savour"].includes(scene.id) ? "serve" :
+      ["friends","forgive","peace","reunion","acceptHug","echo","comfort"].includes(scene.id) ? "meet" :
+      scene.mood?.family>=6 || ["truce","listen","rest","steady","roughDay","blanket"].includes(scene.id) ? "comfort" : "greet";
+    function ready() {
+      return activity===stamp && enabled() && mode==="all" && !navigator.connection?.saveData &&
+        actors.every(n=>n.isConnected) && (preview ? preview.closest("dialog")?.open :
+          !quiet() && performance.now()>=typingUntil);
+    }
+    if (!ready()) return ()=>{};
+    let startTimer, endTimer;
+    function stop() {
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+      for (const a of animations) a.cancel();
+      for (const n of actors) delete n.dataset.travel;
+      window.removeEventListener("resize",stop);
+      document.removeEventListener("visibilitychange",stop);
+      editor.removeEventListener("input",stop);
+      motion.removeEventListener("change",stop);
+      preview?.removeEventListener("lw-preview-stop",stop);
+    }
+    window.addEventListener("resize",stop);
+    document.addEventListener("visibilitychange",stop);
+    editor.addEventListener("input",stop);
+    motion.addEventListener("change",stop);
+    preview?.addEventListener("lw-preview-stop",stop);
+    startTimer=setTimeout(()=>{
+      if (!ready() || one.querySelector(".lw-token")?.getAnimations().some(a=>a.playState==="running")) return stop();
+      const rects=actors.map(n=>n.getBoundingClientRect());
+      const [a,b]=rects;
+      if (rects.some(r=>!r.width || !r.height || r.bottom<=0 || r.top>=innerHeight)) return stop();
+      const start=Math.max(0,route?.start??0), end=Math.min(innerWidth,route?.end??0);
+      const clear=end-start>=48 && b.top-a.top>=42 &&
+        rects.every(r=>r.left>=start-.5 && r.right<=end+.5);
+      const gap=b.top-a.top, dx=b.left-a.left;
+      // In a narrow lane the two actors approach in single file. Only pass
+      // one another if both full-width targets fit side by side.
+      const pass=clear && Math.abs(dx)>=Math.max(a.width,b.width)-.5;
+      const span=clear ? Math.min(gap,128) : 0;
+      const room=Math.max(0,span-40);
+      for (const [i,n] of actors.entries()) {
+        const r=rects[i], dir=i?-1:1;
+        const x=dir*dx, lead=(kind==="chase" || kind==="serve") && !i;
+        let across=pass ? span*.48 : room*.45;
+        let inward=pass ? 0 : x*.22;
+        if (kind==="chase" && pass) across=span;
+        if (kind==="meet" && pass) inward=x*.08;
+        if (kind==="comfort") across*=i?1.2:.25;
+        if (kind==="serve") across*=i?1.35:.35;
+        if (kind==="cheer") across*=.55;
+        if (kind==="hideout") across*=i ? .86:.22;
+        const action=clear?kind:"bob";
+        n.dataset.travel=action;
+        const beat=(offset,progress,lift=0,squash=1)=>{
+          const tx=clear?Math.max(start-r.left,Math.min(end-r.right,inward*progress)):0;
+          const ty=dir*across*progress+lift;
+          return {offset,transform:`translate(${tx}px,${ty}px) scaleY(${squash})`,easing:"ease-in-out"};
+        };
+        const leap=kind==="cheer"?9:kind==="comfort"?1:4;
+        const frames=[beat(0,0),beat(lead ? .18:.1,0,1,.94),
+          beat(lead ? .4:.32,.78,-leap),beat(.5,1,0,.97),
+          beat(.65,scene.id==="steam" ? .12:.97,kind==="cheer"?-leap:0),
+          beat(.84,.3,-leap*.65),beat(.93,0,1,.96),beat(1,0)];
+        const timing={id:"lw-travel",duration:1330};
+        animations.push(n.animate(frames,timing));
+        if ((kind==="hideout" || kind==="found") && !i) {
+          const svg=n.querySelector("svg");
+          const edge=n.classList.contains("from-right")?"0 0 0 66%":"0 66% 0 0";
+          const clips=kind==="hideout"?["0",edge,edge,"0"]:["0",edge,"0","0"];
+          if (svg) animations.push(svg.animate(clips.map(v=>({clipPath:`inset(${v})`})),
+            {...timing,id:"lw-peek",easing:"ease-in-out"}));
+        }
+      }
+      endTimer=setTimeout(stop,1360);
+    },3500);
+    return stop;
+  }
+  function connectActors(one,two,scene,route) {
     const actors = [one,two];
     const token = document.createElement("span");
     token.className = "lw-token";
@@ -993,12 +2421,15 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
       arrived:[star,heart], brew:[props.sun,props.coffee], serve:[props.coffee,heart],
       steam:[props.fire,props.ice], rest:[props.night,heart], blanket:[heart,props.sun],
       score:[props.cup,star], peace:[star,heart],
+      truce:[props.rain,star],forgive:[star,heart],friends:[heart,props.sun],
+      unwrap:[props.box,star],starlight:[star,props.magic],wish:[props.magic,star],
+      chase:[star,props.fire],hideout:[props.magic,star],found:[star,props.sun],
       comfort:[props.miss,heart], spell:[props.magic,star], race:[props.car,props.fire]
     }[scene.id];
     token.innerHTML = `<svg viewBox="-24 -24 48 48">${art[scene.prop]}</svg>`;
     one.append(token);
     const reverse = ["serve","onway","rest","blanket","assist","peace","listen","proud"].includes(scene.id);
-    let turn = 0, flight, taps = 0;
+    let turn = 0, flight, taps = 0, stopTravel=()=>{};
     function celebrate(n) {
       const colors = ["#ffd464","#ff96cf","#72fadd","#b7afff"];
       for (let i=0;i<12;i++) {
@@ -1030,6 +2461,8 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
       const soft = scene.prop==="heart" || scene.id==="rest";
       // Keep emotional roles fixed when tapping sends the token back.
       const roles = {
+        truce:["sad","attentive"],forgive:["attentive","relieved"],friends:["tender","play"],
+        unwrap:["play","surprise"],starlight:["surprise","tender"],wish:["tender","relieved"],
         roughDay:["attentive","sad"], gratitude:["attentive","tender"],
         listen:["sad","attentive"], steady:["attentive","sad"],
         ease:["tender","relieved"], proud:["surprise","proud"], shareWin:["proud","proud"]
@@ -1087,6 +2520,7 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
       publish({tap:tapId,count:localCount}).catch(()=>{});
     }
     function interact(local,count) {
+      stopTravel();
       activity++;
       if (motion.matches || !actors.every(a=>a.isConnected)) return;
       send();
@@ -1122,6 +2556,7 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
         interact(true);
       });
     }
+    if (!taps) stopTravel=directTravel(one,two,scene,route);
     pauseAfter(actors,scene.mood?.family>=6 || ["listen","steady","roughDay","rest","peace","gratitude"].includes(scene.id));
     // Begin after the entrance. User taps take precedence over the automatic return.
     setTimeout(()=>{ if (!turn) send(); },480);
@@ -1175,6 +2610,8 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
   function onNew(id) {
     if (!Number.isSafeInteger(id) || id <= latest) return;
     latest = id;
+    // A chat update can arrive before the queued media-query change event.
+    if (motion.matches) { refresh(); return; }
     activity++;
     clearTimeout(wordTimer);
     const prior = previous;
@@ -1200,7 +2637,7 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
       return;
     }
     const continuation = turn.depth>1 && prior?.chain;
-    const duet = (now>=nextDuo || continuation || (bothChosen() && frequency!=="rare")) && scene;
+    const duet = (now>=nextDuo || (scene?.part && frequency!=="rare") || continuation || (bothChosen() && frequency!=="rare")) && scene;
     const state = {row,side,id:cue.id,time:clock,seen:now,intent:turn.intent,depth:turn.depth||0,
       started:turn.started??clock,chain:!!duet};
     previous = local || (turn.depth && !turn.intent) ? null : state;
@@ -1233,7 +2670,7 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
             n.style.left = ((start+end-46)/2+offset-slot.rect.left)+"px";
           }
         }
-        connectActors(first,node,duet);
+        connectActors(first,node,duet,{start,end});
       } else if (duet && (turn.depth || bothChosen()) && textBody(prior.row)) {
         node.style.width = Math.min(current.room-5,98)+"px";
         paired(node,duet.a,duet.b,duet,prior.side);
@@ -1246,7 +2683,8 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
         node.addEventListener("click",e=>{e.stopPropagation();node.firstElementChild.click();});
       } else {
         draw(node,cue.id,pick(side,cue.id));
-        if (turn.intent==="worried") emote(node,"sad");
+        if (turn.mood) express(node,turn.mood,120);
+        else if (turn.intent==="worried") emote(node,"sad");
         pauseAfter([node],["worried","tired","sorry","miss"].includes(turn.intent) || cue.id==="night");
         node.addEventListener("click",e => { e.stopPropagation(); react(node.firstElementChild); });
       }
@@ -1320,7 +2758,7 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова 6.0","Living Words 6.0");
+    title.textContent = t("Живі слова 7.0","Living Words 7.0");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
@@ -1360,12 +2798,35 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
     demo.className = "lw-stage";
     const picker = document.createElement("select");
     picker.setAttribute("aria-label",t("Дуети","Duets"));
-    const repertoire = [...stories,...duets];
+    const repertoire = [...stories,...journeys,...duets];
+    const language = document.createElement("select");
+    language.className="lw-language";
+    language.setAttribute("aria-label",t("Мова прикладів","Example language"));
+    const titles={"uk": "Українська", "en": "English", "es": "Español", "de": "Deutsch", "fr": "Français", "pt": "Português", "it": "Italiano", "pl": "Polski", "zh": "中文", "ja": "日本語", "ko": "한국어", "hi": "हिन्दी", "ar": "العربية", "he": "עברית", "fa": "فارسی", "ur": "اردو", "tr": "Türkçe", "id": "Bahasa Indonesia", "vi": "Tiếng Việt", "ru": "Русский", "bn": "বাংলা", "nl": "Nederlands", "sv": "Svenska", "cs": "Čeština", "el": "Ελληνικά", "th": "ไทย", "sw": "Kiswahili", "ro": "Română", "hu": "Magyar", "da": "Dansk", "pa": "ਪੰਜਾਬੀ", "mr": "मराठी", "te": "తెలుగు", "ta": "தமிழ்", "gu": "ગુજરાતી", "kn": "ಕನ್ನಡ", "ml": "മലയാളം", "ms": "Bahasa Melayu", "tl": "Filipino", "ps": "پښتو"};
+    for (const [code] of languages) language.add(new Option(titles[code],code));
+    const primary=document.documentElement.lang.split("-")[0];
+    language.value=Object.hasOwn(titles,primary)?primary:"en";
+    settings.append(language);
     const search=document.createElement("input");
     search.type="search";
     search.placeholder=t("Запитання, відповідь чи емоція","Question, answer or feeling");
     search.setAttribute("aria-label",search.placeholder);
-    const cards=repertoire.map(d=>({d,text:wordKey([d.uk,d.en,d.uaCue,d.enCue].join(" "))}));
+    let cards;
+    function localize() {
+      const code=language.value, samples=dialoguesFor(code), chapters=scriptFor(code);
+      const localized=code!=="uk" && code!=="en";
+      picker.lang=recipe.lang=code;
+      picker.dir=recipe.dir=["ar","fa","ps","ur","he"].includes(code)?"rtl":"ltr";
+      cards=repertoire.map((d,i)=>{
+        const lines=samples[i] || (d.part && chapters[Math.floor((i-stories.length)/3)].slice(0,d.part+1));
+        const example=lines ? lines.join(" → ") : t(d.uaCue,d.enCue);
+        const name=d.part ? d.part+"/3 · "+lines.at(-1) :
+          d.mood ? example+(localized?"":" · "+t(d.mood.uk,d.mood.en)) :
+          localized && lines ? example : t(d.uk,d.en);
+        return {d,example,name,text:wordKey([d.uk,d.en,d.uaCue,d.enCue,example].join(" "))};
+      });
+      filterCards();
+    }
     function filterCards() {
       const q=wordKey(search.value);
       const intent=questions.get(q)?.intent;
@@ -1375,18 +2836,24 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
         if (response) matches.add(response.id);
       }
       picker.replaceChildren();
-      for (const {d,text} of cards) {
+      for (const {d,text,name} of cards) {
         if (!q || text.includes(q) || (intent && d.id.startsWith(intent+"_")) || matches.has(d.id))
-          picker.add(new Option(d.mood?t(d.uaCue,d.enCue)+" · "+t(d.mood.uk,d.mood.en):t(d.uk,d.en),d.id));
+          picker.add(new Option(name,d.id));
       }
     }
-    filterCards();
+    language.addEventListener("change",()=>{
+      const selected=picker.value;
+      search.value="";
+      localize();
+      if (selected) picker.value=selected;
+      showPair();
+    });
     search.addEventListener("input",()=>{filterCards();showPair();});
     search.addEventListener("keydown",e=>{if(e.key==="Enter")e.preventDefault();});
     const info = document.createElement("small");
     const recipe = document.createElement("strong");
     const label = document.createElement("span");
-    label.textContent = t(stories.length+" діалогів · 100 емоцій · 16 дуетів",stories.length+" dialogues · 100 emotions · 16 duets");
+    label.textContent = t(stories.length+" діалогів · 3 історії · 100 емоцій",stories.length+" dialogues · 3 stories · 100 emotions");
     const hintTap = document.createElement("small");
     hintTap.textContent = t("Три дотики до пари відкривають зорепад","Tap the pair three times for a star shower");
     deck.append(label,search,picker,demo,recipe,hintTap,info);
@@ -1421,12 +2888,14 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
     function showPair() {
       const active = mode === "all";
       memoryStatus();
-      deck.hidden = !active;
+      language.hidden=deck.hidden = !active;
       mine.disabled = !active || saving;
       theirs.disabled = !active || shared;
       demo.replaceChildren();
       if (!active || !settings.open || !tools.open) return;
-      const d = repertoire.find(option=>option.id===picker.value);
+      if (!cards) localize();
+      const card = cards.find(option=>option.d.id===picker.value);
+      const d=card?.d;
       picker.hidden=demo.hidden=hintTap.hidden=info.hidden=!d;
       if (!d) {
         recipe.textContent=t("Збігів немає","No results");
@@ -1442,7 +2911,7 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
         ? t("Відповідайте по черзі протягом хвилини. ","Take turns within a minute.")
         : t("Напишіть разом або по черзі.","Type together or take turns."));
       demo.setAttribute("aria-label",t("Повернути пас","Pass back"));
-      recipe.textContent = t(d.uaCue,d.enCue);
+      recipe.textContent = card.example;
       hintTap.hidden = motion.matches;
       paired(demo,d.a,d.b,d);
     }
@@ -1502,12 +2971,22 @@ ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|�
       preview.hidden = list.hidden = !scene;
       hint.hidden = !scene || motion.matches;
       caption.textContent = scene ? scene.words.join(" · ") : t("Збігів немає","No results");
-      if (scene) draw(preview,scene.id,pick(0,scene.id));
+      if (scene) {
+        draw(preview,scene.id,pick(0,scene.id));
+        const emotion=feelings.get(wordKey(lookup.value));
+        if (emotion?.b===scene.id) {
+          caption.textContent=t(emotion.uk,emotion.en);
+          express(preview,emotion,0);
+        }
+      }
     }
     function filterScenes() {
       const query = normalize(lookup.value);
       list.replaceChildren();
+      const emotion=feelings.get(wordKey(lookup.value));
+      if (emotion) list.add(new Option(t(emotion.uk,emotion.en),emotion.b));
       for (const scene of catalog) {
+        if (scene.id===emotion?.b) continue;
         const hit = scene.keys.findIndex(key => key.includes(query));
         if (hit<0) {
           const alt = [...lexicon].find(([word,kinds])=>word.includes(wordKey(lookup.value)) &&
