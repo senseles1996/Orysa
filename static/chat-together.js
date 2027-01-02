@@ -299,7 +299,16 @@
     const form=el(body,"form","pair-form");
     const label=el(form,"label","",t("Посилання на відео","Video link"));
     const input=el(label,"input","together-url");
-    input.type="url"; input.value=url;
+    input.type="text"; input.value=url;
+    input.autocapitalize="none";
+    input.addEventListener("paste",event=>{
+      const raw=event.clipboardData?.getData("text/plain");
+      const link=window.OrysaVideo.pasted(raw);
+      if(!link)return;
+      event.preventDefault();
+      input.value=link.url;
+      input.dispatchEvent(new Event("input"));
+    });
     input.inputMode="url";input.autocomplete="off";input.placeholder=placeholder;
     input.required=true;input.maxLength=2048;input.spellcheck=false;
     el(form,"p","pair-help",description);
@@ -307,7 +316,7 @@
       const paste=el(form,"button","pair-paste",t("Вставити","Paste"));
       label.append(paste);
       paste.onclick=async()=>{
-        try{input.value=(await navigator.clipboard.readText()).trim();input.dispatchEvent(new Event("input"));input.focus();}
+        try{const raw=await navigator.clipboard.readText();input.value=window.OrysaVideo.pasted(raw)?.url||raw.trim();input.dispatchEvent(new Event("input"));input.focus();}
         catch{input.focus();warning.textContent=t("Встав посилання в поле.","Paste the link in the field.");}
       };
     }
@@ -321,7 +330,9 @@
       t("Коли друг приєднається, натисни ▶ для спільного старту. Деякі відео доступні лише на YouTube.","When your friend joins, tap ▶ to start together. Some videos play only on YouTube."));
     form.onsubmit=e=>{
       e.preventDefault();
-      const value=input.value.trim();
+      const link=window.OrysaVideo.pasted(input.value);
+      if(link && link.kind!=="youtube"){directVideo(link.url);return;}
+      const value=link?.url||input.value.trim();
       if(!possibleVideo(value)) {warning.textContent=t("Потрібне HTTPS-посилання на одне відео YouTube.","Use an HTTPS link to one YouTube video.");return;}
       invitation({kind:"youtube",url:value,...(value===url&&mid?{id:mid}:{})});
     };
@@ -330,19 +341,38 @@
   function directSource(raw){return window.OrysaVideo?.source(raw)?.url || "";}
   const openOriginal=t("Відкрити оригінал","Open original");
   const externalMode = s => s?.kind==="link" && window.OrysaVideo?.source(s.src)?.kind==="external";
-  function directVideo(){
+  function directVideo(prefill){
     if(room)return options();
     view("link",directTitle);
     const draft=document.getElementById("reply-box")?.value.trim()||"";
-    const {form,input}=videoForm(directSource(draft),"https://…",
+    const {form,input}=videoForm(typeof prefill==="string"?prefill:window.OrysaVideo.pasted(draft)?.url||"","https://…",
       t("Встав посилання на YouTube, TikTok, Vimeo, відеофайл, трансляцію або сайт. Якщо джерело не підтримує плеєр, відкриємо оригінал. Не надсилай приватні посилання.",
         "Paste a YouTube, TikTok, Vimeo, video file, stream or website link. If the source cannot play here, open the original. Do not share private links."));
     const check=el(form,"button","pair-option pair-preview",t("Переглянути перед запрошенням","Preview before inviting"));
     const frame=el(form,"div","pair-preview-frame");
     frame.hidden=true;
-    input.oninput=()=>{stopPreview();warning.replaceChildren();};
+    const route=el(form,"div","pair-help");
+    form.insertBefore(route,check);
+    function refreshSource(){
+      stopPreview();
+      warning.replaceChildren();
+      route.replaceChildren();
+      const link=window.OrysaVideo.pasted(input.value);
+      route.hidden=!link;
+      check.hidden=link?.kind==="external";
+      if(!link)return;
+      const site=new URL(link.url).hostname;
+      if(link.kind==="external"){
+        el(route,"span","",t("Без синхронізації · ","No sync · "));
+        external(route,link.url,t("Відкрити ","Open ")+site);
+      }else{
+        route.textContent=site;
+      }
+    }
+    input.oninput=refreshSource;
+    refreshSource();
     function source(){
-      const src=window.OrysaVideo.source(input.value.trim());
+      const src=window.OrysaVideo.pasted(input.value);
       if(!src)warning.textContent=t("Встав публічне HTTPS-посилання без приватних ключів або пароля.","Paste a public HTTPS link without private keys or passwords.");
       return src;
     }
@@ -357,13 +387,14 @@
         external(warning,link.url,openOriginal);
         return;
       }
+      external(warning,link.url,openOriginal);
       frame.hidden=false;
       check.hidden=true;
       const demo=window.OrysaVideo.linked(frame,{src:link.url},link.start||0,{
         canPlay:()=>hub.open&&!document.hidden&&!locked,
         onControl:()=>{},
         onStatus:code=>{
-          if(!["error","unsupported","external"].includes(code)||!frame.isConnected||check.hidden===false)return;
+          if(!["error","unsupported","external","slow"].includes(code)||!frame.isConnected||check.hidden===false)return;
           stopPreview();
           warning.textContent=t("Відео не відтворюється в Orysa. ","This video cannot play in Orysa. ");
           external(warning,link.url,openOriginal);
