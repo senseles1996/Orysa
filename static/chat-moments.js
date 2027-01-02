@@ -2758,6 +2758,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
   }
   const followChat=window.OrysaConversation({wordKey,languages});
   function understand(raw,prior,side,now) {
+    if (window.OrysaDialogue9?.pauseForHealth(raw)) return {};
     const turn=scripted(raw,prior,side,now);
     if (mode!=="all" || box.dataset.hidden==="1" || raw.length>300) return turn;
     return followChat(raw,prior,side,now,turn);

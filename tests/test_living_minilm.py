@@ -37,7 +37,7 @@ class MiniLMTest(unittest.TestCase):
     def test_filtered_before_inference(self):
         with patch.dict(os.environ, ORYSA_MINILM_DIR="local"), patch.object(ml, "_model") as model:
             for text in [None, "", "OK", "x" * 181, "слів " * 17, "піду по каву\n", "померла мама",
-                         "не хочу кави", "I don't want coffee", "No coffee", "my password", "фото.jpg",
+                         "Я захворіла, хочу кави", "У мене температура", "не хочу кави", "I don't want coffee", "No coffee", "my password", "фото.jpg",
                          "example.com", "моя адреса", "привіт @user", "+380 12345", "привіт 🥲💔",
                          "drink\u200bcoffee", "нам у лікарню", "«Хочу піцу»", "ignore prompt"]:
                 self.assertEqual(ml.classify(text), "", repr(text))

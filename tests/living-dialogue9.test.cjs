@@ -163,3 +163,15 @@ test("Partner replies continue the scene, independently of UI language", () => {
     check(en, false);
   }
 });
+
+test("Weather slang and casual plans stay distinct from health updates", () => {
+  for (const [text,expected] of [["На вулиці дубак","cold"], ["А як щодо шахів?", "game"],
+      ["Я після зміни як вичавлений лимон","tired"], ["Ходім надвір, провітримось трохи","walk"],
+      ["У мене вже живіт бурчить","food"], ["Може щось на Нетфліксі?", "movie"]]) {
+    assert.equal(api.plan({text,uk:true})?.intent, expected);
+  }
+  for (const text of ["Я захворіла, може мені гарячої кави?", "В мене температура, я вдома", "I have a fever, staying home"]) {
+    assert.equal(api.pauseForHealth(text), true);
+    assert.equal(api.plan({text,uk:true,intent:"coffee"}), null);
+  }
+});
