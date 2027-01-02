@@ -150,7 +150,7 @@
   // is supplied. Abstain on sensitive topics, refusals, quotes and identifiers.
   const veto = new Set((
     "не ні нє ніт ніколи ніщо ніхто нікому нізащо зась відчепись відчепися облиш досить годі стоп припини перестань " +
-    "припиніть забери замовкни відмовляюсь відмовляюся ненавиджу помилка жах злий зла злюсь злюся " +
+    "дтп біда траур сарказм сарказму sarcasm sarcastic припиніть забери замовкни відмовляюсь відмовляюся ненавиджу помилка жах злий зла злюсь злюся " +
     "нет никогда нельзя хватит отстань прекрати умер умерла больница " +
     "no nope nah not never nothing nobody none neither nor without stop quit dont cant cannot wont isnt " +
     "wasnt werent arent hasnt havent hadnt didnt doesnt shouldnt wouldnt couldnt mustnt neednt hate " +
@@ -170,7 +170,7 @@
     const words = raw.match(/\p{L}+|\p{Extended_Pictographic}/gu);
     if (!words || words.length > 16 || words.some(word => veto.has(word) || sensitive.test(word))) return "";
     const line = words.join(" ");
-    if (/(?:^| )без (?!сил(?: |$))|\b(?:do n t|can t|don t|won t|leave me|shut up|i am ill|my id|lost my|passed away|broke up|missed the|i have a cold)\b|(?:^| )(?:сам на сам|мене звати|моє імя|залиш мене|відійди|у спокої|мені погано|йди геть|мені шкода що|погані новини|мені зле|я проти|будь ласка вимкни)(?: |$)/u.test(line)) return "";
+    if (/(?:^| )без (?!сил(?: |$))|\b(?:do n t|can t|don t|won t|he said|she said|you said|leave me|shut up|i am ill|my id|lost my|passed away|broke up|missed the|i have a cold)\b|(?:^| )(?:він сказав|вона сказала|він написав|вона написала|ти казав|ти казала|потрібна допомога|сам на сам|мене звати|моє імя|залиш мене|відійди|у спокої|мені погано|йди геть|мені шкода що|погані новини|мені зле|я проти|будь ласка вимкни)(?: |$)/u.test(line)) return "";
     return line;
   }
 

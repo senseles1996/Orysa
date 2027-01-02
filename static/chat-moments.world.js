@@ -835,3 +835,337 @@ ku|Bigire|Min girt|Dîsa ji te re|Ez ê veşêrim|Min negirt|Ji te re|Spas|Ji mi
   return {inventory,titles,routes,exchanges,propScene,sceneFor,token,library,reply,begin,
     motionFrames,perform,shade,intensity,steps,gestures:paws.length*2};
 };
+
+// The actor pair sees only newly committed turns. Keep a small, expiring topic
+// in the open chat. Nothing here reads a draft, trains on history or sends text.
+window.OrysaConversation = ({wordKey,languages}) => {
+  const lexicon=new Map(), exact=new Map(), controls=new Set(["yes","no","later"]);
+  function put(map,key,kind) {
+    if (!key) return;
+    if (!map.has(key)) map.set(key,new Set());
+    map.get(key).add(kind);
+  }
+  function key(s) {
+    return wordKey(s.replace(/[ʼ’`]/gu,"'")).replace(/(\p{L})\1{2,}/gu,"$1");
+  }
+  for(const line of `
+hello|привіт|привітки|привітик|привітулі|привітики|привітос|привіточки|привєт|прівєт|привііт|привіііт|привит|здоровенькі були|доброго дня|добрий день|добрий вечір|доброго вечора|ку ку|добридень|хелоу
+how|як ти|як ви|як справи|як ся маєш|як маємось|як у тебе справи|як в тебе справи|як там у тебе|як воно|як життя|шо нового|що нового|як у тебе діла|як настрій|як твій день|як минув день|як день пройшов|як пройшов день|як поживаєш|як самопочуття
+okay|все добре|усе добре|все ок|усе ок|все окей|всьо ок|все гуд|в мене норм|у мене норм|та норм|та нормально|все чудово|все супер|справи добре|все шляхом|потихеньку|все чотко|все файно|усе гаразд|все гаразд
+badDay|день не задався|день не вдався|важкий день|тяжкий день|день був важкий|день був важким|так собі|сьогодні не дуже|день такий собі|день не дуже|сьогодні не мій день|якийсь день невдалий|складний день|настрій ніякий|настрою нема|настрій не дуже|все сьогодні шкереберть|все з рук валиться|сьогодні без настрою|сьогодні якось сумно
+support|я поруч|я поряд|я завжди поруч|я з тобою|я із тобою|я тебе слухаю|слухаю тебе|можеш на мене розраховувати|я в тебе вірю|вірю в тебе|ти впораєшся|ти справишся|тримаю за тебе кулачки|тримаю кулачки|я на твоєму боці|можеш мені розказати|можеш виговоритись|я тебе розумію|все вийде|у тебе вийде
+tired|я втомився|я втомилась|я втомилася|я стомився|я стомилась|я стомилася|втомився вже|втомилась вже|дуже втомилась|дуже втомився|я без сил|вже без сил|сил нема|очі злипаються|валюсь з ніг|вже устала|я устав|я вимотався|я вимоталась|хочу спати
+rest|відпочинь|перепочинь|йди відпочивай|іди відпочивай|треба відпочити|треба перепочити|піди приляж|лягай відпочинь|лягай спати|йди поспи|іди поспи|трохи поспи|ходімо відпочинемо|зроби перерву|видихни трохи|дай собі час|я відпочиваю|трохи полежу|піду відпочину|хочу відпочити
+hungry|хочу їсти|їсти хочу|хочу їстоньки|хочеться їсти|щось я зголоднів|щось я зголодніла|я голодний|я голодна|я голоден|зголоднів|зголодніла|зголодніли|хочеш їсти|їсти хочеш|ти голодний|ти голодна|я б щось з'їв|я б щось з'їла|живіт бурчить|хочу перекусити
+eat|що їстимемо|шо будем їсти|що будемо їсти|ти їв|ти їла|ти поїв|ти поїла|я поїв|я поїла|я їм|смачного|пішли їсти|ходімо їсти|ходім поїмо|ходімо перекусимо|замовимо піцу|йдемо обідати|повечеряємо разом|що на вечерю|шо на вечерю
+coffee|кава|каву|кави|кавусі|кавусю|кавка|кавки|кавку|кавочку|кавочка|кавусик|флет вайт|лате|латте|капучино|капучіно|еспресо|американо|кофе|кавичку
+tea|гарячий чай|по чаю|на чай|за чаєм|заварю чай|заварила чай|заварив чай|п'ю чай|пити чай|будеш чай|поп'ємо чаю|хочеш чай|чайку|чаю хочеш|хочу чаю|будеш чаю|зелений чай|чорний чай|чай з лимоном|чайочок
+invite|побачимось|побачимося|зустрінемось|зустрінемося|перетнемось|перетнемося|зустрінемось сьогодні|хочу з тобою побачитись|коли тебе побачу|коли побачимось|є плани|які плани|шо по планах|що по планах|шо робиш ввечері|що робиш увечері|вільний сьогодні|вільна сьогодні|проведемо час разом|може кудись сходимо
+walk|гуляти підемо|йдем гуляти|ідемо гуляти|ходім гуляти|пішли гуляти|го гуляти|підемо гуляти|го погуляєм|погуляємо|прогуляємось|прогуляємося|пройдемося|вийдемо на вулицю|вийдеш гуляти|вийдеш надвір|пішли в парк|на прогулянку|хочу гуляти|подихаємо повітрям|вийти прогулятись
+movie|подивимось кіно|дивлюсь кіно|дивлюся кіно|в кіно|у кіно|кіношку|кіношка|фільм|фільми|фільмець|фільмик|серіал|серіальчик|мультик|мультфільм|подивимось разом|глянемо разом|що подивитися|шо подивитись|глянем фільм
+music|слухаю музику|слухаю пісню|яка пісня|що за пісня|шо за трек|що за трек|включи музику|вмикай музику|музон|послухай трек|слухаємо разом|послухаємо разом|улюблена пісня|цю пісню|ця пісня|цей трек|скинь трек|скинь пісню|слухаю радіо|вмикай радіо
+game|зіграємо|пограємо|граємо|го грати|го катку|ще одну катку|зайдемо в гру|хочеш пограти|може пограємо|зіграєм разом|йдемо грати|у що граєш|в що граєш|хочу пограти|хочу реванш|як щодо реваншу|твій хід|мій хід|партію в шахи|граєш зі мною
+yes|так|так так|тааак|таак|ага|агась|авжеж|звісно|давай|давай давай|да|ок|окей|окі|домовились|домовилися|згоден|згодна|залюбки|я в ділі
+no|ні|нє|нєа|нєє|ніт|не сьогодні|цього разу без мене|не хочу|не буду|не треба|не вийде|не можу|я пас|навряд чи|краще ні|не цього разу|я проти|відмовлюсь|передумала|передумав
+later|пізніше|згодом|потім|попізніше|трошки пізніше|потім напишу|може пізніше|може завтра|не зараз|трохи згодом|чуть пізніше|іншим разом|поки рано|краще завтра|напишу пізніше|перенесемо|наступного разу|як звільнюся|як звільнюсь|звільнюся згодом
+when|коли саме|коли зможеш|коли будеш|коли приїдеш|коли прийдеш|коли вийдеш|коли чекати|коли тебе чекати|о котрій|на котру|в котрій годині|в скільки|во скільки|о якій годині|на яку годину|якого числа|в який день|скільки ще чекати|через скільки|о котрій тобі зручно
+soon|скоро|скоро буду|скоро буду вдома|зараз буду|зараз прийду|ще хвилинку|ще хвилина|за хвилину|через хвилину|за п'ять хвилин|за п'ять хвилинок|через п'ять хвилин|за 5 хв|через 5 хв|за 10 хв|через 10 хв|за пів години|за годину|ось ось буду|щас буду
+coming|вже їду|уже їду|я їду|їду до тебе|я в дорозі|я у дорозі|вже в дорозі|уже в дорозі|виїжджаю|виїхав|виїхала|вже йду|вже іду|я йду|підходжу|під'їжджаю|я виходжу|вже виходжу|я вийшов|я вийшла
+waiting|чекаю на тебе|чекаю тебе|тебе чекаю|я чекаю|вже чекаю|на тебе чекаю|буду чекати|жду тебе|я жду|жду на тебе|почекаю|чекатиму|не поспішай|я зачекаю|я почекаю|чекаю внизу|стою чекаю|чекаю біля входу
+arrived|я вже тут|я тут|я на місці|на місці вже|я приїхав|я приїхала|вже приїхав|вже приїхала|я прийшов|я прийшла|вже прийшов|вже прийшла|добрався|добралась|дістався|дісталась|доїхав|доїхала|я внизу|я біля входу
+where|де ти|ти де|а ти де|де ви|ви де|ти зараз де|де зараз ти|де тебе шукати|ти ще далеко|далеко ще|куди ти пропав|куди ти пропала|куди зник|куди зникла|де подівся|де поділась|де знаходишся|скинь геолокацію|скинь локацію|ти де зараз
+home|я вдома|я дома|вже вдома|уже вдома|вже дома|уже дома|ти вдома|ти дома|повернувся додому|повернулася додому|повернулась додому|прийшла додому|прийшов додому|їду додому|йду додому|хочу додому|нарешті вдома|зараз вдома|вдома вже|дома вже
+celebrate|все вийшло|мені вдалося|у мене вийшло|в мене вийшло|я зміг|я змогла|я впорався|я впоралась|я впоралася|ми це зробили|я виграв|я виграла|ми виграли|я переміг|я перемогла|я склав іспит|я склала іспит|мене взяли|ми перемогли|урааа
+congrats|вітаю тебе|вітаю вас|мої вітання|приймай вітання|молодець|молодчинка|молодці|красунчик|пишаюсь тобою|пишаюся тобою|я тобою пишаюсь|пишаюся вами|так тримати|радий за тебе|рада за тебе|це круто|от це ти даєш|ти молодець|ти найкраща|ти найкращий
+joke|я жартую|це жарт|просто жарт|жартую|пожартував|пожартувала|я прикалуюсь|приколююсь|це прикол|та я жартую|жарт дня|є анекдот|слухай прикол|хочеш прикол|розказати анекдот|я тебе розіграв|я тебе розіграла|та я приколююсь
+laugh|ахаха|ахах|ахахах|ахахаха|ахахахаха|хаха|хахаха|ха ха|хі хі|хіхі|регочу|ржу|орууу|я сміюсь|я сміюся|це реально смішно|лол|до сліз смішно|аж до сліз сміюсь|дуже смішно
+thanks|дякую|дяки|дяк|дякую тобі|дякую вам|дуже дякую|щиро дякую|красно дякую|велике дякую|величезне спасибі|спасибі|спасибки|спасіба|сенкс|мерсі|вдячна тобі|вдячний тобі|дякуюю|дякуююю|дякую від душі
+welcome|нема за що|немає за що|нема за шо|та нема за що|нема за віщо|не за що|будь ласка|будь ласочка|завжди будь ласка|звертайся|радий допомогти|рада допомогти|завжди радий допомогти|завжди рада допомогти|без проблем|мені приємно|на здоров'я|прошу дуже
+sorry|вибач|вибачте|вибачай|вибач мене|вибач мені|пробач|пробач мене|пробач мені|перепрошую|прошу вибачення|сорі|соррі|я винен|я винна|це моя провина|я помилився|я помилилась|я помилилася|мені шкода|я був неправий
+forgive|вибачаю|пробачаю|я тебе пробачаю|я тебе вибачаю|я тобі пробачаю|не ображаюсь|не ображаюся|я не серджусь|я не злюся|без образ|забули про це|нічого страшного|ми в розрахунку|миримось|помиримось|помиримося|миримося|мир дружба
+miss|сумую за тобою|за тобою сумую|скучив за тобою|скучила за тобою|скучаю за тобою|скучив по тобі|скучила по тобі|скучаю по тобі|я скучив|я скучила|я скучаю|я сумую|сумую дуже|дуже сумую|мені тебе бракує|тебе не вистачає|не вистачає тебе|заскучив|заскучила|сумую за вами
+hug|обіймаю|обіймашки|обіймемося|обіймемось|обійми мене|обійму тебе|обійняти тебе|можна обійняти|обіймаю тебе|міцно обіймаю|хочу обіймів|хочу обійняти|можна тебе обійняти|лови обійми|обнімаю|обійняв|обійняла|обіймашечки|пригорну тебе|пригорни мене
+love|люблю тебе|тебе люблю|кохаю тебе|тебе кохаю|я тебе кохаю|я тебе люблю|я тя люблю|кохаю|люблю вас|люблю тя|обожнюю тебе|ти моє щастя|ти моє кохання|ти моя любов|ти моя радість|я закоханий в тебе|я закохана в тебе|люблю тебе дуже|люблю тебе сильно|ти мені подобаєшся
+goodnight|добраніч|надобраніч|на добраніч|солодких снів|спокійної ночі|гарних снів|добрих снів|солоденьких снів|солоденької ночі|доброї ночі|добранічки|на добранічки|надобранічки|споки|на добраніч рідна|на добраніч рідний|сонечко добраніч|приємних снів|спи солодко|спи спокійно
+morning|доброго ранку|добрий ранок|доброго раночку|добрий раночок|раночку|з добрим ранком|з добрим раночком|ранок добрий|утречка|доброго ранку сонечко|я вже прокинувся|я вже прокинулась|прокинулась|прокинувся|вже встав|вже встала|прокидайся|гарного ранку|як спалося|як спалось
+bye|бувай|бувайте|до зустрічі|до завтра|до зв'язку|до вечора|па па|чао|пока|поки бувай|тоді до завтра|гарного дня|гарного вечора|спишемося|до скорого|до побачення|почуємось|почуємося|спишемось|я побіг
+busy|зайнятий|зайнята|я зайнятий|я зайнята|зараз зайнятий|зараз зайнята|я на роботі|на роботі зараз|купу справ|купа справ|маю справи|маю роботу|я працюю|я за кермом|я на зустрічі|я на парі|зараз працюю|я на нараді|передзвоню|зараз ніколи
+cold|мені холодно|холодно|змерз|змерзла|замерз|замерзла|мерзну|на вулиці холодно|надворі холодно|на вулиці мороз|прохолодно|руки змерзли|щось зимно|мені зимно|холодина|ну й холод|тут холодно|я змерз|я змерзла|до кісток промерз
+rain|йде дощ|іде дощ|падає дощ|дощить|дощик|злива|ливень|у нас дощ|в нас дощ|знову дощ|дощ пішов|пішов дощ|на вулиці дощ|ллє як з відра|дощ ллє|мокрий до нитки|мокра до нитки|намокла|промокла|промок
+warm|мені тепло|тут тепло|тепленько|тепло на душі|на душі тепло|на вулиці тепло|надворі тепло|зігрію|зігріти тебе|тримай плед|укрийся пледом|вкрийся ковдрою|одягайся тепло|вдягнись тепліше|зігрійся|потепліло|гріюсь|сиди в теплі|тримай ковдру|дуже тепло
+worry|я хвилююсь|я хвилююся|хвилююсь за тебе|я переживаю|переживаю за тебе|трохи нервую|мені тривожно|мені неспокійно|я нервую|я трохи нервую|щось я хвилююсь|дуже переживаю|я трохи хвилююся|дуже хвилююсь|хвилююсь трохи|якось неспокійно|я на нервах|щось тривожно|трохи переживаю|я хвилююся за тебе
+relief|мені краще|мені вже краще|стало легше|вже легше|полегшало|мені полегшало|я заспокоївся|я заспокоїлась|я заспокоїлася|я вже спокійна|я вже спокійний|можна видихнути|відлягло від серця|відпустило|нарешті видихнув|нарешті видихнула|тепер спокійно|вже все минуло|наче легше|вже краще
+gift|подарунок|подаруночок|подаруночки|я тобі дещо купив|я тобі дещо купила|маю дещо для тебе|це тобі|тримай подарунок|маю для тебе дещо|я тобі дещо приніс|я тобі дещо принесла|хочу тобі подарувати|це для тебе|лови подарунок|дещо для тебе|тримай від мене|я дещо підготував|я дещо підготувала
+surprise|сюрприз|сюрпризик|сюрпрайз|от сюрприз|отакої|нічого собі|ого|огоо|огооо|ого нічого собі|вау|вааау|вау вау|ти ба|я в шоці|не очікував|не очікувала|неочікувано|отак несподіванка|як несподівано
+curious|цікаво|як цікаво|мені цікаво|ну розказуй|розказуй|розповідай|розкажи|ну й що далі|що там|шо там|а що там|що це|шо це|що всередині|шо всередині|хочу знати|покажи|дай глянути|заінтригував|заінтригувала
+hello|hey there|hi there|hello|hey you|hiya|cześć|hejka|siema|witaj|привет|приветик|здравствуй|здорово друг|hola|holaaa|qué onda|buenas buenas|salut|coucou|hello toi|salut toi|hallo|hallöchen|grüß dich|na du|ciao|ehi ciao|salve|ciao bella|olá|oiê|oi gente|e aí
+how|how are you|how are u|how's it going|how you doing|how was your day|what's up|hru|jak się masz|jak leci|co tam u ciebie|jak tam dzień|co słychać|как дела|как ты|как у тебя|как день прошёл|как настроение|cómo estás|cómo te va|qué tal|cómo te fue hoy|comment ça va|ça va toi|comment vas tu|ta journée s'est bien passée|wie geht's dir|wie geht es dir|wie läuft's|wie war dein tag|come stai|come va|tutto bene da te|com'è andata oggi|como você tá|como vai|tudo bem contigo|como estás|como foi seu dia
+okay|i'm fine|i'm good|doing well|all good here|pretty good|u mnie dobrze|wszystko gra|mam się dobrze|u mnie spoko|у меня всё хорошо|всё нормально|у меня все ок|всё отлично|estoy bien|todo bien por aquí|me va genial|muy bien gracias|je vais bien|ça va bien|tout va bien|ça roule|mir geht's gut|alles bestens|bei mir läuft's|mir geht es gut|sto bene|tutto a posto|va tutto bene|alla grande|estou bem|tô bem|tudo certo por aqui|tudo tranquilo
+badDay|rough day|bad day|hard day|today was awful|feeling down|ciężki dzień|mam zły dzień|kiepsko się czuję|jest mi smutno|тяжёлый день|плохой день|мне грустно|день не задался|día difícil|mal día|estoy triste|hoy me fue fatal|journée difficile|mauvaise journée|j'ai le moral à zéro|ça va mal|schlechter tag|harter tag|mir geht's schlecht|bin traurig|giornata difficile|giornata storta|sono triste|oggi è andata male|dia difícil|dia ruim|que dia péssimo|tô triste
+support|i'm here for you|i've got your back|i'm with you|you can count on me|jestem przy tobie|jestem z tobą|możesz na mnie liczyć|trzymam za ciebie kciuki|я рядом|я с тобой|можешь на меня рассчитывать|я тебя поддержу|estoy contigo|cuenta conmigo|aquí estoy para ti|te apoyo|je suis là pour toi|je te soutiens|tu peux compter sur moi|je suis avec toi|ich bin für dich da|ich steh hinter dir|du kannst auf mich zählen|ich bin bei dir|sono qui per te|sono con te|puoi contare su di me|ti sono vicino|estou com você|pode contar comigo|tô aqui pra você|estou contigo
+tired|i'm tired|so tired|i'm exhausted|worn out|i'm beat|jestem zmęczony|jestem zmęczona|padam z nóg|nie mam już siły|я устал|я устала|валюсь с ног|я вымоталась|сил нет|estoy cansado|estoy cansada|estoy agotado|estoy agotada|je suis fatigué|je suis fatiguée|je suis crevé|je suis crevée|j'en peux plus|bin müde|ich bin erschöpft|bin total platt|ich bin kaputt|sono stanco|sono stanca|sono a pezzi|che stanchezza|tô cansado|tô cansada|estou exausto|estou exausta|sem energia
+rest|get some rest|take a break|go rest|rest up|odpocznij|zrób sobie przerwę|połóż się|wyśpij się|отдохни|тебе надо отдохнуть|сделай перерыв|ложись отдохнуть|descansa un poco|tómate un descanso|ve a descansar|a descansar|repose-toi|fais une pause|va te reposer|prends du repos|ruh dich aus|mach eine pause|gönn dir eine pause|leg dich hin|riposati|fai una pausa|vai a riposare|prenditi una pausa|vai descansar|descansa um pouco|faz uma pausa|tira uma folga
+hungry|i'm hungry|i'm starving|so hungry|are you hungry|jestem głodny|jestem głodna|chce mi się jeść|głodny jesteś|я голодный|я голодная|хочу есть|ты голоден|ты голодна|tengo hambre|me muero de hambre|tienes hambre|qué hambre|j'ai faim|je meurs de faim|t'as faim|j'ai la dalle|ich hab hunger|ich habe hunger|bist du hungrig|bin hungrig|ho fame|che fame|sto morendo di fame|hai fame|tô com fome|estou com fome|que fome|tá com fome
+eat|let's eat|grab a bite|let's get food|let's order pizza|come eat|chodź coś zjeść|zjedzmy coś|zamówmy pizzę|chodź na obiad|давай поедим|пойдём поедим|закажем пиццу|иди кушать|vamos a comer|comemos algo|pedimos pizza|vamos a cenar|on va manger|on se fait une pizza|viens manger|on mange ensemble|lass uns essen|gehen wir essen|pizza bestellen|komm essen|mangiamo qualcosa|andiamo a mangiare|ordiniamo una pizza|vieni a cena|vamos comer|bora comer|vamos pedir pizza|vem jantar
+coffee|want coffee|want some coffee|grab a coffee|coffee time|let's get coffee|napijemy się kawy|chcesz kawę|chodź na kawę|czas na kawę|хочешь кофе|давай выпьем кофе|пойдём на кофе|время кофе|quieres café|tomamos un café|vamos por un café|hora del café|on prend un café|tu veux un café|pause café|un petit café|lust auf kaffee|kaffee trinken|zeit für kaffee|willst du einen kaffee|prendiamo un caffè|vuoi un caffè|pausa caffè|andiamo al bar per un caffè|quer café|vamos tomar um café|bora tomar café|hora do café
+tea|want some tea|cup of tea|tea time|let's have tea|chcesz herbaty|napijemy się herbaty|chodź na herbatę|zrobię herbatę|хочешь чаю|выпьем чаю|давай чай|пойдём на чай|quieres té|una taza de té|tomamos un té|hora del té|tu veux du thé|une tasse de thé|on prend un thé|heure du thé|eine tasse tee|lust auf tee|trinken wir tee|möchtest du tee|vuoi un tè|prendiamo un tè|una tazza di tè|ora del tè|quer chá|vamos tomar chá|uma xícara de chá|hora do chá
+invite|let's meet up|let's hang out|wanna meet|want to meet up|shall we meet|spotkajmy się|widzimy się dziś|może się spotkamy|chcesz się spotkać|давай встретимся|увидимся сегодня|может встретимся|хочешь встретиться|quedamos hoy|nos vemos hoy|te apetece quedar|vamos a vernos|on se voit ce soir|on se retrouve|ça te dit de se voir|on se voit demain|wollen wir uns treffen|lass uns treffen|sehen wir uns heute|hast du lust auf ein treffen|ci vediamo oggi|vediamoci|ti va di vederci|ci troviamo stasera|vamos nos encontrar|bora se ver|a gente se vê hoje|vamos combinar de sair
+walk|go for a walk|let's go outside|wanna go out|let's take a walk|idziemy na spacer|chodź na dwór|przejdziemy się|chodźmy na spacer|пойдём гулять|давай прогуляемся|выйдем на улицу|пойдём на прогулку|vamos a pasear|salimos a caminar|damos una vuelta|vamos al parque|on va se balader|on sort un peu|on fait un tour|allons marcher|gehen wir spazieren|lass uns rausgehen|lust auf einen spaziergang|raus an die frische luft|facciamo due passi|andiamo a fare un giro|usciamo un po'|facciamo una passeggiata|vamos passear|bora dar uma volta|vamos caminhar|vamos ao parque
+movie|watch a movie|movie night|let's watch something|go to the movies|obejrzymy film|chodźmy do kina|wieczór filmowy|obejrzyjmy coś|посмотрим фильм|пойдём в кино|давай что-нибудь посмотрим|кино вечером|vemos una peli|vamos al cine|noche de películas|ponemos una película|on regarde un film|on va au ciné|soirée cinéma|on se fait un film|film schauen|ins kino gehen|heute filmabend|schauen wir einen film|guardiamo un film|andiamo al cinema|serata film|vediamo qualcosa|vamos ver um filme|bora pro cinema|noite de cinema|vamos assistir a um filme
+music|play some music|let's listen to music|put some music on|send me a song|włącz muzykę|posłuchajmy muzyki|puść coś|wyślij mi piosenkę|включи музыку|давай послушаем музыку|ставь музыку|скинь песню|pon música|escuchamos música|mándame una canción|vamos a escuchar música|mets de la musique|on écoute de la musique|envoie une chanson|on met du son|mach musik an|musik hören|spiel ein lied|schick mir einen song|metti un po' di musica|ascoltiamo musica|mandami una canzone|metti una canzone|coloca uma música|vamos ouvir música|manda uma música|bota um som
+game|wanna play|let's play|play a game|up for a game|zagramy w coś|chcesz zagrać|zagrajmy|partyjka|давай сыграем|сыграем во что-нибудь|хочешь поиграть|погнали играть|jugamos algo|echamos una partida|quieres jugar|vamos a jugar|on joue ensemble|tu veux jouer|on fait une partie|ça te dit une partie|wollen wir spielen|lass uns spielen|lust auf eine runde|spielen wir was|giochiamo insieme|vuoi giocare|facciamo una partita|ti va di giocare|vamos jogar|bora jogar|quer jogar|uma partida
+yes|yes|yeah|yep|sure|absolutely|sounds good|i'm in|count me in|tak|jasne|pewnie|zgoda|wchodzę w to|да|ага|давай|конечно|согласен|согласна|я за|sí|claro|vale|me apunto|de acuerdo|oui|ouais|bien sûr|carrément|ça marche|ja|klar|gerne|na klar|bin dabei|sì|certo|va bene|ci sto|volentieri|sim|claro que sim|bora|com certeza|topo
+no|no|nope|no thanks|i don't want to|i'd rather not|nie|nie chcę|nie dzięki|raczej nie|нет|не хочу|нет спасибо|не буду|неа|no gracias|no quiero|prefiero que no|mejor no|non|non merci|pas envie|je préfère pas|nein|nee|nein danke|lieber nicht|will ich nicht|no grazie|non mi va|preferisco di no|non voglio|não|não quero|não obrigado|não obrigada|prefiro não
+later|maybe later|some other time|not right now|how about tomorrow|może później|innym razem|nie teraz|może jutro|давай позже|может потом|в другой раз|не сейчас|más tarde|en otro momento|ahora no|mejor mañana|plus tard|une autre fois|pas maintenant|peut-être demain|vielleicht später|ein andermal|nicht jetzt|lieber morgen|più tardi|un'altra volta|non adesso|magari domani|mais tarde|outra hora|agora não|talvez amanhã
+when|when exactly|what time|when are we meeting|when works for you|o której|kiedy dokładnie|na którą|kiedy ci pasuje|во сколько|когда именно|когда встретимся|когда тебе удобно|a qué hora|cuándo quedamos|cuándo exactamente|cuándo te viene bien|à quelle heure|quand exactement|on se voit quand|quand ça t'arrange|um wie viel uhr|wann genau|wann treffen wir uns|wann passt es dir|a che ora|quando ci vediamo|quando esattamente|quando ti va|que horas|quando exatamente|quando a gente se vê|quando pode ser
+soon|be there soon|in five minutes|in a minute|almost there|za chwilę|za pięć minut|zaraz będę|już blisko|скоро буду|через пять минут|через минуту|почти на месте|en cinco minutos|en un minuto|ya casi llego|llego pronto|dans cinq minutes|dans une minute|j'arrive bientôt|j'y suis presque|in fünf minuten|bin gleich da|in einer minute|fast da|tra cinque minuti|tra un minuto|arrivo subito|ci sono quasi|em cinco minutos|daqui a pouco|já já chego|quase chegando
+coming|on my way|i'm coming|heading over|leaving now|już jadę|jestem w drodze|już idę|właśnie wychodzę|уже еду|я в пути|уже иду|я выхожу|ya voy|voy de camino|estoy en camino|ya salgo|j'arrive|je suis en route|je pars maintenant|je viens de partir|bin unterwegs|ich komme|ich fahre los|bin auf dem weg|sto arrivando|sono per strada|sono in viaggio|parto ora|já estou indo|tô a caminho|estou chegando|já vou
+waiting|i'm waiting|waiting for you|i'll wait|i can wait|czekam na ciebie|już czekam|poczekam|mogę poczekać|я жду|жду тебя|подожду|я подожду|te espero|estoy esperando|aquí te espero|puedo esperar|je t'attends|je vais attendre|je peux attendre|on t'attend|ich warte|warte auf dich|ich kann warten|wir warten auf dich|ti aspetto|sto aspettando|posso aspettare|ti aspettiamo|tô esperando|te espero aqui|vou esperar|posso esperar
+arrived|i've arrived|just got here|i'm here now|made it here|już jestem|dotarłem|dotarłam|jestem na miejscu|я на месте|я приехал|я приехала|уже здесь|ya llegué|estoy aquí|acabo de llegar|ya estoy aquí|je suis arrivé|je suis arrivée|je viens d'arriver|je suis sur place|bin da|bin angekommen|ich bin jetzt hier|gerade angekommen|sono arrivato|sono arrivata|sono qui adesso|appena arrivato|já cheguei|acabei de chegar|tô aqui agora|estou aqui
+where|where are you|where are u|where you at|where r u|wya|gdzie jesteś|gdzie ty jesteś|gdzie teraz jesteś|gdzie cię szukać|ты где|где ты|где ты сейчас|где тебя искать|dónde estás|por dónde andas|dónde andas|en dónde estás|t'es où|tu es où|où es-tu|t'es où là|wo bist du|wo steckst du|wo bist du gerade|wo finde ich dich|dove sei|dove ti trovi|dove sei ora|ma dove sei|onde você está|cadê você|onde você tá|onde estás
+home|i'm home|back home|are you home|got home|jestem w domu|jesteś w domu|już w domu|wracam do domu|я дома|ты дома|уже дома|вернулся домой|вернулась домой|estoy en casa|estás en casa|ya en casa|llegué a casa|je suis à la maison|t'es chez toi|je suis rentré|je suis rentrée|bin zu hause|bin zuhause|bist du zu hause|wieder daheim|sono a casa|sei a casa|tornato a casa|tornata a casa|tô em casa|estou em casa|você tá em casa|cheguei em casa
+celebrate|i did it|we did it|i got the job|i passed|we won|let's celebrate|udało się|zdałem|zdałam|wygraliśmy|świętujmy|у меня получилось|я сдал экзамен|я сдала экзамен|мы выиграли|давай отметим|lo logré|lo conseguimos|hemos ganado|aprobé el examen|vamos a celebrar|j'ai réussi|on a gagné|j'ai eu le poste|on fête ça|ich hab's geschafft|ich habe bestanden|wir haben gewonnen|lass uns feiern|ce l'ho fatta|abbiamo vinto|ho superato l'esame|festeggiamo|eu consegui|a gente conseguiu|ganhamos|vamos comemorar
+congrats|congrats|congratulations|well done|proud of you|so happy for you|gratulacje|brawo|jestem z ciebie dumny|jestem z ciebie dumna|świetna robota|поздравляю|молодец|горжусь тобой|рада за тебя|рад за тебя|felicidades|enhorabuena|bien hecho|estoy orgulloso de ti|estoy orgullosa de ti|félicitations|bravo|fier de toi|fière de toi|bien joué|glückwunsch|herzlichen glückwunsch|gut gemacht|stolz auf dich|complimenti|congratulazioni|sono fiero di te|sono fiera di te|bravissimo|bravissima|parabéns|mandou bem|tenho orgulho de você|muito feliz por você
+joke|just kidding|i'm joking|only joking|just a joke|i was kidding|żartuję|to tylko żart|tak sobie żartuję|dla żartu|я шучу|это шутка|да я прикалываюсь|просто пошутил|просто пошутила|es broma|estoy bromeando|era una broma|solo bromeaba|je plaisante|je rigole|c'est une blague|je te taquine|nur spaß|war ein witz|ich mache nur spaß|ich scherze|sto scherzando|scherzavo|è uno scherzo|ti prendo in giro|tô brincando|é brincadeira|só de brincadeira|estou zoando
+laugh|haha|hahaha|ahaha|lmao|lol|can't stop laughing|that's hilarious|hahahaha|ale śmieszne|umieram ze śmiechu|pękam ze śmiechu|ахаха|ахахах|хахаха|ржу|очень смешно|не могу перестать смеяться|jaja|jajaja|jajajaja|me muero de risa|qué risa|mdr|ptdr|je suis mort de rire|je suis morte de rire|trop drôle|hihi|ich lach mich kaputt|wie lustig|ich kann nicht mehr vor lachen|ahahah|ahahaha|muoio dal ridere|che ridere|troppo divertente|kkkk|kkkkk|rsrs|morri de rir|que engraçado
+thanks|thanks|thank you|thanks a lot|thank u|thx|tysm|dzięki|dziękuję|wielkie dzięki|dzięki wielkie|спасибо|спасибки|большое спасибо|спс|благодарю|gracias|muchas gracias|mil gracias|te lo agradezco|merci|merci beaucoup|un grand merci|je te remercie|danke|vielen dank|dankeschön|danke dir|grazie|grazie mille|ti ringrazio|grazie di cuore|obrigado|obrigada|valeu|muito obrigado|muito obrigada
+welcome|you're welcome|no problem|my pleasure|happy to help|nie ma za co|cała przyjemność po mojej stronie|bez problemu|drobiazg|не за что|всегда пожалуйста|без проблем|рад помочь|рада помочь|de nada|no hay de qué|con gusto|para eso estamos|de rien|avec plaisir|pas de souci|je t'en prie|gern geschehen|kein problem|nichts zu danken|immer gerne|di niente|figurati|non c'è di che|è un piacere|por nada|não tem de quê|não precisa agradecer|foi um prazer
+sorry|i'm sorry|i am sorry|so sorry|my bad|forgive me|przepraszam|wybacz mi|moja wina|bardzo mi przykro|прости|извини|прошу прощения|виноват|виновата|lo siento|perdóname|disculpa|fue mi culpa|désolé|désolée|je suis désolé|pardon|excuse-moi|tut mir leid|entschuldige|verzeih mir|mein fehler|mi dispiace|scusami|perdonami|colpa mia|desculpa|me perdoa|foi mal|sinto muito
+forgive|it's okay|no worries|i forgive you|we're good|nic się nie stało|wybaczam ci|już dobrze|nie gniewam się|всё хорошо|всё в порядке|я тебя прощаю|не обижаюсь|ничего страшного|no pasa nada|te perdono|está todo bien|no te preocupes|c'est pas grave|je te pardonne|aucun souci|je ne t'en veux pas|schon gut|ich verzeihe dir|alles gut|nicht schlimm|non fa niente|ti perdono|non preoccuparti|nessun problema|tá tudo bem|eu te perdoo|sem problemas|não tem problema
+miss|i miss you|miss u|miss you so much|missing you|wish you were here|tęsknię za tobą|brakuje mi ciebie|już tęsknię|bardzo tęsknię|я скучаю|скучаю по тебе|соскучился|соскучилась|мне тебя не хватает|te extraño|te echo de menos|me haces falta|te extraño mucho|tu me manques|tu me manques beaucoup|tu me manques déjà|tu me manques trop|ich vermisse dich|du fehlst mir|vermisse dich|ich vermiss dich|mi manchi|mi manchi tanto|sento la tua mancanza|già mi manchi|saudades de você|estou com saudade|tô com saudade|sinto sua falta|tenho saudades tuas
+hug|sending hugs|big hug|hug me|can i hug you|hugs for you|przytulam|ściskam cię|przytul mnie|mogę cię przytulić|обнимаю|крепко обнимаю|обними меня|можно тебя обнять|un abrazo|te abrazo|abrázame|puedo abrazarte|je te serre dans mes bras|un gros câlin|fais-moi un câlin|je peux te faire un câlin|ich drück dich|fühl dich gedrückt|umarm mich|darf ich dich umarmen|ti abbraccio|un abbraccio|abbracciami|posso abbracciarti|um abraço|te abraço|me abraça|posso te abraçar
+love|i love you|i really love you|love u|love you too|luv u|kocham cię|bardzo cię kocham|ja też cię kocham|kocham ciebie|я тебя люблю|люблю тебя|я тоже тебя люблю|обожаю тебя|te amo|te quiero mucho|yo también te amo|te adoro|je t'aime|je t'adore|moi aussi je t'aime|je t'aime fort|ich liebe dich|hab dich lieb|ich liebe dich auch|ich lieb dich|ti amo|ti voglio bene|ti adoro|ti amo anch'io|eu te amo|amo você|também te amo|amo-te
+goodnight|good night|goodnight|sweet dreams|sleep well|night night|dobranoc|słodkich snów|śpij dobrze|kolorowych snów|спокойной ночи|сладких снов|спи сладко|доброй ночи|споки|buenas noches|dulces sueños|que descanses|duerme bien|bonne nuit|fais de beaux rêves|dors bien|bonne nuit à toi|gute nacht|schlaf gut|träum süß|süße träume|buonanotte|sogni d'oro|dormi bene|buona notte|boa noite|bons sonhos|dorme bem|durma bem
+morning|good morning|morning sunshine|rise and shine|wakey wakey|dzień dobry|dobrego poranka|miłego dnia|wstawaj śpiochu|доброе утро|с добрым утром|доброго утра|хорошего дня|buenos días|buen día|feliz día|arriba dormilón|bonjour|bonne journée|bonjour toi|bien dormi|guten morgen|schönen guten morgen|guten start in den tag|schönen tag|buongiorno|buon giorno|buona giornata|ben svegliato|bom dia|ótimo dia|bom dia pra você|tenha um bom dia
+bye|bye|goodbye|see you later|see you soon|talk to you later|pa pa|do zobaczenia|na razie|do jutra|пока|до встречи|до завтра|увидимся позже|adiós|hasta luego|hasta mañana|nos vemos pronto|au revoir|à bientôt|à demain|à plus tard|tschüss|bis später|bis morgen|mach's gut|arrivederci|a dopo|ci vediamo dopo|a domani|tchau|até logo|até amanhã|até mais
+busy|i'm busy|are you busy|in a meeting|busy right now|jestem zajęty|jestem zajęta|jesteś teraz zajęty|mam spotkanie|я занят|я занята|ты занят|ты занята|я на совещании|estoy ocupado|estoy ocupada|estás ocupado|estás ocupada|estoy en una reunión|je suis occupé|je suis occupée|t'es occupé|je suis en réunion|bin beschäftigt|hast du gerade viel zu tun|bin im meeting|hab gerade keine zeit|sono occupato|sono occupata|sei impegnato|sei impegnata|sono in riunione|estou ocupado|estou ocupada|tá ocupado|tá ocupada|estou em reunião
+cold|i'm cold|i'm freezing|it's so cold|feeling chilly|zimno mi|ale zimno|marznę|strasznie zimno|мне холодно|я замёрз|я замёрзла|очень холодно|tengo frío|qué frío|me estoy congelando|hace mucho frío|j'ai froid|je me gèle|il fait froid|il fait un froid de canard|mir ist kalt|ich friere|es ist kalt|bin am frieren|ho freddo|che freddo|sto gelando|fa molto freddo|tô com frio|estou com frio|que frio|tá muito frio
+rain|it's raining|pouring rain|rainy day|it started raining|pada deszcz|leje jak z cebra|zaczęło padać|ale ulewa|идёт дождь|идет дождь|начался дождь|льёт как из ведра|у нас дождь|está lloviendo|qué lluvia|empezó a llover|llueve mucho|il pleut|il se met à pleuvoir|quelle pluie|il tombe des cordes|es regnet|es schüttet|was für ein regen|es fängt an zu regnen|sta piovendo|che pioggia|piove forte|ha iniziato a piovere|tá chovendo|está chovendo|começou a chover|que chuva
+warm|i'll warm you up|here's a blanket|keep warm|stay warm|i'll bring a blanket|ogrzeję cię|weź koc|otul się|ubierz się ciepło|я тебя согрею|держи плед|согревайся|оденься теплее|te doy una manta|te voy a abrigar|abrígate|te traigo una manta|je te réchauffe|prends une couverture|couvre-toi|je t'apporte un plaid|ich wärm dich|nimm eine decke|zieh dich warm an|ich bring dir eine decke|ti scaldo io|prendi una coperta|copriti bene|ti porto una coperta|vou te aquecer|pega um cobertor|se agasalha|te levo uma manta
+worry|i'm worried|i'm nervous|feeling anxious|i'm scared|martwię się|denerwuję się|trochę się boję|stresuję się|я волнуюсь|я переживаю|мне тревожно|мне страшно|estoy preocupado|estoy preocupada|estoy nervioso|estoy nerviosa|tengo miedo|je m'inquiète|je suis stressé|je suis stressée|j'ai peur|ich mache mir sorgen|ich bin nervös|ich hab angst|bin aufgeregt|sono preoccupato|sono preoccupata|sono nervoso|sono nervosa|ho paura|tô preocupado|tô preocupada|estou nervoso|estou nervosa|tô com medo
+relief|i feel better|what a relief|i'm calmer now|feeling better now|już mi lepiej|co za ulga|kamień z serca|już mi lżej|мне уже лучше|мне легче|полегчало|отлегло от сердца|теперь спокойнее|me siento mejor|qué alivio|ya estoy más tranquilo|ya estoy más tranquila|je me sens mieux|quel soulagement|ça va mieux|je suis rassuré|mir geht's besser|was für eine erleichterung|jetzt bin ich beruhigt|bin erleichtert|mi sento meglio|che sollievo|ora sono più tranquillo|ora sono più tranquilla|estou melhor|que alívio|já estou mais calmo|já estou mais calma
+gift|a gift for you|i got you something|here's your present|this is for you|mam coś dla ciebie|prezent dla ciebie|mam dla ciebie prezent|to dla ciebie|это тебе|у меня для тебя подарок|подарок для тебя|вот твой подарок|un regalo para ti|tengo algo para ti|te traje un regalo|esto es para ti|un cadeau pour toi|j'ai quelque chose pour toi|je t'ai pris un cadeau|c'est pour toi|ein geschenk für dich|ich hab was für dich|das ist für dich|ich schenke dir|un regalo per te|ho qualcosa per te|ti ho preso un regalo|questo è per te|um presente pra você|tenho algo para você|isso é pra você|trouxe um presente pra você
+surprise|i have a surprise|got a surprise for you|it's a surprise|surprise for you|mam niespodziankę|niespodzianka dla ciebie|to niespodzianka|mam dla ciebie niespodziankę|у меня сюрприз|сюрприз для тебя|это сюрприз|у меня для тебя сюрприз|tengo una sorpresa|es una sorpresa|sorpresa para ti|te tengo una sorpresa|j'ai une surprise|c'est une surprise|une surprise pour toi|j'ai une surprise pour toi|ich hab eine überraschung|das ist eine überraschung|überraschung für dich|ich habe eine überraschung für dich|ho una sorpresa|è una sorpresa|sorpresa per te|ho una sorpresa per te|tenho uma surpresa|é uma surpresa|surpresa pra você|tenho uma surpresa para você
+curious|what's inside|show me|can i see|give me a hint|tell me more|co jest w środku|pokaż mi|daj wskazówkę|powiedz coś więcej|что внутри|покажи мне|дай подсказку|расскажи подробнее|мне интересно|qué hay dentro|muéstrame|dame una pista|cuéntame más|qu'est-ce qu'il y a dedans|montre-moi|donne-moi un indice|raconte-moi la suite|was ist drin|zeig mal|gib mir einen tipp|erzähl mir mehr|cosa c'è dentro|fammi vedere|dammi un indizio|raccontami di più|o que tem dentro|me mostra|me dá uma dica|conta mais
+how|як твої справи|як там справи|як у тебе|як в тебе|як сьогодні настрій|як сьогодні день|як там справи в тебе|як твої діла|як минув твій день|як там ти|як ти там|як ти сьогодні|як діла|шо ти|що ти|як твої діла|як минув день|а ти як|а в тебе як|шо робиш|чим займаєшся|як воно|як справи|як день|ну як там|як пройшов день
+okay|норм|нормально|супер|добре у мене|прекрасно|добре дякую|все класно|чудово|норм а в тебе|норм а ти
+walk|spacer|на вулицю|погуляти|прогулятись|пройдемось|на прогулянку|підемо гуляти|гуляти підемо|пішли гулять|гуляти підеш|вийдемо подихаємо
+movie|кіно|го фільм|глянемо кіно|дивитися кіно|у кіно|в кіно|кіно глянемо|подивимось щось|серіальчик|кіно ввечері|кино вечером|movie night
+tea|чай|чайок|чайку|чаю|на чай|по чаю|чай з лимоном|tea together|tea break
+coffee|на каву|по каві|кави|кавусі|кавуську|кавусю|випити кави|кафешку
+eat|перекусимо|перекусити|піцу|піца|суші|на вечерю|поїмо|бургери|на обід|повечеряємо|снідаємо|замовимо їсти|замовимо щось|піцу замовим|order pizza|grab some food|pizza tonight
+hungry|щось їсти хочу|хочу щось зʼїсти|живіт бурчить|хочу їсти|зголоднів|зголодніла
+music|підіймай гучність|вмикай|включай|потанцюємо|танцюємо|послухаємо щось|пісню скину|го музику|слухай трек|врубай|улюблений трек|слухаємо разом
+invite|зустрінемось|зустрінемося|побачимось|побачимося|які плани|ти вільна|ти вільний|ти вільна сьогодні|є плани|на побачення
+when|коли|а коли|о котрій|о якій годині|в скільки|на коли|на яку годину|де зустрінемось|де зустрінемося|коли саме|о якій|в якій годині|what time
+soon|буду за|за хвилинку|за пʼять хвилин|ще хвилин|я скоро|через хвилин|через п'ять хвилин
+coming|вже виходжу|я вже в дорозі|я в дорозі|я виїжджаю|вже їду|виїжджаю|вже близько|вже йду|їду до тебе|заїду за тобою
+waiting|зачекаю|я чекаю|чекаю тебе|чекаю на тебе|я зачекаю|чекаю|жду тебя|i'm waiting
+arrived|я тут|вже на місці|я біля входу|я вже тут|приїхав|приїхала|я під будинком|виходь|i'm outside
+yes|ага звісно|я згодна|я згоден|класна ідея|давай спробуємо|давай тоді|👍 ок|авжеж|давай|добре|добре давай|з радістю|по руках|по руках тоді|окей|ок|оке|добро|йде|домовились|домовилися|підходить|я за|я в ділі|я з вами|я тільки за|залюбки|погнали|поїхали|го|ага|угу|да|звучить класно|та давай|чом би й ні|sounds good to me|works for me|deal|let's do it|ok|okay|sure thing
+no|не сьогодні|не вийде|не вийде сьогодні|не хочу|не зможу|відмовляюсь|мені не підходить|не треба|передумав|передумала|вже не треба|no way|can't make it|not today|nie dam rady
+later|іншим разом|не зараз|потім|пізніше|давай іншим разом|давай завтра|може завтра|пока не знаю|подумаю|хз|ще не знаю|не впевнений|не впевнена|maybe|not sure
+support|я тебе вислухаю|можеш мені розповісти|мені можеш розказати|я з тобою|я поруч|можеш виговоритися|як я можу допомогти|тримаю за тебе кулаки|все вийде|все буде добре|розповідай|тримайся|слухаю тебе|вірю в тебе|я поряд|дай обійму
+badDay|день так собі|день був так собі|день якийсь важкий|день паршивий|настрій на нулі|день не дуже|так собі|важкий день|жахливий день|день був важкий
+tired|ледве живий|ледве жива|після зміни без сил|вже з ніг валюсь|втома накрила|сил нема|я без сил|сил нуль|я втомився|я втомилась|я втомилася|я так втомився|я так втомилась|без сил|втомився|втомилась|втомилася
+worry|переживаю|мені тривожно|я хвилююсь|мені страшно|страшно якось|хвилююся|нервую|я на нервах
+relief|вже легше|полегшало|мені стало легше|все налагодилось|стало краще|мені вже краще
+thanks|дякую|спасибі|дуже дякую|дякую тобі|дякую що ти є|спасибки|дякую що вислухав|дякую що вислухала|thank you|thanks
+hello|привіт|привітик|доброго дня|вітаю тебе|куку|привітулі|хай|дарова|добрий вечір|привітики
+joke|маю прикол|цікавий прикол|хочеш прикол|ти зараз впадеш|оце так прикол
+laugh|ахах|ахаха|ахахах|ахахаха|ха ха|хаха|хахах|ржу|смішно|ха ха ха|з мене досить ахаха|лол
+celebrate|у мене вийшло|вийшло нарешті|нарешті вийшло|я здав|я здала|іспит склав|я склав|я склала|мене взяли|я отримав роботу|я отримала роботу
+congrats|вітаю|горджусь тобою|пишаюся тобою|пишаюсь тобою|ти молодець|молодчинка|так тримати|круто|ти зміг|ти змогла
+cold|змерзла|змерз|мерзну|холодно|задубів|промерзла
+rain|дощить|злива|дощ іде|дощ пішов|пішов дощ|дощ ллє|дощ на вулиці|ллє як з відра
+warm|бери парасольку|тримай парасолю|візьми парасольку|маю парасолю|візьму парасолю|зігрію|зігріти|плед|укутайся|закутайся
+sleepy|пора спати|хочу спати|спатки|лягаю спати|іду спати|йду спати
+mutual|і тобі|тобі також|тобі теж|навзаєм|і я|я теж|я також|взаємно|і я за тобою|я так само|і я тебе|мені теж|me too|same here|you too|я тоже|ja też|yo también|moi aussi
+`.trim().split("\n")) {
+    const [kind,...values]=line.split("|");
+    for (const value of values) put(lexicon,key(value),kind);
+  }
+  // Reuse exact localized short turns without treating unrelated words from
+  // another language as a cue inside a longer sentence.
+  const kinds=["hello","thanks","goodnight","morning","love","miss","mutual","how","okay","badDay","support","sorry","coffee","yes","no"];
+  for(const [, ...words] of languages) words.forEach((s,i)=>put(exact,wordKey(s),kinds[i]));
+  const gestures=[
+    [/👋/u,"hello"],[/😂|🤣|😹/u,"laugh"],[/👏|🥳/u,"congrats"],[/😴|🥱/u,"sleepy"],
+    [/🍵|🫖/u,"tea"],[/🍕|🍔|🍣/u,"eat"],[/🎧|🎶/u,"music"],[/🎥|🍿/u,"movie"],
+    [/🥶/u,"cold"],[/☔|🌧/u,"rain"],[/🎁/u,"gift"],[/🤗|🫂/u,"hug"],[/🙏/u,"thanks"]
+  ];
+  const veto=/(?:^| )(?:стоп|досить|припини|годі|відчепись|дай спокій|залиш мене|небезпека|біда|траур|помер\p{L}*|загину\p{L}*|лікарн\p{L}*|похорон\p{L}*|співчуваю|смерть|аварія|дтп|обстріл\p{L}*|ракета|тривога|втрата|суїцид|розійшлися|потрібна допомога|він сказав|вона сказала|він написав|вона написала|ти казав|ти казала|сарказм|умер\p{L}*|болезнь|больнице|отстань|stop|leave me alone|passed away|died|funeral|hospital|emergency|he said|she said|you said|sarcasm|zmarł\p{L}*|pogrzeb)(?: |$)/u;
+  const negative=/(?:^| )(?:не|ні|ніколи|нет|нельзя|no|not|never|don t|doesn t|dont|won t|cannot|can t|nie|nigdy|nein|nicht|non|não|nunca)(?: |$)/u;
+  const maybe=/(?:^| )(?:але|проте|однак|зате|тільки не|можливо|мабуть|певно|посмотрим|но|but|except|perhaps|ale|aber|pero|mais|mas)(?: |$)/u;
+  const timeOfDay=/^(?:(?:давай|тоді|буду|можу|десь|сьогодні|завтра|краще|після роботи|о|об|на|після|в|у|за|через|at|around|in|about|a las|vers) )*(?:[01]?\d|2[0-3]|п ятій|шостій|сьомій|восьмій|дев ятій|десятій|одинадцятій|дванадцятій|першій|другій|третій|четвертій)(?: [0-5]\d)?(?: (?:хв|хвилин|хвилини|години|вечора|вечері|ранку|вечером|pm|am|min|mins|minutes|буду|підійде|норм|ок|як тобі|зручно))?$/u;
+  const cues={
+    hello:"wave",how:"hmm",okay:"sun",badDay:"rain",support:"hug",tired:"night",rest:"night",sleepy:"night",
+    hungry:"cake",eat:"cake",coffee:"coffee",tea:"coffee",invite:"hey",walk:"run",movie:"wow",music:"dance",game:"ball",
+    coming:"car",waiting:"find",arrived:"wave",where:"find",home:"sun",celebrate:"cup",congrats:"cup",joke:"hey",
+    laugh:"laugh",thanks:"thanks",welcome:"wave",sorry:"hmm",forgive:"hug",miss:"miss",hug:"hug",love:"love",
+    goodnight:"night",morning:"sun",bye:"wave",busy:"hmm",cold:"ice",rain:"rain",warm:"sun",worry:"hmm",
+    relief:"sun",gift:"magic",surprise:"wow",curious:"find"
+  };
+  const topics={
+    coffee:["toast","☕","Кава","Coffee"],tea:["toast","🍵","Чай","Tea"],eat:["share","🍕","Перекус","A bite together"],
+    walk:["promise","🍃","Прогулянка","Walk"],movie:["share","🍿","Кіно","Movie night"],music:["dance","🎵","Музика","Music"],
+    invite:["promise","📅","Зустріч","Meet up"],game:["play","🎮","Гра","Game"]
+  };
+  const presets={
+    chat:["greet","","Розмова","Conversation"],
+    check:["wonder","","Як справи","Checking in"],bright:["greet","☀️","Добрі новини","Good news"],
+    care:["listen","","Підтримка","Support"],relax:["sleep","🌙","Відпочинок","Rest"],
+    listen:["listen","","Поруч","Here for you"],relief:["promise","","Стало легше","Feeling better"],
+    sleep:["sleep","🌙","Час спати","Bedtime"],agree:["promise","","Домовились","Agreed"],
+    time:["wait","⏰","Обирають час","Choosing a time"],clock:["promise","🕒","Звіряють час","Checking the time"],
+    road:["wait","🚗","У дорозі","On the way"],wait:["wait","","Чекають","Waiting"],
+    meet:["greet","👋","Зустрілись","Meeting up"],laugh:["laugh","","Сміються","Sharing a laugh"],
+    happy:["toast","⭐","Святкують","Celebrating"],wish:["share","🎁","Сюрприз","A surprise"],
+    share:["share","","Дякують","Thanks"],warm:["share","🧣","Зігріваються","Warming up"],
+    shelter:["share","☂️","Під однією парасолею","Sharing an umbrella"],
+    cuddle:["cuddle","","Обійми","Hugs"],peace:["promise","","Миряться","Making peace"],
+    wave:["greet","","Прощаються","Saying goodbye"],...topics
+  };
+  // Only meaningful answers continue a topic. Queries, deferrals and
+  // replies to an unrelated message must never become acceptance.
+  const relations=new Map();
+  function rule(before,after,name,next) {
+    for (const from of before.split(" ")) for (const to of after.split(" "))
+      relations.set(from+"/"+to,[name,next||to]);
+  }
+  rule("hello","hello","chat");
+  rule("hello morning","how","check");
+  rule("how","okay relief","bright");
+  rule("okay","okay relief","bright");
+  rule("home","home arrived","meet");
+  rule("music","music","music");
+  rule("movie","movie","movie");
+
+  rule("how","busy tired badDay worry","care");
+  rule("how","home coming","chat");
+  rule("badDay worry tired busy","support","listen","support");
+  rule("tired sleepy","rest goodnight","relax","goodnight");
+  rule("tired badDay worry miss","hug","cuddle","support");
+  rule("support rest","relief okay","relief");
+  rule("support","thanks","share","thanks");
+  rule("support","badDay worry","listen","worry");
+  rule("rest sleepy goodnight","sleepy goodnight mutual","sleep","goodnight");
+  rule("morning","morning","bright");
+  rule("busy","rest","relax");
+  rule("cold","coffee","coffee");
+  rule("warm","thanks","share");
+  rule("morning","coffee","coffee");
+  rule("morning","tea","tea");
+  rule("hungry","eat","eat");
+  rule("hungry","mutual","eat","hungry");
+  rule("eat","hungry eat","eat","eat");
+  rule("where waiting","coming soon","road","coming");
+  rule("where waiting coming soon","arrived home","meet","arrived");
+  rule("coming soon","waiting","wait","waiting");
+  rule("coming waiting","soon","wait","coming");
+  rule("where coming waiting","when","time","when");
+  rule("when","clock soon","clock","clock");
+  rule("clock","yes okay","agree","agreed");
+  rule("clock agreed","coming soon","road","coming");
+  rule("clock agreed","waiting","wait","waiting");
+  rule("celebrate","congrats surprise","happy","congrats");
+  rule("congrats","thanks","happy","thanks");
+  rule("laugh joke","laugh joke","laugh","laugh");
+  rule("thanks","welcome","share");
+  rule("gift","thanks surprise curious","wish");
+  rule("curious","gift surprise","wish");
+  rule("surprise","laugh","laugh");
+  rule("sorry","forgive okay","peace");
+  rule("miss love hug","hug","cuddle");
+  rule("miss love","mutual","cuddle");
+  rule("rain","warm","shelter");
+  rule("cold","warm tea","warm");
+  rule("bye","bye","wave");
+  for(const topic of Object.keys(topics)) {
+    rule(topic,"when","time","when");
+    rule(topic,"clock","clock","clock");
+    rule(topic,"yes okay",topic,"agreed");
+    rule(topic,"coming soon","road","coming");
+    rule(topic,"waiting","wait","waiting");
+  }
+  rule("invite walk","coffee tea movie eat music game walk","agree");
+  const affirmative=/^(?:(?:та|ну|ну що|о|ой|ага|звісно|так|давай|да|ок|okay|ok|well|yes|yeah|sure|ну да) )*(?:так|звісно|авжеж|з радістю|із задоволенням|я за|я тільки за|за|ага|давай|домовились|домовилися|згоден|згодна|ок|супер|чудово|добре|підходить|поїхали|погнали|йдемо|підемо|го|чому б і ні|я згодна|я згоден|залюбки|будь ласка|sure|let s go|sounds good|yes|please|of course|i m in|да|конечно|я согласна|я согласен|tak|pewnie|jasne)$/u;
+  const priority="badDay worry tired support relief sorry forgive rain cold warm how where when clock waiting arrived soon coming sleepy goodnight celebrate congrats hungry tea coffee eat movie walk music game gift curious surprise invite laugh joke hug love miss mutual thanks welcome bye rest home okay hello morning busy yes".split(" ");
+  function read(raw,previous) {
+    if (raw.length>300 || /[«»“”"🙄🤡]|https?:|www\.|\|\|/iu.test(raw)) return;
+    const phrase=key(raw),words=phrase.split(" ");
+    if (veto.test(phrase)||words.length>32 || /(?:^| )(?:люблю|кохаю|love|обожнюю|любиш|кохаєш) (?:каву|кави|футбол|кіно|піцу|шоколад|музику|пиво|coffee|pizza|football|кофе)(?: |$)/u.test(phrase)) return;
+    const hits=new Set(exact.get(wordKey(raw)));
+    // Bound scanning by phrase length, not by vocabulary size.
+    for (let i=0;i<words.length;i++) {
+      for (let end=Math.min(i+8,words.length);end>i;end--) {
+        const terms=lexicon.get(words.slice(i,end).join(" "));
+        if (!terms) continue;
+        for(const term of terms) hits.add(term);
+        i=end-1;
+        break;
+      }
+    }
+    if(hits.has("no") || hits.has("later")) return;
+    if(negative.test(phrase) && !["badDay","support","welcome","tired","forgive","worry"].some(k=>lexicon.get(phrase)?.has(k)))return;
+    for (const [emoji,kind] of gestures) if(emoji.test(raw))hits.add(kind);
+    const thumbs=/^(?:👍|👌|✅)[\u{1F3FB}-\u{1F3FF}]?[!\s]*$/u.test(raw);
+    if(thumbs)hits.add("yes");
+    if(/^(?:[аaхx][ахахhaхx]{3,}|(?:ha){2,}|(?:ха){2,})$/iu.test(phrase)) hits.add("laugh");
+    if(previous && timeOfDay.test(phrase))hits.add("clock");
+    if(!hits.size) {
+      if(words.length>=2 && words.length<=12 && !/[\d@#<>]/.test(raw) && !maybe.test(phrase))return "plain";
+      return;
+    }
+    const question=/[?？؟]/u.test(raw);
+    if(previous?.kind==="how" && /^(?:норм|нормально|добре|чудово|все ок|все добре|супер) (?:а ти|а у тебе|а в тебе|а ти як)$/u.test(phrase))return "okay";
+    if(question && ["love","miss","hug","support","celebrate","tired","okay","badDay","worry"].some(k=>hits.has(k)))return;
+    if((hits.has("love")||hits.has("miss")) && /(?:^| )(?:його|її|каву|кави|їжу|піцу|музику|футбол|coffee|pizza|him|her|them|it|кофе)(?: |$)/u.test(phrase))return;
+    if(hits.has("yes") && (question || maybe.test(phrase) ||
+        !(thumbs || exact.get(wordKey(raw))?.has("yes") || lexicon.get(phrase)?.has("yes") || affirmative.test(phrase)) ||
+        /(?:^| )(?:завтра|колись|інше|замість|дуже|багато|tomorrow|instead)(?: |$)/u.test(phrase)))hits.delete("yes");
+    if(maybe.test(phrase))hits.delete("mutual");
+    if(previous && Object.hasOwn(topics,previous.kind) && hits.has("yes") && exact.get(wordKey(raw))?.has("yes"))return "yes";
+    if (previous?.kind==="celebrate" && hits.has("congrats"))return "congrats";
+    if (previous?.kind==="how" && hits.has("okay") && !hits.has("badDay") && !hits.has("tired"))return "okay";
+    // A phrase like “так втомився” describes fatigue, not agreement.
+    return priority.find(k=>hits.has(k));
+  }
+  return function annotate(raw,prior,side,time,turn) {
+    if(turn.bridge || turn.local || turn.item || turn.scene?.item ||
+       turn.scene?.id.startsWith("tale-")) return turn;
+    const last=prior?.thread;
+    // One short clarification from the sender may complete a split invitation.
+    // Preserve the original time limit and never turn it into a reply to oneself.
+    if (last && prior.side===side && !prior.bridged && time>=prior.time && time-prior.time<15000 &&
+        Object.hasOwn(topics,last.kind) && !turn.scene && !/[«»“”"🙄🤡]/u.test(raw) &&
+        (timeOfDay.test(key(raw)) || /^(?:сьогодні|завтра|зараз|після роботи|після пар|сьогодні ввечері|увечері|ввечері|вечором|після обіду|на вихідних|в суботу|в неділю|today|tonight|after work|this evening|dzisiaj|wieczorem|сегодня вечером)$/u.test(key(raw))))
+      return {bridge:true,clarification:true};
+    const previous=last && prior.side!==side && time>=prior.time && time-prior.time<60000 &&
+      time-last.start<120000 && last.hops<7 ? last : null;
+    const kind=read(raw,previous);
+    if (previous?.kind==="how" && kind==="okay" && /(?:^| )а (?:ти|ти як|у тебе|в тебе)$/u.test(key(raw)))
+      return {cue:{id:"sun"},thread:{kind:"how",start:previous.start,hops:previous.hops+1},
+        scene:{id:"life-return",a:prior.id,b:"sun",uk:"А ти як?",en:"How about you?",prop:"star",acting:"greet"},
+        started:previous.start,depth:previous.hops+1};
+    if(previous && ["acceptCoffee","acceptDance","kickoff","acceptHug"].includes(turn.scene?.id)
+       && kind!=="yes" && /(?:^| )(?:так|да|давай|sure|yes|ok|хочу|ага|звісно|згодна|згоден)(?: |$)/u.test(key(raw))
+       && !/^(?:хочу|хочу звісно)$/u.test(key(raw))) return {};
+    if(!kind)return turn;
+    const single={kind,hops:0,start:time};
+    const link=previous && relations.get(previous.kind+"/"+kind);
+    const thread=link ? {kind:link[1],start:previous.start,hops:previous.hops+1} : single;
+    if(turn.scene) return {...turn,thread};
+    if(link) {
+      const name=link[0];
+      const [acting,glyph,uk,en]=presets[name];
+      const a=prior.id, b=cues[kind]||"wave";
+      const scene={id:"life-"+name,a,b,uk,en,prop:"star",acting,glyph};
+      return {cue:{id:b},scene,thread,started:thread.start,depth:thread.hops};
+    }
+    if(turn.cue)return {...turn,thread};
+    if(kind==="plain")return {thread};
+    if(controls.has(kind)||!cues[kind])return turn;
+    return {cue:{id:cues[kind]},thread};
+  };
+};
