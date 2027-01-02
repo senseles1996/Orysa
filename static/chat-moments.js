@@ -3460,31 +3460,55 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       });
       shelf.append(actor,emotion,level,row,random);play();
     }
+    let itemLanguage;
     function objects(){
       const categories=Object.keys(world.titles);
       const group=select(t("Предмети","Objects"),Object.values(world.titles));
       const icons=document.createElement("div");icons.className="lw8-icons";
-      const kind=select(t("Передача","Exchange"),world.routes.map(r=>t(r[0],r[1])));
+      const locale=select(t("Мова обміну","Exchange language"),[]);
+      locale.className="lw8-locale";
+      for (const [code,name] of Object.entries({...titles,...additional})) locale.add(new Option(name,code));
+      locale.value=itemLanguage || language.value;
+      const kind=select(t("Передача","Exchange"),[]);
       const replies=select(t("Репліка","Response"),[]);
       const stage=button("",()=>stage.querySelector(".lw-partner")?.click());
       stage.className="lw8-stage";stage.setAttribute("aria-label",t("Передати","Pass"));
       const send=document.createElement("div"),info=lwNote();
-      let current;
+      const offer=previous?.side===1 && previous.intent?.startsWith("item/") &&
+        performance.now()-previous.seen<60000 && textBody(previous.row) &&
+        previous.intent.split("/");
+      const incoming=offer && world.inventory[offer[1]];
+      if(incoming)group.value=String(categories.indexOf(incoming.group));
+      let current=incoming;
       function show(){
-        const k=+kind.value, j=Math.max(0,replies.selectedIndex), route=world.routes[k];
-        const phrase=t(route[0],route[1])+" "+current.sign;
+        const k=+kind.value, j=Math.max(0,replies.selectedIndex);
+        const [intro,...answers]=world.exchanges.get(locale.value)[k];
+        const phrase=intro+" "+current.sign;
         const scene=world.propScene(current,k,j);
         paired(stage,scene.a,scene.b,scene);
-        info.textContent=phrase+" → "+t(scene.uk,scene.en);
-        send.replaceChildren(toDraft(t("Вставити в чернетку","Insert into draft"),phrase));
+        info.textContent=phrase+" → "+answers[j];
+        const first=toDraft(t("Почати","Start"),phrase);
+        const answer=toDraft(t("Відповісти","Reply"),answers[j]);
+        if (first.disabled) send.replaceChildren(first);
+        else send.replaceChildren(first,answer);
       }
-      function refreshReplies(){
-        replies.replaceChildren();world.routes[+kind.value][2].forEach(([u,e],j)=>replies.add(new Option(t(u,e),j)));
+      function refreshReplies(selected=0){
+        replies.replaceChildren();
+        world.exchanges.get(locale.value)[+kind.value].slice(1).forEach((line,j)=>replies.add(new Option(line,j)));
+        replies.value=String(selected);
         show();
+      }
+      function translate(initial) {
+        const k=initial && offer ? +offer[2] : +kind.value, j=+replies.value;
+        kind.replaceChildren();
+        world.exchanges.get(locale.value).forEach(([line],i)=>kind.add(new Option(line,i)));
+        kind.value=String(k);
+        for (const node of [kind,replies,info]) {node.lang=locale.value;node.dir="auto";}
+        if(!initial) refreshReplies(j);
       }
       function populate(){
         const data=world.inventory.filter(x=>x.group===categories[+group.value]);
-        icons.replaceChildren();current=data[0];
+        icons.replaceChildren();if(!data.includes(current))current=data[0];
         for (const item of data) {
           const tile=button(item.glyph,()=>{
             icons.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed","false");
@@ -3493,11 +3517,18 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
           tile.setAttribute("aria-pressed",String(current===item));
           icons.append(tile);
         }
-        icons.scrollTop=0;refreshReplies();
+        icons.scrollTop=0;
+        const picked=icons.querySelector('[aria-pressed=true]');
+        if (picked) icons.scrollTop=picked.offsetTop-icons.firstElementChild.offsetTop;
+        refreshReplies();
       }
-      group.onchange=populate;kind.onchange=refreshReplies;replies.onchange=show;
+      locale.onchange=()=>{itemLanguage=locale.value;translate(false);};
+      group.onchange=populate;kind.onchange=()=>refreshReplies();replies.onchange=show;
       const row=document.createElement("div");row.className="lw8-row";row.append(kind,replies);
-      shelf.append(group,icons,stage,row,info,send);populate();
+      send.className="lw8-row";
+      const hint=lwNote(t("Вставити в чернетку","Insert into draft"));
+      const controls=document.createElement("div");controls.className="lw8-row";controls.append(group,locale);
+      shelf.append(controls,icons,stage,row,info,hint,send);translate(true);populate();
     }
     function tales(){
       const titles=select(t("Історія","Story"),world.library.map(story=>t(...story.name)));
