@@ -8193,6 +8193,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             css += f'<link rel="stylesheet" href="/static/call-controls.css?v={static_version()}">'
         scripts = (("together-music", "together-video", "chat-table") if "chat-together" in assets else
                    ("together-music",) if self._radio_page else ()) + assets
+        if "chat-moments" in scripts:
+            position = scripts.index("chat-moments")
+            scripts = (scripts[:position] + ("chat-moments.world", "chat-moments.games")
+                       + scripts[position:])
         if self._radio_page:
             scripts = ("radio-player", "radio-library") + scripts
         if current_path == "/live":
@@ -20726,7 +20730,19 @@ class SocialHandler(BaseHTTPRequestHandler):
             fields = set(data) - {"csrf_token"}
             if fields == {"hero"}:
                 if hero not in ("auto", "cat", "fox", "bunny", "owl", "coon", "hedgehog",
-                                "bruno", "panda", "nova"):
+                                "bruno", "panda", "nova",
+                                "lynx", "stag", "bear", "squirrel", "wolf", "badger", "otter", "skunk",
+                                "lion", "tiger", "giraffe", "zebra", "leopard", "rhino", "hippo", "elephant",
+                                "redpanda", "koala", "kangaroo", "sloth", "lemur", "tapir", "bat", "mouse",
+                                "cow", "pig", "sheep", "goat", "horse", "donkey", "alpaca", "chick",
+                                "penguin", "parrot", "eagle", "flamingo", "peacock", "toucan", "duck", "crane",
+                                "whale", "orca", "shark", "dolphin", "octopus", "seal", "turtle", "clownfish",
+                                "frog", "axolotl", "gecko", "croc", "cobra", "iguana", "chameleon", "salamander",
+                                "bee", "ladybird", "beetle", "dragonfly", "butterfly", "moth", "snail", "cricket",
+                                "dragon", "unicorn", "griffin", "phoenix", "yeti", "mermaid", "fairy", "goblin",
+                                "robot", "rocket", "star", "moon", "sun", "planet", "cloud", "comet",
+                                "apple", "pear", "strawberry", "pineapple", "blueberry", "lemon", "watermelon", "peach",
+                                "cactus", "mushroom", "sprout", "rose", "sunflower", "tulip", "clover", "acorn"):
                     return self._send_json({"ok": False}, 400)
             elif (fields not in ({"tap"}, {"tap", "count"}) or type(tap) is not int
                   or not 0 < tap < 2**63 or type(count) is not int or not 1 <= count <= 12):
