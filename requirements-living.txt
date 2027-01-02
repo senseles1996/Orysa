@@ -1,0 +1,4 @@
+# Optional CPU-only inference on Orysa's Python 3.12 server.
+numpy==2.3.5
+onnxruntime==1.23.2
+sentencepiece==0.2.1

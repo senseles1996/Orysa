@@ -32,3 +32,4 @@ static/room-places.webp
 .gitmodules
 AGENTS.md
 tools/gstack
+experiments/qwen-ios/

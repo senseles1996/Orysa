@@ -17,6 +17,15 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m pip install --no-cache-dir websockets==16.0 boto3==1.45.7 sentry-sdk==2.78.0
+# Keep inference assets in the image, off the user media volume. No outbound
+# model calls or startup downloads. A failed integrity check aborts the build.
+COPY requirements-living.txt ./
+COPY docs/licenses/Apache-2.0.txt /opt/orysa-minilm/LICENSE
+RUN python3 -m pip install --no-cache-dir --only-binary=:all: -r requirements-living.txt
+COPY living_minilm.py ./
+COPY tools/install_living_minilm.py ./tools/
+ENV ORYSA_MINILM_DIR=/opt/orysa-minilm
+RUN python3 tools/install_living_minilm.py "$ORYSA_MINILM_DIR" && python3 -c "import living_minilm as m; assert m.preload() and m.classify('підемо на каву?') == 'coffee'"
 COPY *.py README.md ./
 COPY static ./static
 COPY --from=opencut /build/dist ./opencut-dist

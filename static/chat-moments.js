@@ -38,7 +38,7 @@
   function peek() {
     if (!enabled()) return;
     timer = setTimeout(peek, 7500);
-    if (quiet() || box.querySelector(".moment-word") || navigator.connection?.saveData || box.dataset.chatPet === "none") return;
+    if (quiet() || main.querySelector(".lw9-talk") || box.querySelector(".moment-word") || navigator.connection?.saveData || box.dataset.chatPet === "none") return;
     const top = portrait.closest(".conversation-head").getBoundingClientRect().bottom;
     const bottom = editor.form.getBoundingClientRect().top;
     const candidates = box.querySelectorAll(".bubble-row[id]:not(.ob-row,.four-row,.duel-row) > .bubble:has(> p,.note-disc,.voice-note,.chat-photo):not(:has(dialog[open]))");
@@ -3194,26 +3194,156 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     }
     return node;
   }
+  const heroNames = {};
+  // A scene is scoped to one open DM. Keep only one topic and a short deadline.
+  // No draft access, automatic sends, persisted text or recursive chat events.
+  const dialogue = window.OrysaDialogue9;
+  const talkKey = pairKey && pairKey + ":talk9";
+  let talking = true, story = null, playback = null, nextTalk = 0, forgetTopic;
+  try { talking = !talkKey || localStorage.getItem(talkKey)!=="off"; } catch {}
+  function endTalk(reset=false) {
+    if (playback) {
+      playback.abort();
+      playback = null;
+    }
+    if (reset) { clearTimeout(forgetTopic); story = null; nextTalk = 0; }
+  }
+  async function topicFor(id, signal) {
+    const token = document.querySelector('meta[name="csrf-token"]')?.content;
+    if (!token || box.dataset.livingAi!=="1") return "";
+    const request = new AbortController();
+    const cancel = () => request.abort();
+    signal.addEventListener("abort",cancel,{once:true});
+    const limit = setTimeout(cancel,1350);
+    try {
+      const res = await fetch("/messages/"+encodeURIComponent(box.dataset.pollUser)+"/living-intent",{
+        method:"POST", signal:request.signal, credentials:"same-origin", cache:"no-store",
+        headers:{"Content-Type":"application/json","X-CSRF-Token":token,Accept:"application/json"},
+        body:JSON.stringify({id})
+      });
+      if (!res.ok) return "";
+      const result = await res.json();
+      return result.ok && result.id===id ? result.intent : "";
+    } catch { return ""; }
+    finally { clearTimeout(limit); signal.removeEventListener("abort",cancel); }
+  }
+
+  function startTalk(row,id,side,clock,turn) {
+    const last = story;
+    story = null;
+    if (!dialogue || !talking || !shared || mode!=="all" || box.dataset.hidden==="1" ||
+        turn.bridge || turn.local || turn.scene || row.querySelector(".bubble-quote,.bubble-attachment,.bubble-voice")) return;
+    const text = textBody(row)?.textContent.trim() || "";
+    if (!dialogue.eligible(text)) return;
+    const previousTopic = last && last.side!==side && clock>=last.clock && clock-last.clock<45000 &&
+      performance.now()-last.seen<45000 && textBody(last.row) ? last.intent : null;
+    const left = pick(side), right = pick(1-side);
+    const request = {text,previous:previousTopic,key:id,uk,left,right};
+    const local = dialogue.plan(request);
+    // Keep one-word tricks and existing interactive duets. Give a real reply
+    // one chance to continue; do not interrupt every message in a busy thread.
+    const follow = previousTopic && local && !last.follow && frequency!=="rare" &&
+      ["agree","curious","thanks","laugh",previousTopic].includes(local.intent);
+    if ((!local && (text.length<3 || box.dataset.livingAi!=="1")) ||
+        (!follow && performance.now()<nextTalk) ||
+        (turn.cue && !/\s/u.test(text) && !follow && local?.intent!=="greet")) return;
+    playback = new AbortController();
+    const {signal} = playback;
+    const current = () => !signal.aborted && latest===id && !quiet() && mode==="all" &&
+      talking && shared && box.dataset.hidden!=="1" && textBody(row)?.textContent.trim()===text &&
+      (!previousTopic || !!textBody(last.row));
+    const begin = setTimeout(async()=>{
+      if (!current()) return;
+      const intent = local ? "" : await topicFor(id,signal);
+      if (!current()) return;
+      const plan = local || (intent && dialogue.plan({...request,intent}));
+      if (!plan) return;
+      const rect = row.getBoundingClientRect(), area = box.getBoundingClientRect();
+      if (rect.bottom<=area.top || rect.top>=area.bottom || area.height<172) return;
+      // Anchor to free space on a short thread, otherwise above the newest row.
+      // Never insert a fake message or change the conversation's scroll geometry.
+      const stage = document.createElement("div");
+      stage.className = "lw9-talk";
+      stage.dataset.topic = plan.intent;
+      stage.dataset.source = intent ? "minilm" : "local";
+      stage.setAttribute("role","group");
+      stage.setAttribute("aria-label",uk?"Діалог героїв":"Companion dialogue");
+      const face = (hero,cue) => {
+        const node = document.createElement("span");
+        node.className = "lw9-face";
+        node.setAttribute("aria-hidden","true");
+        draw(node,cue,hero,true);
+        return node;
+      };
+      const actors = [face(left,plan.cue),face(right,plan.cue==="night"?"hug":plan.cue)];
+      const balloon = document.createElement("span");
+      balloon.className = "lw9-balloon";
+      const who = document.createElement("b"), words = document.createElement("span");
+      balloon.append(who,words);
+      const dismiss = document.createElement("button");
+      dismiss.type = "button";
+      dismiss.className = "lw9-dismiss";
+      dismiss.setAttribute("aria-label",uk?"Приховати діалог героїв":"Dismiss companion dialogue");
+      dismiss.textContent = "×";
+      stage.append(actors[0],balloon,actors[1],dismiss);
+      stage.style.width = Math.min(356,area.width)+"px";
+      stage.style.left = (area.left+area.width/2)+"px";
+      stage.style.top = (area.bottom-rect.bottom>=110 ? rect.bottom+9 : area.top+9)+"px";
+      if (rect.bottom+110>area.bottom && rect.top<area.top+108) return;
+      box.querySelectorAll(".moment-peek,.moment-word").forEach(n=>n.remove());
+      clearTimeout(wordTimer);
+      main.append(stage);
+      let timer;
+      signal.addEventListener("abort",()=>{ clearTimeout(timer); stage.remove(); },{once:true});
+      const hide = () => endTalk();
+      dismiss.addEventListener("click",hide,{signal});
+      box.addEventListener("scroll",hide,{signal,passive:true});
+      window.addEventListener("resize",hide,{signal,passive:true});
+      tools?.addEventListener("toggle",()=>{if(tools.open)hide();},{signal});
+      const now = performance.now();
+      story = {row,side,intent:plan.intent,clock,seen:now,follow:!!follow};
+      clearTimeout(forgetTopic);
+      forgetTopic = setTimeout(()=>{story=null;},45000);
+      nextTalk = now + ({rare:45000,normal:12000,often:6000})[frequency];
+      function speak(index) {
+        if (!current() || index>=plan.lines.length) return hide();
+        const speaker = index%2;
+        const animal = actors[speaker].dataset.animal;
+        stage.dataset.speaker = String(speaker);
+        who.textContent = heroNames[animal] || (uk?"Герой":"Companion");
+        words.textContent = plan.lines[index];
+        balloon.animate([{opacity:0,transform:"translateY(3px)"},{opacity:1,transform:"none"}],
+          {duration:145,easing:"ease-out"});
+        express(actors[speaker],moods[plan.mood],0);
+        emote(actors[1-speaker],"tender",speaker?-1:1,420);
+        timer = setTimeout(()=>speak(index+1),Math.max(2150,1050+plan.lines[index].length*57));
+      }
+      speak(0);
+    },300);
+    signal.addEventListener("abort",()=>clearTimeout(begin),{once:true});
+  }
   function onNew(id) {
     if (!Number.isSafeInteger(id) || id <= latest) return;
     latest = id;
+    endTalk();
     // A chat update can arrive before the queued media-query change event.
     if (motion.matches) { refresh(); return; }
     activity++;
     clearTimeout(wordTimer);
     const prior = previous;
     previous = null;
-    if (quiet()) return;
+    if (quiet()) { story=null; return; }
     const row = document.getElementById("msg-" + id);
-    if (!row?.matches(".bubble-row.bubble-new")) return;
+    if (!row?.matches(".bubble-row.bubble-new")) { story=null; return; }
     const body = textBody(row);
-    if (!body) return;
+    if (!body) { story=null; return; }
     const now = performance.now(), side = row.matches(".mine") ? 0 : 1;
     // Use the server's message timestamps, not the arrival time of a poll batch.
     const sent = Date.parse(row.querySelector("time.bubble-time")?.dateTime || "");
     const clock = Number.isFinite(sent) ? sent : now;
     const valid = prior && textBody(prior.row) && (!prior.origin || textBody(prior.origin)) && clock>=prior.time && now-prior.seen<90000;
     const turn = understand(body.textContent,valid ? prior : null,side,clock);
+    startTalk(row,id,side,clock,turn);
     if (turn.bridge) {
       previous = {...prior,bridged:true,row:turn.clarification ? row : prior.row,origin:prior.row};
       return;
@@ -3293,6 +3423,12 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     for (const message of detail.messages || []) onNew(message.id);
   });
 
+  // Local edits and removals dispatch before the next poll. Drop the context
+  // as well, since the current reply might rely on the previous row.
+  box.addEventListener("messagechange",({detail})=>{
+    if (detail?.deleted || detail?.edited || detail?.edited_at) endTalk(true);
+  });
+
   // The existing dots own the peer's typing timeout. A single passing spark,
   // even when both people keep typing for a while.
   function spark() {
@@ -3325,6 +3461,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       const row = document.getElementById("msg-" + change.id);
       if (change.deleted || change.edited || change.edited_at) {
         if (previous?.row === row || previous?.origin === row) previous = null;
+        if (change.id===latest || story?.row.id==="msg-"+change.id || !row) endTalk(true);
         if (row?.querySelector(".moment-word")) box.querySelectorAll(".moment-word").forEach(n=>n.remove());
       }
       if (change.deleted || !box.contains(row)) continue;
@@ -3346,7 +3483,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова 8.0","Living Words 8.0");
+    title.textContent = t("Живі слова 9.0","Living Words 9.0");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
@@ -3368,6 +3505,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       bruno:t("Бруно","Bruno"),panda:t("Панда","Panda"),nova:t("Нова","Nova")
     };
     for (const [id,c] of Object.entries(extraCast)) names[id]=t(c.uk,c.en);
+    Object.assign(heroNames,names);
     const pairLabels = animals.map(id=>names[id]);
     const mine = choice(t("Мій герой","My companion"),animals,pairLabels,pair[0]);
     const theirs = choice(t("Співрозмовник","Chat partner"),animals,pairLabels,pair[1]);
@@ -3375,6 +3513,24 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     syncStatus.className = "lw-sync";
     syncStatus.setAttribute("role","status");
     settings.append(syncStatus);
+    const speech = document.createElement("label");
+    speech.className = "lw9-switch";
+    const allow = document.createElement("input");
+    allow.type = "checkbox";
+    allow.checked = talking;
+    speech.append(t("Діалоги героїв","Companion dialogue"),allow);
+    const note = document.createElement("small");
+    note.className = "lw-sync";
+    note.textContent = t("Герої говорять між собою. Їхні репліки зникають і не надсилаються від вашого імені.",
+      "Companions talk to each other. Their lines disappear and are never sent as your messages.");
+    if (box.dataset.livingAi==="1") note.textContent += t(" Тему нових повідомлень може визначати MiniLM на сервері Orysa.",
+      "MiniLM on Orysa’s server can identify the topic of new messages.");
+    allow.addEventListener("change",()=>{
+      talking = allow.checked;
+      endTalk(true);
+      try { if (talkKey) localStorage.setItem(talkKey,talking?"on":"off"); } catch {}
+    });
+    settings.append(speech,note);
     // Only render the active shelf. Browsing never sends a message or changes a hero.
     const workshop=document.createElement("section");
     workshop.className="lw8";
@@ -3691,6 +3847,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       const active = mode === "all";
       memoryStatus();
       language.hidden=deck.hidden=workshop.hidden=!active;
+      speech.hidden=note.hidden=!active || !shared || !dialogue || box.dataset.hidden==="1";
       if(!active || !tools.open) openShelf(-1);
       mine.disabled = !active || saving;
       theirs.disabled = !active || shared;
@@ -3855,6 +4012,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
   }
 
   function refresh() {
+    endTalk(true);
     previous = null;
     echoTap = waitingTap = null;
     if (closed || document.hidden || motion.matches) {
