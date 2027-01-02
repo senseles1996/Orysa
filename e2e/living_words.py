@@ -200,6 +200,17 @@ def check(port, pw):
     for client in (page,peer):
         expect(client.locator('[data-duet=ease][data-animal=owl][data-habit=tilt]')).to_have_count(1,timeout=6500)
         expect(client.locator('[data-duet=ease][data-animal=bunny][data-habit=paw-wave]')).to_have_count(1,timeout=6500)
+    for client,line,scene in [(page,"Catch me",None),(peer,"Біжу","chase"),
+                              (page,"I'm hiding","hideout"),(peer,"Знайшла","found")]:
+        client.locator("#reply-box").fill(line)
+        client.locator(".message-form button[type=submit]").tap()
+        for view in (page,peer):
+            expect(view.locator(".bubble").last).to_contain_text(line,timeout=15000)
+            if scene:
+                expect(view.locator(f'[data-duet="{scene}"]')).to_have_count(2,timeout=15000)
+        if scene=="chase":
+            for view in (page,peer):
+                expect(view.locator('[data-travel="chase"]')).to_have_count(2,timeout=6500)
     page.reload()
     editor.fill("Сумую, обіймаю")
     send.tap()
