@@ -347,6 +347,7 @@
     frame.referrerPolicy = "no-referrer";
     frame.allow = "autoplay; picture-in-picture; fullscreen";
     frame.allowFullscreen = true;
+    let cancelStall=()=>{};
     let active = true, engine = null, playing = false, ms = initial, sampled = performance.now();
     const timeout = setTimeout(() => { if (active && !engine) handlers.onStatus("error"); }, 12000);
     frame.addEventListener("load", () => {
@@ -356,6 +357,13 @@
       if (!video) return handlers.onStatus("error");
       video.setAttribute("aria-label", frame.title);
       frame.contentDocument.documentElement.lang = document.documentElement.lang === "uk" ? "uk" : "en";
+      const stalled=setTimeout(()=>{
+        if(active && !video.readyState) handlers.onStatus("slow");
+      },12000);
+      const clearStall=()=>clearTimeout(stalled);
+      video.addEventListener("loadedmetadata",clearStall,{once:true});
+      video.addEventListener("error",clearStall,{once:true});
+      cancelStall=clearStall;
       engine = local(mount, {src:info.src}, ms, handlers, video);
       if (playing) engine.play(ms + performance.now() - sampled);
     }, {once:true});
@@ -377,6 +385,7 @@
       destroy() {
         active = false;
         clearTimeout(timeout);
+        cancelStall();
         engine?.destroy();
         frame.remove();
       }
@@ -387,6 +396,24 @@
   // A link is never sent to a resolver or loaded without the viewer's consent.
   // Only the explicitly recognized providers get iframes; other URLs are
   // attempted as media, not navigated as arbitrary documents.
+  // Normalize only local input. Room data still goes through source unchanged.
+  function pasted(raw) {
+    if (typeof raw !== "string") return null;
+    let value=raw.trim();
+    const found=value.match(/https?:\/\/[^\s<>"«»]+/gi);
+    if (found && found.length!==1) return null;
+    if (found && value!==found[0]) {
+      if (/^[a-z][\w+.-]*:/i.test(value) && !/^https?:\/\//i.test(value)) return null;
+      value=found[0].replace(/[.,!…]+$/u,"");
+      if (value.endsWith(")") && !value.includes("(")) value=value.slice(0,-1);
+    }
+    if (/^[\w.-]+\.[a-z]{2,63}(?:\/|$)/i.test(value)) value="https://"+value;
+    value=value.replace(/^http:\/\//i,"https://");
+    if (!/^https:\/\/[a-z0-9.-]+(?::443)?(?:[/?#]|$)/i.test(value)) return null;
+    try { return source(value.replace(/[^\x00-\x7f]+/gu,encodeURIComponent)); }
+    catch { return null; }
+  }
+
   function source(raw) {
     if (typeof raw !== "string" || raw.length > 2048 || /[^\x21-\x7e]|\\|%(?![0-9a-f]{2})/i.test(raw)) return null;
     const match = /^https:\/\/([a-z0-9.-]+)(?::443)?(\/[^?#]*)?(?:\?([^#]*))?(?:#(.*))?$/i.exec(raw);
@@ -552,5 +579,5 @@
     return direct(mount,{src:link.url},initial,handlers);
   }
 
-  window.OrysaVideo = Object.freeze({create, local, direct, source, linked});
+  window.OrysaVideo = Object.freeze({create, local, direct, source, pasted, linked});
 })();

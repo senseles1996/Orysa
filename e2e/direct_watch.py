@@ -72,15 +72,16 @@ def run(port):
             expect(hub.locator("iframe")).to_have_count(0)
         assert not requests
         social = "https://www.instagram.com/reel/AbC123/?igsh=share"
-        url.fill(social)
-        hub.locator(".pair-preview").tap()
+        url.fill("Дивись " + social + " 👀")
+        expect(hub.locator(".pair-preview")).to_be_hidden()
         expect(hub.locator("a.pair-external")).to_have_attribute("href", social)
         expect(hub.locator("iframe")).to_have_count(0)
         assert not requests
         url.fill(unavailable)
         hub.locator(".pair-preview").tap()
         expect(hub.locator("a.pair-external")).to_have_attribute("href", unavailable)
-        url.fill(source)
+        expect(hub.locator(".pair-preview")).to_be_visible()
+        url.fill("Дивись " + source + " 👀")
         expect(hub.locator("a.pair-external")).to_have_count(0)
         hub.locator(".pair-preview").tap()
         expect(hub.frame_locator(".together-direct").locator("video")).to_have_attribute("src", source)

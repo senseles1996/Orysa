@@ -73,3 +73,12 @@ test("fallback does not mount any external document",async()=>{
   assert.deepEqual(status,["external"]);
   player.destroy();
 });
+
+test("shared captions, HTTPS upgrades and Unicode filenames",()=>{
+  const {pasted}=window.OrysaVideo;
+  assert.equal(pasted("Дивись https://vm.tiktok.com/abc/ 👀").kind,"external");
+  assert.equal(pasted("youtu.be/Xz_18-04ax9?t=15").start,15000);
+  assert.equal(pasted("http://media.example.com/Кіт.mp4").url,"https://media.example.com/%D0%9A%D1%96%D1%82.mp4");
+  for(const raw of ["https://one.com https://two.com","javascript:https://example.com","http://localhost/a","https://example.com/?token=x"])
+    assert.equal(pasted(raw),null);
+});
