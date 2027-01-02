@@ -75,6 +75,21 @@ def valid_file(path, entry):
     return digest.hexdigest() == expected
 
 
+def _release_model_pages(root):
+    """After warmup the CPU session and tokenizer own their working copies."""
+    if not hasattr(os, "posix_fadvise") or not hasattr(os, "POSIX_FADV_DONTNEED"):
+        return
+    for entry in FILES:
+        try:
+            # Only hint about the two verified, immutable files. No global
+            # cache operations, no effect on the chat DB or user uploads.
+            with (root / Path(entry).name).open("rb") as stream:
+                os.posix_fadvise(stream.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        except (OSError, NotImplementedError):
+            # An unsupported filesystem must never prevent model startup.
+            continue
+
+
 class _Model:
     def __init__(self, root):
         if not all(valid_file(root / Path(entry).name, entry) for entry in FILES):
@@ -95,6 +110,7 @@ class _Model:
         examples = [x for group in _EXAMPLES.values() for x in group]
         self.starts = np.cumsum([0] + list(map(len, _EXAMPLES.values()))[:-1])
         self.vectors = np.stack([self.encode(s) for s in examples])
+        _release_model_pages(root)
 
     def encode(self, text):
         np = self.np

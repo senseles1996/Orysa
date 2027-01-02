@@ -34,6 +34,25 @@ class MiniLMTest(unittest.TestCase):
                 self.assertFalse(ml.preload())
                 constructor.assert_not_called()
 
+    def test_cache_hint_is_optional_and_limited_to_weights_and_tokenizer(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            targets = [root / Path(entry).name for entry in ml.FILES]
+            for path in targets + [root / "uploads.db"]:
+                path.write_bytes(b"untouched")
+            advised = []
+
+            def advise(fd, start, size, hint):
+                advised.append((os.fstat(fd).st_ino, start, size, hint))
+                raise OSError("unsupported filesystem")
+
+            with patch.object(os, "POSIX_FADV_DONTNEED", 4, create=True), \
+                    patch.object(os, "posix_fadvise", advise, create=True):
+                ml._release_model_pages(root)
+            self.assertEqual(advised, [(p.stat().st_ino, 0, 0, 4) for p in targets])
+            for path in root.iterdir():
+                self.assertEqual(path.read_bytes(), b"untouched")
+
     def test_filtered_before_inference(self):
         with patch.dict(os.environ, ORYSA_MINILM_DIR="local"), patch.object(ml, "_model") as model:
             for text in [None, "", "OK", "x" * 181, "слів " * 17, "піду по каву\n", "померла мама",
