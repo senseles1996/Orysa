@@ -28,9 +28,9 @@ def run():
         page.add_style_tag(path=ROOT / 'chat-moments.css')
         source = (ROOT / 'chat-moments.js').read_text()
         page.add_script_tag(content=source.replace('  let latest = Number(box.dataset.lastId)',
-            '  window.probe={understand,stories,animals,draw,catalog,index,match,languages,habit,habits}; let latest = Number(box.dataset.lastId)'))
+            '  window.probe={understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey}; let latest = Number(box.dataset.lastId)'))
         page.evaluate("""() => {
-          const {understand,stories,animals,draw,catalog,index,match,languages,habit,habits}=probe;
+          const {understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey}=probe;
           const test=(ok,n)=>{if(!ok)throw Error(n)};
           test(index.size===512 && catalog.every(s=>s.words.every(w=>match(w)===s)), 'legacy');
           const sequence=(lines,step=900,same=false)=>{
@@ -44,6 +44,38 @@ def run():
             });
             return out.slice(1).join(',');
           };
+          test(stories.length===200 && new Set(stories.map(s=>s.id)).size===200,'200 stories');
+          test(new Set(stories.map(s=>s.uaCue)).size===200,'unique prompts');
+          test(moods.length===100 && new Set(quick.flat().map(s=>s.mood.uk)).size===100,'100 used emotions');
+          test(new Set(moods.map(m=>[m.eyes,m.tilt,m.lift].join())).size===100,'distinct expressions');
+          for(const scene of stories)for(const cue of [scene.uaCue,scene.enCue])
+            test(sequence(cue.split(' → ')).split(',').pop()===scene.id,cue+' '+sequence(cue.split(' → ')));
+          test(translations.length===40,'40 quick sets');
+          for(const [code,...terms] of translations){
+            const [yes,no]=languages.find(row=>row[0]===code).slice(-2);
+            test(terms.length===10,code);
+            for(let i=0;i<6;i++){
+              for(const [j,answer] of [yes,no].entries())
+                test(sequence([terms[i]+'?',answer])===quick[i][j].id,code+terms[i]+answer);
+            }
+            for(const [q,a,j] of [[1,6,2],[5,6,2],[2,7,2],[3,7,2],[0,8,4],[4,8,2],[1,9,3],[3,9,3]])
+              test(sequence([terms[q]+'?',terms[a]])===quick[q][j].id,code+terms[q]+terms[a]);
+          }
+          test(sequence(['疲れた？','Дуже','Я поруч'])==='short3_2,listen','mixed');
+          test(!sequence(['Busy?','Yes'],65000),'stale quick');
+          test(!sequence(['Busy?','Yes'],900,true),'self quick');
+          test(!recall(),'opt in');
+          saveTraits([0,0,0]);
+          for(let i=1;i<=24;i++){
+            remember({prop:'ball'});
+            const p=personality(recall());
+            test(p.level===(i>=24?3:i>=10?2:i>=3?1:0)&&p.style===1,'development');
+          }
+          document.querySelector('.conversation').dataset.hidden='1';
+          test(!recall(),'private');
+          delete document.querySelector('.conversation').dataset.hidden;
+          localStorage.setItem(memoryKey,JSON.stringify({until:1,traits:[1,2,3]}));
+          test(!recall()&&!localStorage.getItem(memoryKey),'expiry');
           test(new Set(languages.map(row=>row[0])).size===40,'language count');
           for (const row of languages) {
             const [lang,hi,thanks,night,morning,love,miss,too,check,good,bad,care,sorry,coffee,yes,no]=row;
@@ -116,6 +148,13 @@ def run():
         for width in [320,390,430]:
             page.set_viewport_size({'width':width,'height':844})
             assert page.locator('.lw-deck').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+        search=page.locator('.lw-deck input')
+        for q in ['Виснаження','EstoyZZZ','疲れた','Дуже']:
+            search.fill(q)
+            count=page.locator('.lw-deck option').count()
+            assert (count==0 if q=='EstoyZZZ' else count>0),q
+        search.fill('')
+        assert page.locator('.lw-deck option').count()==216
         for option in page.locator('.lw-deck option').evaluate_all('opts=>opts.map(o=>o.value)'):
             page.select_option('.lw-deck select',option)
             assert page.locator('.lw-stage [data-duet="'+option+'"]').count()==2
