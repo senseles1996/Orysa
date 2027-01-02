@@ -174,6 +174,18 @@ def check(port, pw):
     send.tap()
     for client in (page, peer):
         expect(client.locator(".moment-word[data-duet=serve]")).to_have_count(2,timeout=15000)
+    for client, line, scene, feeling in [
+        (page,"Я хвилююся",None,None),
+        (page,"Завтра іспит",None,None),
+        (peer,"Я поруч","listen","attentive"),
+        (page,"Мені вже краще","ease","relieved"),
+    ]:
+        client.locator("#reply-box").fill(line)
+        client.locator(".message-form button[type=submit]").tap()
+        for view in (page,peer):
+            expect(view.locator(".bubble").last).to_contain_text(line,timeout=15000)
+            if scene:
+                expect(view.locator(f'[data-duet="{scene}"][data-feeling="{feeling}"]')).to_have_count(1,timeout=15000)
     page.reload()
     editor.fill("Сумую, обіймаю")
     send.tap()
