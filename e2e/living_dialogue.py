@@ -42,7 +42,7 @@ def run():
               const result=understand(line,prior,side,time);
               out.push(result.scene?.id);
               prior=result.cue?{side,id:result.cue.id,time,depth:result.depth||0,
-                started:result.started??time,intent:result.intent}:null;
+                started:result.started??time,intent:result.intent,thread:result.thread}:null;
             });
             return out.slice(1).join(',');
           };
@@ -195,6 +195,45 @@ def run():
           for(const raw of ['Не люблю','Я більше не люблю тебе','Не хочу обіймів','Не смішно',
               'I do not love you','Я люблю каву','Сумую, він помер','«Люблю»','Стоп'])
             test(!understand(raw,null,0,0).cue,raw);
+          // Ordinary speech works without choosing a story, an item, or a hero.
+          for (const [lines,expected] of [
+            [['Після роботи може сходимо в кіно?', 'О котрій тобі зручно?', 'о 19:30',
+              'Домовились','Я вже в дорозі','Чекаю','Я на місці'],
+              'life-time,life-clock,life-agree,life-road,life-wait,life-meet'],
+            [['Привііііт, як там у тебе справи?', 'Ой щось зовсім без сил після роботи',
+              'Я поруч, розповідай', 'Дякую що вислухала'], 'life-care,life-listen,life-share'],
+            [['Все вийшло нарешті','Ура! Ти молодець!', 'Дякуююю'], 'life-happy,life-happy'],
+            [['В нас дощ ллє','Візьми парасольку'], 'life-shelter'],
+            [['Хочеш прикол?', '😂😂'], 'life-laugh'],
+            [['Хочу їсти','Замовимо піцу?', 'Я за'], 'life-eat,life-eat'],
+            [['Слухай трек','Врубай'], 'life-music'],
+            [['Як твої справи?', 'Та все добре, дякую'], 'life-bright'],
+            [['Привіт, як справи?', 'Норм, а в тебе?', 'У мене був важкий день'], 'life-return,life-care'],
+            [['Wanna go out?', 'о якій годині?', 'at 8 pm', 'sounds good'], 'life-time,life-clock,life-agree'],
+            [['Go for a walk?', 'Zgoda'], 'life-walk'],
+            [["Пора спати", "Солодких снів"], "life-sleep"],
+            [['Давай прогуляємось сьогодні?', 'Я тільки за'], 'life-walk'],
+            [['Го ввечері в кіно?', '👍'], 'life-movie'],
+            [['Го ввечері в кіно?', 'Так втомився сьогодні'], ''],
+            [['Хочеш чаю?', 'Так, я вже сплю'], ''],
+            [['Може кави?', 'Так, але точно не сьогодні'], ''],
+            [['Фільм глянемо?', 'Давай потім'], ''],
+            [['Го ввечері в кіно?', 'Ти серйозно?', 'Я за'], ','],
+            [['Пішли гуляти?', 'Мені написали з лікарні', 'Домовились'], ','],
+            [['Го ввечері в кіно?', 'Залиш мене', 'Так'], ',']
+          ]) test(sequence(lines)===expected,lines+' '+sequence(lines));
+          test(!sequence(['Фільм глянемо?', 'Я за'],60500),'expired plan');
+          test(!sequence(['Фільм глянемо?', 'Я за'],500,true),'self acceptance');
+          const original=understand('Підемо в кіно?',null,0,0);
+          const invitation={...original,side:0,id:original.cue.id,time:0,started:0,depth:0};
+          test(understand('Після роботи',invitation,0,1400).bridge,'clarification');
+          test(!understand('Після роботи',invitation,0,16000).bridge,'old clarification');
+          test(!understand('Передумав',invitation,0,1100).bridge,'retracted');
+          test(!understand('Після роботи',{...invitation,bridged:true},0,1000).bridge,'bounded');
+          test(!understand('Після роботи',invitation,1,2000).bridge,'different speaker');
+          test(!understand('Так, але я не можу',invitation,1,3000).scene,'refusal');
+          test(!understand('Так, я вже сплю',invitation,1,3000).scene,'ambiguous reply');
+          test(!understand('«Го ввечері в кіно?»',null,0,0).cue,'quote');
           const el=document.createElement('span');
           for(const a of animals.slice(1))for(const scene of catalog){
             draw(el,scene.id,a,true);
