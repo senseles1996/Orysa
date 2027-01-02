@@ -124,6 +124,13 @@ def check(port, pw):
     memory.tap()
     expect(memory).to_have_attribute("aria-pressed","true")
     expect(peer.locator(".lw-memory button")).to_have_attribute("aria-pressed","false")
+    page.locator(".lw8-tabs button").first.tap()
+    page.locator(".lw8-gallery button[title]").first.tap()
+    expect(other.nth(3)).to_have_value("cat",timeout=15000)
+    page.locator(".lw8-shelf select").select_option("9")
+    page.locator(".lw8-gallery button").nth(1).tap()
+    expect(other.nth(3)).to_have_value("unicorn",timeout=15000)
+    page.locator(".lw8-tabs button").first.tap()
     choices.nth(2).select_option("bunny")
     other.nth(2).select_option("owl")
     expect(choices.nth(3)).to_have_value("owl", timeout=15000)
@@ -211,6 +218,29 @@ def check(port, pw):
         if scene=="chase":
             for view in (page,peer):
                 expect(view.locator('[data-travel="chase"]')).to_have_count(2,timeout=6500)
+    # The same item and story branch must land on both phones, even across languages.
+    for client,line,scene in [
+        (page,"Para ti 🍉",None),(peer,"Дякую","gift-2-1-0"),
+        (page,"Coffee in bed?",None),(peer,"Вгадай яку","tale-0-0-1"),
+        (page,"Triple shot","tale-0-1-2"),(peer,"Я тепер ракета","tale-0-1-3")
+    ]:
+        if scene and scene.startswith("gift-"):
+            client.locator(".chat-more").first.tap()
+            client.locator(".moments-settings summary").tap()
+            client.locator(".lw8-tabs button").nth(2).tap()
+            client.locator(".lw8-locale").select_option("uk")
+            expect(client.locator('.lw8-icons [aria-pressed="true"]')).to_have_text("🍉")
+            client.locator(".lw8-shelf .lw8-draft").last.tap()
+            expect(client.locator("#reply-box")).to_have_value(line)
+        else:
+            client.locator("#reply-box").fill(line)
+        client.locator(".message-form button[type=submit]").tap()
+        for view in (page,peer):
+            expect(view.locator(".bubble").last).to_contain_text(line,timeout=15000)
+            if scene:
+                expect(view.locator(f'[data-duet="{scene}"]')).to_have_count(2,timeout=15000)
+                if scene.startswith("gift-"):
+                    expect(view.locator(".moment-word .lw-token text")).to_have_text("🍉")
     page.reload()
     editor.fill("Сумую, обіймаю")
     send.tap()

@@ -26,11 +26,13 @@ def run():
         page.route('**/*', lambda r: r.fulfill(content_type='text/html', body=HTML))
         page.goto('https://fixture.invalid/')
         page.add_style_tag(path=ROOT / 'chat-moments.css')
+        page.add_script_tag(path=ROOT / 'chat-moments.world.js')
+        page.add_script_tag(path=ROOT / 'chat-moments.games.js')
         source = (ROOT / 'chat-moments.js').read_text()
         page.add_script_tag(content=source.replace('  let latest = Number(box.dataset.lastId)',
-            '  window.probe={understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey,dialoguesFor,scriptFor,emotionWords,emotionalWord}; let latest = Number(box.dataset.lastId)'))
+            '  window.probe={understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey,dialoguesFor,scriptFor,emotionWords,emotionalWord,world}; let latest = Number(box.dataset.lastId)'))
         page.evaluate("""() => {
-          const {understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey,dialoguesFor,scriptFor,emotionWords,emotionalWord}=probe;
+          const {understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey,dialoguesFor,scriptFor,emotionWords,emotionalWord,world}=probe;
           const test=(ok,n)=>{if(!ok)throw Error(n)};
           test(index.size===512 && catalog.every(s=>s.words.every(w=>match(w)===s)), 'legacy');
           const sequence=(lines,step=900,same=false)=>{
@@ -50,8 +52,57 @@ def run():
           test(new Set(moods.map(m=>[m.eyes,m.tilt,m.lift].join())).size===100,'distinct expressions');
           for(const scene of stories)for(const cue of [scene.uaCue,scene.enCue])
             test(sequence(cue.split(' → ')).split(',').pop()===scene.id,cue+' '+sequence(cue.split(' → ')));
+          test(animals.length===106 && new Set(animals).size===106,'heroes');
+          const frames=new Set();
+          world.steps.forEach((_,i)=>{
+            for(let k=0;k<world.gestures;k++)frames.add(JSON.stringify(world.motionFrames(i,k)));
+          });
+          test(frames.size===2000,'motion pairs '+frames.size);
+          test(new Set(moods.flatMap(m=>[0,1,2,3,4].map(level=>{
+            const a=world.shade(m,level);return [a.eyes,a.tilt,a.lift,a.smile].join();
+          }))).size===500,'expression strengths');
+          test(world.library.length===50,'50 story trees');
+          for(const s of world.library){
+            test(s.branches.length===10,s.name);
+            for(let j=0;j<s.branches.length;j++){
+              const branch=s.branches[j];
+              for(let n=0;n<=1;n++){
+                const lines=[s.open[n],s.reply[n],branch.prompt[n],branch.end[n]];
+                const result=sequence(lines);
+                const expected=[1,2,3].map(p=>world.sceneFor(s,p===1?0:j,p).id);
+                test(result===expected.join(','),lines+' >> '+result);
+              }
+            }
+          }
+          const signs=new Set();
+          for(const item of world.inventory) {
+            signs.add(item.sign);
+            for(const [k,r] of world.routes.entries())for(const [j,a] of r[2].entries())
+              for(const lang of [0,1]){
+                const lines=[r[lang]+' '+item.sign,a[lang]];
+                test(sequence(lines)===world.propScene(item,k,j).id,lines);
+              }
+          }
+          test(signs.size===world.inventory.length && signs.size>=1000,'distinct props');
+          test(world.exchanges.size===languages.length,'item languages');
+          for (const [code] of languages) {
+            const pack=world.exchanges.get(code);
+            test(pack?.length===3,code);
+            pack.forEach(([start,...options],r)=>{
+              test(options.length===4,code+' responses');
+              options.forEach((answer,j)=>{
+                const want='gift-0-'+r+'-'+j;
+                const lines=[start+' 🍇',answer];
+                test(sequence(lines)===want,code+' '+lines+' '+sequence(lines));
+                test(sequence([start+' 🍇',world.exchanges.get('uk')[r][j+1]])===want,code+' mixed '+lines);
+              });
+            });
+          }
+          test(!sequence(['Лови 🍒','Назад'],200,true),'single voice');
+          test(!sequence(['Для тебе 🥝','Дякую'],61000),'item expiry');
+          test(!sequence(['Лови 🍒','Стоп']),'item interruption');
           const failed=[];
-          for(const [code] of languages){
+          for(const [code] of translations){
             const samples=dialoguesFor(code);
             test(samples.length===200 && new Set(samples.map(row=>row.join(" → "))).size===200,code+" uniqueness");
             samples.forEach((lines,i)=>{
@@ -95,7 +146,7 @@ def run():
           delete document.querySelector('.conversation').dataset.hidden;
           localStorage.setItem(memoryKey,JSON.stringify({until:1,traits:[1,2,3]}));
           test(!recall()&&!localStorage.getItem(memoryKey),'expiry');
-          test(new Set(languages.map(row=>row[0])).size===40,'language count');
+          test(new Set(languages.map(row=>row[0])).size===101,'language count');
           for (const row of languages) {
             const [lang,hi,thanks,night,morning,love,miss,too,check,good,bad,care,sorry,coffee,yes,no]=row;
             test(row.length===16,lang);
@@ -168,11 +219,48 @@ def run():
             page.set_viewport_size({'width':width,'height':844})
             assert page.locator('.lw-deck').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
         language=page.locator('.lw-language')
-        assert language.locator("option").count()==40
+        assert language.locator("option").count()==101
+        language.select_option("be")
+        assert page.locator('.lw-deck option').count()==15
         for code,example in [('es','Cómo estás'),('ja','元気'),('ar','كيف حالك'),('uk','Як ти')]:
             language.select_option(code)
             page.select_option('.lw-deck select','goodDay')
             assert example.casefold() in page.locator('.lw-deck strong').text_content().casefold()
+        tabs=page.locator('.lw8-tabs button')
+        for i in range(5):
+            tabs.nth(i).click()
+            assert page.locator('.lw8-shelf').evaluate('n=>n.scrollWidth<=n.clientWidth+1'),i
+            if i==2:
+                page.locator('.lw8-icons button').nth(1).click()
+                glyph=page.locator('.lw8-icons button[aria-pressed=true]').inner_text()
+                assert page.locator('.lw8-stage .lw-prop text').all_text_contents()==[glyph,glyph]
+                assert page.locator('.lw8-stage .lw-token text').text_content()==glyph
+                exchange=page.locator('.lw8-locale')
+                assert exchange.locator('option').count()==101
+                exchange.select_option('en')
+                assert 'Catch '+glyph in page.locator('.lw8-shelf>p').first.inner_text()
+                exchange.select_option('uk')
+                page.locator('.lw8-shelf .lw8-draft').first.click()
+                assert page.locator('#reply-box').input_value()=='Лови '+glyph
+                assert page.locator('.conversation .bubble-row').count()==0
+                page.wait_for_function("()=>document.querySelector('.lw8-shelf').hidden")
+                page.evaluate("document.querySelector('dialog').showModal()")
+                page.locator('.moments-settings summary').click()
+                tabs.nth(i).click()
+                assert page.locator('.lw8-shelf .lw8-draft').is_disabled()
+                page.locator('#reply-box').evaluate("e=>e.value=''")
+        games=page.locator('.lw8-shelf select')
+        count=0
+        for i in range(5):
+            games.first.select_option(str(i))
+            count+=games.last.locator('option').count()
+        assert count==51
+        games.first.select_option("0")
+        page.locator('.lw8-shelf>button').click()
+        for i in range(1,10):
+            page.locator('.lw8-board button').filter(has_text=str(i)).click()
+        assert 'Вийшло' in page.locator('.lw8-game-head').inner_text()
+        tabs.nth(4).click()
         search=page.locator('.lw-deck input')
         for q in ['Виснаження','EstoyZZZ','疲れた','Дуже']:
             search.fill(q)
