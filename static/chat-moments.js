@@ -378,28 +378,28 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     ["helloBack","wave","wave","star","Привіт у відповідь","Wave back","Привіт → Привіт","Hello → Hi"],
     ["goodDay","hmm","sun","sun","Гарні новини","Feeling good","Як ти? → Чудово","How are you? → Great"],
     ["roughDay","hmm","rain","rain","Важкий день","Rough day","Як ти? → Так собі","How are you? → Rough day"],
-    ["gratitude","hug","thanks","heart","Дякую за підтримку","Thanks for caring","Я поруч → Дякую","I'm here → Thanks"],
+    ["gratitude","hug","thanks","heart","Дякую за підтримку","Thanks for caring","Я хвилююся → Я поруч → Дякую","I am nervous → I'm here → Thanks"],
     ["acceptCoffee","coffee","wave","coffee","Кава на двох","Coffee for two","Хочеш кави? → Так","Coffee? → Yes"],
     ["acceptDance","dance","dance","dance","Запрошення на танець","Dance invitation","Потанцюємо? → Залюбки","Shall we dance? → Sure"],
     ["kickoff","ball","run","ball","Початок гри","Kickoff","Зіграємо у футбол? → Давай","Football? → Sure"],
     ["acceptHug","hmm","hug","heart","Обійми за згодою","A welcome hug","Можна обійняти? → Так","Can I hug you? → Yes"],
-    ["savour","coffee","thanks","heart","Смачна кава","Delicious","Тримай → Смачно","Here you go → Delicious"],
+    ["savour","coffee","thanks","heart","Смачна кава","Delicious","Де моя кава? → Тримай → Смачно","My coffee? → Here you go → Delicious"],
     ["reunion","miss","hug","heart","Зустріч","Reunion","Сумую → Я теж","Miss you → Me too"],
     ["echo","love","love","heart","Взаємність","Love returned","Люблю тебе → І я тебе","Love you → Me too"],
     ["onway","find","car","car","Вже в дорозі","On my way","Ти де? → Вже їду","Where are you? → On my way"],
     ["arrived","car","wave","star","Нарешті тут","Here at last","Вже їду → Чекаю","On my way → Waiting"],
     ["brew","sun","coffee","coffee","Час на каву","Coffee time","Доброго ранку → Де моя кава?","Morning → Where is my coffee?"],
     ["serve","coffee","coffee","coffee","Тримай чашку","Your cup","Де моя кава? → Тримай","My coffee? → Here you go"],
-    ["steam","coffee","wow","fire","Обережно, гаряче","Too hot","Тримай → Гаряча!","Here you go → Too hot!"],
+    ["steam","coffee","wow","fire","Обережно, гаряче","Too hot","Де моя кава? → Тримай → Гаряча!","My coffee? → Here you go → Too hot!"],
     ["rest","night","hug","star","Я поруч","By your side","Я втомилась → Я поруч","I'm tired → I'm here"],
     ["blanket","ice","hug","heart","Зігріти","Keep warm","Мені холодно → Обіймаю","I'm cold → Hugs"],
     ["assist","ball","ball","ball","В один дотик","One touch","Дай пас → Лови","Pass it → Catch"],
-    ["score","ball","cup","star","Гольова передача","Assist","Лови → Гол!","Catch → Goal!"],
+    ["score","ball","cup","star","Гольова передача","Assist","Дай пас → Лови → Гол!","Pass it → Catch → Goal!"],
     ["listen","hmm","hug","star","Слухаю тебе","Listening","Я хвилююся → Я поруч","I'm nervous → I'm here"],
-    ["ease","hug","sun","sun","Полегшення","Relief","Я поруч → Мені вже краще","I'm here → I feel better"],
-    ["steady","hug","hmm","star","Без поспіху","Take your time","Я поруч → Досі хвилююся","I'm here → Still nervous"],
+    ["ease","hug","sun","sun","Полегшення","Relief","Я хвилююся → Я поруч → Мені вже краще","I am nervous → I'm here → I feel better"],
+    ["steady","hug","hmm","star","Без поспіху","Take your time","Я хвилююся → Я поруч → Досі хвилююся","I am nervous → I'm here → Still nervous"],
     ["proud","cup","thanks","star","Пишаюся тобою","Proud of you","У мене вийшло → Пишаюся тобою","I did it → Proud of you"],
-    ["shareWin","thanks","cup","cup","Спільна перемога","Shared win","Вітаю → Разом змогли","Congrats → We did it together"],
+    ["shareWin","thanks","cup","cup","Спільна перемога","Shared win","У мене вийшло → Вітаю → Разом змогли","I did it → Congrats → We did it together"],
     ["peace","hmm","hug","heart","Миримося","Make up","Вибач → Все добре","Sorry → It's okay"]
   ].map(([id,a,b,prop,uk,en,uaCue,enCue])=>({id,a,b,prop,uk,en,uaCue,enCue}));
   const storyById = new Map(stories.map(s=>[s.id,s]));
@@ -647,6 +647,216 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
       if (kinds.has(id)) return {cue:{id},intent:({wave:"hello",sun:"morning",miss:"miss",love:"love"})[id]};
     }
   }
+  // Ten families. Each expression has its own intensity, gaze and head movement.
+  // Values are authored rig controls, never an assessment of the actual speaker.
+  const families = [
+    // actor, prop, smile, eye opening, head tilt, lift, brow
+    ["sun","sun",9,1.05,9,6,-3],["thanks","heart",6,.8,12,2,-1],
+    ["cup","cup",5,1,4,7,-2],["find","star",1,1.15,17,1,-4],
+    ["hey","magic",0,1.32,-8,5,-6],["night","star",4,.64,6,0,1],
+    ["miss","rain",-6,.72,9,-4,3],["hmm","star",-3,1.24,-9,-2,-3],
+    ["angry","fire",-7,.85,-6,2,4],["rain","night",-2,.48,12,-5,3]
+  ];
+  const moods = `
+Радість/Joy|Веселість/Amusement|Захват/Delight|Ейфорія/Euphoria|Грайливість/Playfulness|Натхнення/Inspiration|Задоволення/Satisfaction|Передчуття/Anticipation|Тріумф/Triumph|Завзяття/Enthusiasm
+Ніжність/Tenderness|Вдячність/Gratitude|Симпатія/Fondness|Турбота/Care|Довіра/Trust|Захоплення/Admiration|Приязнь/Friendliness|Зворушення/Being moved|Співчуття/Compassion|Закоханість/Infatuation
+Впевненість/Confidence|Рішучість/Determination|Гордість/Pride|Сміливість/Courage|Надія/Hope|Оптимізм/Optimism|Азарт/Thrill|Відвага/Boldness|Піднесення/Exhilaration|Мотивація/Motivation
+Цікавість/Curiosity|Зацікавленість/Interest|Зосередженість/Focus|Замисленість/Reflection|Сумнів/Doubt|Вагання/Hesitation|Нетерпіння/Impatience|Зачарованість/Fascination|Очікування/Expectancy|Скепсис/Scepticism
+Здивування/Surprise|Подив/Wonder|Приголомшення/Astonishment|Розгубленість/Confusion|Недовіра/Disbelief|Ніяковість/Awkwardness|Сором’язливість/Shyness|Збентеження/Embarrassment|Осяяння/Realisation|Благоговіння/Awe
+Спокій/Calm|Полегшення/Relief|Затишок/Cosiness|Умиротворення/Serenity|Безтурботність/Ease|Розслабленість/Relaxation|Терпіння/Patience|Прийняття/Acceptance|Безпека/Safety|Мрійливість/Dreaminess
+Смуток/Sadness|Туга/Longing|Самотність/Loneliness|Ностальгія/Nostalgia|Розчарування/Disappointment|Жаль/Regret|Каяття/Remorse|Вразливість/Vulnerability|Зневіра/Discouragement|Меланхолія/Melancholy
+Тривога/Anxiety|Страх/Fear|Хвилювання/Nervousness|Занепокоєння/Worry|Настороженість/Wariness|Невпевненість/Insecurity|Переляк/Fright|Напруга/Tension|Зніяковіння/Fluster|Нерішучість/Indecision
+Злість/Anger|Роздратування/Irritation|Обурення/Indignation|Досада/Annoyance|Образа/Hurt|Ревнощі/Jealousy|Розпач/Desperation|Невдоволення/Displeasure|Впертість/Stubbornness|Фрустрація/Frustration
+Втома/Fatigue|Сонливість/Drowsiness|Виснаження/Exhaustion|Нудьга/Boredom|Байдужість/Indifference|Перевантаження/Overwhelm|Апатія/Apathy|Розсіяність/Distraction|Спустошення/Emptiness|Пересичення/Weariness
+`.trim().split(/[|\n]/).map((entry,code)=>{
+    const [uk,en]=entry.split("/");
+    const family=Math.floor(code/10);
+    const [b,prop,smile,eyes,tilt,lift,brows]=families[family];
+    const power=[.84,.66,1.12,1.24,.92,.98,.74,.8,1.18,1.04][code%10];
+    return {code,uk,en,b,prop,family,smile:smile*power,eyes:eyes*power,
+      tilt:tilt*power*(code%2?-1:1),lift:lift*power,brows:brows*power};
+  });
+  function express(actor,m,delay) {
+    actor.dataset.emotion=String(m.code);
+    if (motion.matches || document.hidden) return;
+    const duration=temperaments[actor.dataset.animal][0]*(m.family===9?1360:960);
+    function move(selector,transform) {
+      for(const n of actor.querySelectorAll(selector)) {
+        n.getAnimations().filter(a=>a.id==="lw-expression").forEach(a=>a.cancel());
+        n.style.transformOrigin="center";
+        n.style.transformBox="fill-box";
+        n.animate(["none",transform,transform,"none"].map(transform=>({transform})),
+          {duration,delay,easing:"ease-in-out",id:"lw-expression"});
+      }
+    }
+    move(".lw-expression-head",`translateY(${-m.lift}px) rotate(${m.tilt}deg)`);
+    move(".lw-look",`translateX(${Math.sign(m.tilt)*2}px) scaleY(${m.eyes})`);
+    move(".lw-brow",`translateY(${m.brows}px) rotate(${m.tilt}deg)`);
+    for(const mouth of actor.querySelectorAll(".lw-mouth path"))
+      mouth.setAttribute("d",`M41 59q7 ${m.smile} 14 0`);
+  }
+  const questions=new Map(), responses=new Map();
+  // The first six rows also have translated question and reply aliases.
+  const quick=`
+wave|Ти вдома/Are you home|Так/Yes:52|Ні/No:50|Вже вдома/Just got home:58|Ще в дорозі/Still on my way:38|Майже/Almost:07|Чекаю тебе/Waiting for you:13
+hmm|Зайнятий/Busy|Так/Yes:32|Ні/No:54|Пізніше/Later:56|Трохи/A bit:33|На роботі/At work:20|Вже вільний/Free now:51
+cake|Хочеш їсти/Hungry|Так/Yes:07|Ні/No:06|Дуже/Very:36|Вже поїв/Already ate:06|Замовимо піцу/Let's order pizza:09|Ще думаю/Still thinking:79
+night|Втомився/Are you tired|Так/Yes:90|Ні/No:25|Дуже/Very:92|Трохи/A bit:91|Без сил/No energy:98|Вже відпочив/Rested now:55
+run|Готовий/Ready|Так/Yes:21|Ні/No:35|Майже/Almost:38|Хвилинку/One minute:77|Поїхали/Let's go:28|Завжди/Always:27
+hey|Можемо поговорити/Can we talk|Так/Yes:14|Ні/No:50|Пізніше/Later:56|Я слухаю/I am listening:18|Що сталося/What happened:73|Звісно/Of course:16
+find|Що робиш/What are you doing|Працюю/Working:32|Готую/Cooking:06|Гуляю/Walking:54|Лежу/Lying down:55|Читаю/Reading:37|Нічого/Nothing:93
+hmm|Як твій настрій/How's your mood|Чудовий/Excellent:00|Сумно/Sad:60|Ніяк/Meh:96|Нудно/Bored:93|Злюсь/Angry:80|Настрій супер/Amazing:03
+sun|Як спалось/How did you sleep|Добре/Well:53|Погано/Badly:90|Чудово/Great:06|Мало/Not enough:91|Були кошмари/Had nightmares:76|Бачив тебе уві сні/Dreamed of you:59
+coffee|Що п'єш/What are you drinking|Каву/Coffee:06|Чай/Tea:52|Воду/Water:50|Какао/Cocoa:63|Сік/Juice:00|Лате/Latte:54
+car|Коли будеш/When will you arrive|Скоро/Soon:24|За п'ять хвилин/In five minutes:20|За годину/In an hour:56|Вже тут/Already here:40|Запізнююсь/Running late:72|Не знаю/Don't know:43
+wave|Побачимось/Will we meet|Сьогодні/Today:07|Завтра/Tomorrow:24|На вихідних/This weekend:09|Сподіваюсь/I hope so:24|Звичайно/Certainly:12|Сумніваюсь/I doubt it:34
+dance|Куди підемо/Where shall we go|В кіно/To the movies:31|У парк/To the park:53|На море/To the sea:02|На танці/Dancing:04|В кафе/To a cafe:16|Додому/Home:52
+ball|Зіграємо/Wanna play|Давай/Sure:26|Я готовий/I'm ready:21|Після роботи/After work:38|Ти перший/You first:04|Хочу реванш/Rematch:88|Я пас/I'll pass:57
+cup|Як гра/How was the game|Перемогли/We won:08|Програли/We lost:64|Нічия/A draw:57|Було важко/It was hard:77|Я забив/I scored:22|Оце матч/What a match:42
+magic|Є новини/Any news|Мене взяли/I got the job:03|Я склав/I passed:08|Поки тихо/Quiet so far:38|Є сюрприз/A surprise:04|Все змінилось/Everything changed:42|Чекаю відповідь/Waiting for a reply:70
+hmm|Як робота/How's work|Завал/Swamped:95|Все за планом/On track:20|Отримав підвищення/Got promoted:22|Дістало/Fed up:99|Складно/Hard:89|Нова ідея/New idea:05
+wow|Сподобалось/Did you like it|Дуже/Very much:02|Неймовірно/Incredible:41|Це шедевр/A masterpiece:49|Очікував більшого/Expected more:64|Не моє/Not my thing:94|Просто вау/Just wow:15
+box|Що в коробці/What's in the box|Сюрприз/Surprise:04|Подарунок для тебе/A gift for you:10|Вгадай/Guess:30|Книжка/A book:31|Фото/Photos:63|Секрет/Secret:46
+love|За ким сумуєш/Who do you miss|За тобою/You:61|За друзями/My friends:63|За родиною/My family:67|За всіма/Everyone:62|За котом/My cat:12|За домом/Home:69
+hug|Потрібна підтримка/Need support|Побудь поруч/Stay with me:67|Просто послухай/Just listen:14|Мені страшно/I'm scared:71|Трохи/A little:75|Вже легше/Better now:51|Дякую тобі/Thank you:11
+hmm|Що трапилось/What is wrong|Посварились/We argued:84|Забув/Forgot:97|Я помилився/I was wrong:65|Винен я/My fault:66|Не виходить/I'm stuck:68|Це несправедливо/It's unfair:82
+angry|Ти сердишся/Are you angry|Ще трохи/A little still:81|Мені прикро/I'm hurt:84|Вже ні/Not anymore:51|Це дратує/It's irritating:83|Я ревную/I'm jealous:85|Набридло/Enough already:87
+find|Ти впевнений/Are you sure|Абсолютно/Absolutely:20|Хочу спробувати/I want to try:23|Є сумніви/I have doubts:34|Не вірю/I don't believe it:44|Щось тут не так/Something feels off:74|Побачимо/We'll see:39
+hey|Що відчуваєш/How do you feel|Я в захваті/I'm delighted:02|Я розгубився/I'm confused:43|Я ніяковію/I feel awkward:45|Мені соромно/I'm embarrassed:47|Я хвилююсь/I'm nervous:72|Я в розпачі/I'm desperate:86
+sun|Які плани/Any plans|Вчуся/Studying:29|Відпочивати/Resting:55|Мрію про подорож/Dreaming of a trip:59|Біжу на тренування/Off to train:21|Без планів/No plans:54|Хочу змін/I want change:05
+laugh|Чому усміхаєшся/Why are you smiling|Згадав жарт/Remembered a joke:01|Думаю про тебе/Thinking of you:19|Мене похвалили/Got a compliment:78|Зрозумів/I get it now:48|Я щасливий/I'm happy:00|Ти мене зворушила/You moved me:17
+rain|Як погода/How's the weather|Дощить/Raining:69|Сонячно/Sunny:00|Гроза/Thunderstorm:74|Сніг/Snow:41|Холодно/Cold:87|Тепло/Warm:52
+night|Вже спиш/Asleep yet|Ще ні/Not yet:91|Майже/Almost:55|Не спиться/Can't sleep:70|Думаю/Thinking:33|Вже засинаю/Falling asleep:53|Чекав на тебе/Waiting for you:10
+`.trim().split("\n").map((line,i)=>{
+    const [a,q,...answers]=line.split("|");
+    const [uq,eq]=q.split("/");
+    const intent="short"+i;
+    for (const key of [uq,eq]) questions.set(wordKey(key),{intent,cue:{id:a}});
+    const map=new Map();
+    responses.set(intent,map);
+    return answers.map((entry,j)=>{
+      const [phrase,num]=entry.split(":");
+      const [ua,ea]=phrase.split("/");
+      const mood=moods[Number(num)];
+      const scene={id:intent+"_"+j,a,b:mood.b,prop:mood.prop,mood,
+        uk:uq+"? · "+mood.uk,en:eq+"? · "+mood.en,
+        uaCue:uq+"? → "+ua,enCue:eq+"? → "+ea};
+      for (const key of [ua,ea]) map.set(wordKey(key),scene);
+      stories.push(scene);
+      storyById.set(scene.id,scene);
+      return scene;
+    });
+  });
+  const translations=`
+uk|ти вдома|зайнятий|хочеш їсти|втомився|готовий|можемо поговорити|пізніше|дуже|майже|трохи
+en|are you home|busy|hungry|are you tired|ready|can we talk|later|very|almost|a bit
+es|estás en casa|estás ocupado|tienes hambre|estás cansado|listo|podemos hablar|más tarde|mucho|casi|un poco
+de|bist du zu hause|hast du zu tun|hast du hunger|bist du müde|bereit|können wir reden|später|sehr|fast|ein bisschen
+fr|tu es chez toi|tu es occupé|tu as faim|tu es fatigué|prêt|on peut parler|plus tard|très|presque|un peu
+pt|está em casa|está ocupado|está com fome|está cansado|pronto|podemos conversar|mais tarde|muito|quase|um pouco
+it|sei a casa|sei occupato|hai fame|sei stanco|pronto|possiamo parlare|più tardi|molto|quasi|un po'
+pl|jesteś w domu|zajęty|jesteś głodny|jesteś zmęczony|gotowy|możemy porozmawiać|później|bardzo|prawie|trochę
+zh|你在家吗|忙吗|饿了吗|累吗|准备好了吗|能聊聊吗|晚点|非常|快了|有一点
+ja|家にいる|忙しい|お腹すいた|疲れた|準備できた|話せる|あとで|とても|もう少しで|少し
+ko|집이야|바빠|배고파|피곤해|준비됐어|얘기할 수 있어|나중에|많이|거의|조금
+hi|घर पर हो|व्यस्त हो|भूख लगी है|थक गए हो|तैयार हो|बात कर सकते हैं|बाद में|बहुत|लगभग|थोड़ा
+ar|هل أنت في البيت|مشغول|هل أنت جائع|هل أنت متعب|جاهز|هل يمكننا التحدث|لاحقا|جدا|تقريبا|قليلا
+he|אתה בבית|עסוק|אתה רעב|אתה עייף|מוכן|אפשר לדבר|אחר כך|מאוד|כמעט|קצת
+fa|خونه‌ای|سرت شلوغه|گرسنه‌ای|خسته‌ای|آماده‌ای|می‌تونیم حرف بزنیم|بعدا|خیلی|تقریبا|کمی
+ur|گھر پر ہو|مصروف ہو|بھوک لگی ہے|تھک گئے ہو|تیار ہو|کیا ہم بات کر سکتے ہیں|بعد میں|بہت|تقریباً|تھوڑا
+tr|evde misin|meşgul müsün|aç mısın|yorgun musun|hazır mısın|konuşabilir miyiz|sonra|çok|neredeyse|biraz
+id|di rumah|sibuk|lapar|capek|siap|bisa bicara|nanti|sangat|hampir|sedikit
+vi|ở nhà không|bận không|đói không|mệt không|sẵn sàng chưa|nói chuyện được không|để sau|rất|gần rồi|một chút
+ru|ты дома|занят|хочешь есть|устал|готов|можем поговорить|позже|очень|почти|немного
+bn|বাড়িতে আছো|ব্যস্ত|খিদে পেয়েছে|ক্লান্ত|প্রস্তুত|কথা বলতে পারি|পরে|খুব|প্রায়|একটু
+nl|ben je thuis|druk|heb je honger|ben je moe|klaar|kunnen we praten|later|heel erg|bijna|een beetje
+sv|är du hemma|upptagen|hungrig|är du trött|redo|kan vi prata|senare|väldigt|nästan|lite
+cs|jsi doma|máš práci|máš hlad|jsi unavený|připraven|můžeme si promluvit|později|velmi|skoro|trochu
+el|είσαι σπίτι|είσαι απασχολημένος|πεινάς|κουράστηκες|έτοιμος|μπορούμε να μιλήσουμε|αργότερα|πολύ|σχεδόν|λίγο
+th|อยู่บ้านไหม|ยุ่งไหม|หิวไหม|เหนื่อยไหม|พร้อมไหม|คุยกันได้ไหม|ทีหลัง|มาก|เกือบแล้ว|นิดหน่อย
+sw|uko nyumbani|una shughuli|una njaa|umechoka|uko tayari|tunaweza kuzungumza|baadaye|sana|karibu|kidogo
+ro|ești acasă|ești ocupat|ți-e foame|ești obosit|gata|putem vorbi|mai târziu|foarte|aproape|puțin
+hu|otthon vagy|elfoglalt vagy|éhes vagy|fáradt vagy|készen állsz|beszélhetünk|később|nagyon|majdnem|kicsit
+da|er du hjemme|har du travlt|sulten|er du træt|klar|kan vi tale|senere|meget|næsten|lidt
+pa|ਘਰ ਹੋ|ਰੁੱਝੇ ਹੋ|ਭੁੱਖ ਲੱਗੀ ਹੈ|ਥੱਕ ਗਏ ਹੋ|ਤਿਆਰ ਹੋ|ਗੱਲ ਕਰ ਸਕਦੇ ਹਾਂ|ਬਾਅਦ ਵਿੱਚ|ਬਹੁਤ|ਲਗਭਗ|ਥੋੜ੍ਹਾ
+mr|घरी आहेस|कामात आहेस|भूक लागली का|थकला आहेस|तयार आहेस|आपण बोलू शकतो का|नंतर|खूप|जवळजवळ|थोडं
+te|ఇంట్లో ఉన్నావా|బిజీగా ఉన్నావా|ఆకలిగా ఉందా|అలసిపోయావా|సిద్ధమా|మాట్లాడగలమా|తర్వాత|చాలా|దాదాపు|కొంచెం
+ta|வீட்டில் இருக்கிறாயா|வேலையாக இருக்கிறாயா|பசிக்கிறதா|சோர்வாக இருக்கிறாயா|தயாரா|பேசலாமா|பிறகு|மிகவும்|கிட்டத்தட்ட|கொஞ்சம்
+gu|ઘરે છો|વ્યસ્ત છો|ભૂખ લાગી છે|થાકી ગયા છો|તૈયાર છો|વાત કરી શકીએ|પછી|ખૂબ|લગભગ|થોડું
+kn|ಮನೆಯಲ್ಲಿದ್ದೀಯಾ|ಬಿಡುವಿಲ್ಲವೇ|ಹಸಿವಾಗಿದೆಯಾ|ದಣಿದಿದ್ದೀಯಾ|ಸಿದ್ಧವೇ|ಮಾತನಾಡಬಹುದಾ|ನಂತರ|ತುಂಬಾ|ಬಹುತೇಕ|ಸ್ವಲ್ಪ
+ml|വീട്ടിലാണോ|തിരക്കാണോ|വിശക്കുന്നുണ്ടോ|ക്ഷീണിച്ചോ|തയ്യാറാണോ|സംസാരിക്കാമോ|പിന്നീട്|വളരെ|ഏകദേശം|കുറച്ച്
+ms|di rumah ke|sibuk ke|lapar ke|penat ke|dah bersedia|boleh kita bercakap|nanti|sangat|hampir|sikit
+tl|nasa bahay ka ba|abala ka ba|gutom ka ba|pagod ka ba|handa ka na ba|puwede ba tayong mag-usap|mamaya|sobra|halos|kaunti
+ps|په کور کې یې|بوخت یې|وږی یې|ستړی یې|چمتو یې|خبرې کولی شو|وروسته|ډېر|نږدې|لږ
+`.trim().split("\n").map(row=>row.split("|"));
+  for (const [code,...words] of translations) {
+    const [yes,no]=languages.find(row=>row[0]===code).slice(-2);
+    for(let i=0;i<6;i++) {
+      const intent="short"+i;
+      questions.set(wordKey(words[i]),{intent,cue:{id:quick[i][0].a}});
+      const answers=responses.get(intent);
+      answers.set(wordKey(yes),quick[i][0]);
+      answers.set(wordKey(no),quick[i][1]);
+      // "Later", "very", "almost", "a bit" map to different responses per question.
+      for (const [column,row,slot] of [[6,1,2],[6,5,2],[7,2,2],[7,3,2],[8,0,4],[8,4,2],[9,1,3],[9,3,3]]) {
+        if (row===i) answers.set(wordKey(words[column]),quick[row][slot]);
+      }
+    }
+  }
+  const variants=[
+    "вдома|ти вже вдома|ти дома|дома|дома ли ты|home yet|are you at home",
+    "зайнята|ти зайнятий|ти зайнята|занята|are you busy",
+    "голодна|голодний|ти голодна|ти голодний|are you hungry",
+    "втомилась|втомивсь|втомилася|ти втомився|ти втомилась|устала|tired",
+    "готова|ти готова|ти готовий|are you ready",
+    "є хвилинка|є хвилина|поговоримо|можеш говорити|got a minute",
+    "що робиш зараз|шо робиш|що поробляєш|wyd|what are you up to"
+  ];
+  variants.forEach((row,i)=>row.split("|").forEach(w=>questions.set(wordKey(w),{intent:"short"+i,cue:{id:quick[i][0].a}})));
+  function shortReply(raw,prior) {
+    const key=wordKey(raw);
+    if (!key || /🙄|🤡/.test(raw)) return;
+    const scene=responses.get(prior?.intent)?.get(key);
+    if (scene && !/[?？؟]/u.test(raw)) {
+      const intent=[6,7,9].includes(scene.mood.family)?"worried":undefined;
+      return {scene,intent,cue:{id:scene.b},started:prior.started,depth:prior.depth+1};
+    }
+    return questions.get(key);
+  }
+  // Optional, local relationship memory. Keep only bounded gesture counters.
+  const memoryKey=pairKey && pairKey+":gestures:1";
+  function recall() {
+    if (!memoryKey || box.dataset.hidden==="1") return;
+    try {
+      const state=JSON.parse(localStorage.getItem(memoryKey));
+      if (!state) return;
+      if (state.until>Date.now() && Array.isArray(state.traits) && state.traits.length===3 &&
+          state.traits.every(v=>Number.isInteger(v)&&v>=0&&v<=999)) return state.traits;
+      localStorage.removeItem(memoryKey);
+    } catch {}
+  }
+  function saveTraits(traits) {
+    if (!memoryKey || box.dataset.hidden==="1") return;
+    try {
+      if (!traits) localStorage.removeItem(memoryKey);
+      else localStorage.setItem(memoryKey,JSON.stringify({traits,until:Date.now()+90*86400000}));
+    } catch {}
+  }
+  function personality(traits) {
+    const count=traits.reduce((a,b)=>a+b,0);
+    return {count,level:count>=24?3:count>=10?2:count>=3?1:0,
+      style:traits.indexOf(Math.max(...traits))};
+  }
+  function remember(scene) {
+    const traits=recall();
+    if (!traits || !scene || mode!=="all") return;
+    const style=["heart","rain","night"].includes(scene.prop) ||
+      ["listen","rest","steady","roughDay"].includes(scene.id) ? 0 :
+      ["ball","dance","fire","cup","magic"].includes(scene.prop)?1:2;
+    if (traits[style]>=999) for(let i=0;i<3;i++) traits[i]=Math.floor(traits[i]/2);
+    traits[style]++;
+    saveTraits(traits);
+  }
   function understand(raw, prior, side, now) {
     if (mode === "off") return {};
     const line = normalize(raw.replace(/☕/gu," кава ").replace(/⚽/gu," футбол ")
@@ -660,7 +870,7 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
     if (mode==="all") {
       const context = prior && prior.side!==side && now>=prior.time && now-prior.time<60000 &&
         now-prior.started<90000 && prior.depth<3 ? prior : null;
-      const common=everyday(raw,context);
+      const common=shortReply(raw,context) || everyday(raw,context);
       if (common) return common;
     }
     if (!["не вистачає тебе","мені не вистачає тебе","чому б і ні"].includes(line) && has("не|ні|ніколи|нет|никогда|no|not|never|don t|dont|can t|cannot|nie|nigdy")) return {};
@@ -735,6 +945,28 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
     if (frequency==="rare" || mode!=="all" || navigator.connection?.saveData ||
         !actors[0].closest(".moment-word")) return;
     const stamp=activity;
+    const seed=Number(actors.at(-1).closest(".bubble-row")?.id.slice(4)) || 0;
+    const {level,style,count}=personality(recall() || [0,0,0]);
+    function improvise(actor,index) {
+      habit(actor,calm);
+      if (calm || !level) return;
+      // Subtle flourishes only. The shared scene and tap order never change.
+      const choice=(seed+count+index+actor.dataset.animal.length)%3;
+      const accent=actor.querySelector([".lw-look",".lw-gesture",".lw-expression-head"][choice]);
+      if (level>=2 && accent) {
+        accent.style.transformOrigin="center";
+        accent.style.transformBox="fill-box";
+        const response=["scaleY(.25)","translateY(-5px)",`rotate(${index?-9:9}deg)`][choice];
+        accent.animate(["none",response,"none"].map(transform=>({transform})),
+          {id:"lw-accent",delay:level===3?220:90,duration:450,easing:"ease-in-out"});
+      }
+      const amplitude=level+choice+1;
+      const part=actor.querySelector(".lw-body");
+      const gesture=[`rotate(${amplitude}deg)`,`translateY(-${amplitude}px)`,
+        `translateX(${(index?-1:1)*amplitude*.6}px) rotate(${-amplitude}deg)`][style];
+      part?.animate([{transform:"none"},{transform:gesture},{transform:"none"}],
+        {id:"lw-flourish",duration:520+choice*90,iterations:style===1 && level>=2?2:1,easing:"ease-in-out"});
+    }
     function ready() {
       return activity===stamp && !quiet() && performance.now()>=typingUntil && actors.every(n=>{
         if (!n.isConnected) return false;
@@ -744,8 +976,8 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
     }
     setTimeout(()=>{
       if (!ready()) return;
-      habit(actors[0],calm);
-      if (actors[1]) setTimeout(()=>{ if (ready()) habit(actors[1],calm); },880);
+      improvise(actors[0],0);
+      if (actors[1]) setTimeout(()=>{ if (ready()) improvise(actors[1],1); },880);
     },actors.length===2?3580:1920);
   }
   function connectActors(one,two,scene) {
@@ -813,6 +1045,10 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
         }
       }
       emote(receiver,feeling(receiver,soft?"tender":scene.id==="steam"?"surprise":"play"),-sign,duration*.55);
+      if (scene.mood) {
+        if (scene.mood.family>=6) emote(one,"attentive",sign);
+        express(two,scene.mood,receiver===two?duration*.55:0);
+      }
       // Wide messages leave no continuous corridor. Teleport between two sparks there.
       const portal = Math.abs(dy)>95 || (Math.abs(dy)>22 && Math.abs(dx)>49);
       const vertical = Math.abs(dy)>22;
@@ -886,7 +1122,7 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
         interact(true);
       });
     }
-    pauseAfter(actors,["listen","steady","roughDay","rest","peace","gratitude"].includes(scene.id));
+    pauseAfter(actors,scene.mood?.family>=6 || ["listen","steady","roughDay","rest","peace","gratitude"].includes(scene.id));
     // Begin after the entrance. User taps take precedence over the automatic return.
     setTimeout(()=>{ if (!turn) send(); },480);
     setTimeout(()=>{ if (turn===1 && !taps) send(); },2240);
@@ -982,6 +1218,7 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
       box.querySelectorAll(".moment-peek,.moment-word").forEach(n=>n.remove());
       const node = actor(current);
       if (bothChosen() && (duet || local)) node.classList.add("lw-linked");
+      if (across || (duet && (turn.depth || bothChosen()) && textBody(prior.row))) remember(duet);
       if (across) {
         const first = actor(other);
         if (bothChosen()) first.classList.add("lw-linked");
@@ -1083,7 +1320,7 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова 5.0","Living Words 5.0");
+    title.textContent = t("Живі слова 6.0","Living Words 6.0");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
@@ -1124,23 +1361,77 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
     const picker = document.createElement("select");
     picker.setAttribute("aria-label",t("Дуети","Duets"));
     const repertoire = [...stories,...duets];
-    repertoire.forEach(d=>picker.add(new Option(t(d.uk,d.en),d.id)));
+    const search=document.createElement("input");
+    search.type="search";
+    search.placeholder=t("Запитання, відповідь чи емоція","Question, answer or feeling");
+    search.setAttribute("aria-label",search.placeholder);
+    const cards=repertoire.map(d=>({d,text:wordKey([d.uk,d.en,d.uaCue,d.enCue].join(" "))}));
+    function filterCards() {
+      const q=wordKey(search.value);
+      const intent=questions.get(q)?.intent;
+      const matches=new Set();
+      if (q) for (const answers of responses.values()) {
+        const response=answers.get(q);
+        if (response) matches.add(response.id);
+      }
+      picker.replaceChildren();
+      for (const {d,text} of cards) {
+        if (!q || text.includes(q) || (intent && d.id.startsWith(intent+"_")) || matches.has(d.id))
+          picker.add(new Option(d.mood?t(d.uaCue,d.enCue)+" · "+t(d.mood.uk,d.mood.en):t(d.uk,d.en),d.id));
+      }
+    }
+    filterCards();
+    search.addEventListener("input",()=>{filterCards();showPair();});
+    search.addEventListener("keydown",e=>{if(e.key==="Enter")e.preventDefault();});
     const info = document.createElement("small");
     const recipe = document.createElement("strong");
     const label = document.createElement("span");
-    label.textContent = t(stories.length+" діалогів · 16 дуетів",stories.length+" dialogues · 16 duets");
+    label.textContent = t(stories.length+" діалогів · 100 емоцій · 16 дуетів",stories.length+" dialogues · 100 emotions · 16 duets");
     const hintTap = document.createElement("small");
     hintTap.textContent = t("Три дотики до пари відкривають зорепад","Tap the pair three times for a star shower");
-    deck.append(label,picker,demo,recipe,hintTap,info);
+    deck.append(label,search,picker,demo,recipe,hintTap,info);
     settings.append(deck);
+    const memory=document.createElement("section");
+    memory.className="lw-memory";
+    const heading=document.createElement("strong");
+    heading.textContent=t("Пам’ять цієї пари","Pair memory");
+    const details=document.createElement("p");
+    const toggle=document.createElement("button");
+    toggle.type="button";
+    memory.append(heading,details,toggle);
+    settings.append(memory);
+    function memoryStatus() {
+      memory.hidden=!memoryKey || box.dataset.hidden==="1" || mode!=="all";
+      const traits=recall();
+      const {level,style,count}=personality(traits || [0,0,0]);
+      const name=t(["турбота","гра","цікавість"],["care","play","curiosity"])[style];
+      details.textContent=(traits?t("Спільних сцен: ","Shared scenes: ")+count+
+        (level?" · "+name+" · "+level+"/3":"")+". ":"")+
+        t("Лише лічильники на цьому пристрої. Скидання після 90 днів без спільних сцен.",
+          "Counters on this device only. Resets after 90 days without a shared scene.");
+      toggle.textContent=traits?t("Очистити й вимкнути","Clear and disable"):t("Увімкнути пам’ять","Enable memory");
+      toggle.setAttribute("aria-pressed",String(!!traits));
+    }
+    toggle.addEventListener("click",()=>{
+      saveTraits(recall()?null:[0,0,0]);
+      memoryStatus();
+    });
+
+    memoryStatus();
     function showPair() {
       const active = mode === "all";
+      memoryStatus();
       deck.hidden = !active;
       mine.disabled = !active || saving;
       theirs.disabled = !active || shared;
       demo.replaceChildren();
       if (!active || !settings.open || !tools.open) return;
-      const d = repertoire[picker.selectedIndex];
+      const d = repertoire.find(option=>option.id===picker.value);
+      picker.hidden=demo.hidden=hintTap.hidden=info.hidden=!d;
+      if (!d) {
+        recipe.textContent=t("Збігів немає","No results");
+        return;
+      }
       const traits = {
         cat:t("Місо · допитливий","Miso · curious"),bruno:t("Бруно · енергійний","Bruno · energetic"),
         panda:t("Панда · спокійна","Panda · mellow"),nova:t("Нова · мрійлива","Nova · dreamy")
@@ -1151,12 +1442,7 @@ ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درس
         ? t("Відповідайте по черзі протягом хвилини. ","Take turns within a minute.")
         : t("Напишіть разом або по черзі.","Type together or take turns."));
       demo.setAttribute("aria-label",t("Повернути пас","Pass back"));
-      const full = {
-        savour:["Де моя кава? → Тримай → Смачно","My coffee? → Here you go → Delicious"],
-        steam:["Де моя кава? → Тримай → Гаряча!","My coffee? → Here you go → Too hot!"],
-        score:["Дай пас → Лови → Гол!","Pass it → Catch → Goal!"]
-      }[d.id];
-      recipe.textContent = full ? t(...full) : t(d.uaCue,d.enCue);
+      recipe.textContent = t(d.uaCue,d.enCue);
       hintTap.hidden = motion.matches;
       paired(demo,d.a,d.b,d);
     }
