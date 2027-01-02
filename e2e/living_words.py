@@ -220,18 +220,27 @@ def check(port, pw):
                 expect(view.locator('[data-travel="chase"]')).to_have_count(2,timeout=6500)
     # The same item and story branch must land on both phones, even across languages.
     for client,line,scene in [
-        (page,"Лови 🍇",None),(peer,"Back to you","gift-0-0-1"),
+        (page,"Para ti 🍉",None),(peer,"Дякую","gift-2-1-0"),
         (page,"Coffee in bed?",None),(peer,"Вгадай яку","tale-0-0-1"),
         (page,"Triple shot","tale-0-1-2"),(peer,"Я тепер ракета","tale-0-1-3")
     ]:
-        client.locator("#reply-box").fill(line)
+        if scene and scene.startswith("gift-"):
+            client.locator(".chat-more").first.tap()
+            client.locator(".moments-settings summary").tap()
+            client.locator(".lw8-tabs button").nth(2).tap()
+            client.locator(".lw8-locale").select_option("uk")
+            expect(client.locator('.lw8-icons [aria-pressed="true"]')).to_have_text("🍉")
+            client.locator(".lw8-shelf .lw8-draft").last.tap()
+            expect(client.locator("#reply-box")).to_have_value(line)
+        else:
+            client.locator("#reply-box").fill(line)
         client.locator(".message-form button[type=submit]").tap()
         for view in (page,peer):
             expect(view.locator(".bubble").last).to_contain_text(line,timeout=15000)
             if scene:
                 expect(view.locator(f'[data-duet="{scene}"]')).to_have_count(2,timeout=15000)
                 if scene.startswith("gift-"):
-                    expect(view.locator(".moment-word .lw-token text")).to_have_text("🍇")
+                    expect(view.locator(".moment-word .lw-token text")).to_have_text("🍉")
     page.reload()
     editor.fill("Сумую, обіймаю")
     send.tap()
