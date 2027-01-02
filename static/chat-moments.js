@@ -2756,7 +2756,13 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     traits[style]++;
     saveTraits(traits);
   }
-  function understand(raw, prior, side, now) {
+  const followChat=window.OrysaConversation({wordKey,languages});
+  function understand(raw,prior,side,now) {
+    const turn=scripted(raw,prior,side,now);
+    if (mode!=="all" || box.dataset.hidden==="1" || raw.length>300) return turn;
+    return followChat(raw,prior,side,now,turn);
+  }
+  function scripted(raw, prior, side, now) {
     if (mode === "off") return {};
     const line = normalize(raw.replace(/☕/gu," кава ").replace(/⚽/gu," футбол ")
       .replace(/🤗/gu," обіймаю ").replace(/👍/gu," так "));
@@ -2980,8 +2986,135 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     },3500);
     return stop;
   }
+  // A short exchange during the two prop passes. Animate the outer rig
+  // joints, leaving facial expressions, item handling and hit targets alone.
+  function playTogether(one,two,kind,seed) {
+    const actors=[one,two], stamp=activity;
+    const ready=()=>stamp===activity && mode==="all" && frequency!=="rare" &&
+      !navigator.connection?.saveData && performance.now()>=typingUntil && !quiet() &&
+      actors.every(n=>box.contains(n) && n.closest(".moment-word"));
+    if (!ready()) return ()=>{};
+
+    // Both tracks use the same clock. The first character invites, the
+    // second catches the cue, and the final pose is shared.
+    const tracks={
+      listen:  ["look down down glance look breathe settle", "look lean nod lean nod breathe settle"],
+      toast:   ["look dip raise reach lift cheer settle", "look glance dip reach lift cheer settle"],
+      laugh:   ["look grin giggle grin giggle grin settle", "look glance grin giggle grin giggle settle"],
+      dance:   ["look left right left right lift settle", "look dip left right left lift settle"],
+      greet:   ["look wave flick wave nod look settle", "look lean nod wave flick wave settle"],
+      promise: ["look chest lean nod chest nod settle", "look glance chest nod lean nod settle"],
+      cuddle:  ["look offer reach fold nest nest settle", "look glance offer fold nest nest settle"],
+      wonder:  ["look point high high blink high settle", "look lean point high high blink settle"],
+      play:    ["look crouch peek crouch spring grin settle", "look glance crouch spring peek grin settle"],
+      sleep:   ["look yawn droop nap breathe nap settle", "look nod yawn droop nap breathe settle"],
+      wait:    ["look aside tap aside tap nod settle", "look nod glance tap aside nod settle"],
+      share:   ["look chest offer reach nod grin settle", "look lean reach chest bow grin settle"]
+    };
+    if (!Object.hasOwn(tracks,kind)) return ()=>{};
+    const animations=[], listeners=new AbortController();
+    let endTimer, stopped=false;
+    const changes=new MutationObserver(()=>{if (!ready()) stopActing();});
+    function stopActing(){
+      if (stopped) return;
+      stopped=true;
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+      changes.disconnect();
+      listeners.abort();
+      animations.forEach(a=>a.cancel());
+      for (const n of actors) delete n.dataset.acting;
+    }
+    // Wait out the entrance so the gaze follows the final bubble geometry.
+    const startTimer=setTimeout(()=>{
+      if (!ready()) return stopActing();
+      const [a,b]=actors.map(n=>n.getBoundingClientRect());
+      if ([a,b].some(r=>!r.width || !r.height || r.bottom<0 || r.top>innerHeight)) return stopActing();
+      const dx=b.left+b.width/2-a.left-a.width/2, dy=b.top+b.height/2-a.top-a.height/2;
+      const distance=Math.hypot(dx,dy)||1;
+      const variant=(Number(seed)>>>0)%3;
+      const duration=2200+variant*80;
+      // A palm is [inward, down, turn]. Both SVG arms have mirrored coordinates.
+      const low=[0,0,0], chest=[12,-2,32], up=[-4,-19,-30], out=[-8,-8,-32];
+      // [head tilt, drop, eye openness, near palm, far palm, gaze override]
+      const poses={
+        look:[4,0,1], glance:[-6,1,1.1], down:[-9,5,.62,chest,low,[0,4]],
+        lean:[13,1,1.08,out], nod:[4,6,.5,chest], breathe:[4,-2,.7,chest,chest],
+        settle:[0,0,1,low,low,[0,0]], dip:[-4,4,.72,chest,chest],
+        raise:[-9,-2,1,up,chest], reach:[7,-1,1,[-10,-15,-38],out],
+        lift:[0,-5,.28,up,up], cheer:[8,-2,.85,up,out],
+        grin:[-9,1,.62,chest,chest], giggle:[10,-4,.12,[11,-12,36],[11,-12,36]],
+        left:[-14,-2,1,up,out], right:[14,2,.8,out,up],
+        wave:[7,-1,1,[-9,-18,-48]], flick:[-5,-2,.75,[1,-21,12]],
+        chest:[-5,0,.9,chest,low], offer:[-6,1,1,out,out],
+        nest:[14,2,.1,[14,-6,43],[14,-6,43]], fold:[9,2,.5,chest,chest],
+        point:[-10,-2,1.15,up,low,[2,-3]], high:[-4,-5,1.23,out,out,[0,-4]],
+        blink:[-5,-2,.1,out,out,[0,-3]], crouch:[-9,5,.54,chest,chest],
+        peek:[13,1,1.18,low,[10,-11,42]], spring:[-11,-5,1.1,up,out],
+        yawn:[-8,-3,.28,[12,-12,21]], droop:[9,5,.3,chest],
+        nap:[14,4,.08,[11,-9,24],chest], aside:[-10,0,.85,low,chest,[-3,0]],
+        tap:[-4,3,.82,[9,-4,10],chest,[0,3]], bow:[3,6,.18,chest,chest]
+      };
+      for (const [i,actor] of actors.entries()) {
+        const side=i?-1:1;
+        const dir=side*(Math.abs(dx)>3?Math.sign(dx):variant===1?-1:1);
+        const gaze=[3.6*side*dx/distance,3*side*dy/distance];
+        const keys=tracks[kind][i].split(" ").map(key=>poses[key]);
+        const animate=(node,pose)=>{
+          if (!node) return;
+          const frames=keys.map((key,index)=>({
+            transform:pose(...key), offset:[0,.15,.31,.48,.63,.79,1][index],
+            easing:"cubic-bezier(.38,0,.24,1)"
+          }));
+          animations.push(node.animate(frames,{id:"lw-together",duration}));
+        };
+        actor.dataset.acting=kind;
+        animate(actor.querySelector(".lw-head"),(tilt,y)=>
+          `translateY(${y}px) rotate(${dir*tilt}deg)`);
+        animate(actor.querySelector(".lw-eyes"),(tilt,y,scale,near,far,aim)=>
+          `translate(${aim?dir*aim[0]:gaze[0]}px,${aim?aim[1]:gaze[1]}px) scaleY(${scale})`);
+        const paws=actor.querySelectorAll(".lw-paw");
+        for (const [j,paw] of paws.entries()) {
+          const facing=j===(dir>0?1:0);
+          animate(paw,(tilt,y,scale,near=low,far=low)=>{
+            const [x,dy,angle]=facing?near:far;
+            return `translate(${x}px,${dy}px) rotate(${angle}deg)`;
+          });
+        }
+      }
+      // End before the 3.5 s between-message movement and personal habits.
+      endTimer=setTimeout(stopActing,duration+40);
+    },760);
+    changes.observe(box,{childList:true,subtree:true});
+    for (const [target,event] of [[editor,"input"],[motion,"change"],[window,"resize"],
+        [document,"visibilitychange"],[document,"pointerdown"],[document,"keydown"],
+        [document,"orysa:chat-locked"],[document,"orysa:depart"]]) {
+      target.addEventListener(event,stopActing,{signal:listeners.signal,capture:true,passive:true});
+    }
+    return stopActing;
+  }
+
+  function choreography(scene) {
+    if (scene.acting) return scene.acting;
+    const named={
+      helloBack:"greet",listen:"listen",steady:"listen",roughDay:"listen",ease:"promise",peace:"promise",
+      forgive:"promise",truce:"promise",friends:"greet",comfort:"cuddle",acceptHug:"cuddle",
+      loveletter:"cuddle",reunion:"cuddle",echo:"cuddle",blanket:"cuddle",rest:"sleep",
+      laugh:"laugh",dawn:"toast",brew:"toast",acceptCoffee:"toast",serve:"share",savour:"toast",
+      steam:"wonder",arrived:"greet",onway:"wait",proud:"toast",shareWin:"toast",pass:"play",
+      acceptDance:"dance",disco:"dance",encore:"dance",score:"toast",chase:"play",found:"laugh",hideout:"play"
+    };
+    return named[scene.id] || ({chase:"play",hideout:"play",found:"wonder",cheer:"toast",serve:"share",
+      meet:"greet",comfort:"listen"})[scene.action] || (scene.mood?.family>=6?"listen":"share");
+  }
   function connectActors(one,two,scene,route) {
     const actors = [one,two];
+    const acting=choreography(scene);
+    // Quiet exchanges use gaze, posture and timing alone. Never throw a
+    // celebratory prop into a conversation about fatigue or support.
+    const silent=scene.acting && !scene.glyph;
+    let stopActing=()=>{};
+    if (silent) actors.forEach(n=>n.classList.add("lw-quiet"));
     const token = document.createElement("span");
     token.className = "lw-token";
     token.setAttribute("aria-hidden","true");
@@ -3005,7 +3138,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       two.querySelector(".lw-prop").innerHTML=world.token(scene.glyph);
     }
     token.innerHTML = `<svg viewBox="-24 -24 48 48">${symbol}</svg>`;
-    one.append(token);
+    if (!silent) one.append(token);
     const reverse = ["serve","onway","rest","blanket","assist","peace","listen","proud"].includes(scene.id);
     let turn = 0, flight, taps = 0, stopTravel=()=>{};
     function celebrate(n) {
@@ -3028,6 +3161,16 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     function send() {
       if (closed || document.hidden || motion.matches || !actors.every(n=>n.isConnected)) return;
       const [sender,receiver] = (turn++ % 2 === 1) !== reverse ? [two,one] : actors;
+      if (silent) {
+        const [a,b]=({
+          listen:["tired","attentive"],cuddle:["tender","tender"],promise:["attentive","relieved"],
+          wonder:["surprise","attentive"],wait:["attentive","attentive"],share:["tender","tender"],
+          laugh:["play","play"]
+        })[acting] || ["attentive","play"];
+        emote(one,a,1);
+        emote(two,b,-1,310);
+        return;
+      }
       const a = sender.getBoundingClientRect(), b = receiver.getBoundingClientRect();
       const origin = one.getBoundingClientRect();
       const dx = b.left-a.left, dy = b.top-a.top;
@@ -3107,6 +3250,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       publish({tap:tapId,count:localCount}).catch(()=>{});
     }
     function interact(local,count) {
+      stopActing();
       stopTravel();
       activity++;
       if (motion.matches || !actors.every(a=>a.isConnected)) return;
@@ -3115,7 +3259,8 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       else remoteCount = count;
       const total = localCount + remoteCount;
       token.dataset.passes = String(total);
-      if (taps < 3 && total >= 3) actors.forEach(celebrate);
+      if (silent) stopActing=playTogether(one,two,acting,tapId+total);
+      else if (taps < 3 && total >= 3) actors.forEach(celebrate);
       taps = total;
       if (local && tapId && bothChosen() && localCount<=12) {
         clearTimeout(flushTimer);
@@ -3135,16 +3280,19 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     }
     for (const n of actors) {
       n.dataset.duet = scene.id;
-      if (n===(reverse?two:one)) n.classList.add("lw-holding");
-      n.setAttribute("aria-label",uk ? scene.uk+" · Передати ще раз" : scene.en+" · Pass again");
+      if (!silent && n===(reverse?two:one)) n.classList.add("lw-holding");
+      const caption=uk ? scene.uk : scene.en;
+      const again=silent ? (uk?"Повторити":"Replay") : (uk?"Передати ще раз":"Pass again");
+      n.setAttribute("aria-label",caption+" · "+again);
       n.addEventListener("click",e => {
         e.stopPropagation();
         if (motion.matches) return;
         interact(true);
       });
     }
-    if (!taps) stopTravel=directTravel(one,two,scene,route);
-    pauseAfter(actors,scene.mood?.family>=6 || ["listen","steady","roughDay","rest","peace","gratitude"].includes(scene.id));
+    if (!taps && tapId) stopActing=playTogether(one,two,acting,tapId);
+    if (!taps && !silent) stopTravel=directTravel(one,two,scene,route);
+    pauseAfter(actors,silent || scene.mood?.family>=6 || ["listen","steady","roughDay","rest","peace","gratitude"].includes(scene.id));
     // Begin after the entrance. User taps take precedence over the automatic return.
     setTimeout(()=>{ if (!turn) send(); },480);
     setTimeout(()=>{ if (turn===1 && !taps) send(); },2240);
@@ -3218,34 +3366,52 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       previous = {...prior,bridged:true,row:turn.clarification ? row : prior.row,origin:prior.row};
       return;
     }
+    // Two ordinary turns can still get a quiet glance. No claim about
+    // agreement, mood or presence, and no outbound event for automatic scenes.
+    const lively=shared && mode==="all" && frequency!=="rare" && box.dataset.hidden!=="1";
+    if (!turn.cue && turn.thread?.kind==="plain") {
+      if (lively && valid && prior.thread?.kind==="plain" && side!==prior.side &&
+          clock-prior.time<25000 && now>=nextDuo && now>=nextWord) {
+        turn.cue={id:"hey"};
+        turn.scene={id:"life-attention",a:"hey",b:"hey",uk:"Розмова",en:"Conversation",
+          acting:"wait",prop:"star",glyph:""};
+        turn.depth=1;
+      } else {
+        if (lively) previous={row,side,id:"hey",thread:turn.thread,time:clock,seen:now,depth:0,started:clock};
+        return;
+      }
+    }
     const {cue,local,scene} = turn;
     if (!cue) {
       box.querySelectorAll(".moment-word").forEach(n=>n.remove());
       return;
     }
     const continuation = turn.depth>1 && prior?.chain;
-    const duet = (now>=nextDuo || (scene?.part && frequency!=="rare") || continuation || (bothChosen() && frequency!=="rare")) && scene;
-    const state = {row,side,id:cue.id,time:clock,seen:now,intent:turn.intent,depth:turn.depth||0,
+    // Auto picks share a stable identity on the two devices. An actual
+    // response is allowed through the decorative single-word cooldown.
+    const duet = (now>=nextDuo || (scene?.part && frequency!=="rare") || continuation || lively) && scene;
+    const state = {row,side,id:cue.id,thread:turn.thread,time:clock,seen:now,intent:turn.intent,depth:turn.depth||0,
       started:turn.started??clock,chain:!!duet};
-    previous = local || (turn.depth && !turn.intent) ? null : state;
+    previous = local || (turn.depth && !turn.intent && !turn.thread) ? null : state;
     if (!duet && now < nextWord) return;
     clearTimeout(wordTimer);
     wordTimer = setTimeout(() => {
       if (quiet()) return;
+      if (duet && !textBody(prior.row)) return;
       const current = space(row);
       if (!current) return;
       const other = duet && space(prior.row);
       const across = other && current.rect.top >= other.rect.bottom &&
         current.rect.top-other.rect.bottom < 34;
-      if (!across && !(duet && (turn.depth || bothChosen()) && textBody(prior.row)) && performance.now()<nextWord) return;
+      if (!across && !(duet && (turn.depth || lively || bothChosen()) && textBody(prior.row)) && performance.now()<nextWord) return;
       echoTap = null;
       box.querySelectorAll(".moment-peek,.moment-word").forEach(n=>n.remove());
       const node = actor(current);
-      if (bothChosen() && (duet || local)) node.classList.add("lw-linked");
-      if (across || (duet && (turn.depth || bothChosen()) && textBody(prior.row))) remember(duet);
+      if ((lively || bothChosen()) && (duet || local)) node.classList.add("lw-linked");
+      if (across || (duet && (turn.depth || lively || bothChosen()) && textBody(prior.row))) remember(duet);
       if (across) {
         const first = actor(other);
-        if (bothChosen()) first.classList.add("lw-linked");
+        if (lively || bothChosen()) first.classList.add("lw-linked");
         draw(first,prior.id,pick(prior.side),true);
         draw(node,cue.id,pick(side),true);
         const start = Math.max(current.start,other.start), end = Math.min(current.end,other.end);
@@ -3258,7 +3424,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
           }
         }
         connectActors(first,node,duet,{start,end});
-      } else if (duet && (turn.depth || bothChosen()) && textBody(prior.row)) {
+      } else if (duet && (turn.depth || lively || bothChosen()) && textBody(prior.row)) {
         node.style.width = Math.min(current.room-5,98)+"px";
         paired(node,duet.a,duet.b,duet,prior.side);
         node.setAttribute("aria-label",uk ? duet.uk : duet.en);
@@ -3346,7 +3512,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова 8.0","Living Words 8.0");
+    title.textContent = t("Живі слова 9.0","Living Words 9.0");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
@@ -3579,8 +3745,8 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     document.addEventListener("visibilitychange",()=>{if(document.hidden)openShelf(-1);});
 
     const syncLabel = () => shared
-      ? t("Ваш вибір бачить співрозмовник. Коли обоє виберете героя, дотики в дуеті теж передаватимуться.",
-          "Your partner sees your choice. Choose both heroes to share duet taps.")
+      ? t("Герої реагують на вашу розмову самі. Якщо обоє виберете героя, то бачитимете й дотики одне одного.",
+          "Your characters react as you chat. Choose a character each to share taps too.")
       : t("Локально на цьому пристрої","On this device only");
     syncStatus.textContent = syncLabel();
     const deck = document.createElement("section");
