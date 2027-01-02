@@ -31,8 +31,122 @@ window.OrysaLivingWorld = ({wordKey,moods,motion,uk,closed}) => {
       ["Покажи","Show me","found",37],["Сюрприз","Surprise","cheer",2],
       ["Вже бачу","I see it","greet",48],["Дай підказку","Give me a hint","hideout",31]]]
   ];
-  const starters=new Map();
-  routes.forEach(([a,b],i)=>[a,b].forEach(w=>starters.set(wordKey(w),i)));
+  // Each language has three exchanges, each with an invitation and four possible answers.
+  // Index by meaning so that a reply can switch languages without losing the object.
+  const exchanges=new Map();
+  const starters=new Map(), answers=routes.map(()=>new Map());
+  function register(code,lines) {
+    exchanges.set(code,lines);
+    lines.forEach(([opening,...options],r)=>{
+      starters.set(wordKey(opening),r);
+      options.forEach((line,j)=>answers[r].set(wordKey(line),j));
+    });
+  }
+  ["uk","en"].forEach((code,i)=>register(code,routes.map(row=>[row[i],...row[2].map(a=>a[i])])));
+  for(const row of `
+es|Atrapa|Lo atrapé|Te lo devuelvo|Lo voy a esconder|Se me escapó|Para ti|Gracias|Para mí|Vamos a compartirlo|Me lo quedo|Adivina qué|Enséñamelo|Sorpresa|Ya lo veo|Dame una pista
+de|Fang|Gefangen|Zurück zu dir|Ich verstecke es|Daneben|Für dich|Danke|Für mich|Lass uns teilen|Ich behalte es|Rate mal|Zeig es mir|Überraschung|Ich sehe es|Gib mir einen Tipp
+fr|Attrape|Je l'ai eu|Je te le renvoie|Je vais le cacher|Je l'ai raté|Pour toi|Merci|Pour moi|On partage|Je le garde|Devine quoi|Montre-moi|Surprise|Je le vois|Donne-moi un indice
+pt|Pega|Peguei|De volta pra você|Vou esconder|Deixei escapar|Para você|Obrigado|Pra mim|Vamos dividir|Vou ficar com isso|Adivinha só|Me mostra|Surpresa|Estou vendo|Me dá uma dica
+it|Prendi|Preso|Te lo rimando|Lo nascondo|Mi è sfuggito|Per te|Grazie|Per me|Dividiamolo|Lo tengo|Indovina cosa|Fammi vedere|Sorpresa|Lo vedo|Dammi un indizio
+pl|Łap|Mam to|Oddaję ci|Schowam to|Nie udało mi się złapać|Dla ciebie|Dziękuję|Dla mnie|Podzielmy się|Zatrzymam to|Zgadnij co|Pokaż mi|Niespodzianka|Widzę to|Daj mi wskazówkę
+zh|接住|接到了|还给你|我把它藏起来|没接住|给你|谢谢你|给我的吗|我们一起分享吧|我留着了|猜猜是什么|给我看看|惊喜|我看到了|给我点提示
+ja|受け取って|受け取ったよ|返すね|隠しちゃうね|取り損ねた|君にあげる|ありがとう|私に|分けよう|取っておくね|何だと思う|見せて|サプライズ|見えたよ|ヒントをちょうだい
+ko|받아|받았어|다시 너한테|숨겨 둘게|놓쳤어|너에게 줄게|고마워|나한테|나눠 갖자|내가 간직할게|뭔지 맞혀 봐|보여 줘|깜짝 선물이야|보여|힌트 좀 줘
+hi|पकड़ो|पकड़ लिया|तुम्हें वापस देता हूँ|इसे छिपा दूँगा|छूट गया|तुम्हारे लिए|धन्यवाद|मेरे लिए|चलो बाँट लेते हैं|मैं इसे रख लूँगा|बताओ क्या है|मुझे दिखाओ|अचानक उपहार|मुझे दिख रहा है|एक इशारा दो
+ar|التقط|أمسكت به|أعيده إليك|سأخفيه|فاتني|لك|شكرا لك|لي أنا|لنتقاسمه|سأحتفظ به|خمن ما هذا|أرني|مفاجأة|أراه|أعطني تلميحا
+he|תפוס|תפסתי|בחזרה אליך|אני אחביא את זה|פספסתי|בשבילך|תודה לך|בשבילי|בוא נתחלק|אשמור את זה|נחש מה|תראה לי|הפתעה|אני רואה את זה|תן לי רמז
+fa|بگیر|گرفتمش|پس میدم بهت|قایمش می کنم|از دستم رفت|برای تو|ممنونم|برای من|بیا تقسیمش کنیم|نگهش می دارم|حدس بزن چیه|نشونم بده|غافلگیری|می بینمش|یه راهنمایی کن
+ur|پکڑو|پکڑ لیا|تمہیں واپس دیتا ہوں|میں اسے چھپا دوں گا|ہاتھ سے نکل گیا|تمہارے لیے|شکریہ|میرے لیے|آؤ بانٹ لیں|میں اسے رکھوں گا|بوجھو کیا ہے|مجھے دکھاؤ|اچانک تحفہ|مجھے نظر آ رہا ہے|کوئی اشارہ دو
+tr|Yakala|Yakaladım|Geri sana atıyorum|Saklayacağım|Kaçırdım|Senin için|Teşekkürler|Benim için mi|Paylaşalım|Bende kalsın|Bil bakalım|Bana göster|Sürpriz|Görüyorum|Bana bir ipucu ver
+id|Tangkap|Dapat|Kukembalikan padamu|Akan kusembunyikan|Terlewat|Untukmu|Terima kasih|Untukku|Ayo berbagi|Akan kusimpan|Coba tebak|Tunjukkan padaku|Kejutan|Aku melihatnya|Beri aku petunjuk
+vi|Bắt lấy|Bắt được rồi|Trả lại cho bạn|Mình sẽ giấu nó|Bắt hụt rồi|Tặng bạn|Cảm ơn|Cho mình à|Cùng chia nhé|Mình giữ nhé|Đoán xem là gì|Cho mình xem|Bất ngờ chưa|Mình thấy rồi|Gợi ý cho mình đi
+ru|Лови|Поймал|Возвращаю тебе|Спрячу это|Не поймал|Для тебя|Спасибо|Мне|Давай поделимся|Оставлю себе|Угадай что|Покажи мне|Сюрприз|Вижу|Дай подсказку
+bn|ধরো|ধরেছি|তোমাকে ফেরত দিলাম|লুকিয়ে রাখব|ধরতে পারিনি|তোমার জন্য|ধন্যবাদ|আমার জন্য|চলো ভাগ করে নিই|আমি এটা রেখে দেব|বলো তো কী|আমাকে দেখাও|চমক|দেখতে পাচ্ছি|একটু ইঙ্গিত দাও
+nl|Vang|Gevangen|Terug naar jou|Ik ga het verstoppen|Gemist|Voor jou|Dank je|Voor mij|Laten we delen|Ik hou het|Raad eens|Laat zien|Verrassing|Ik zie het|Geef me een hint
+sv|Fånga|Jag tog den|Tillbaka till dig|Jag gömmer den|Jag missade|Till dig|Tack|Till mig|Vi delar|Jag behåller den|Gissa vad|Visa mig|Överraskning|Jag ser den|Ge mig en ledtråd
+cs|Chytej|Mám to|Vracím ti to|Schovám to|Uteklo mi to|Pro tebe|Děkuju|Pro mě|Rozdělíme se|Nechám si to|Hádej co|Ukaž mi to|Překvapení|Vidím to|Dej mi nápovědu
+el|Πιάσε|Το έπιασα|Σου το επιστρέφω|Θα το κρύψω|Το έχασα|Για σένα|Ευχαριστώ|Για μένα|Ας το μοιραστούμε|Θα το κρατήσω|Μάντεψε τι|Δείξε μου|Έκπληξη|Το βλέπω|Δώσε μου ένα στοιχείο
+th|รับนะ|รับได้แล้ว|ส่งคืนให้เธอ|จะซ่อนไว้|รับไม่ทัน|ให้เธอ|ขอบคุณ|ให้ฉันเหรอ|แบ่งกันเถอะ|ฉันจะเก็บไว้|ทายสิว่าอะไร|ให้ฉันดูหน่อย|เซอร์ไพรส์|เห็นแล้ว|ขอคำใบ้หน่อย
+sw|Daka|Nimeidaka|Nakurudishia|Nitaificha|Imenipita|Kwa ajili yako|Asante|Kwa ajili yangu|Tugawane|Nitaiweka|Bahatisha ni nini|Nionyeshe|Mshangao|Naiona|Nipe kidokezo
+ro|Prinde|Am prins|Îți dau înapoi|Îl voi ascunde|L-am ratat|Pentru tine|Mulțumesc|Pentru mine|Hai să împărțim|Îl păstrez|Ghici ce|Arată-mi|Surpriză|Îl văd|Dă-mi un indiciu
+hu|Kapd el|Elkaptam|Vissza neked|Elrejtem|Elvétettem|Neked|Köszönöm|Nekem|Osztozzunk rajta|Megtartom|Találd ki|Mutasd meg|Meglepetés|Látom|Adj egy tippet
+da|Grib|Jeg greb den|Tilbage til dig|Jeg gemmer den|Jeg missede den|Til dig|Tak|Til mig|Lad os dele|Jeg beholder den|Gæt hvad|Vis mig|Overraskelse|Jeg kan se den|Giv mig et hint
+pa|ਫੜੋ|ਫੜ ਲਿਆ|ਤੈਨੂੰ ਵਾਪਸ ਦਿੰਦਾ ਹਾਂ|ਮੈਂ ਇਹ ਲੁਕਾ ਲਵਾਂਗਾ|ਹੱਥੋਂ ਨਿਕਲ ਗਿਆ|ਤੇਰੇ ਲਈ|ਧੰਨਵਾਦ|ਮੇਰੇ ਲਈ|ਆਓ ਵੰਡ ਲਈਏ|ਮੈਂ ਇਹ ਰੱਖ ਲਵਾਂਗਾ|ਬੁੱਝੋ ਕੀ ਹੈ|ਮੈਨੂੰ ਦਿਖਾਓ|ਅਚਾਨਕ ਤੋਹਫ਼ਾ|ਮੈਨੂੰ ਦਿਸ ਰਿਹਾ ਹੈ|ਕੋਈ ਇਸ਼ਾਰਾ ਦਿਓ
+mr|पकड|पकडलं|तुला परत देतो|मी ते लपवेन|हुकलं|तुझ्यासाठी|धन्यवाद|माझ्यासाठी|वाटून घेऊया|मी ते ठेवेन|ओळख काय आहे|मला दाखव|अचानक भेट|मला दिसतंय|एखादी खूण सांग
+te|పట్టుకో|పట్టుకున్నాను|నీకు తిరిగి ఇస్తున్నాను|దాచి పెడతాను|చేజారింది|నీ కోసం|ధన్యవాదాలు|నా కోసం|పంచుకుందాం|నేను ఉంచుకుంటాను|ఏంటో ఊహించు|నాకు చూపించు|ఆశ్చర్యం|నాకు కనిపిస్తోంది|ఒక సూచన ఇవ్వు
+ta|பிடி|பிடித்துவிட்டேன்|உனக்கே திருப்பித் தருகிறேன்|ஒளித்து வைப்பேன்|தவறவிட்டேன்|உனக்காக|நன்றி|எனக்கா|பகிர்ந்து கொள்வோம்|நானே வைத்துக்கொள்கிறேன்|என்னவென்று ஊகி|எனக்குக் காட்டு|ஆச்சரியம்|தெரிகிறது|ஒரு குறிப்பு கொடு
+gu|પકડ|પકડી લીધું|તને પાછું આપું છું|હું એને છુપાવીશ|હાથમાંથી છૂટી ગયું|તારા માટે|આભાર|મારા માટે|ચાલ વહેંચી લઈએ|હું એ રાખીશ|ધાર તો શું છે|મને બતાવ|આશ્ચર્ય|મને દેખાય છે|એક સંકેત આપ
+kn|ಹಿಡಿ|ಹಿಡಿದೆ|ಮತ್ತೆ ನಿನಗೆ|ನಾನು ಬಚ್ಚಿಡುತ್ತೇನೆ|ತಪ್ಪಿಹೋಯಿತು|ನಿನಗಾಗಿ|ಧನ್ಯವಾದಗಳು|ನನಗಾ|ಹಂಚಿಕೊಳ್ಳೋಣ|ನಾನು ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ|ಏನೆಂದು ಊಹಿಸು|ತೋರಿಸು|ಅಚ್ಚರಿ|ಕಾಣುತ್ತಿದೆ|ಒಂದು ಸುಳಿವು ಕೊಡು
+ml|പിടിക്കൂ|കിട്ടി|തിരിച്ച് നിനക്ക്|ഞാൻ ഒളിപ്പിക്കാം|കൈവിട്ടുപോയി|നിനക്കായി|നന്ദി|എനിക്കോ|പങ്കിടാം|ഞാൻ സൂക്ഷിക്കാം|എന്താണെന്ന് ഊഹിക്കൂ|കാണിക്കൂ|അത്ഭുതം|കാണാം|ഒരു സൂചന തരൂ
+ms|Tangkap|Dah tangkap|Kembali kepada awak|Saya akan sembunyikan|Terlepas|Untuk awak|Terima kasih|Untuk saya|Jom kongsi|Saya akan simpan|Cuba teka|Tunjukkan pada saya|Kejutan|Saya nampak|Beri saya petunjuk
+tl|Saluhin mo|Nasalo ko|Balik sa iyo|Itatago ko|Hindi ko nasalo|Para sa iyo|Salamat|Para sa akin|Paghatian natin|Akin na lang|Hulaan mo|Patingin|Sorpresa|Kita ko|Bigyan mo ako ng pahiwatig
+ps|ونیسه|ومې نیوه|بېرته تا ته|پټوم یې|راڅخه خطا شو|ستا لپاره|مننه|زما لپاره|راځه ووېشو|ساتم یې|اټکل وکړه څه دي|راوښیه|حیرانتیا|وینم یې|یوه نښه راکړه
+be|Лаві|Злавіў|Назад табе|Я схаваю|Не злавіў|Для цябе|Дзякуй|Мне|Давай падзелімся|Пакіну сабе|Адгадай што|Пакажы|Сюрпрыз|Бачу|Дай падказку
+bg|Хвани|Хванах го|Обратно към теб|Ще го скрия|Изпуснах го|За теб|Благодаря|За мен|Да го разделим|Ще го запазя|Познай какво|Покажи ми|Изненада|Виждам го|Подскажи ми
+sk|Chytaj|Chytil som to|Späť k tebe|Schovám to|Ušlo mi to|Pre teba|Ďakujem|Pre mňa|Rozdeľme si to|Nechám si to|Hádaj čo|Ukáž mi|Prekvapenie|Vidím to|Daj mi nápovedu
+sl|Ujemi|Ujel sem|Nazaj k tebi|Skril bom|Zgrešil sem|Zate|Hvala|Zame|Razdeliva si|Obdržal bom|Ugani kaj|Pokaži mi|Presenečenje|Vidim|Daj mi namig
+hr|Hvataj|Uhvatio sam|Vraćam ti|Sakrit ću|Promašio sam|Za tebe|Hvala|Za mene|Podijelimo|Zadržat ću|Pogodi što|Pokaži mi|Iznenađenje|Vidim|Daj mi neki trag
+mk|Фаќај|Го фатив|Ти го враќам|Ќе го скријам|Го испуштив|За тебе|Благодарам|За мене|Да го поделиме|Ќе го задржам|Погоди што|Покажи ми|Изненадување|Го гледам|Дај ми знак
+lt|Gaudyk|Pagavau|Atgal tau|Paslėpsiu|Nepagavau|Tau|Ačiū|Man|Pasidalinkime|Pasiliksiu|Spėk kas|Parodyk|Staigmena|Matau|Duok užuominą
+lv|Ķer|Noķēru|Atpakaļ tev|Paslēpšu|Nenoķēru|Tev|Paldies|Man|Sadalīsim|Paturēšu|Uzmini kas|Parādi man|Pārsteigums|Redzu|Dod mājienu
+et|Püüa|Sain kätte|Tagasi sulle|Peidan ära|Läks mööda|Sulle|Aitäh|Mulle|Jagame|Jätan endale|Arva ära|Näita mulle|Üllatus|Ma näen|Anna vihje
+fi|Ota kiinni|Sain kiinni|Takaisin sinulle|Piilotan sen|Meni ohi|Sinulle|Kiitos|Minulle|Jaetaan|Pidän sen|Arvaa mitä|Näytä minulle|Yllätys|Näen sen|Anna vihje
+no|Ta imot|Jeg tok den|Tilbake til deg|Jeg gjemmer den|Jeg bommet|Til deg|Takk|Til meg|La oss dele|Jeg beholder den|Gjett hva|Vis meg|Overraskelse|Jeg ser den|Gi meg et hint
+is|Gríptu|Ég greip það|Aftur til þín|Ég fel það|Ég missti af því|Fyrir þig|Takk|Fyrir mig|Skiptum því á milli okkar|Ég geymi það|Giskaðu á hvað|Sýndu mér|Óvænt gjöf|Ég sé það|Gefðu mér vísbendingu
+fo|Tak ímóti|Eg tók ímóti|Aftur til tín|Eg goymi tað burtur|Eg rakti ikki|Til tín|Takk fyri|Til mín|Lat okkum býta|Eg varðveiti tað|Git hvat|Vís mær|Óvæntað gáva|Eg síggi tað|Gev mær eina ábending
+fy|Fang|Ik ha it fongen|Werom nei dy|Ik sil it ferstopje|Ik miste it|Foar dy|Tankewol|Foar my|Lit ús diele|Ik hâld it|Ried ris wat|Lit my sjen|Ferrassing|Ik sjoch it|Jou my in oanwizing
+lb|Fänk|Ech hunn et gefaangen|Zréck bei dech|Ech verstoppen et|Ech hunn et verpasst|Fir dech|Merci|Fir mech|Deele mer et|Ech behalen et|Rot mol wat|Weis mir et|Iwwerraschung|Ech gesinn et|Gëff mir en Hiweis
+yi|כאַפּ|איך האָב עס געכאַפּט|צוריק צו דיר|איך וועל עס באַהאַלטן|איך האָב עס פֿאַרפֿעלט|פֿאַר דיר|אַ דאַנק|פֿאַר מיר|לאָמיר זיך טיילן|איך וועל עס האַלטן|טרעף וואָס|ווײַז מיר|אַ חידוש|איך זע עס|גיב מיר אַ רמז
+ga|Beir air|Rug mé air|Ar ais chugat|Cuirfidh mé i bhfolach é|Chaill mé é|Duitse|Go raibh maith agat|Domsa|Roinnimis é|Coinneoidh mé é|Tomhais céard|Taispeáin dom|Iontas|Feicim é|Tabhair leid dom
+cy|Dal hwn|Fe wnes i ei ddal|Nôl atat ti|Bydda i'n ei guddio|Methais i|I ti|Diolch|I mi|Gad inni rannu|Bydda i'n ei gadw|Dyfala beth|Dangos i mi|Syrpreis|Dw i'n ei weld|Rho gliw i mi
+gd|Glac e|Ghlac mi e|Air ais thugad|Falaichidh mi e|Chaill mi e|Dhutsa|Tapadh leat|Dhomhsa|Roinnidh sinn e|Cumaidh mi e|Tomhais dè|Seall dhomh|Iongnadh|Chì mi e|Thoir dhomh boillsgeadh
+ca|Agafa|Ho he agafat|T'ho torno|Ho amagaré|Se m'ha escapat|Per a tu|Gràcies|Per a mi|Compartim-ho|M'ho quedaré|Endevina què|Ensenya-m'ho|Sorpresa|Ho veig|Dona'm una pista
+gl|Colle|Collino|Devolvocho|Vouno agochar|Escapoume|Para ti|Grazas|Para min|Imos compartilo|Quedo con el|Adiviña que|Amósamo|Sorpresa|Véxoo|Dáme unha pista
+eu|Hartu|Harrapatu dut|Zuri bueltan|Ezkutatuko dut|Ihes egin dit|Zuretzat|Eskerrik asko|Niretzat|Banatu dezagun|Gorde egingo dut|Asmatu zer|Erakutsi|Ezustekoa|Ikusten dut|Eman pista bat
+mt|Aqbad|Qbadtu|Lura għandek|Se naħbih|Ħarabni|Għalik|Grazzi|Għalija|Ejja naqsmuh|Se nżommu|Aqta' xiex|Urini|Sorpriża|Qed narah|Agħtini ħjiel
+sq|Kape|E kapa|Përsëri te ti|Do ta fsheh|Më shpëtoi|Për ty|Faleminderit|Për mua|Ta ndajmë|Do ta mbaj|Gjeje çfarë|Ma trego|Surprizë|E shoh|Më jep një shenjë
+hy|Բռնիր|Բռնեցի|Հետ եմ տալիս|Կթաքցնեմ|Չբռնեցի|Քեզ համար|Շնորհակալություն|Ինձ համար|Եկ կիսենք|Ինձ կպահեմ|Գուշակիր ինչ|Ցույց տուր|Անակնկալ|Տեսնում եմ|Մի հուշում տուր
+ka|დაიჭირე|დავიჭირე|უკან გიბრუნებ|დავმალავ|ვერ დავიჭირე|შენთვის|მადლობა|ჩემთვის|გავიყოთ|შევინახავ|გამოიცანი რა|მაჩვენე|სიურპრიზი|ვხედავ|მინიშნება მომეცი
+az|Tut|Tutdum|Sənə qaytarıram|Gizlədəcəyəm|Tuta bilmədim|Sənin üçün|Çox sağ ol|Mənim üçün|Gəl paylaşaq|Saxlayacağam|Tap görüm nədir|Mənə göstər|Sürpriz|Görürəm|Mənə ipucu ver
+kk|Қағып ал|Қағып алдым|Саған қайтарамын|Жасырып қоямын|Ұстай алмадым|Саған|Рақмет|Маған|Бөлісейік|Өзіме қалдырамын|Тапшы не екенін|Көрсетші|Тосынсый|Көріп тұрмын|Бір белгі берші
+ky|Карма|Кармадым|Кайра сага|Жашырып коём|Кармай албай калдым|Сага|Рахмат|Магабы|Бөлүшөлү|Өзүмө калтырам|Билесиңби эмне|Мага көрсөт|Сюрприз|Көрүп турам|Бир аз кыйытчы
+uz|Ushla|Ushladim|Yana senga|Yashirib qoʻyaman|Ushlay olmadim|Senga|Rahmat|Mengami|Boʻlishaylik|Oʻzimga olib qolaman|Topchi nima|Menga koʻrsat|Syurpriz|Koʻryapman|Biroz ishora qil
+tg|Бигир|Гирифтам|Боз ба ту|Пинҳон мекунам|Гирифта натавонистам|Барои ту|Ташаккур|Барои ман|Биё тақсим кунем|Барои худ нигоҳ медорам|Тахмин кун чист|Нишонам деҳ|Ғофилгирӣ|Мебинам|Як ишора кун
+tk|Tut|Tutdum|Ýene saňa|Gizlärin|Tutabilmedim|Seniň üçin|Sag bol|Maňamy|Paýlaşaly|Özümde saklaryn|Nämedigini bilsene|Maňa görkez|Sowgat|Görýärin|Bir yşarat et
+mn|Бариарай|Барилаа|Буцаагаад чамд|Нуучихъя|Алдчихлаа|Чамд|Баярлалаа|Надад уу|Хувааж авъя|Өөртөө үлдээе|Юу болохыг таагаарай|Надад үзүүлээч|Гэнэтийн бэлэг|Харж байна|Жаахан сэжүүр өгөөч
+ne|समात|समातेँ|फेरि तिमीलाई|लुकाउँछु|समात्न सकिनँ|तिम्रो लागि|धन्यवाद|मेरो लागि हो|बाँडौँ|म राख्छु|के हो भन त|मलाई देखाऊ|अचम्मको उपहार|देख्दै छु|अलिकति सङ्केत देऊ
+si|අල්ලන්න|අල්ලගත්තා|ආපහු ඔයාට|මම හංගන්නම්|අල්ලගන්න බැරි වුණා|ඔයාට|ස්තූතියි|මටද|අපි බෙදා ගමු|මම තියාගන්නම්|මොකක්ද කියලා හිතන්න|මට පෙන්නන්න|පුදුම තෑග්ගක්|මට පේනවා|ඉඟියක් දෙන්න
+or|ଧର|ଧରିଲି|ପୁଣି ତୁମକୁ|ମୁଁ ଲୁଚାଇ ଦେବି|ଧରି ପାରିଲିନି|ତୁମ ପାଇଁ|ଧନ୍ୟବାଦ|ମୋ ପାଇଁ|ଚାଲ ବାଣ୍ଟିନେବା|ମୁଁ ରଖିବି|କଣ କୁହ ତ|ମୋତେ ଦେଖାଅ|ଚମତ୍କାର ଉପହାର|ମୁଁ ଦେଖୁଛି|ଟିକେ ସଙ୍କେତ ଦିଅ
+as|ধৰা|ধৰিলোঁ|আকৌ তোমালৈ|লুকুৱাই থম|ধৰিব নোৱাৰিলোঁ|তোমাৰ বাবে|ধন্যবাদ|মোৰ বাবে|ভগাই লওঁ আহা|মই ৰাখিম|কি কোৱাচোন|মোক দেখুওৱা|অপ্ৰত্যাশিত উপহাৰ|দেখিছোঁ|অলপ ইংগিত দিয়া
+sd|پڪڙ|پڪڙيم|وري توکي|لڪائي ڇڏيندس|پڪڙي نه سگهيس|تنهنجي لاءِ|مهرباني|منهنجي لاءِ|اچ ته ورهايون|مان رکي ڇڏيندس|ٻڌاءِ ته ڇا آهي|مون کي ڏيکار|اوچتو تحفو|ڏسان پيو|ڪو اشارو ڏي
+my|ဖမ်းလိုက်|ဖမ်းမိပြီ|မင်းဆီပြန်ပို့မယ်|ဖွက်ထားမယ်|ဖမ်းမမိဘူး|မင်းအတွက်|ကျေးဇူးတင်ပါတယ်|ငါ့အတွက်လား|မျှယူကြမယ်|ငါသိမ်းထားမယ်|ဘာလဲမှန်းကြည့်|ပြပါဦး|အံ့ဩစရာပဲ|မြင်ပြီ|သဲလွန်စလေးပေးပါ
+km|ចាប់យក|ចាប់បានហើយ|ឱ្យអ្នកវិញ|ខ្ញុំនឹងលាក់វា|ចាប់មិនបានទេ|សម្រាប់អ្នក|អរគុណ|សម្រាប់ខ្ញុំឬ|តោះចែកគ្នា|ខ្ញុំនឹងទុកវា|ទាយមើលថាជាអ្វី|បង្ហាញខ្ញុំមើល|កាដូភ្ញាក់ផ្អើល|ខ្ញុំឃើញហើយ|ប្រាប់តម្រុយបន្តិច
+lo|ຈັບເອົາ|ຈັບໄດ້ແລ້ວ|ສົ່ງຄືນໃຫ້ເຈົ້າ|ຂ້ອຍຈະເຊື່ອງມັນ|ຈັບບໍ່ໄດ້|ສຳລັບເຈົ້າ|ຂອບໃຈ|ສຳລັບຂ້ອຍບໍ|ມາແບ່ງກັນ|ຂ້ອຍຈະເກັບໄວ້|ລອງທາຍເບິ່ງ|ເອົາໃຫ້ຂ້ອຍເບິ່ງ|ຂອງຂວັນພິເສດ|ຂ້ອຍເຫັນແລ້ວ|ບອກໃບ້ແດ່
+eo|Kaptu|Mi kaptis ĝin|Ree al vi|Mi kaŝos ĝin|Mi maltrafis|Por vi|Dankon|Por mi|Ni dividu ĝin|Mi konservos ĝin|Divenu kio|Montru al mi|Surprizo|Mi vidas ĝin|Donu al mi indikon
+af|Vang|Ek het dit gevang|Terug na jou|Ek sal dit wegsteek|Ek het dit gemis|Vir jou|Dankie|Vir my|Kom ons deel|Ek hou dit|Raai wat|Wys my|Verrassing|Ek sien dit|Gee my 'n leidraad
+zu|Bamba|Ngikubambile|Ngikubuyisela kuwe|Ngizokufihla|Ngikuphuthile|Okwakho|Ngiyabonga|Okwami|Asabelane|Ngizokugcina|Qagela ukuthi yini|Ngibonise|Isimanga|Ngiyakubona|Nginike umkhondo
+xh|Bamba|Ndikubambile|Ndikubuyisela kuwe|Ndiza kukufihla|Ndikuphosile|Okwakho|Enkosi|Okwam|Masabelane|Ndiza kukugcina|Qikelela ukuba yintoni|Ndibonise|Ummangaliso|Ndiyakubona|Ndinike umkhondo
+yo|Gbà|Mo ti mú un|Ó padà sọ́dọ̀ rẹ|Màá fi í pamọ́|Mi ò mú un|Fún ọ|O ṣeun|Fún mi|Jẹ́ ká pín in|Màá pa á mọ́|Gboju ohun tó jẹ́|Fi hàn mí|Ìyàlẹ́nu|Mo rí i|Fún mi ní àmì kan
+ig|Jide|Ejidere m ya|Ọ laghachiri gị|Aga m ezo ya|Ejideghị m ya|Maka gị|Ị meela|Maka m|Ka anyị kee ya|Aga m edobe ya|Tụlee ihe ọ bụ|Gosi m|Ihe ịtụnanya|Ahụrụ m ya|Nye m obere nkọwa
+ha|Kama|Na kama shi|Ya koma gare ka|Zan ɓoye shi|Na kasa kamawa|Gare ka|Na gode|Gare ni|Mu raba|Zan ajiye shi|Ka yi hasashen menene|Nuna mini|Abin mamaki|Na gan shi|Ba ni ɗan haske
+am|ያዝ|ያዝኩት|ወደ አንተ ተመለሰ|እደብቀዋለሁ|አመለጠኝ|ለአንተ|አመሰግናለሁ|ለእኔ|እንካፈል|አስቀምጠዋለሁ|ምን እንደሆነ ገምት|አሳየኝ|ድንገተኛ ስጦታ|አየሁት|ትንሽ ፍንጭ ስጠኝ
+so|Qabo|Waan qabtay|Adigaan kuu celinayaa|Waan qarin doonaa|Waan seegay|Adiga kuu gaar ah|Mahadsanid|Aniga miyaa|Aan wadaagno|Waan haysanayaa|Bal qiyaas waxa ay tahay|I tus|Wax lala yaabo|Waan arkaa|Tilmaan yar i sii
+mg|Raiso|Azoko|Averiko aminao|Hafeniko|Tsy azoko|Ho anao|Misaotra|Ho ahy ve|Andao hifampizara|Hotehiriziko|Vinavinao hoe inona|Asehoy ahy|Tsy nampoizina|Hitako|Omeo famantarana kely aho
+rw|Fata|Nabifashe|Ndabigusubije|Nzabihisha|Byancitse|Ni ibyawe|Murakoze|Ni ibyanjye|Tugabane|Nzabibika|Keka icyo ari cyo|Nyereka|Impano itunguranye|Ndabibona|Mpa akantu kamfasha gukeka
+sn|Bata|Ndachibata|Ndochidzorera kwauri|Ndichachiviga|Chandipotsa|Chako|Mazvita|Changu here|Ngatigovane|Ndichachichengeta|Fembera kuti chii|Ndiratidze|Chishamiso|Ndiri kuchiona|Ndipe kakunongedza
+ht|Kenbe|M pran l|M voye l tounen ba ou|M ap kache l|M rate l|Pou ou|Mèsi|Pou mwen|Ann pataje l|M ap kenbe l|Devine kisa|Montre m|Sipriz|M wè l|Ban m yon ti endis
+mi|Hopukina|Kua mau i ahau|Ka whakahoki atu ki a koe|Ka huna e au|I hapa ahau|Māu|Ngā mihi|Māku rānei|Me tiritiri tāua|Ka puritia e au|Whakapaetia he aha|Whakaaturia mai|He ohorere|Kei te kite au|Hōmai he tīwhiri
+haw|E hopu|Ua paʻa iaʻu|Hoʻi hou iā ʻoe|E hūnā ana au|Ua hala iaʻu|Nāu|Mahalo|Naʻu anei|E kaʻana like kāua|E mālama au ia mea|E koho mai he aha|E hōʻike mai|He mea pūʻiwa|ʻIke au ia mea|E hāʻawi mai i kōkua iki
+sm|Puʻe|Ua ou maua|Toe foʻi atu ia te oe|O le a ou nanā|Na ou misia|Mo oe|Faʻafetai|Mo aʻu ea|Ta vaelua|O le a ou teuina|Mate mai po o le ā|Faʻaali mai|O se mea e ofo ai|Ua ou vaʻai i ai|Aumai se faʻailo
+jv|Tampanen|Wis tak tangkep|Bali menyang kowe|Tak delikake|Ora ketangkep|Kanggo kowe|Matur nuwun|Kanggo aku|Ayo dibagi|Tak simpen|Coba bedheken apa|Tuduhna aku|Kejutan|Aku weruh|Wenehana aku pitunjuk
+su|Téwak|Katéwak|Dipulangkeun ka anjeun|Badé disumputkeun|Teu katéwak|Kanggo anjeun|Hatur nuhun|Kanggo abdi|Hayu urang babagi|Badé disimpen|Cik tebak naon|Tingalikeun ka abdi|Kejutan|Katingali ku abdi|Pasihan abdi pituduh
+ceb|Dawata|Nadakpan nako|Ibalik nako nimo|Itago nako|Wala nako madakpi|Para nimo|Salamat|Para nako|Magbahin ta|Ako ning tipigan|Tagna unsa ni|Ipakita nako|Sorpresa|Nakita nako|Hatagi ko og timailhan
+ku|Bigire|Min girt|Dîsa ji te re|Ez ê veşêrim|Min negirt|Ji te re|Spas|Ji min re|Em parve bikin|Ez ê biparêzim|Texmîn bike çi ye|Nîşanî min bide|Diyariya ji nişka ve|Ez dibînim|Nîşaneyekê bide min
+`.trim().split("\n")) {
+    const [code,...words]=row.split("|");
+    register(code,routes.map((_,r)=>words.slice(5*r,5*r+5)));
+  }
   function propScene(item,r,j) {
     const [a,b,action,code]=routes[r][2][j];
     return {id:"gift-"+item.index+"-"+r+"-"+j,uk:a,en:b,a:"box",b:moods[code].b,prop:"box",
@@ -41,10 +155,10 @@ window.OrysaLivingWorld = ({wordKey,moods,motion,uk,closed}) => {
   function propTurn(raw,context) {
     if (context?.intent?.startsWith("item/")) {
       const [,idx,r]=context.intent.split("/");
-      const key=wordKey(raw), j=routes[r][2].findIndex(([a,b])=>wordKey(a)===key||wordKey(b)===key);
-      if(j>=0) return result(propScene(inventory[idx],r,j),context);
+      const j=answers[r].get(wordKey(raw));
+      if(j!==undefined) return result(propScene(inventory[idx],r,j),context);
     }
-    const match=raw.trim().match(/^([\p{L} ]{3,25})\s+([^\p{L}\s]{1,15})[!?]*$/u);
+    const match=raw.trim().match(/^(.{1,60}?)\s+([^\p{L}\s]{1,15})[!?]*$/u);
     if (!match) return;
     const r=starters.get(wordKey(match[1]));
     const item=bySign.get(clean(match[2].replace(/[!?]+$/g,"")));
@@ -718,6 +832,6 @@ window.OrysaLivingWorld = ({wordKey,moods,motion,uk,closed}) => {
       n.animate(["none",...frames,"none"].map(transform=>({transform})),{duration,id:"lw-act",easing:"ease-in-out"});
     }
   }
-  return {inventory,titles,routes,propScene,sceneFor,token,library,reply,begin,
+  return {inventory,titles,routes,exchanges,propScene,sceneFor,token,library,reply,begin,
     motionFrames,perform,shade,intensity,steps,gestures:paws.length*2};
 };
