@@ -378,6 +378,44 @@ body.direct-chat .lw8 .lw8-board button {min-height:52px;font-size:22px;font-wei
   body.direct-chat .lw8 button:active {scale:.96}
 }
 
+/* The dialogue is outside message rows. Only its close control takes taps. */
+body.direct-chat .lw9-talk {
+  position:fixed; transform:translateX(-50%); z-index:6; display:grid;
+  grid-template-columns:clamp(44px,14vw,54px) minmax(0,1fr) clamp(44px,14vw,54px);
+  gap:6px; align-items:center; pointer-events:none; user-select:none; isolation:isolate;
+  font:500 14px/1.25 system-ui,sans-serif; text-align:left;
+}
+.lw9-talk.lw9-docked::before {
+  content:"";position:absolute;inset:-3px 0;z-index:-1;border-radius:22px;
+  background:#1b1c34ef;box-shadow:0 5px 15px #07071442;
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+}
+.lw9-face {display:block; width:100%; transition:opacity .15s, transform .15s; transform:scale(.87); opacity:.84}
+.lw9-face svg {width:100%;height:auto;display:block;filter:drop-shadow(0 3px 5px #0004)}
+.lw9-face g[class] {transform-box:fill-box;transform-origin:center}
+.lw9-talk[data-speaker="0"] .lw9-face:first-child,
+.lw9-talk[data-speaker="1"] .lw9-face:nth-child(3) {transform:translateY(-2px) scale(1.02); opacity:1}
+.lw9-talk .lw9-balloon {
+  display:grid;gap:2px;box-sizing:border-box;position:relative;min-height:58px;align-content:center;
+  padding:9px 14px;border-radius:19px 19px 19px 5px;overflow-wrap:anywhere;white-space:normal;
+  color:#f8f9ff;background:linear-gradient(120deg,#233d50,#252b46);
+  border:1px solid #a4f4ff54;box-shadow:0 6px 17px #100f3029;
+}
+.lw9-talk .lw9-balloon b {color:#96f6f2;font:700 12px/1.18 system-ui,sans-serif;padding-right:17px}
+.lw9-talk[data-speaker="1"] .lw9-balloon {border-radius:19px 19px 5px 19px;background:linear-gradient(120deg,#332948,#413264);border-color:#dbc6ff50}
+.lw9-talk[data-speaker="1"] .lw9-balloon b {color:#e3c6ff}
+body.direct-chat .lw9-talk button.lw9-dismiss {
+  position:absolute;right:calc(clamp(44px,14vw,54px) + 5px);top:0;
+  pointer-events:auto;display:grid;place-items:center;
+  width:32px;height:32px;min-width:0;min-height:0;margin:0;padding:0;
+  color:#e4e5fa;background:none;border:0;box-shadow:none;font:400 18px/1 system-ui;
+}
+body.direct-chat .moments-settings .lw9-switch input {width:20px;height:20px;accent-color:#8364ee}
+body.direct-chat .moments-settings :is(.lw9-switch,.lw-sync)[hidden] {display:none}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  body.direct-chat .lw9-talk {display:none}
+}
+
 /* Listening has no flying token or celebratory bounce. Keep the
    expressive rig free for the short, coordinated two-person gestures. */
 body.direct-chat [data-duet].lw-quiet :is(.lw-body,.lw-paw,.lw-head) {animation:none}

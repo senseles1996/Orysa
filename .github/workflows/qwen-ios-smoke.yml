@@ -1,0 +1,29 @@
+name: Living Words Qwen iOS compile
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'experiments/qwen-ios/**'
+      - '.github/workflows/qwen-ios-smoke.yml'
+permissions:
+  contents: read
+concurrency:
+  group: qwen-ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            experiments/qwen-ios
+      - name: Prepare XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: command -v xcodegen || brew install xcodegen
+      - name: Compile unsigned device app and check simulator SDK syntax without weights
+        working-directory: experiments/qwen-ios
+        run: bash prepare.sh ios-compile

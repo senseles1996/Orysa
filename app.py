@@ -55,6 +55,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 import catalogs
 import chat_spaces
 import chat_organization
+import living_minilm
 import chat_lock
 import pearl_duels
 import chat_four
@@ -102,7 +103,7 @@ _TAB_MODULES = {
 _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "sports-core", "chat-arena", "chat-tower",
                 "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
                 "chat-sky", "chat-catapult", "chat-resolve", "chat-stickers", "chat-boards", "chat-moments")
-_LIVING_SCRIPTS = ("chat-moments.world", "chat-moments.games")
+_LIVING_SCRIPTS = ("chat-moments.world", "chat-moments.games", "living-dialogue9")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
                    (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends", "duo-feed",
                     "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
@@ -6412,7 +6413,7 @@ def _env_int(name: str, default: int) -> int:
 # (ліміт, вікно в секундах); перевизначаються змінними середовища.
 def default_rate_limits() -> dict[str, tuple[int, float]]:
     return {
-        "diagnostics": (3, 300), "chat_password": (5, 300), "chat_key": (15, 60),
+        "living_intent": (24, 60), "diagnostics": (3, 300), "chat_password": (5, 300), "chat_key": (15, 60),
         "login": (_env_int("RATE_LIMIT_LOGIN", 10), 300),        # на IP+username
         "login_ip": (_env_int("RATE_LIMIT_LOGIN_IP", 60), 300),  # на IP
         "register": (_env_int("RATE_LIMIT_REGISTER", 20), 3600),  # на IP
@@ -6939,6 +6940,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self.api_together(m[1].lower())
         if method == "POST" and (m := re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/living-cast", path)):
             return self.action_living_cast(m[1])
+        if method == "POST" and (m := re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/living-intent", path)):
+            return self.action_living_intent(m[1])
         m = re.fullmatch(r"/messages/([^/]+)/poll", path)
         if method == "GET" and m:
             self.api_message_poll(unquote(m.group(1)))
@@ -9930,7 +9933,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             db_ok = False
         self._send_json(
             {"ok": db_ok, "app": APP_NAME, "db": "ok" if db_ok else "error",
-             "commit": BUILD_INFO["commit_short"]},
+             "commit": BUILD_INFO["commit_short"], "minilm_ready": living_minilm.ready()},
             HTTPStatus.OK if db_ok else HTTPStatus.SERVICE_UNAVAILABLE)
 
     def version(self) -> None:
@@ -19946,6 +19949,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-deferred-read="{first_unread if deferred and first_unread else ''}"
                  data-reading="{int(reading)}" data-pending-id="{pending or ''}" data-pending-count="{pending_count}"
                  data-self-photo="{esc(listener_photo)}" data-self-name="{esc(viewer["display_name"])}" data-peer-name="{esc(partner["display_name"])}"
+                 data-living-ai="{int(living_cast is not None and bool(os.getenv('ORYSA_MINILM_DIR')))}"
                  data-living-cast="{esc(json.dumps(living_cast, separators=(',', ':')))}"
                  data-poll-user="{quote(partner["username"])}" data-cat-user="{int(uid)}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
@@ -20716,6 +20720,41 @@ class SocialHandler(BaseHTTPRequestHandler):
                                          (uid, row["tap_id"])).fetchone()):
                 cast[side].extend([row["tap_id"], row["tap_count"]])
         return cast
+
+    def action_living_intent(self, username):
+        """Classify only an acknowledged, visible, recent message in this pair."""
+        ctx = self._authed_write(bucket="living_intent")
+        if ctx is None:
+            return
+        conn, viewer, data = ctx
+        try:
+            mid = data.get("id")
+            if (set(data) - {"csrf_token"} != {"id"} or type(mid) is not int
+                    or not 0 < mid < 2**63):
+                return self._send_json({"ok": False}, 400)
+            peer = self._dm_partner(conn, viewer, username)
+            if not peer or "api_token_id" in viewer.keys() or viewer["is_ai"] or peer["is_ai"]:
+                return self._send_json({"ok": False}, 403)
+            uid, pid = viewer["id"], peer["id"]
+            hidden, floor = chat_organization.state(conn, uid, pid)
+            if hidden:
+                return self._send_json({"ok": False}, 403)
+            cutoff = (datetime.now(timezone.utc)-timedelta(seconds=45)).isoformat(timespec="seconds")
+            row = conn.execute("""
+                SELECT body FROM messages WHERE id=? AND id>? AND created_at>=?
+                  AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
+                  AND NOT EXISTS(SELECT 1 FROM dm_hides WHERE user_id=? AND message_id=?)
+                  AND edited_at IS NULL AND forwarded_author_id IS NULL AND forwarded_label IS NULL
+                  AND attach_name IS NULL AND voice_name IS NULL AND world_share=0
+                  AND reply_to_id IS NULL AND length(body) BETWEEN 3 AND 240
+                """, (mid, floor, cutoff, uid, pid, pid, uid, uid, mid)).fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            return self._send_json({"ok": False}, 404)
+        # Neither model readiness nor a slow CPU can block normal chat delivery.
+        intent = living_minilm.classify(row["body"])
+        return self._send_json({"ok": True, "id": mid, "intent": intent})
 
     def action_living_cast(self, username):
         ctx = self._authed_write()
@@ -24765,16 +24804,16 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._redirect("/", [cleared])
 
-    def _authed_write(self) -> tuple[sqlite3.Connection, sqlite3.Row, dict] | None:
+    def _authed_write(self, *, bucket="write") -> tuple[sqlite3.Connection, sqlite3.Row, dict] | None:
         """Спільний початок захищених дій: тіло запиту + вхід + CSRF."""
         try:
             data = self._read_body()
         except ValueError:
             self._error("Запит завеликий.", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             return None
-        return self._authed_write_data(data)
+        return self._authed_write_data(data, bucket=bucket)
 
-    def _authed_write_data(self, data: dict) -> tuple[sqlite3.Connection, sqlite3.Row, dict] | None:
+    def _authed_write_data(self, data: dict, *, bucket="write") -> tuple[sqlite3.Connection, sqlite3.Row, dict] | None:
         conn = connect(self.db_path)
         user = self._require_user(conn)
         if user is None:
@@ -24822,7 +24861,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not self._check_csrf(user, data):
             conn.close()
             return None
-        if self._rate_limited("write", str(user["id"])):
+        if self._rate_limited(bucket, str(user["id"])):
             conn.close()
             return None
         return conn, user, data
@@ -33935,6 +33974,7 @@ def main() -> None:
                         pass
             return
     diagnostics.configure(APP_VERSION)
+    living_minilm.warmup()
     server = make_server(host, port, db_path)
     # Docker/Kubernetes зупиняють процес SIGTERM: завершуємо прийом
     # нових з'єднань і даємо активним запитам допрацювати, замість
