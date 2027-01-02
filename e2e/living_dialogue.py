@@ -84,6 +84,20 @@ def run():
               }
           }
           test(signs.size===world.inventory.length && signs.size>=1000,'distinct props');
+          test(world.exchanges.size===languages.length,'item languages');
+          for (const [code] of languages) {
+            const pack=world.exchanges.get(code);
+            test(pack?.length===3,code);
+            pack.forEach(([start,...options],r)=>{
+              test(options.length===4,code+' responses');
+              options.forEach((answer,j)=>{
+                const want='gift-0-'+r+'-'+j;
+                const lines=[start+' 🍇',answer];
+                test(sequence(lines)===want,code+' '+lines+' '+sequence(lines));
+                test(sequence([start+' 🍇',world.exchanges.get('uk')[r][j+1]])===want,code+' mixed '+lines);
+              });
+            });
+          }
           test(!sequence(['Лови 🍒','Назад'],200,true),'single voice');
           test(!sequence(['Для тебе 🥝','Дякую'],61000),'item expiry');
           test(!sequence(['Лови 🍒','Стоп']),'item interruption');
@@ -221,7 +235,12 @@ def run():
                 glyph=page.locator('.lw8-icons button[aria-pressed=true]').inner_text()
                 assert page.locator('.lw8-stage .lw-prop text').all_text_contents()==[glyph,glyph]
                 assert page.locator('.lw8-stage .lw-token text').text_content()==glyph
-                page.locator('.lw8-shelf .lw8-draft').click()
+                exchange=page.locator('.lw8-locale')
+                assert exchange.locator('option').count()==101
+                exchange.select_option('en')
+                assert 'Catch '+glyph in page.locator('.lw8-shelf>p').first.inner_text()
+                exchange.select_option('uk')
+                page.locator('.lw8-shelf .lw8-draft').first.click()
                 assert page.locator('#reply-box').input_value()=='Лови '+glyph
                 assert page.locator('.conversation .bubble-row').count()==0
                 page.wait_for_function("()=>document.querySelector('.lw8-shelf').hidden")
