@@ -186,6 +186,9 @@ def check(port, pw):
             expect(view.locator(".bubble").last).to_contain_text(line,timeout=15000)
             if scene:
                 expect(view.locator(f'[data-duet="{scene}"][data-feeling="{feeling}"]')).to_have_count(1,timeout=15000)
+    for client in (page,peer):
+        expect(client.locator('[data-duet=ease][data-animal=owl][data-habit=tilt]')).to_have_count(1,timeout=6500)
+        expect(client.locator('[data-duet=ease][data-animal=bunny][data-habit=paw-wave]')).to_have_count(1,timeout=6500)
     page.reload()
     editor.fill("Сумую, обіймаю")
     send.tap()
