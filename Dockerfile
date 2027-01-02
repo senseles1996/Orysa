@@ -40,6 +40,10 @@ COPY docker-entrypoint.sh ./
 RUN mkdir -p /data/uploads && useradd --system --no-create-home orysa \
     && chown -R orysa /data /app && chmod +x docker-entrypoint.sh
 
+# MiniLM and static media share the same memory budget. A fixed 128 KiB
+# glibc trim threshold releases temporary heap space after large reads.
+ENV MALLOC_TRIM_THRESHOLD_=131072
+
 # Entrypoint resolves auto for the existing Orysa site. Other sites require invites.
 ENV HOST=0.0.0.0 \
     PORT=8000 \
