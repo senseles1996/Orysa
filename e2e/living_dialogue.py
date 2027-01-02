@@ -28,9 +28,9 @@ def run():
         page.add_style_tag(path=ROOT / 'chat-moments.css')
         source = (ROOT / 'chat-moments.js').read_text()
         page.add_script_tag(content=source.replace('  let latest = Number(box.dataset.lastId)',
-            '  window.probe={understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey}; let latest = Number(box.dataset.lastId)'))
+            '  window.probe={understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey,dialoguesFor,scriptFor,emotionWords,emotionalWord}; let latest = Number(box.dataset.lastId)'))
         page.evaluate("""() => {
-          const {understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey}=probe;
+          const {understand,stories,animals,draw,catalog,index,match,languages,habit,habits,translations,moods,quick,recall,saveTraits,personality,remember,memoryKey,dialoguesFor,scriptFor,emotionWords,emotionalWord}=probe;
           const test=(ok,n)=>{if(!ok)throw Error(n)};
           test(index.size===512 && catalog.every(s=>s.words.every(w=>match(w)===s)), 'legacy');
           const sequence=(lines,step=900,same=false)=>{
@@ -50,6 +50,25 @@ def run():
           test(new Set(moods.map(m=>[m.eyes,m.tilt,m.lift].join())).size===100,'distinct expressions');
           for(const scene of stories)for(const cue of [scene.uaCue,scene.enCue])
             test(sequence(cue.split(' → ')).split(',').pop()===scene.id,cue+' '+sequence(cue.split(' → ')));
+          const failed=[];
+          for(const [code] of languages){
+            const samples=dialoguesFor(code);
+            test(samples.length===200 && new Set(samples.map(row=>row.join(" → "))).size===200,code+" uniqueness");
+            samples.forEach((lines,i)=>{
+              const got=sequence(lines).split(",").pop();
+              if(got!==stories[i].id) failed.push([code,lines,stories[i].id,got]);
+            });
+          }
+          for(const [code] of languages){
+            const arcs=scriptFor(code);
+            for(const [i,expected] of ['chase,hideout,found','truce,forgive,friends','unwrap,starlight,wish'].entries()){
+              const result=sequence(arcs[i]);
+              if (result!==expected) failed.push([code,arcs[i],expected,result]);
+            }
+          }
+          test(emotionWords.length===40 && emotionWords.every(([code,...terms])=>
+            terms.length===12 && terms.every(w=>emotionalWord(w)?.mood && understand(w,null,0,0).mood)), '480 emotions');
+          test(!failed.length,JSON.stringify(failed));
           test(translations.length===40,'40 quick sets');
           for(const [code,...terms] of translations){
             const [yes,no]=languages.find(row=>row[0]===code).slice(-2);
@@ -148,13 +167,19 @@ def run():
         for width in [320,390,430]:
             page.set_viewport_size({'width':width,'height':844})
             assert page.locator('.lw-deck').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+        language=page.locator('.lw-language')
+        assert language.locator("option").count()==40
+        for code,example in [('es','Cómo estás'),('ja','元気'),('ar','كيف حالك'),('uk','Як ти')]:
+            language.select_option(code)
+            page.select_option('.lw-deck select','goodDay')
+            assert example.casefold() in page.locator('.lw-deck strong').text_content().casefold()
         search=page.locator('.lw-deck input')
         for q in ['Виснаження','EstoyZZZ','疲れた','Дуже']:
             search.fill(q)
             count=page.locator('.lw-deck option').count()
             assert (count==0 if q=='EstoyZZZ' else count>0),q
         search.fill('')
-        assert page.locator('.lw-deck option').count()==216
+        assert page.locator('.lw-deck option').count()==225
         for option in page.locator('.lw-deck option').evaluate_all('opts=>opts.map(o=>o.value)'):
             page.select_option('.lw-deck select',option)
             assert page.locator('.lw-stage [data-duet="'+option+'"]').count()==2
@@ -184,8 +209,33 @@ def run():
         assert page.locator('.lw-token').evaluate("e=>e.getAnimations().some(a=>a.id==='lw-flight')")
         say(5,'Стоп')
         assert not page.locator('.moment-word').count()
+        # Freeze one frame at the crossing and make sure each hit target travels with its actor.
+        say(6,'Catch me')
+        say(7,'Біжу')
+        page.wait_for_function("document.querySelectorAll('[data-travel=chase]').length===2",timeout=6200)
+        assert page.evaluate("""()=>{
+          const actors=[...document.querySelectorAll('[data-travel=chase]')];
+          const paths=actors.map(n=>n.getAnimations().find(a=>a.id==='lw-travel'));
+          paths.forEach(a=>{a.pause();a.currentTime=665});
+          const [a,b]=actors.map(n=>n.getBoundingClientRect());
+          return a.top>b.top && actors.every(n=>{
+            const r=n.getBoundingClientRect();
+            const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+            return n.contains(hit) && actors.every(other=>{
+              const t=other.closest('.bubble').querySelector('p').getBoundingClientRect();
+              return t.right<=r.left || t.left>=r.right;
+            });
+          });
+        }""")
+        page.locator('#reply-box').fill('typing')
+        assert not page.locator('[data-travel]').count()
+        page.locator('#reply-box').fill('')
+        say(8,"I'm hiding")
+        assert page.locator('[data-duet=hideout]').count()==2
+        say(9,"Знайшла")
+        assert page.locator('[data-duet=found]').count()==2
         page.emulate_media(reduced_motion='reduce')
-        say(6,'Гол!')
+        say(10,'Гол!')
         assert not page.locator('.moment-word').count()
         assert not errors, errors
         browser.close()
