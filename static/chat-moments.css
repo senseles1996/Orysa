@@ -306,3 +306,18 @@ body.direct-chat .lw-deck > select {padding-inline:10px}
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
   .moments-ready .moment-word.lw-linked {animation-duration:8.5s}
 }
+
+.moments-settings .lw-deck > input {
+  grid-column:1/-1;box-sizing:border-box;width:100%;min-width:0;
+  min-height:44px;border-radius:14px;background:var(--dm-base);color:var(--dm-ink);
+  padding:0 12px;border:1px solid #ae96e644;font:400 16px system-ui;
+}
+.moments-settings .lw-memory {
+  margin:12px 0;padding:12px;border-radius:16px;background:var(--dm-base);
+  white-space:normal;overflow-wrap:anywhere;text-align:start;
+}
+.lw-memory p {font:400 13px/1.4 system-ui;margin:6px 0;color:var(--dm-muted)}
+.lw-memory button {
+  min-height:44px;width:100%;padding:8px;border:0;border-radius:12px;
+  font:600 14px system-ui;color:var(--dm-ink);background:var(--fluid-tint);
+}
