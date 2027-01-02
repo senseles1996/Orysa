@@ -142,6 +142,444 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     coon:[.93,14,5], hedgehog:[1.12,6,3], bruno:[.78,13,9],
     panda:[1.38,7,3], nova:[.95,17,8]
   };
+  // Character sheets. All artwork and colors below are app constants. No
+  // sender-provided values are interpolated into an illustration.
+  const extraCast = Object.create(null);
+  const families8 = [
+    // Tempo, tilt, jump and the primary gesture when the characters pause.
+    [1,12,6,"listen"], [.92,10,7,"nod"], [1.08,14,5,"peek"],
+    [1.16,9,4,"salute"], [.86,16,6,"flap"], [1.24,13,3,"drift"],
+    [1.06,8,5,"wink"], [.82,11,8,"flap"], [.93,15,7,"salute"],
+    [1.11,12,6,"drift"], [1,8,4,"nod"], [1.18,10,4,"peek"]
+  ];
+  const castSheets = `
+lynx|Рись Люкс|Lux the lynx|ffdf94|bb6131
+stag|Олень Явір|Alder the stag|ffcc97|b06b4d
+bear|Ведмідь Медок|Honey bear|edac79|85432b
+squirrel|Білка Іскра|Ember squirrel|ffbf68|dd4422
+wolf|Вовк Туман|Mist wolf|c9e6ff|435c87
+badger|Борсук Кремінь|Flint badger|d9e0f2|57617c
+otter|Видра Ріка|Ripple otter|ffcf92|9b533c
+skunk|Скунс Бін|Bean skunk|7e7099|27203f
+
+lion|Лев Бурштин|Amber lion|ffe392|e8861e
+tiger|Тигр Манго|Mango tiger|ffce65|f66816
+giraffe|Жирафа Акація|Acacia giraffe|fff390|efa337
+zebra|Зебра Зіп|Zip zebra|ffffff|a1b2d5
+leopard|Леопард Плямка|Dapple leopard|ffe781|e99a27
+rhino|Носоріг Грім|Thunder rhino|c2d5fd|767cb3
+hippo|Бегемот Лотос|Lotus hippo|ffc7e6|9866b6
+elephant|Слон Блу|Blue elephant|bdeefe|637ed6
+
+redpanda|Мала панда Жаринка|Cinder red panda|ffad74|b22d20
+koala|Коала Евка|Evie koala|deeeff|8397bb
+kangaroo|Кенгуру Скік|Skip kangaroo|ffda96|c07a40
+sloth|Лінивець Дрім|Dream sloth|ecd49d|9c6644
+lemur|Лемур Зір|Gaze lemur|ccd7f8|5a5d80
+tapir|Тапір Тофі|Toffee tapir|a5adca|47465c
+bat|Кажан Сутінок|Dusk bat|bb98fb|53348a
+mouse|Мишка Крихта|Crumb mouse|e8dafb|9584b7
+
+cow|Корівка Мілка|Milky cow|ffffff|d7bbaa
+pig|Порося Перлик|Pearl piglet|ffe1ef|f5759c
+sheep|Овечка Піна|Foam sheep|ffffff|dddef8
+goat|Коза Дзвінка|Bell goat|fff4cf|ce996f
+horse|Коник Вихор|Gale horse|e9b77d|96392a
+donkey|Віслюк Сивко|Dusty donkey|ddeaf2|7c88a3
+alpaca|Альпака Вовна|Woolly alpaca|fff4d7|d2a672
+chick|Курча Пік|Pip chick|fff58c|ffb026
+
+penguin|Пінгвін Лід|Floe penguin|6c9de7|192558
+parrot|Папуга Ріо|Rio parrot|ffa880|eb2952
+eagle|Орел Скеля|Cliff eagle|fffdfa|b4c2de
+flamingo|Фламінго Фло|Flo flamingo|ffe0e2|ff5a8b
+peacock|Павич Інді|Indie peacock|78fff0|1c56cf
+toucan|Тукан Ківі|Kiwi toucan|5861a1|221946
+duck|Качка Ряска|Reed duck|adffb2|148981
+crane|Журавель Льон|Linen crane|ffffff|b7e1f2
+
+whale|Кит Приплив|Tide whale|a1f7ff|2173dc
+orca|Косатка Хвиля|Wave orca|646aac|1c1b47
+shark|Акула Фін|Finn shark|a7dff8|4b6aa8
+dolphin|Дельфін Бриз|Breeze dolphin|81f9ff|118bd0
+octopus|Восьминіг Чорнило|Ink octopus|ffa8eb|a649c8
+seal|Тюлень Сніжок|Snow seal|ffffff|a4d9ec
+turtle|Черепаха Риф|Reef turtle|daffa0|4db977
+clownfish|Рибка Корал|Coral clownfish|ffcb69|ff5e27
+
+frog|Жабка Мох|Moss frog|ecff84|42bc53
+axolotl|Аксолотль Лілі|Lily axolotl|fff1fa|f28fcd
+gecko|Гекон Лайм|Lime gecko|d5ff65|40be81
+croc|Крокодил Ніл|Nile croc|97f7ac|248960
+cobra|Кобра Сафіра|Sapphire cobra|72e6ff|45348e
+iguana|Ігуана Агава|Agave iguana|d4ff96|1cb991
+chameleon|Хамелеон Призма|Prism chameleon|fff799|2cbec5
+salamander|Саламандра Магма|Magma salamander|6a6091|201644
+
+bee|Бджілка Буз|Buzz bee|fffc91|ffa523
+ladybird|Сонечко Дот|Dot ladybird|ff8d91|dc154a
+beetle|Жук Онікс|Onyx beetle|67dfcd|242568
+dragonfly|Бабка Лазур|Azure dragonfly|88ffe6|3384de
+butterfly|Метелик Віола|Viola butterfly|ffddf6|ab66f6
+moth|Міль Оксамит|Velvet moth|ffeec0|e08f87
+snail|Равлик Винтик|Spiral snail|e2fdb8|77c299
+cricket|Цвіркун Трель|Trill cricket|e3ff5c|48933d
+
+dragon|Дракон Рубін|Ruby dragon|ff9875|c82b55
+unicorn|Єдиноріг Марево|Mirage unicorn|fffefa|c8b0ff
+griffin|Грифон Аурі|Auri griffin|fff5ae|de9b45
+phoenix|Фенікс Фаєр|Flare phoenix|fff84b|ff481e
+yeti|Єті Крижан|Frost yeti|ffffff|8ab9e9
+mermaid|Русалка Перлина|Opal mermaid|ffe9c0|f6997b
+fairy|Фея Роса|Dew fairy|fff0cb|ea937a
+goblin|Гоблін Трюк|Trick goblin|d8fc8b|64ab60
+
+robot|Робот Пульс|Pulse robot|e5f8ff|7081ca
+rocket|Ракета Спалах|Flash rocket|ffffff|8fc5f1
+star|Зірка Сяйво|Gleam star|fffccf|ffb517
+moon|Місяць Серпик|Crescent moon|ffffc6|f2bc63
+sun|Сонце Промінь|Ray sun|ffff88|ffb525
+planet|Планета Орбіта|Orbit planet|98ffeb|6175ed
+cloud|Хмарка Злива|Shower cloud|ffffff|8fcafa
+comet|Комета Стріла|Arrow comet|fffbca|f37aa2
+
+apple|Яблуко Рум'янець|Blush apple|ffb090|e2234c
+pear|Груша Дюшес|Duchess pear|fff870|9ab836
+strawberry|Полуниця Джем|Jam strawberry|ff99a8|ec154e
+pineapple|Ананас Санні|Sunny pineapple|fff99a|ee9d26
+blueberry|Чорниця Чорнилька|Berry blueberry|c7aeff|6145b4
+lemon|Лимон Цедра|Zest lemon|ffff95|ffba16
+watermelon|Кавун Скибка|Slice watermelon|ffcbc3|fc385a
+peach|Персик Пушок|Fuzz peach|fff0b5|fd8073
+
+cactus|Кактус Шпичка|Spike cactus|aaf7b6|269966
+mushroom|Грибочок Боровик|Button mushroom|fffaca|edb684
+sprout|Паросток Ростик|Bud sprout|e4ff9a|60c84c
+rose|Троянда Ружа|Rouge rose|ffc3d2|ea285c
+sunflower|Соняшник Зернятко|Seed sunflower|ffcc87|b56c3e
+tulip|Тюльпан Зоря|Dawn tulip|ffe1ce|f75095
+clover|Конюшина Удача|Lucky clover|cbff9e|2db973
+acorn|Жолудь Дубко|Oak acorn|ffdd93|c87d43`;
+  castSheets.trim().split("\n\n").forEach((sheet,group)=>{
+    const [pace,tilt,lift,habit]=families8[group];
+    sheet.split("\n").forEach((row,i)=>{
+      const [id,uk,en,hi,lo]=row.split("|");
+      extraCast[id]={uk,en,light:"#"+hi,dark:"#"+lo,group,habit};
+      temperaments[id]=[pace+(i-3)*.023,tilt+i%3,lift+i%2];
+    });
+  });
+  function installHabits(table) {
+    const motions={
+      listen:["listen",".lw-expression-head","rotate(12deg)","rotate(-6deg)"],
+      nod:["nod",".lw-expression-head","translateY(4px)","translateY(-3px)"],
+      peek:["peek",".lw-look","translateX(3px)","translateX(-3px)"],
+      salute:["paw-wave",".lw-gesture","translateY(-12px) rotate(-14deg)","translateY(-9px) rotate(23deg)"],
+      flap:["flap",".lw-gesture","translate(-4px,-7px) rotate(24deg)","translate(1px,1px) rotate(-14deg)"],
+      drift:["drift",".lw-body","translateY(-5px) rotate(-6deg)","translateY(3px) rotate(4deg)"],
+      wink:["wink",".lw-wink","scaleY(.08)","scaleY(1.08)"]
+    };
+    for(const [id,entry] of Object.entries(extraCast)) table[id]=motions[entry.habit];
+  }
+  function extraArt(id,fur,scene) {
+    const sheet=extraCast[id];
+    if (!sheet) return;
+    const {group,dark}=sheet;
+    const white="#fff8eb", peach="#ff989e", cocoa="#663242", ink="#30213d", gold="#ffbc28", leaf="#198970";
+    const path=(d,c=fur)=>`<path d="${d}" fill="${c}"/>`;
+    const oval=(x,y,w,h,c=fur)=>`<ellipse cx="${x}" cy="${y}" rx="${w}" ry="${h}" fill="${c}"/>`;
+    const dot=(x,y,r,c)=>oval(x,y,r,r,c);
+    const line=(d,c=ink,w=3)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const both=s=>s+`<g transform="translate(96 0) scale(-1 1)">${s}</g>`;
+    const round=(x,y,w,h,r,c=fur)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}"/>`;
+    const polar=(s,count)=>Array.from({length:count},(_,i)=>`<g transform="rotate(${360*i/count} 48 46)">${s}</g>`).join("");
+    const diamond=(x,y,c=gold)=>path(`M${x} ${y-7}l5 7-5 7-5-7Z`,c);
+    const specks=(c=white)=>dot(38,30,3,c)+dot(48,27,4,c)+dot(58,30,3,c);
+    const feather=(c=fur)=>path("M35 30Q33 15 50 10L48 19Q58 12 65 15L55 29Z",c);
+    const ear=(c=fur,p=peach)=>dot(25,28,13,c)+dot(25,28,8,p);
+    const sharp=(c=fur,p=peach)=>path("M16 40Q10 23 18 8Q34 12 42 31Z",c)+path("M22 34L21 17Q31 21 35 30Z",p);
+    const petals=(c,n=5)=>polar(oval(48,14,10,12,c),n);
+    const whiskers=both(line("M22 52L8 49M24 57L10 60",cocoa,2.3));
+    const muzzle=(c=white)=>oval(48,57,17,11,c);
+    const mask=(c=white)=>path("M18 49Q20 29 38 36L48 43L58 36Q76 29 78 49Q77 69 48 69Q19 69 18 49Z",c);
+    const tusks=both(path("M29 61Q20 64 20 52Q16 71 33 68Z",white));
+    const tail=(c=fur)=>path("M61 86Q90 65 75 57Q74 47 84 52C98 62 86 91 61 86Z",c);
+    const mane=(c)=>polar(dot(48,19,14,c),12);
+    const wings=(c)=>both(path("M25 59Q-2 50 6 20Q8 33 18 32L35 52Z",c));
+    const beak=(c=gold)=>path("M40 52Q48 45 56 52L48 58Z",c);
+    const sprig=(c=leaf)=>path("M47 25Q45 3 69 7Q66 24 47 25Z",c);
+    const antler=line("M34 28L20 15L18 6M25 20L11 17L7 11M24 18L29 7","#85422b",5);
+    const scarf=(c)=>path("M27 64L69 64L64 72L54 78L61 88L52 89L46 77L32 72Z",c);
+    const blade=(c)=>path("M23 37Q12 10 23 2Q37 7 37 35Z",c)+path("M27 30L23 10L33 31Z",peach);
+    const fin=(c=fur)=>path("M32 29Q40 10 60 6Q50 13 60 29Z",c);
+    const shell=(c)=>path("M10 73Q6 62 17 46L23 57L35 32L48 46L61 32L73 57L79 46Q90 62 86 73Z",c);
+    const antenna=(c)=>line("M33 30Q32 17 22 13",ink,3)+dot(22,13,5,c);
+    let back="",rear="",head=round(15,22,66,48,24),marks="",top="",nose="",shirt="",hand=fur,iris=ink,rx=6,ry=8;
+    if(group<4 || id==="seal" || id==="yeti" || id==="unicorn") {
+      marks=muzzle();
+      nose=path("M42 52Q48 49 54 52Q54 57 48 57Q42 57 42 52Z",ink);
+    }
+    if(group===4) nose=beak();
+    switch(id) {
+      case "lynx":
+        rear=both(sharp()+path("M18 19L11 2L23 14Z",ink)+path("M21 39L6 42L11 50L6 56L26 67Z"));
+        marks+=whiskers+both(dot(22,42,3,cocoa)+dot(29,29,3,cocoa)); break;
+      case "stag":
+        rear=both(antler+path("M35 39Q10 41 8 24Q26 22 35 39Z"));
+        marks+=specks()+both(dot(24,49,2,white)); shirt=scarf(leaf); break;
+      case "bear":
+        rear=both(ear(fur,"#8d4529")); marks=muzzle("#ffdda8"); nose=oval(48,53,7,4,ink);
+        shirt=scarf("#ec5541"); rx=5;ry=6; break;
+      case "squirrel":
+        back=path("M52 84C115 97 95 16 74 33Q63 45 78 48Q89 68 52 84Z")+line("M69 79Q96 72 84 45",white,4);
+        rear=both(sharp()); marks=both(oval(30,54,15,13,"#fff0cb"))+muzzle()+line("M48 27V38",white,6);
+        nose=beak(cocoa); break;
+      case "wolf":
+        rear=both(sharp(fur,"#394467")); marks=mask()+path("M32 25L48 45L64 25Z","#455783"); shirt=scarf("#34c9d6"); break;
+      case "badger":
+        rear=both(ear(white,ink)); marks=both(path("M29 23Q18 33 15 54Q19 62 31 66L43 50L35 25Z",ink)+dot(35,47,10,white))+muzzle(); break;
+      case "otter":
+        back=tail(); rear=both(ear(fur,cocoa)); marks=mask("#ffdfb4")+whiskers; shirt=diamond(48,80,"#48e3c4"); ry=6; break;
+      case "skunk":
+        back=path("M60 90C108 85 97 22 74 15C87 42 64 52 60 90Z")+line("M76 74Q92 57 83 29",white,6);
+        rear=both(ear()); marks=path("M38 23L48 8L57 22L49 32L52 61L43 61L48 32Z",white)+muzzle()+both(dot(35,47,9,white));break;
+      case "lion":
+        rear=mane("#d95619")+both(ear(fur,cocoa));marks+=whiskers;top=feather("#f26f1d");shirt=diamond(48,79,gold);break;
+      case "tiger":
+        rear=both(ear(ink,white));marks+=both(path("M17 36L29 43L15 42M15 46L28 49L16 53M35 23L41 36L42 23Z",ink))+path("M44 22H52L48 37Z",ink);break;
+      case "giraffe":
+        rear=both(line("M33 30L29 10","#f8c54c",7)+dot(29,10,6,cocoa)+path("M31 36Q7 36 5 19Q26 16 31 36Z"));
+        marks=both(path("M19 33L26 26L32 30L26 37Z",cocoa)+dot(21,48,5,cocoa))+muzzle("#ffe7bc"); nose=both(dot(44,54,2,cocoa)); break;
+      case "zebra":
+        rear=both(sharp(white,ink))+feather(ink); marks+=both(path("M17 35L30 42L15 43M15 45L27 50L16 53M31 24L39 34L38 22Z",ink)); top=path("M36 18L45 34L58 21L68 18L56 8Z",ink);break;
+      case "leopard":
+        rear=both(ear(ink,gold));marks+=both(line("M24 43Q16 45 22 51M30 29Q35 22 38 29",ink,4)+dot(24,58,3,ink))+dot(48,30,4,cocoa);back=tail();break;
+      case "rhino":
+        rear=both(sharp(fur,"#616299"));marks=muzzle("#d7d9f4");nose=both(dot(42,55,2,ink));
+        top=path("M39 32Q48 32 48 7Q63 24 55 34Z",white)+path("M43 51L48 36L54 51Z",white);break;
+      case "hippo":
+        rear=both(ear());marks=oval(48,59,31,14,"#f4b8db");nose=both(oval(40,54,3,2,cocoa));rx=5;ry=6;break;
+      case "elephant":
+        rear=both(oval(18,43,17,25)+oval(18,43,11,16,"#ee92af"));
+        marks=tusks; nose=path("M42 51V73C42 86 64 84 64 69Q57 63 56 71L54 50Z")+line("M46 64H52M46 69H53","#4973bd",2);break;
+      case "redpanda":
+        rear=both(sharp(white,cocoa));marks=both(path("M21 34L38 27L27 39Z M15 46L27 52L36 68L20 61Z",white))+muzzle();
+        back=tail("#cf4b23");hand=cocoa;break;
+      case "koala":
+        rear=both(dot(18,31,17)+dot(18,31,12,white));marks="";nose=oval(48,50,6,8,ink);shirt=path("M46 82Q52 62 68 72Q56 85 46 82Z",leaf); break;
+      case "kangaroo":
+        rear=both(blade(fur)); marks=mask("#ffe7bf");shirt=path("M36 75Q48 84 60 75Q56 95 36 75Z","#b77145");back=tail(); break;
+      case "sloth":
+        marks=oval(48,47,29,21,"#fff0c5")+both(path("M16 56Q27 33 39 38Q50 44 27 65Z","#9f6338"));rx=5;ry=6;hand="#7e4936";break;
+      case "lemur":
+        rear=both(sharp(white,"#766190")); marks=both(dot(35,46,13,ink)+dot(35,46,10,"#ffce5d"))+muzzle();
+        back=tail(white)+line("M78 81L86 88M82 70L91 73M81 57L88 55",ink,5);break;
+      case "tapir":
+        rear=both(ear(white,ink));marks=both(dot(35,47,9,white));nose=path("M41 45H55L59 58Q48 64 37 58Z","#d4ada2")+both(dot(45,54,2,ink));hand=white;break;
+      case "bat":
+        rear=both(sharp(fur,"#cb86c7"));back=both(path("M35 59Q21 46 3 39L4 74Q19 63 20 78Q33 66 36 78Z",dark));
+        marks=mask("#e2cdff");nose=beak("#dd5e9c")+both(path("M38 58L42 65L44 58Z",white));break;
+      case "mouse":
+        rear=both(dot(21,25,17)+dot(21,25,12,peach));nose=dot(48,53,4,"#ff7197");marks+=whiskers;back=line("M63 83Q91 83 88 69Q84 61 80 68",peach,4);break;
+      case "cow":
+        rear=both(path("M36 28Q18 35 20 7Q25 19 39 15Z",gold)+path("M23 40Q4 39 5 23Q21 21 29 32Z",ink));
+        marks=path("M17 37Q21 21 41 22Q43 50 16 48Z",ink)+dot(35,47,9,white)+muzzle("#ffaebd");nose=both(dot(43,54,2,cocoa));shirt=scarf("#ee4544")+dot(48,77,6,gold);break;
+      case "pig":
+        rear=both(sharp(fur,"#f65c84"));top=path("M16 30Q2 20 18 13L31 25Z","#fd8bb5");marks="";nose=oval(48,54,9,5,"#ec5c84")+both(dot(45,54,1.8,cocoa));break;
+      case "sheep":
+        rear=mane(white);head=oval(48,48,27,23,"#bb815c");
+        top=both(oval(17,43,10,6,"#82563c")+dot(32,27,8,white))+dot(48,24,10,white);marks=muzzle("#edbfd1");hand="#a76549";break;
+      case "goat":
+        rear=both(path("M24 32Q8 21 26 6Q20 23 40 26Z","#936646")+oval(16,36,12,6));marks+=path("M41 65L48 79L57 65Z",white);shirt=scarf("#d7522c")+dot(48,79,5,gold);break;
+      case "horse":
+        rear=both(sharp(fur,cocoa));top=path("M15 44Q16 6 68 17L50 30L52 22L28 37L31 30Z","#622f28");
+        marks=line("M48 27V53","#ffe5b0",9)+muzzle("#e6af86"); nose=both(dot(42,55,2,ink));hand="#6f4136";break;
+      case "donkey":
+        rear=both(blade(fur));marks=muzzle();nose=both(dot(42,55,2,ink));top=feather("#444059");shirt=scarf("#df744a");break;
+      case "alpaca":
+        rear=both(blade(fur)); head=oval(48,48,30,24);marks=muzzle("#ffeabc");
+        top=both(dot(26,33,8,white)+dot(36,26,10,white))+dot(48,27,8,white);shirt=scarf("#159ca2");break;
+      case "chick":
+        top=feather("#ffa70e");marks=both(line("M18 39L29 35",gold,4));nose=beak("#f57916");hand="#fff081";break;
+      case "penguin":
+        marks=mask();shirt=scarf("#ff355f");back=both(oval(25,72,12,15));break;
+      case "parrot":
+        top=feather("#e53339");marks=mask("#ffeb8e");nose=path("M40 52Q50 40 58 54L50 53L46 59Z",ink);hand="#16cab2";back=wings("#118acc");break;
+      case "eagle":
+        top=both(path("M10 26L42 36L40 42L27 34Z","#85614e"));nose=path("M40 50Q49 43 58 55L52 53L46 59Z",gold);hand="#754736";back=wings("#754736");break;
+      case "flamingo":
+        rear=path("M32 32Q44 8 65 8Q55 13 55 30Z");nose=beak(white)+path("M42 54L54 54L48 59Z",ink);hand="#ff739b";shirt=both(line("M42 82V94","#da3c78",3));break;
+      case "peacock":
+        rear=both(oval(18,34,16,25,leaf)+dot(14,29,9,gold)+dot(14,29,6,"#137fbb")+oval(36,18,11,16,"#12ad89")+dot(36,14,6,"#1658ab"));
+        marks=mask();top=both(line("M48 27L42 9","#05389e",2)+dot(42,9,5,"#029dc2"));break;
+      case "toucan":
+        marks=mask();nose=path("M38 52Q49 40 59 52L80 57Q50 61 38 52Z",gold)+path("M71 54L83 57L73 59Z",ink);shirt=scarf("#ec4f2f");break;
+      case "duck":
+        top=feather("#16b470");nose=oval(48,54,12,4,"#ffa62c");shirt=scarf(white);hand="#6e432e";break;
+      case "crane":
+        top=dot(48,22,10,"#fa3247")+both(line("M14 35L27 47L21 61",ink,5));nose=beak("#dd753c");hand=ink;back=wings(white);break;
+      case "whale":
+        rear=both(line("M48 27Q47 3 33 11","#19bcea",5)+dot(30,14,4,"#5de9ff"))+dot(48,6,4,"#8cefff");
+        marks=path("M16 49Q48 63 80 49Q76 69 48 70Q20 69 16 49Z",white);back=tail(); break;
+      case "orca":
+        rear=fin()+both(oval(17,55,12,8));marks=both(oval(32,43,12,10,white))+muzzle(); hand=ink;break;
+      case "shark":
+        rear=fin(); marks=mask()+both(path("M37 55L41 66L44 55Z",white)+line("M20 39L23 47M24 37L27 44",dark,2));break;
+      case "dolphin":
+        head=oval(48,44,32,25);marks=muzzle("#b3fbff")+oval(48,52,10,4,"#6bd8ea");
+        rear=path("M35 23Q46 10 68 14L58 25Z");back=both(path("M26 64L5 82Q24 86 37 66Z"));break;
+      case "octopus":
+        head=oval(48,40,33,30);marks=specks("#ffd3fc")+both(dot(22,35,4,white));
+        back=both(line("M31 53Q17 92 9 68M42 65Q31 97 19 80",dark,8));nose=oval(48,54,5,4,"#db65ae"); break;
+      case "seal":
+        head=oval(48,45,32,25);marks=muzzle("#cfe4f1")+whiskers;back=tail();top=dot(48,14,11,"#f43f72")+line("M40 11L54 18",gold,4);break;
+      case "turtle":
+        rear=shell("#346f48")+both(line("M12 69L22 47M19 69L26 61","#80c557",4));marks=both(dot(21,43,4,dark)+dot(24,34,2,dark))+specks("#64a857");shirt=diamond(48,79,"#c9b97b");break;
+      case "clownfish":
+        rear=both(path("M27 48L6 30Q-2 44 6 61Z",ink)+path("M26 48L8 36L8 56Z",gold));
+        marks=both(line("M30 26Q20 46 30 65",ink,12)+line("M30 26Q20 46 30 65",white,8));break;
+      case "frog":
+        rear=both(dot(29,29,16));marks=both(dot(33,43,12,white))+muzzle("#edffb1");rx=7;ry=9;break;
+      case "axolotl":
+        rear=both(path("M26 57Q-2 66 8 48Q-6 36 13 34Q2 15 18 19L34 40Z","#ff4b92")+line("M20 47L7 39M23 39L13 24M21 53L10 56","#ffb4c7",3));marks=specks(white);break;
+      case "gecko":
+        back=tail();marks=both(dot(34,46,11,gold)+dot(23,35,5,"#27ba7d")+dot(43,28,3,leaf));rx=4;ry=9;break;
+      case "croc":
+        rear=both(dot(31,24,12));marks=oval(48,58,30,13,"#cbf492")+both(dot(43,53,2,leaf)+path("M29 58L34 69L38 58Z",white));break;
+      case "cobra":
+        rear=oval(48,44,45,35,"#503698")+both(line("M20 29Q5 46 20 57",gold,5));marks=mask("#9deff2")+diamond(48,30);rx=4;break;
+      case "iguana":
+        rear=path("M15 52L9 26L24 32L18 12L37 23L48 4L58 23L78 12L72 32L88 26L79 50Z","#ff8a38");
+        marks=both(dot(23,54,6,gold))+specks(leaf);back=tail();break;
+      case "chameleon":
+        back=line("M62 81Q92 95 91 63Q86 44 81 61Q81 70 88 66",leaf,7);
+        rear=fin("#b683fb");marks=both(dot(33,46,14,"#14748e")+dot(33,46,11,"#c5ff72"));rx=6;ry=7;break;
+      case "salamander":
+        marks=both(oval(35,44,12,11,gold)+dot(19,47,3,gold)+dot(41,28,4,gold))+muzzle("#ffd258");
+        back=tail();hand=gold;break;
+      case "bee":
+        rear=both(antenna(ink));back=wings("#bfedfc");marks=both(path("M31 25L18 44L24 27M42 22L37 32L34 24Z",ink));
+        shirt=round(33,72,30,6,3,ink)+round(36,82,24,4,2,ink);break;
+      case "ladybird":
+        rear=both(antenna(ink));back=both(oval(22,61,19,25,"#ef2857")+dot(12,50,5,ink)+dot(15,71,6,ink));
+        marks=mask()+both(dot(31,30,5,ink))+dot(48,28,4,ink);hand=ink;break;
+      case "beetle":
+        rear=path("M37 28L30 4L45 15L48 3L51 15L66 4L59 28Z",ink);
+        marks=mask("#a3ede5")+line("M15 43L45 31L48 40L51 31L81 43",ink,3);hand=ink;break;
+      case "dragonfly":
+        back=both(oval(22,31,17,26,"#71ddec")+oval(19,62,14,19,"#84c5f1"));
+        marks=both(dot(32,46,13,"#2572a4")+dot(32,46,11,"#affffa"));rx=7;ry=9;break;
+      case "butterfly":
+        rear=both(antenna("#af56e7"));back=both(path("M41 49Q-4-24 4 37Q6 51 19 52Q-10 83 27 81Z","#9750cf")+oval(17,29,9,13,"#ff8cbb")+dot(14,68,7,gold));
+        marks=mask("#fbcdff")+diamond(48,29,"#ef609e"); break;
+      case "moth":
+        rear=both(path("M37 29L12 16L24 15L20 4L39 15Z",cocoa));back=wings("#ffe9ba")+both(line("M8 33L14 42L21 40",cocoa,4));
+        marks=both(dot(34,47,12,cocoa)+dot(34,47,10,"#ffc683"));rx=7;ry=9;break;
+      case "snail":
+        rear=both(line("M30 35L21 12",dark,6)+dot(21,12,7));
+        back=dot(74,63,21,"#fb9150")+line("M79 80Q98 62 80 54Q71 51 75 64Q81 71 83 62",white,4);break;
+      case "cricket":
+        rear=both(line("M39 34Q23 10 8 11",leaf,3));back=both(line("M29 82L11 55L7 76",dark,6));
+        marks=both(oval(35,47,10,13,"#edffa9"))+path("M42 23L48 42L54 23Z",leaf);rx=4;break;
+      case "dragon":
+        rear=both(path("M29 34Q11 20 18 5Q23 19 39 13Z",gold)+path("M20 38L6 17L7 48L23 53Z","#932351"));
+        marks=muzzle("#ffb7a3")+diamond(48,29)+both(dot(43,53,2,cocoa));back=wings("#c32e47");break;
+      case "unicorn":
+        rear=both(sharp(white,"#fbb5fc"));top=feather("#7eb8ff")+path("M16 46Q23 11 58 24Q41 33 16 46Z","#fe8ddb")+path("M41 28L49 1L56 27Z",gold)+line("M45 16L52 13M43 22L54 18",white,2);iris="#5145a0";break;
+      case "griffin":
+        rear=both(sharp(fur,cocoa));back=wings("#bd7436");marks=mask()+both(path("M19 30L42 36L33 25Z",cocoa));nose=beak("#e87524");break;
+      case "phoenix":
+        rear=path("M19 45L2 9L26 19L29 4L38 23L54 1L61 22L87 5L83 43Z","#ef4520");
+        back=wings("#ff7c2f");marks=mask("#ffec93");nose=beak(cocoa);top=path("M35 17L48 35L57 12L48 23Z","#fe6b22");break;
+      case "yeti":
+        rear=mane(white)+both(path("M35 30Q15 20 16 4Q20 16 34 14Z","#5db8f0"));
+        marks=mask("#68bae7");top=feather(white);hand=white;break;
+      case "mermaid":
+        rear=round(8,11,80,69,33,"#1b9bab");top=path("M12 44Q17 11 52 12L70 22L42 29L21 44L22 34Z","#1b9bab")+both(dot(19,54,4,white))+diamond(66,25,"#ff709c");
+        shirt=scarf("#28b295");back=path("M61 89Q80 65 80 80L93 72Q90 97 61 89Z",leaf);break;
+      case "fairy":
+        rear=dot(48,29,28,"#ffbc5b")+dot(67,14,13,"#ffcb68")+both(path("M26 42L2 31L21 54Z"));
+        back=wings("#b1eeff");top=path("M15 44Q17 11 57 16Q53 26 37 31L39 23Z",gold)+diamond(66,21,"#f8559e");shirt=scarf("#cd7fff");break;
+      case "goblin":
+        rear=both(path("M27 33L1 18L7 44L26 52Z")+path("M20 36L8 27L14 44Z",leaf));top=feather("#603557")+both(dot(11,45,4,gold));
+        marks=both(path("M34 63L37 53L42 63Z",white));shirt=scarf("#69437d");break;
+      case "robot":
+        rear=both(round(8,34,16,23,5,dark))+line("M48 23V9",ink,5)+dot(48,10,7,"#fa5887");
+        head=round(14,22,68,48,15);marks=round(20,32,56,26,10,"#20326b");iris="#61faff";shirt=round(36,73,24,10,4,ink)+dot(43,78,3,"#67ffac");break;
+      case "rocket":
+        rear=path("M20 37Q23 15 48 2Q73 15 76 37Z","#ff4959")+both(path("M20 43L3 69L30 64Z","#ff435c"));
+        head=round(17,23,62,49,15);marks=round(23,34,50,23,12,"#a9f6ff");shirt=path("M35 75H61L48 96Z",gold);break;
+      case "star":
+        head=path("M48 4L62 28L93 34L72 56L78 84L48 70L18 84L24 56L3 34L34 28Z");marks=diamond(48,28,white);break;
+      case "moon":
+        rear=path("M65 10Q32 22 66 55L92 54Q75 92 26 72Q-7 32 30 13Q44 6 65 10Z","#eda952");
+        head=oval(45,46,32,28);marks=dot(28,31,6,"#f4ca73")+dot(57,26,4,white)+diamond(78,21,"#f3b831");break;
+      case "sun":
+        rear=polar(path("M37 21L48 2L60 21Z","#ff8e27"),12);head=dot(48,46,33);marks=specks("#fff9ba");break;
+      case "planet":
+        head=dot(48,45,33);rear=line("M14 54Q-5 49 7 65Q17 74 75 39Q103 18 80 23L69 25","#ffc057",7);
+        marks=line("M19 63Q52 65 79 32","#ffc057",5)+mask("#92ebdc")+dot(64,27,6,"#8f87fa");break;
+      case "cloud":
+        rear=dot(48,27,20)+both(dot(25,42,21));head=round(7,34,82,35,17);
+        marks=both(dot(26,31,6,white));shirt=diamond(48,80,"#53b2ff");break;
+      case "comet":
+        rear=path("M19 46L54 8L50 25L95 5L75 29L93 24L76 56Z","#ff6271")+path("M33 40L83 15L66 41Z","#ffe68e");head=dot(44,47,30);marks=diamond(66,33,white);break;
+      case "apple":
+        head=path("M48 26C-2 4 8 81 48 69C88 81 98 4 48 26Z");top=line("M48 28L42 8",cocoa,5)+sprig();marks=oval(28,32,6,4,white);break;
+      case "pear":
+        head=path("M48 13Q60 13 65 28C116 83 -20 83 31 28Q36 13 48 13Z");top=line("M48 19L51 5",cocoa,5)+sprig();marks=both(dot(31,60,2,"#a2842b"));break;
+      case "strawberry":
+        head=path("M48 74C-5 57 9 6 48 19C87 6 101 57 48 74Z");top=path("M48 24L20 28L32 16L25 9L43 14L48 4L53 14L71 9L64 16L76 28Z",leaf);marks=both(oval(22,40,2,4,white)+oval(31,58,2,3,white))+oval(48,33,2,4,white);break;
+      case "pineapple":
+        head=round(16,22,64,50,19);rear=path("M32 36L16 10L36 18L36 3L48 13L60 2L60 18L80 10L64 36Z",leaf);
+        marks=both(line("M31 23L19 35M42 23L16 49M18 30L30 41M19 49L38 68","#eba02b",2));break;
+      case "blueberry":
+        head=dot(48,44,33);top=path("M26 12L39 17L46 6L56 18L70 11L61 26L48 32L34 26Z","#4e388b");marks=mask("#caaffe");break;
+      case "lemon":
+        head=path("M6 45Q6 37 16 37C24 16 67 12 80 37Q99 41 80 53C69 76 27 76 16 54Q6 52 6 45Z");top=sprig();marks=both(dot(18,47,3,white));break;
+      case "watermelon":
+        head=path("M4 28H92Q88 76 48 76Q8 76 4 28Z",leaf)+path("M8 26H88Q84 70 48 70Q12 70 8 26Z",white)+path("M12 24H84Q80 67 48 67Q16 67 12 24Z");
+        marks=both(oval(24,35,2,4,ink)+oval(42,30,2,4,ink));hand=leaf;break;
+      case "peach":
+        head=path("M48 26C28 4 -21 43 48 73C117 43 68 4 48 26Z");top=both(sprig())+line("M48 25Q40 28 44 36","#ed7862");break;
+      case "cactus":
+        head=round(21,13,54,59,25);rear=both(line("M29 62Q8 61 8 36",dark,12));
+        marks=both(line("M33 28L30 21M39 24L40 17M18 50L11 44",white,2));top=dot(65,18,10,"#fc4f92")+dot(65,18,5,gold);break;
+      case "mushroom":
+        head=round(20,30,56,42,15);top=path("M5 32C8-5 88-5 91 32Q48 38 5 32Z","#ee3958")+both(dot(25,23,7,white))+dot(48,14,8,white);break;
+      case "sprout":
+        top=both(sprig())+line("M48 32V17",leaf);shirt=path("M27 72H69L62 92H34Z","#cf5d36");hand=leaf;break;
+      case "rose":
+        rear=polar(dot(48,23,15,"#c91651"),8);head=dot(48,45,29);
+        marks=line("M24 27Q57 37 62 18L45 28L37 15","#da215c",5);hand=leaf;break;
+      case "sunflower":
+        rear=petals("#ffbb1b",12);head=dot(48,46,30);marks=specks("#8f4a23");hand=leaf;break;
+      case "tulip":
+        head=path("M14 9L35 25L48 5L61 25L82 9Q90 73 48 73Q6 73 14 9Z");
+        marks=both(line("M34 26L18 13","#ec5166",4));hand=leaf;break;
+      case "clover":
+        rear=polar(dot(41,19,12,leaf)+dot(55,19,12,leaf),4);head=dot(48,46,28);marks=diamond(48,29,white);break;
+      case "acorn":
+        head=oval(48,47,29,28);top=line("M48 21L56 5",cocoa,6)+path("M11 33Q14 11 48 11Q82 11 85 33Z","#93512d")+both(line("M31 17L25 24M40 17L34 24","#d39165",3));break;
+    }
+    const closed=["night","laugh","hug","thanks","kiss"].includes(scene);
+    const eye=closed?line("M29 48Q35 40 41 48",ink,4):oval(35,46,rx,ry,iris)+dot(33,43,2.4,"white");
+    const brow=scene==="angry"?"M28 34L41 40":scene==="hmm"?"M29 39L40 34":"M30 36Q35 32 40 35";
+    const cheeks=both('<g class="lw-cheek">'+oval(26,55,5,2.8,"#ff8599")+'</g>');
+    const mouth=scene==="laugh"||scene==="wow"?oval(48,61,5,4,"#9f3759"):
+      line("M42 59q6 "+(scene==="miss"||scene==="angry"?-5:6)+" 12 0",ink,2.7);
+    const paws=both('<g class="lw-paw"><g class="lw-gesture">'+
+      (group===4||group===7?path("M33 67Q21 55 14 79Q31 82 33 67Z",hand):
+      oval(27,71,8,9,hand)+oval(27,71,4,4,group>=9?white:peach))+'</g></g>');
+    const feet=scene==="run"?'<g class="lw-step">'+oval(36,87,9,6,hand)+'</g><g class="lw-step">'+oval(60,87,9,6,hand)+'</g>':"";
+    return `<g class="lw-body">${back}${feet}${oval(48,73,22,18)}${oval(48,76,14,12,white)}${shirt}
+      <g class="lw-head"><g class="lw-expression-head">
+        ${rear}${head}${marks}${top}${cheeks}
+        <g class="lw-eyes"><g class="lw-look">${both('<g class="lw-wink">'+eye+'</g>')}</g></g>
+        ${both('<g class="lw-brow">'+line(brow,ink,2.3)+'</g>')}${nose}
+        <g class="lw-mouth">${mouth}</g>
+      </g></g>${paws}</g>`;
+  }
+
   function emote(host, feeling, direction=1, delay=0) {
     host.dataset.feeling = feeling;
     if (motion.matches || document.hidden) return;
@@ -217,7 +655,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       ["nova","#b9fbff","#7855f4",""],
       ["cat","#94fff0","#189aaf","cat miss ten seven ball ice"]
     ];
-    const [animal,light,dark] = cast.find(row => row[0] === companion) || cast.find(row => row[3].split(" ").includes(id)) || cast.at(-1);
+    const [animal,light,dark] = (Object.hasOwn(extraCast,companion) && [companion,extraCast[companion].light,extraCast[companion].dark]) || cast.find(row => row[0] === companion) || cast.find(row => row[3].split(" ").includes(id)) || cast.at(-1);
     const bunny = animal === "bunny", owl = animal === "owl", spiky = animal === "hedgehog";
     const sad = id === "miss", frown = id === "angry", sleepy = id === "night";
     const badge = {ten:"10",seven:"7",angry:"!",wow:"!",hey:"?",hmm:"?",night:"z",laugh:"ha"}[id];
@@ -236,7 +674,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const eye = eyesClosed ? '<path d="M29 49q6 -8 12 0" fill="none" stroke="#312038" stroke-width="4" stroke-linecap="round"/>'
       : `<ellipse cx="35" cy="47" rx="${owl?9:6}" ry="${owl?10:8}" fill="#241b3d"/><circle cx="33" cy="44" r="2.6" fill="white"/>`;
     const sides = fragment => fragment + `<g transform="translate(96 0) scale(-1 1)">${fragment}</g>`;
-    const face = `<g class="lw-body">
+    const face = extraArt(animal,fur,id) || `<g class="lw-body">
       ${id === "run" ? `<g fill="${fur}"><ellipse class="lw-step" cx="37" cy="87" rx="10" ry="7"/><ellipse class="lw-step" cx="61" cy="87" rx="10" ry="7"/></g>` : ""}
       <ellipse cx="48" cy="72" rx="23" ry="19" fill="${fur}"/>
       <ellipse cx="48" cy="74" rx="15" ry="14" fill="#fff5de"/>
@@ -522,6 +960,67 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   // Whole utterances only. Never scan a longer sentence for a short translated "yes".
   const meanings = ["wave","thanks","night","sun","love","miss","mutual","check","fine","hard","care","sorry","offerCoffee","agree","decline"];
   const languages = `
+be|прывітанне|дзякуй|дабранач|добрай раніцы|я цябе кахаю|сумую па табе|я таксама|як справы|у мяне ўсё добра|цяжкі дзень|я побач|прабач|хочаш кавы|так|не
+bg|здравей|благодаря|лека нощ|добро утро|обичам те|липсваш ми|и аз|как си|добре съм|тежък ден|до теб съм|извинявай|искаш ли кафе|да|не
+sk|ahoj|ďakujem|dobrú noc|dobré ráno|ľúbim ťa|chýbaš mi|ja tiež|ako sa máš|mám sa dobre|ťažký deň|som tu pre teba|prepáč|dáš si kávu|áno|nie
+sl|živjo|hvala|lahko noč|dobro jutro|ljubim te|pogrešam te|jaz tudi|kako si|dobro sem|težek dan|tukaj sem zate|oprosti|bi kavo|ja|ne
+hr|bok|hvala|laku noć|dobro jutro|volim te|nedostaješ mi|i ja|kako si|dobro sam|težak dan|tu sam za tebe|oprosti|želiš kavu|da|ne
+mk|здраво|фала|добра ноќ|добро утро|те сакам|ми недостигаш|и јас|како си|добро сум|тежок ден|тука сум за тебе|извини|сакаш кафе|да|не
+lt|labas|ačiū|labanakt|labas rytas|myliu tave|pasiilgau tavęs|aš irgi|kaip sekasi|man gerai|sunki diena|aš šalia|atsiprašau|nori kavos|taip|ne
+lv|sveiki|paldies|ar labu nakti|labrīt|es tevi mīlu|man tevis pietrūkst|es arī|kā tev iet|man iet labi|smaga diena|esmu tev blakus|piedod|gribi kafiju|jā|nē
+et|tere|aitäh|head ööd|tere hommikust|ma armastan sind|ma igatsen sind|mina ka|kuidas sul läheb|mul läheb hästi|raske päev|olen sinu jaoks olemas|vabandust|kas soovid kohvi|jah|ei
+fi|moi|kiitos|hyvää yötä|hyvää huomenta|rakastan sinua|minulla on ikävä sinua|minäkin|mitä kuuluu|hyvää kuuluu|raskas päivä|olen tukenasi|anteeksi|haluatko kahvia|kyllä|ei
+no|hei|takk|god natt|god morgen|jeg elsker deg|jeg savner deg|jeg også|hvordan har du det|jeg har det bra|tung dag|jeg er her for deg|unnskyld|vil du ha kaffe|ja|nei
+is|hæ|takk|góða nótt|góðan morgun|ég elska þig|ég sakna þín|ég líka|hvernig hefurðu það|mér líður vel|erfiður dagur|ég er hér fyrir þig|fyrirgefðu|viltu kaffi|já|nei
+fo|hey|takk|góða nátt|góðan morgun|eg elski teg|eg sakni teg|eg eisini|hvussu hevur tú tað|eg havi tað gott|ein tungur dagur|eg eri her fyri teg|orsaka|vilt tú hava kaffi|ja|nei
+fy|hoi|tankewol|lekker sliepe|goeiemoarn|ik hâld fan dy|ik mis dy|ik ek|hoe giet it|it giet goed|swiere dei|ik bin der foar dy|it spyt my|wolst kofje|ja|nee
+lb|moien|merci|gutt Nuecht|gudde Moien|ech hunn dech gär|ech vermëssen dech|ech och|wéi geet et dir|mir geet et gutt|en haarden Dag|ech si fir dech do|et deet mir leed|wëlls du Kaffi|jo gär|nee
+yi|העלא|אַ דאַנק|אַ גוטע נאַכט|גוט מאָרגן|איך האָב דיך ליב|איך בענק נאָך דיר|איך אויך|ווי גייט עס דיר|מיר גייט עס גוט|אַ שווערער טאָג|איך בין דאָ פֿאַר דיר|זײַ מוחל|ווילסטו קאַווע|יאָ|ניין
+ga|dia duit|go raibh maith agat|oíche mhaith|maidin mhaith|tá grá agam duit|airím uaim thú|mise freisin|conas atá tú|tá mé go maith|lá crua|tá mé anseo duit|tá brón orm|ar mhaith leat caife|ba mhaith|níor mhaith
+cy|helo|diolch|nos da|bore da|dw i'n dy garu di|dw i'n dy golli di|fi hefyd|sut wyt ti|dw i'n iawn|diwrnod anodd|dw i yma i ti|mae'n ddrwg gen i|wyt ti eisiau coffi|ydw|nac ydw
+gd|halò|tapadh leat|oidhche mhath|madainn mhath|tha gaol agam ort|tha mi gad ionndrainn|mise cuideachd|ciamar a tha thu|tha mi gu math|latha cruaidh|tha mi an seo dhut|tha mi duilich|a bheil thu ag iarraidh cofaidh|tha|chan eil
+ca|hola|gràcies|bona nit|bon dia|t'estimo|et trobo a faltar|jo també|com estàs|estic bé|dia dur|soc aquí per a tu|perdona|vols cafè|sí|no
+gl|ola|grazas|boas noites|bos días|quérote|bótote de menos|eu tamén|como estás|estou ben|día duro|estou aquí para ti|perdoa|queres café|si|non
+eu|kaixo|eskerrik asko|gabon|egun on|maite zaitut|faltan botatzen zaitut|nik ere bai|zer moduz zaude|ondo nago|egun gogorra|zure ondoan nago|barkatu|kafea nahi duzu|bai|ez
+mt|ħelow|grazzi|il-lejl it-tajjeb|bonġu|inħobbok|nimmissjak|jien ukoll|kif int|jien tajjeb|ġurnata iebsa|jien hawn għalik|skużani|trid kafè|iva|le
+sq|përshëndetje|faleminderit|natën e mirë|mirëmëngjes|të dua|më mungon|edhe unë|si je|jam mirë|ditë e vështirë|jam këtu për ty|më fal|do kafe|po|jo
+hy|բարև|շնորհակալություն|բարի գիշեր|բարի լույս|սիրում եմ քեզ|կարոտում եմ քեզ|ես էլ|ինչպես ես|լավ եմ|ծանր օր|քո կողքին եմ|կներես|սուրճ կուզես|այո|ոչ
+ka|გამარჯობა|მადლობა|ღამე მშვიდობისა|დილა მშვიდობისა|მიყვარხარ|მენატრები|მეც|როგორ ხარ|კარგად ვარ|მძიმე დღე|შენ გვერდით ვარ|ბოდიში|ყავა გინდა|კი|არა
+az|salam|təşəkkürlər|gecən xeyrə|sabahın xeyir|səni sevirəm|sənin üçün darıxıram|mən də|necəsən|yaxşıyam|ağır gün|yanındayam|bağışla|qəhvə istəyirsən|bəli|xeyr
+kk|сәлем|рақмет|қайырлы түн|қайырлы таң|сені сүйемін|сені сағындым|мен де|қалың қалай|жақсымын|ауыр күн|мен қасыңдамын|кешірші|кофе ішесің бе|иә|жоқ
+ky|салам|рахмат|бейпил түн|кутман таң|мен сени сүйөм|сени сагындым|мен да|кандайсың|жакшымын|оор күн|жаныңдамын|кечир|кофе ичесиңби|ооба|жок
+uz|salom|rahmat|xayrli tun|xayrli tong|seni sevaman|seni sogʻindim|men ham|qalaysan|yaxshiman|ogʻir kun|yoningdaman|kechir|qahva ichasanmi|ha|yoʻq
+tg|салом|ташаккур|шаб ба хайр|субҳ ба хайр|ман туро дӯст медорам|туро пазмон шудам|ман ҳам|аҳволат чӣ хел|ман хубам|рӯзи душвор|ман дар паҳлуят ҳастам|бубахш|қаҳва мехоҳӣ|ҳа|не
+tk|salam|sag bol|gijäň rahat bolsun|ertiriň haýyrly bolsun|seni söýýärin|seni küýsedim|men hem|ýagdaýyň nähili|men gowy|agyr gün|men seniň ýanyňda|bagyşla|kofe isleýärsiňmi|hawa|ýok
+mn|сайн уу|баярлалаа|сайхан амраарай|өглөөний мэнд|би чамд хайртай|чамайг санаж байна|би ч бас|сонин сайхан юу байна|би сайн|хэцүү өдөр|би хажууд чинь байна|уучлаарай|кофе уух уу|тийм|үгүй
+ne|नमस्ते|धन्यवाद|शुभ रात्री|शुभ प्रभात|म तिमीलाई माया गर्छु|तिम्रो याद आउँछ|म पनि|कस्तो छ|म ठीक छु|गाह्रो दिन|म तिम्रो साथमा छु|माफ गर|कफी पिउँछौ|पिउँछु|पिउँदिनँ
+si|ආයුබෝවන්|ස්තූතියි|සුබ රාත්‍රියක්|සුබ උදෑසනක්|මම ඔයාට ආදරෙයි|මට ඔයාව මතක් වෙනවා|මමත්|කොහොමද|මම හොඳින්|අමාරු දවසක්|මම ඔයා එක්ක ඉන්නවා|සමාවෙන්න|කෝපි ඕනද|ඔව්|නැහැ
+or|ନମସ୍କାର|ଧନ୍ୟବାଦ|ଶୁଭ ରାତ୍ରି|ସୁପ୍ରଭାତ|ମୁଁ ତୁମକୁ ଭଲ ପାଏ|ତୁମ କଥା ମନେ ପଡ଼ୁଛି|ମୁଁ ବି|କେମିତି ଅଛ|ମୁଁ ଭଲ ଅଛି|କଷ୍ଟକର ଦିନ|ମୁଁ ତୁମ ସାଙ୍ଗରେ ଅଛି|କ୍ଷମା କର|କଫି ପିଇବ|ହଁ|ନା
+as|নমস্কাৰ|ধন্যবাদ|শুভৰাত্ৰি|সুপ্ৰভাত|মই তোমাক ভাল পাওঁ|তোমালৈ মনত পৰিছে|ময়ো|কেনে আছা|মই ভালে আছোঁ|কঠিন দিন|মই তোমাৰ লগত আছোঁ|ক্ষমা কৰিবা|কফি খাবা|হয়|নাই
+sd|سلام|مهرباني|شب بخير|صبح جو سلام|مان توسان پيار ڪريان ٿو|تنهنجي ياد اچي ٿي|مان به|ڪيئن آهين|مان ٺيڪ آهيان|ڏکيو ڏينهن|مان توسان گڏ آهيان|معاف ڪجانءِ|ڪافي پيئندين|ها|نه
+my|မင်္ဂလာပါ|ကျေးဇူးတင်ပါတယ်|ကောင်းသောညပါ|မင်္ဂလာနံနက်ခင်းပါ|မင်းကိုချစ်တယ်|မင်းကိုလွမ်းတယ်|ငါလည်းပဲ|နေကောင်းလား|နေကောင်းပါတယ်|ပင်ပန်းတဲ့နေ့|မင်းအနားမှာရှိတယ်|တောင်းပန်ပါတယ်|ကော်ဖီသောက်မလား|သောက်မယ်|မသောက်ဘူး
+km|សួស្តី|អរគុណ|រាត្រីសួស្តី|អរុណសួស្តី|ខ្ញុំស្រឡាញ់អ្នក|ខ្ញុំនឹកអ្នក|ខ្ញុំក៏ដូចគ្នា|សុខសប្បាយទេ|ខ្ញុំសុខសប្បាយ|ថ្ងៃដ៏លំបាក|ខ្ញុំនៅក្បែរអ្នក|សុំទោស|ចង់ផឹកកាហ្វេទេ|ចង់|អត់ទេ
+lo|ສະບາຍດີ|ຂອບໃຈ|ຝັນດີ|ສະບາຍດີຕອນເຊົ້າ|ຂ້ອຍຮັກເຈົ້າ|ຂ້ອຍຄິດຮອດເຈົ້າ|ຂ້ອຍກໍຄືກັນ|ເປັນແນວໃດແດ່|ຂ້ອຍສະບາຍດີ|ມື້ທີ່ຍາກລຳບາກ|ຂ້ອຍຢູ່ຂ້າງເຈົ້າ|ຂໍໂທດ|ຢາກດື່ມກາເຟບໍ|ແມ່ນ|ບໍ່
+eo|saluton|dankon|bonan nokton|bonan matenon|mi amas vin|vi mankas al mi|ankaŭ mi|kiel vi fartas|mi fartas bone|malfacila tago|mi estas ĉi tie por vi|pardonu|ĉu vi volas kafon|jes|ne
+af|hallo|dankie|goeienag|goeiemôre|ek is lief vir jou|ek mis jou|ek ook|hoe gaan dit|dit gaan goed|moeilike dag|ek is hier vir jou|jammer|wil jy koffie hê|ja|nee
+zu|sawubona|ngiyabonga|ulale kahle|sawubona ekuseni|ngiyakuthanda|ngiyakukhumbula|nami|unjani|ngiyaphila|usuku olunzima|nginawe|ngiyaxolisa|uyalifuna ikhofi|yebo|cha
+xh|molo|enkosi|ulale kamnandi|molweni kusasa|ndiyakuthanda|ndiyakukhumbula|nam|unjani|ndiphilile|usuku olunzima|ndinawe|ndicela uxolo|uyayifuna ikofu|ewe|hayi
+yo|báwo|o ṣeun|ó dàárọ̀|ẹ káàárọ̀|mo nífẹ̀ẹ́ rẹ|mo ń ṣàárò rẹ|èmi náà|ṣé dáadáa ni|mo wà dáadáa|ọjọ́ tó le|mo wà pẹ̀lú rẹ|má bínú|ṣé o fẹ́ kọfí|bẹ́ẹ̀ ni|bẹ́ẹ̀ kọ́
+ig|ndewo|ị meela|ka chi fo|ụtụtụ ọma|ahụrụ m gị n'anya|agụụ gị na-agụ m|mụ onwe m kwa|kedu ka ị mere|adị m mma|ụbọchị siri ike|anọ m n'akụkụ gị|gbaghara m|ị chọrọ kọfị|ee|mba
+ha|sannu|na gode|sai da safe|ina kwana|ina son ka|ina kewar ka|ni ma|yaya kake|ina lafiya|rana mai wuya|ina tare da kai|ka yi haƙuri|kana son kofi|eh|a'a
+am|ሰላም|አመሰግናለሁ|ደህና እደር|እንደምን አደርክ|እወድሃለሁ|ናፍቀኸኛል|እኔም|እንዴት ነህ|ደህና ነኝ|ከባድ ቀን|ከጎንህ ነኝ|ይቅርታ|ቡና ትፈልጋለህ|አዎ|አይ
+so|salaan|mahadsanid|habeen wanaagsan|subax wanaagsan|waan ku jeclahay|waan kuu xiisay|anigana|sidee tahay|waan fiicanahay|maalin adag|waan kula joogaa|iga raalli noqo|qaxwo ma rabtaa|haa|maya
+mg|salama|misaotra|tafandria mandry|arahaba tratry ny maraina|tiako ianao|malahelo anao aho|izaho koa|manao ahoana ianao|salama tsara aho|andro sarotra|eto anilanao aho|miala tsiny|te hisotro kafe ve ianao|eny|tsia
+rw|muraho|murakoze|ijoro ryiza|mwaramutse|ndagukunda|ndagukumbuye|nanjye|amakuru yawe|meze neza|umunsi utoroshye|ndi kumwe nawe|mbabarira|urashaka ikawa|yego|oya
+sn|mhoro|mazvita|urare zvakanaka|mangwanani|ndinokuda|ndakusuwa|neniwo|wakadii|ndiri bho|zuva rakaoma|ndinewe|ndiregerere|unoda kofi here|hongu|kwete
+ht|alo|mèsi|bòn nuit|bonjou|mwen renmen w|ou manke m|mwen menm tou|kijan ou ye|mwen byen|jounen difisil|mwen la pou ou|padon|ou vle kafe|wi|non
+mi|kia ora|ngā mihi|pō mārie|ata mārie|e aroha ana ahau ki a koe|kei te mokemoke au ki a koe|ko au hoki|kei te pēhea koe|kei te pai ahau|he rā uaua|kei konei ahau mōu|aroha mai|e hiahia ana koe ki te kawhe|āe|kāo
+haw|aloha|mahalo|aloha pō|aloha kakahiaka|aloha au iā ʻoe|haʻo au iā ʻoe|ʻo wau pū|pehea ʻoe|maikaʻi au|he lā paʻakikī|aia au ma kou ʻaoʻao|e kala mai|makemake ʻoe i kope|ʻae|ʻaʻole
+sm|talofa|faʻafetai|manuia le pō|manuia le taeao|ou te alofa ia te oe|ua ou misia oe|o aʻu foʻi|o ā mai oe|o aʻu o loo manuia|aso faigatā|ou te i ai mo oe|faʻamalie atu|e te manaʻo i se kofe|ioe|leai
+jv|halo|matur nuwun|sugeng dalu|sugeng enjing|aku tresna kowe|aku kangen kowe|aku uga|piye kabarmu|kabarku apik|dina sing abot|aku ana ing kene kanggo kowe|ngapura|kowe pengin kopi|iya|ora
+su|sampurasun|hatur nuhun|wilujeng wengi|wilujeng énjing|abdi bogoh ka anjeun|abdi sono ka anjeun|abdi ogé|kumaha damang|abdi damang|poé anu beurat|abdi aya di dieu kanggo anjeun|hapunten|hoyong kopi|muhun|henteu
+ceb|maayong adlaw|salamat|maayong gabii|maayong buntag|gihigugma tika|gimingaw ko nimo|ako pud|kumusta ka|maayo ra ko|lisod nga adlaw|ania ra ko para nimo|pasayloa ko|ganahan ka og kape|oo|dili
+ku|silav|spas|şev baş|beyanî baş|ez ji te hez dikim|bêriya te dikim|ez jî|tu çawa yî|ez baş im|rojeke dijwar|ez li kêleka te me|bibore|tu qehwe dixwazî|erê|na
 uk|привіт|дякую|добраніч|доброго ранку|люблю тебе|сумую за тобою|я теж|як ти|у мене все добре|важкий день|я поруч|вибач|хочеш кави|так|ні
 en|hello|thanks|good night|good morning|i love you|i miss you|me too|how are you|i'm fine|rough day|i'm here|sorry|want coffee|yes|no
 es|hola|gracias|buenas noches|buenos días|te amo|te extraño|yo también|cómo estás|estoy bien|día difícil|estoy contigo|perdón|quieres café|sí|no
@@ -2003,6 +2502,67 @@ ps
   }
   // Every story advances only on a new reply from the other participant.
   const scripts=`
+be|Дагані мяне|Бягу за табой|Я хаваюся|Я цябе знайшоў|Мы пасварыліся|Давай памірымся|Я табе дарую|Зноў сябры|Падарунак для цябе|Што ўнутры|Маленькая зорачка|Загадай жаданне
+bg|Хвани ме|Гоня те|Крия се|Намерих те|Скарахме се|Хайде да се сдобрим|Прощавам ти|Пак сме приятели|Подарък за теб|Какво има вътре|Малка звездичка|Намисли си желание
+sk|Chyť ma|Naháňam ťa|Schovávam sa|Našiel som ťa|Pohádali sme sa|Zmierme sa|Odpúšťam ti|Zase kamaráti|Darček pre teba|Čo je vnútri|Malá hviezdička|Niečo si želaj
+sl|Ujemi me|Lovim te|Skrivam se|Našel sem te|Sprla sva se|Pobotajva se|Odpustim ti|Spet prijatelja|Darilo zate|Kaj je notri|Majhna zvezdica|Nekaj si zaželi
+hr|Uhvati me|Lovim te|Skrivam se|Našao sam te|Posvađali smo se|Pomirimo se|Opraštam ti|Opet prijatelji|Poklon za tebe|Što je unutra|Mala zvijezda|Zaželi želju
+mk|Фати ме|Те бркам|Се кријам|Те најдов|Се скаравме|Ајде да се смириме|Ти простувам|Пак сме пријатели|Подарок за тебе|Што има внатре|Мала ѕвездичка|Замисли желба
+lt|Pagauk mane|Vejuosi tave|Slepiuosi|Radau tave|Susipykome|Susitaikykime|Atleidžiu tau|Vėl draugai|Dovana tau|Kas viduje|Maža žvaigždutė|Sugalvok norą
+lv|Noķer mani|Es tevi ķeru|Es slēpjos|Atradu tevi|Mēs sastrīdējāmies|Salabsim|Es tev piedodu|Atkal draugi|Dāvana tev|Kas tur iekšā|Maza zvaigznīte|Iedomājies vēlēšanos
+et|Püüa mind kinni|Ajan sind taga|Peidan end|Leidsin su üles|Me läksime tülli|Lepime ära|Annan sulle andeks|Jälle sõbrad|Kingitus sulle|Mis seal sees on|Väike täheke|Soovi midagi
+fi|Ota minut kiinni|Juoksen perässäsi|Olen piilossa|Löysin sinut|Me riitelimme|Tehdään sovinto|Annan sinulle anteeksi|Taas ystäviä|Lahja sinulle|Mitä sisällä on|Pieni tähti|Toivo jotain
+no|Ta meg igjen|Jeg løper etter deg|Jeg gjemmer meg|Fant deg|Vi kranglet|La oss bli venner igjen|Jeg tilgir deg|Venner igjen|En gave til deg|Hva er inni|En liten stjerne|Ønsk deg noe
+is|Náðu mér|Ég elti þig|Ég er í felum|Ég fann þig|Við rifumst|Sættumst|Ég fyrirgef þér|Vinir aftur|Gjöf handa þér|Hvað er inni í þessu|Lítil stjarna|Óskaðu þér einhvers
+fo|Fanga meg|Eg renni aftan á tær|Eg fjali meg|Eg fann teg|Vit klandraðust|Lat okkum semjast|Eg fyrigevi tær|Vinir aftur|Ein gáva til tín|Hvat er í|Ein lítil stjørna|Ynsk tær okkurt
+fy|Pak my|Ik rin dy efternei|Ik ferstopje my|Ik ha dy fûn|Wy hiene rûzje|Litte wy it goedmeitsje|Ik ferjou dy|Wer freonen|In kado foar dy|Wat sit deryn|In lyts stjerke|Doch in winsk
+lb|Fänk mech|Ech lafen dir no|Ech verstoppe mech|Ech hunn dech fonnt|Mir hunn eis gestridden|Komm mir verdroen eis erëm|Ech verzeien dir|Erëm Frënn|E Kaddo fir dech|Wat ass dran|E klenge Stär|Wënsch dir eppes
+yi|כאַפּ מיך|איך לויף נאָך דיר|איך באַהאַלט זיך|איך האָב דיך געפֿונען|מיר האָבן זיך געקריגט|לאָמיר זיך איבערבעטן|איך בין דיר מוחל|ווידער פֿרײַנד|אַ מתּנה פֿאַר דיר|וואָס איז אינעווייניק|אַ קליין שטערנדל|ווינטש זיך עפּעס
+ga|Beir orm|Táim sa tóir ort|Táim i bhfolach|Fuair mé thú|Bhíomar ag argóint|Déanaimis síocháin|Maithim duit|Cairde arís|Bronntanas duit|Cad atá istigh ann|Réalta bheag|Déan guí
+cy|Dal fi|Dw i'n rhedeg ar dy ôl di|Dw i'n cuddio|Ces i hyd i ti|Buon ni'n dadlau|Gad i ni gymodi|Dw i'n maddau i ti|Ffrindiau eto|Anrheg i ti|Beth sydd y tu mewn|Seren fach|Gwna ddymuniad
+gd|Beir orm|Tha mi às do dhèidh|Tha mi am falach|Lorg mi thu|Bha sinn ag argamaid|Dèanamaid sìth|Tha mi a' toirt maitheanas dhut|Caraidean a-rithist|Tiodhlac dhut|Dè tha na bhroinn|Rionnag bheag|Dèan miann
+ca|Atrapa'm|Et persegueixo|M'amago|T'he trobat|Ens vam barallar|Fem les paus|Et perdono|Amics de nou|Un regal per a tu|Què hi ha a dins|Una estrelleta|Demana un desig
+gl|Atrápame|Vou detrás de ti|Estou agochado|Atopeite|Discutimos|Facemos as paces|Perdóote|Amigos outra vez|Un agasallo para ti|Que hai dentro|Unha estreliña|Pide un desexo
+eu|Harrapa nazazu|Zure atzetik nabil|Ezkutatuta nago|Aurkitu zaitut|Haserretu egin gara|Egin ditzagun bakeak|Barkatzen dizut|Berriro lagun|Opari bat zuretzat|Zer dago barruan|Izartxo bat|Eskatu desio bat
+mt|Aqbadni|Qed niġri warajk|Qed nistaħba|Sibtek|Iġġilidna|Ejja nagħmlu paċi|Naħfirlek|Ħbieb mill-ġdid|Rigal għalik|X'hemm ġewwa|Stilla żgħira|Agħmel xewqa
+sq|Më kap|Po të ndjek|Po fshihem|Të gjeta|U zumë|Le të pajtohemi|Të fal|Përsëri miq|Një dhuratë për ty|Çfarë ka brenda|Një yll i vogël|Shpreh një dëshirë
+hy|Բռնիր ինձ|Քեզ եմ հետապնդում|Թաքնվում եմ|Քեզ գտա|Մենք վիճեցինք|Եկ հաշտվենք|Ներում եմ քեզ|Նորից ընկերներ|Նվեր քեզ համար|Ինչ կա ներսում|Փոքրիկ աստղ|Երազանք պահիր
+ka|დამიჭირე|მოგდევ|ვიმალები|გიპოვე|ვიჩხუბეთ|მოდი შევრიგდეთ|გპატიობ|ისევ მეგობრები|საჩუქარი შენთვის|რა არის შიგნით|პატარა ვარსკვლავი|სურვილი ჩაიფიქრე
+az|Məni tut|Arxanca qaçıram|Gizlənirəm|Səni tapdım|Mübahisə etdik|Gəl barışaq|Səni bağışlayıram|Yenə dostuq|Sənin üçün hədiyyə|İçində nə var|Balaca ulduz|Arzu tut
+kk|Мені ұстап ал|Артыңнан қуып келемін|Тығылып жатырмын|Сені таптым|Біз ұрысып қалдық|Кел татуласайық|Сені кешіремін|Қайта доспыз|Саған сыйлық|Ішінде не бар|Кішкентай жұлдыз|Тілек тіле
+ky|Мени карма|Артыңдан кууп келем|Жашынып жатам|Сени таптым|Урушуп кеттик|Кел жарашалы|Сени кечирем|Кайра доспуз|Сага белек|Ичинде эмне бар|Кичинекей жылдыз|Тилек тиле
+uz|Meni ushla|Ortingdan yuguryapman|Yashirinyapman|Seni topdim|Biz urishib qoldik|Kel yarashaylik|Seni kechiraman|Yana doʻstmiz|Senga sovgʻa|Ichida nima bor|Kichkina yulduz|Tilak tila
+tg|Маро бигир|Аз пасат медавам|Пинҳон мешавам|Туро ёфтам|Мо ҷанҷол кардем|Биё оштӣ кунем|Туро мебахшам|Боз дӯстем|Туҳфа барои ту|Дарунаш чист|Ситораи хурд|Орзу кун
+tk|Meni tut|Yzyňdan ylgaýaryn|Gizlenýärin|Seni tapdym|Biz dawalaşdyk|Gel ýaraşaly|Seni bagyşlaýaryn|Ýene dost bolduk|Saňa sowgat|Içinde näme bar|Kiçijik ýyldyz|Dileg et
+mn|Намайг бариарай|Араас чинь хөөж байна|Би нуугдаж байна|Чамайг оллоо|Бид маргалдсан|Эвлэрье|Би чамайг уучиллаа|Дахиад найзууд|Чамд өгөх бэлэг|Дотор нь юу байгаа вэ|Бяцхан од|Хүслээ хэлээрэй
+ne|मलाई समात|म तिमीलाई पछ्याउँदै छु|म लुक्दै छु|तिमीलाई भेट्टाएँ|हाम्रो झगडा भयो|मिलौँ न|मैले तिमीलाई माफ गरेँ|फेरि साथी|तिमीलाई उपहार|भित्र के छ|सानो तारा|इच्छा माग
+si|මාව අල්ලන්න|මම ඔයා පස්සේ දුවනවා|මම හැංගෙනවා|ඔයාව හොයාගත්තා|අපි රණ්ඩු වුණා|අපි යාළු වෙමු|මම ඔයාට සමාව දෙනවා|ආයෙත් යාළුවෝ|ඔයාට තෑග්ගක්|ඇතුළේ මොනවද|පුංචි තරුවක්|ප්‍රාර්ථනාවක් කරන්න
+or|ମୋତେ ଧର|ମୁଁ ତୁମ ପଛରେ ଦୌଡ଼ୁଛି|ମୁଁ ଲୁଚୁଛି|ତୁମକୁ ପାଇଲି|ଆମର ଝଗଡ଼ା ହେଲା|ଚାଲ ମିଶିଯିବା|ମୁଁ ତୁମକୁ କ୍ଷମା କରୁଛି|ପୁଣି ସାଙ୍ଗ|ତୁମ ପାଇଁ ଉପହାର|ଭିତରେ କଣ ଅଛି|ଛୋଟ ତାରାଟିଏ|କିଛି ଇଚ୍ଛା କର
+as|মোক ধৰা|মই তোমাৰ পিছে পিছে দৌৰিছোঁ|মই লুকাই আছোঁ|তোমাক বিচাৰি পালোঁ|আমাৰ কাজিয়া হ'ল|ব'লা মিলি যাওঁ|মই তোমাক ক্ষমা কৰিলোঁ|আকৌ বন্ধু|তোমাৰ বাবে উপহাৰ|ভিতৰত কি আছে|এটা সৰু তৰা|এটা ইচ্ছা কৰা
+sd|مون کي پڪڙ|مان تنهنجي پٺيان ڊوڙان پيو|مان لڪي رهيو آهيان|مون توکي ڳولي ورتو|اسان جهيڙو ڪيو|اچ ته صلح ڪريون|مون توکي معاف ڪيو|وري دوست|تنهنجي لاءِ تحفو|اندر ڇا آهي|هڪ ننڍو تارو|ڪا خواهش ڪر
+my|ငါ့ကိုဖမ်းပါ|မင်းနောက်လိုက်နေတယ်|ငါပုန်းနေတယ်|မင်းကိုတွေ့ပြီ|ငါတို့ရန်ဖြစ်ခဲ့တယ်|ပြန်တည့်ကြရအောင်|မင်းကိုခွင့်လွှတ်တယ်|ပြန်ပြီးသူငယ်ချင်းတွေဖြစ်ပြီ|မင်းအတွက်လက်ဆောင်|အထဲမှာဘာရှိလဲ|ကြယ်လေးတစ်ပွင့်|ဆုတောင်းလိုက်ပါ
+km|ចាប់ខ្ញុំមក|ខ្ញុំកំពុងរត់តាមអ្នក|ខ្ញុំកំពុងលាក់ខ្លួន|រកអ្នកឃើញហើយ|យើងបានឈ្លោះគ្នា|តោះផ្សះផ្សាគ្នា|ខ្ញុំអភ័យទោសឱ្យអ្នក|ជាមិត្តគ្នាវិញ|អំណោយសម្រាប់អ្នក|នៅខាងក្នុងមានអ្វី|ផ្កាយតូចមួយ|សូមប៉ងប្រាថ្នា
+lo|ຈັບຂ້ອຍໃຫ້ໄດ້|ຂ້ອຍກຳລັງແລ່ນຕາມເຈົ້າ|ຂ້ອຍກຳລັງລີ້|ພົບເຈົ້າແລ້ວ|ພວກເຮົາຖຽງກັນ|ມາຄືນດີກັນ|ຂ້ອຍໃຫ້ອະໄພເຈົ້າ|ເປັນໝູ່ກັນອີກ|ຂອງຂວັນສຳລັບເຈົ້າ|ຂ້າງໃນມີຫຍັງ|ດາວດວງນ້ອຍ|ອະທິຖານເລີຍ
+eo|Kaptu min|Mi postkuras vin|Mi kaŝas min|Mi trovis vin|Ni kverelis|Ni repaciĝu|Mi pardonas vin|Denove amikoj|Donaco por vi|Kio estas interne|Malgranda stelo|Deziru ion
+af|Vang my|Ek jaag jou|Ek kruip weg|Ek het jou gekry|Ons het gestry|Kom ons maak vrede|Ek vergewe jou|Weer vriende|Geskenk vir jou|Wat is binne|Klein sterretjie|Maak 'n wens
+zu|Ngibambe|Ngiyakujaha|Ngiyacasha|Ngikutholile|Saxabana|Asibuyisane|Ngiyakuxolela|Singabangani futhi|Isipho sakho|Kukhonani ngaphakathi|Inkanyezi encane|Yenza isifiso
+xh|Ndibambe|Ndiyakuleqa|Ndizifihlile|Ndikufumene|Saxabana|Masixolelane|Ndiyakuxolela|Singabahlobo kwakhona|Isipho sakho|Yintoni engaphakathi|Inkwenkwezi encinci|Yenza umnqweno
+yo|Mú mi|Mò ń lé ọ|Mò ń fara pamọ́|Mo ti rí ọ|A jiyàn|Jẹ́ ká parí ìjà|Mo dárí jì ọ́|Ọ̀rẹ́ lẹ́ẹ̀kan sí i|Ẹ̀bùn fún ọ|Kí ló wà nínú rẹ̀|Ìràwọ̀ kékeré|Sọ ohun tí o fẹ́
+ig|Jide m|Ana m achụ gị|Ana m ezo|Ahụla m gị|Anyị sere okwu|Ka anyị mee udo|Agbagharala m gị|Ndị enyi ọzọ|Onyinye maka gị|Gịnị dị n'ime ya|Obere kpakpando|Rịọ ihe ị chọrọ
+ha|Kama ni|Ina binka da gudu|Ina ɓoye|Na same ka|Mun yi faɗa|Mu sasanta|Na yafe maka|Mun sake zama abokai|Kyauta a gare ka|Me ke ciki|Ƙaramin tauraro|Ka yi fata
+am|ያዘኝ|እያሳደድኩህ ነው|ተደብቄያለሁ|አገኘሁህ|ተጣላን|እንታረቅ|ይቅር ብዬሃለሁ|እንደገና ጓደኛሞች|ለአንተ ስጦታ|ውስጡ ምን አለ|ትንሽ ኮከብ|ምኞትህን ተመኝ
+so|I qabo|Waan ku eryanayaa|Waan dhuumanayaa|Waan ku helay|Waan murannay|Aan heshiinno|Waan ku cafiyey|Mar kale saaxiibbo|Hadiyad kuu ah|Maxaa ku jira|Xiddig yar|Wax rajee
+mg|Sambory aho|Manenjika anao aho|Miafina aho|Hitako ianao|Nifamaly isika|Andao hihavana|Mamela anao aho|Mpinamana indray|Fanomezana ho anao|Inona no ao anatiny|Kintana kely|Manaova firariantsoa
+rw|Mfata|Ndagukurikira|Ndihishe|Nakubonye|Twaratonganye|Twiyunge|Ndakubabariye|Twongeye kuba inshuti|Impano yawe|Harimo iki|Akanyenyeri gato|Ifuze ikintu
+sn|Ndibate|Ndiri kukudzingirira|Ndakahwanda|Ndakuwana|Takapopotedzana|Ngatiyananei|Ndakuregerera|Tave shamwari zvakare|Chipo chako|Chii chiri mukati|Nyeredzi diki|Shuvira chimwe chinhu
+ht|Kenbe m|M ap kouri dèyè w|M ap kache|M jwenn ou|Nou te fè kont|Ann fè lapè|M padone w|Zanmi ankò|Yon kado pou ou|Kisa ki anndan an|Yon ti zetwal|Fè yon swè
+mi|Hopukina ahau|Kei te whai ahau i a koe|Kei te huna ahau|Kua kitea koe e au|I tautohe tāua|Kia houhia te rongo|Ka murua e au tō hē|He hoa anō tāua|He koha māu|He aha kei roto|He whetū iti|Hiahia ki tētahi mea
+haw|E hopu mai iaʻu|Ke alualu nei au iā ʻoe|Ke peʻe nei au|Ua loaʻa ʻoe iaʻu|Ua hoʻopaʻapaʻa kāua|E kuʻikahi kāua|Ke kala aku nei au iā ʻoe|He mau hoa hou kāua|He makana nāu|He aha ko loko|He hōkū liʻiliʻi|E noi i kou makemake
+sm|Puʻe aʻu|O loo ou tuliina oe|O loo ou lafi|Ua ou maua oe|Sa ta misa|Ta toe lelei|Ua ou faamagaloina oe|Ua ta toe uō|Se meaalofa mo oe|O le ā le mea o loo i totonu|Se fetu laʻitiiti|Fai se manaʻoga
+jv|Cekelen aku|Aku ngoyak kowe|Aku ndhelik|Ketemu kowe|Awake dhewe padu|Ayo padha rukun|Aku ngapura kowe|Kekancan maneh|Hadiah kanggo kowe|Apa isine|Lintang cilik|Nyuwuna sing kok karepake
+su|Téwak abdi|Abdi ngudag anjeun|Abdi nyumput|Kapanggih anjeun|Urang paséa|Hayu urang akur deui|Abdi ngahampura anjeun|Babaturan deui|Kado kanggo anjeun|Naon eusina|Béntang leutik|Pék ménta kahayang
+ceb|Dakpa ko|Gigukod tika|Nagtago ko|Nakit-an tika|Naglalis ta|Mag-uli ta|Gipasaylo tika|Amigo na pud ta|Regalo para nimo|Unsay naa sa sulod|Gamay nga bituon|Pangandoy og usa ka butang
+ku|Min bigire|Ez li dû te direvim|Ez xwe vedişêrim|Min tu dîtî|Me nîqaş kir|Em li hev bên|Ez te dibexşînim|Dîsa heval|Diyariyek ji te re|Di hundir de çi heye|Stêrkeke biçûk|Daxwazekê bike
 uk|Наздожени мене|Біжу за тобою|Я ховаюсь|Я тебе знайшов|Ми посварилися|Давай помиримося|Я тобі пробачаю|Знову друзі|Маю для тебе подарунок|Що всередині|Маленька зірочка|Загадай бажання
 en|Catch me|I'm chasing you|I'm hiding|Found you|We argued|Let's make peace|I forgive you|Friends again|A gift for you|What's inside|A little star|Make a wish
 es|Atrápame|Voy a por ti|Me estoy escondiendo|Te encontré|Nos peleamos|Hagamos las paces|Te perdono|Amigos otra vez|Un regalo para ti|Qué hay dentro|Una estrellita|Pide un deseo
@@ -2209,9 +2769,15 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     if (mode==="all") {
       const context = prior && prior.side!==side && now>=prior.time && now-prior.time<60000 &&
         now-prior.started<90000 && prior.depth<3 ? prior : null;
-      const common=continuationFor(raw,context) || shortReply(raw,context) ||
+      const common=world.reply(raw,context) || continuationFor(raw,context) || shortReply(raw,context) ||
+        world.begin(raw) ||
         (!raw.includes("🙄") && startsByWord.get(wordKey(raw))) || everyday(raw,context) || emotionalWord(raw);
-      if (common) return common;
+      if (common) {
+        const tone=common.mood || common.scene?.mood;
+        if (!tone) return common;
+        const shade=world.shade(tone,world.intensity(raw.trim()));
+        return common.scene ? {...common,scene:{...common.scene,mood:shade}} : {...common,mood:shade};
+      }
     }
     if (!["не вистачає тебе","мені не вистачає тебе","чому б і ні"].includes(line) && has("не|ні|ніколи|нет|никогда|no|not|never|don t|dont|can t|cannot|nie|nigdy")) return {};
     if (mode === "cats") return {cue:match(raw)};
@@ -2246,6 +2812,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     return {cue,intent,local,scene:!local && turn && combo(prior.id,cue.id)};
   }
   const uk = document.documentElement.lang === "uk";
+  const world=window.OrysaLivingWorld({wordKey,moods,motion,uk,closed:()=>closed});
   const pick = (side,id) => {
     if (mode === "cats") return "cat";
     if (pair[side] !== "auto") return pair[side];
@@ -2267,6 +2834,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     nova:["spin",".lw-orbit","rotate(120deg)","rotate(280deg)"]
   };
   let activity=0;
+  installHabits(habits);
   function habit(actor,calm=false) {
     const [name,selector,a,b]=habits[actor.dataset.animal];
     const parts=actor.querySelectorAll(calm?".lw-expression-head":selector);
@@ -2292,6 +2860,10 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       if (calm || !level) return;
       // Subtle flourishes only. The shared scene and tap order never change.
       const choice=(seed+count+index+actor.dataset.animal.length)%3;
+      if (level===3) {
+        world.perform(actor,(seed+style*5+index)%world.steps.length,(seed+count+index)%world.gestures);
+        return;
+      }
       const accent=actor.querySelector([".lw-look",".lw-gesture",".lw-expression-head"][choice]);
       if (level>=2 && accent) {
         accent.style.transformOrigin="center";
@@ -2328,12 +2900,12 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     // Hundreds of preview options can be stepped through with the keyboard.
     // Reuse no listeners when a preview is replaced.
     if (preview) preview.dispatchEvent(new Event("lw-preview-stop"));
-    const kind=["chase","race","assist","kickoff","pass"].includes(scene.id) ? "chase" :
+    const kind=scene.action || (["chase","race","assist","kickoff","pass"].includes(scene.id) ? "chase" :
       ["hideout","found"].includes(scene.id) ? scene.id :
       ["score","victory","proud","shareWin"].includes(scene.id) ? "cheer" :
       ["brew","serve","steam","savour"].includes(scene.id) ? "serve" :
       ["friends","forgive","peace","reunion","acceptHug","echo","comfort"].includes(scene.id) ? "meet" :
-      scene.mood?.family>=6 || ["truce","listen","rest","steady","roughDay","blanket"].includes(scene.id) ? "comfort" : "greet";
+      scene.mood?.family>=6 || ["truce","listen","rest","steady","roughDay","blanket"].includes(scene.id) ? "comfort" : "greet");
     function ready() {
       return activity===stamp && enabled() && mode==="all" && !navigator.connection?.saveData &&
         actors.every(n=>n.isConnected) && (preview ? preview.closest("dialog")?.open :
@@ -2426,7 +2998,13 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       chase:[star,props.fire],hideout:[props.magic,star],found:[star,props.sun],
       comfort:[props.miss,heart], spell:[props.magic,star], race:[props.car,props.fire]
     }[scene.id];
-    token.innerHTML = `<svg viewBox="-24 -24 48 48">${art[scene.prop]}</svg>`;
+    const symbol=scene.glyph?world.token(scene.glyph,scene.item?.wrapped):art[scene.prop];
+    // The prop in each hand must match the object in flight, including after a catch.
+    if (scene.glyph) {
+      one.querySelector(".lw-prop").innerHTML=symbol;
+      two.querySelector(".lw-prop").innerHTML=world.token(scene.glyph);
+    }
+    token.innerHTML = `<svg viewBox="-24 -24 48 48">${symbol}</svg>`;
     one.append(token);
     const reverse = ["serve","onway","rest","blanket","assist","peace","listen","proud"].includes(scene.id);
     let turn = 0, flight, taps = 0, stopTravel=()=>{};
@@ -2478,6 +3056,10 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
         }
       }
       emote(receiver,feeling(receiver,soft?"tender":scene.id==="steam"?"surprise":"play"),-sign,duration*.55);
+      if (scene.action && !scene.mood) {
+        const choice=["chase","hideout","found","cheer","serve","meet","comfort","greet"].indexOf(scene.action);
+        world.perform(sender,[7,13,11,22,9,5,14,1][choice],(turn+choice*6)%world.gestures);
+      }
       if (scene.mood) {
         if (scene.mood.family>=6) emote(one,"attentive",sign);
         express(two,scene.mood,receiver===two?duration*.55:0);
@@ -2505,6 +3087,11 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
           {transform:"none"},{transform:`translateY(2px) scale(1.08,.86) rotate(${-8*dir}deg)`},
           {transform:`translateY(-5px) rotate(${11*dir}deg)`},{transform:"none"}
         ],{duration:470,delay,easing:"ease-in-out",id:"lw-catch"});
+      }
+      if (scene.item?.wrapped && turn===2) {
+        const revealed=world.token(scene.glyph);
+        token.querySelector("svg").innerHTML=revealed;
+        one.querySelector(".lw-prop").innerHTML=revealed;
       }
       if (exchange) token.querySelector("svg").innerHTML = exchange[(turn-1)%2];
       sender.classList.remove("lw-holding");
@@ -2683,6 +3270,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
         node.addEventListener("click",e=>{e.stopPropagation();node.firstElementChild.click();});
       } else {
         draw(node,cue.id,pick(side,cue.id));
+        if (turn.item) node.querySelector(".lw-prop").innerHTML=world.token(turn.item.glyph,turn.item.wrapped);
         if (turn.mood) express(node,turn.mood,120);
         else if (turn.intent==="worried") emote(node,"sad");
         pauseAfter([node],["worried","tired","sorry","miss"].includes(turn.intent) || cue.id==="night");
@@ -2758,7 +3346,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова 7.0","Living Words 7.0");
+    title.textContent = t("Живі слова 8.0","Living Words 8.0");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
@@ -2779,6 +3367,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       owl:t("Сова","Owl"),coon:t("Єнот","Raccoon"),hedgehog:t("Їжак","Hedgehog"),
       bruno:t("Бруно","Bruno"),panda:t("Панда","Panda"),nova:t("Нова","Nova")
     };
+    for (const [id,c] of Object.entries(extraCast)) names[id]=t(c.uk,c.en);
     const pairLabels = animals.map(id=>names[id]);
     const mine = choice(t("Мій герой","My companion"),animals,pairLabels,pair[0]);
     const theirs = choice(t("Співрозмовник","Chat partner"),animals,pairLabels,pair[1]);
@@ -2786,6 +3375,178 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     syncStatus.className = "lw-sync";
     syncStatus.setAttribute("role","status");
     settings.append(syncStatus);
+    // Only render the active shelf. Browsing never sends a message or changes a hero.
+    const workshop=document.createElement("section");
+    workshop.className="lw8";
+    const tabs=document.createElement("div"),shelf=document.createElement("div");
+    tabs.className="lw8-tabs";shelf.className="lw8-shelf";
+    workshop.append(tabs,shelf);
+    settings.insertBefore(workshop,syncStatus.nextSibling);
+    const button=(text,fn)=>{
+      const b=document.createElement("button");b.type="button";b.textContent=text;
+      b.addEventListener("click",fn);return b;
+    };
+    const select=(label,choices)=>{
+      const field=document.createElement("select");field.setAttribute("aria-label",label);
+      choices.forEach((text,i)=>field.add(new Option(text,i)));return field;
+    };
+    const lwNote=(text="")=>{const p=document.createElement("p");p.textContent=text;return p;};
+    let panel=-1,cleanup=()=>{};
+    function draft(line) {
+      if (!line || editor.value.trim() || editor.disabled || editor.readOnly || quietWithoutDialog()) return;
+      tools.close();
+      editor.value=line;
+      editor.dispatchEvent(new Event("input",{bubbles:true}));
+      editor.focus();
+    }
+    function quietWithoutDialog() {
+      return closed || !box.isConnected || document.hidden || !!document.querySelector(".chats-obscured,.incoming-call,[data-recording]");
+    }
+    function toDraft(label,line){
+      const b=button(label,()=>draft(line));b.className="lw8-draft";
+      if (editor.value.trim() || editor.disabled || editor.readOnly) {
+        b.disabled=true;b.textContent=t("Чернетка вже зайнята","Composer already in use");
+      }
+      return b;
+    }
+    function gallery() {
+      const tiles=document.createElement("div");tiles.className="lw8-gallery";
+      const groups=select(t("Колекція","Collection"),t(
+        ["Улюбленці","Ліс","Савана","Дика природа","Ферма","Птахи","Океан","Рептилії","Комахи","Казка","Небо","Фрукти","Сад"],
+        ["Favorites","Forest","Savanna","Wildlife","Farm","Birds","Ocean","Reptiles","Insects","Fantasy","Sky","Fruit","Garden"]));
+      groups.selectedIndex=(extraCast[pair[0]]?.group??-1)+1;
+      function paint(){
+        tiles.replaceChildren();
+        for(const id of animals.slice(1)){
+          if ((extraCast[id]?.group??-1)!==+groups.value-1)continue;
+          const b=button("",()=>{
+            if(mine.disabled||saving)return;
+            mine.value=id;mine.dispatchEvent(new Event("change",{bubbles:true}));
+            paint();
+          });
+          b.className="lw8-choice";b.setAttribute("aria-pressed",String(pair[0]===id));
+          const avatar=document.createElement("span");
+          draw(avatar,"wave",id,true);avatar.className="lw-partner";b.title=names[id];
+          const text=document.createElement("span");text.textContent=names[id];
+          b.append(avatar,text);tiles.append(b);
+        }
+      }
+      groups.onchange=paint;
+      const update=()=>{for(const b of tiles.children)b.setAttribute("aria-pressed",String(b.title===names[pair[0]]));};
+      const watcher=new MutationObserver(update);
+      watcher.observe(mine,{attributes:true,attributeFilter:["disabled"]});
+      cleanup=()=>watcher.disconnect();
+      shelf.append(groups,tiles);paint();
+    }
+    function motions(){
+      const emotion=select(t("Емоція","Feeling"),moods.map(m=>t(m.uk,m.en)));
+      const level=select(t("Сила","Intensity"),t(["Ледь помітно","Легко","Звично","Яскраво","Максимально"],["Subtle","Soft","Natural","Bright","Intense"]));
+      level.value="2";
+      const step=select(t("Рух","Movement"),world.steps.map((_,i)=>t("Рух ","Move ")+(i+1)));
+      const pose=select(t("Жест","Gesture"),Array.from({length:world.gestures},(_,i)=>t("Жест ","Gesture ")+(i+1)));
+      const actor=button("",play);
+      actor.className="lw8-perform lw-partner";
+      actor.setAttribute("aria-label",t("Повторити","Replay"));
+      function play(){
+        const m=world.shade(moods[+emotion.value],+level.value);
+        draw(actor,m.b,pick(0,m.b),true);
+        express(actor,m,50);world.perform(actor,+step.value,+pose.value);
+      }
+      for(const select of [emotion,level,step,pose])select.onchange=play;
+      const row=document.createElement("div");row.className="lw8-row";row.append(step,pose);
+      const random=button(t("Імпровізація","Improvise"),()=>{
+        for(const s of [emotion,level,step,pose])s.selectedIndex=Math.floor(Math.random()*s.length);
+        play();
+      });
+      shelf.append(actor,emotion,level,row,random);play();
+    }
+    function objects(){
+      const categories=Object.keys(world.titles);
+      const group=select(t("Предмети","Objects"),Object.values(world.titles));
+      const icons=document.createElement("div");icons.className="lw8-icons";
+      const kind=select(t("Передача","Exchange"),world.routes.map(r=>t(r[0],r[1])));
+      const replies=select(t("Репліка","Response"),[]);
+      const stage=button("",()=>stage.querySelector(".lw-partner")?.click());
+      stage.className="lw8-stage";stage.setAttribute("aria-label",t("Передати","Pass"));
+      const send=document.createElement("div"),info=lwNote();
+      let current;
+      function show(){
+        const k=+kind.value, j=Math.max(0,replies.selectedIndex), route=world.routes[k];
+        const phrase=t(route[0],route[1])+" "+current.sign;
+        const scene=world.propScene(current,k,j);
+        paired(stage,scene.a,scene.b,scene);
+        info.textContent=phrase+" → "+t(scene.uk,scene.en);
+        send.replaceChildren(toDraft(t("Вставити в чернетку","Insert into draft"),phrase));
+      }
+      function refreshReplies(){
+        replies.replaceChildren();world.routes[+kind.value][2].forEach(([u,e],j)=>replies.add(new Option(t(u,e),j)));
+        show();
+      }
+      function populate(){
+        const data=world.inventory.filter(x=>x.group===categories[+group.value]);
+        icons.replaceChildren();current=data[0];
+        for (const item of data) {
+          const tile=button(item.glyph,()=>{
+            icons.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed","false");
+            current=item;tile.setAttribute("aria-pressed","true");show();
+          });
+          tile.setAttribute("aria-pressed",String(current===item));
+          icons.append(tile);
+        }
+        icons.scrollTop=0;refreshReplies();
+      }
+      group.onchange=populate;kind.onchange=refreshReplies;replies.onchange=show;
+      const row=document.createElement("div");row.className="lw8-row";row.append(kind,replies);
+      shelf.append(group,icons,stage,row,info,send);populate();
+    }
+    function tales(){
+      const titles=select(t("Історія","Story"),world.library.map(story=>t(...story.name)));
+      const endings=select(t("Продовження","Branch"),[]);
+      const stage=button("",next);stage.className="lw8-stage";
+      stage.setAttribute("aria-label",t("Далі","Continue"));
+      const log=document.createElement("div");log.className="lw8-lines";
+      const send=document.createElement("div"),advance=button("",next);
+      let scene=1;
+      function next(){scene=scene%3+1;paint();}
+      function paint(){
+        const s=world.library[+titles.value],j=+endings.value,b=s.branches[j];
+        const shot=world.sceneFor(s,j,scene);
+        paired(stage,shot.a,shot.b,shot,(scene-1)%2);
+        advance.textContent=scene===3?t("З початку","Replay"):t("Далі","Next")+" · "+scene+"/3";
+        log.replaceChildren();
+        for (const [i,pair] of [s.open,s.reply,b.prompt,b.end].slice(0,scene+1).entries()) {
+          const line=lwNote(t(...pair));
+          line.className=i%2?"other":"mine";log.append(line);
+        }
+        send.replaceChildren(toDraft(t("Почати з чернетки","Draft the first line"),t(...s.open)));
+      }
+      function refresh(){
+        endings.replaceChildren();
+        world.library[+titles.value].branches.forEach((b,j)=>endings.add(new Option(t(...b.prompt),j)));
+        scene=1;paint();
+      }
+      titles.onchange=refresh;endings.onchange=()=>{scene=2;paint();};
+      shelf.append(titles,endings,stage,log,advance,send);refresh();
+    }
+    function games(){
+      const g=window.OrysaLivingGames(shelf,{t,button,select,draw,hero:()=>pick(0,"wave"),perform:world.perform,motion,notify:()=>{}});
+      cleanup=g.cancel;
+    }
+    const sections=[gallery,tales,objects,motions,games];
+    function openShelf(i){
+      cleanup();cleanup=()=>{};
+      panel=i;
+      [...tabs.children].forEach((b,k)=>b.setAttribute("aria-pressed",String(k===i)));
+      shelf.replaceChildren();shelf.hidden=i<0;
+      if(i>=0)sections[i]();
+    }
+    t(["Герої","Історії","Речі","Рухи","Ігри"],["Heroes","Stories","Items","Moves","Games"])
+      .forEach((text,i)=>tabs.append(button(text,()=>openShelf(panel===i?-1:i))));
+    openShelf(-1);
+    tools.addEventListener("close",()=>openShelf(-1));
+    settings.addEventListener("toggle",()=>{if(!settings.open)openShelf(-1);});
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)openShelf(-1);});
+
     const syncLabel = () => shared
       ? t("Ваш вибір бачить співрозмовник. Коли обоє виберете героя, дотики в дуеті теж передаватимуться.",
           "Your partner sees your choice. Choose both heroes to share duet taps.")
@@ -2803,7 +3564,9 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     language.className="lw-language";
     language.setAttribute("aria-label",t("Мова прикладів","Example language"));
     const titles={"uk": "Українська", "en": "English", "es": "Español", "de": "Deutsch", "fr": "Français", "pt": "Português", "it": "Italiano", "pl": "Polski", "zh": "中文", "ja": "日本語", "ko": "한국어", "hi": "हिन्दी", "ar": "العربية", "he": "עברית", "fa": "فارسی", "ur": "اردو", "tr": "Türkçe", "id": "Bahasa Indonesia", "vi": "Tiếng Việt", "ru": "Русский", "bn": "বাংলা", "nl": "Nederlands", "sv": "Svenska", "cs": "Čeština", "el": "Ελληνικά", "th": "ไทย", "sw": "Kiswahili", "ro": "Română", "hu": "Magyar", "da": "Dansk", "pa": "ਪੰਜਾਬੀ", "mr": "मराठी", "te": "తెలుగు", "ta": "தமிழ்", "gu": "ગુજરાતી", "kn": "ಕನ್ನಡ", "ml": "മലയാളം", "ms": "Bahasa Melayu", "tl": "Filipino", "ps": "پښتو"};
-    for (const [code] of languages) language.add(new Option(titles[code],code));
+    const additional={"be": "Беларуская", "bg": "Български", "sk": "Slovenčina", "sl": "Slovenščina", "hr": "Hrvatski", "mk": "Македонски", "lt": "Lietuvių", "lv": "Latviešu", "et": "Eesti", "fi": "Suomi", "no": "Norsk", "is": "Íslenska", "fo": "Føroyskt", "fy": "Frysk", "lb": "Lëtzebuergesch", "yi": "ייִדיש", "ga": "Gaeilge", "cy": "Cymraeg", "gd": "Gàidhlig", "ca": "Català", "gl": "Galego", "eu": "Euskara", "mt": "Malti", "sq": "Shqip", "hy": "Հայերեն", "ka": "ქართული", "az": "Azərbaycanca", "kk": "Қазақша", "ky": "Кыргызча", "uz": "Oʻzbekcha", "tg": "Тоҷикӣ", "tk": "Türkmençe", "mn": "Монгол", "ne": "नेपाली", "si": "සිංහල", "or": "ଓଡ଼ିଆ", "as": "অসমীয়া", "sd": "سنڌي", "my": "မြန်မာဘာသာ", "km": "ខ្មែរ", "lo": "ລາວ", "eo": "Esperanto", "af": "Afrikaans", "zu": "IsiZulu", "xh": "IsiXhosa", "yo": "Yorùbá", "ig": "Igbo", "ha": "Hausa", "am": "አማርኛ", "so": "Soomaali", "mg": "Malagasy", "rw": "Ikinyarwanda", "sn": "ChiShona", "ht": "Kreyòl ayisyen", "mi": "Te reo Māori", "haw": "ʻŌlelo Hawaiʻi", "sm": "Gagana Sāmoa", "jv": "Basa Jawa", "su": "Basa Sunda", "ceb": "Binisaya", "ku": "Kurdî"};
+    for (const [code,name] of Object.entries(titles)) language.add(new Option(name,code));
+    for (const [code,name] of Object.entries(additional)) language.add(new Option(name+t(" · базові"," · basic"),code));
     const primary=document.documentElement.lang.split("-")[0];
     language.value=Object.hasOwn(titles,primary)?primary:"en";
     settings.append(language);
@@ -2813,18 +3576,26 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     search.setAttribute("aria-label",search.placeholder);
     let cards;
     function localize() {
-      const code=language.value, samples=dialoguesFor(code), chapters=scriptFor(code);
+      const code=language.value, basic=Object.hasOwn(additional,code), chapters=scriptFor(code);
+      const samples=basic ? [] : dialoguesFor(code);
+      if (basic) {
+        const [,hi,thanks,,morning,love,miss,too,check,fine,hard,care,sorry,coffee,yes]=languages.find(l=>l[0]===code);
+        for (const [i,row] of [[0,[hi,hi]],[1,[check,fine]],[2,[check,hard]],[4,[coffee,yes]],[9,[miss,too]],[10,[love,too]]])
+          samples[i]=row;
+      }
+      label.textContent=basic?t("Базові фрази · 3 історії","Basic phrases · 3 stories"):t("200 діалогів · 3 історії · 100 емоцій","200 dialogues · 3 stories · 100 emotions");
       const localized=code!=="uk" && code!=="en";
       picker.lang=recipe.lang=code;
-      picker.dir=recipe.dir=["ar","fa","ps","ur","he"].includes(code)?"rtl":"ltr";
+      picker.dir=recipe.dir=["ar","fa","ps","ur","he","sd","ug","yi","ckb"].includes(code)?"rtl":"ltr";
       cards=repertoire.map((d,i)=>{
         const lines=samples[i] || (d.part && chapters[Math.floor((i-stories.length)/3)].slice(0,d.part+1));
+        if(basic && !lines) return null;
         const example=lines ? lines.join(" → ") : t(d.uaCue,d.enCue);
         const name=d.part ? d.part+"/3 · "+lines.at(-1) :
           d.mood ? example+(localized?"":" · "+t(d.mood.uk,d.mood.en)) :
           localized && lines ? example : t(d.uk,d.en);
         return {d,example,name,text:wordKey([d.uk,d.en,d.uaCue,d.enCue,example].join(" "))};
-      });
+      }).filter(Boolean);
       filterCards();
     }
     function filterCards() {
@@ -2845,7 +3616,7 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
       const selected=picker.value;
       search.value="";
       localize();
-      if (selected) picker.value=selected;
+      if (selected && [...picker.options].some(o=>o.value===selected)) picker.value=selected;
       showPair();
     });
     search.addEventListener("input",()=>{filterCards();showPair();});
@@ -2888,7 +3659,8 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     function showPair() {
       const active = mode === "all";
       memoryStatus();
-      language.hidden=deck.hidden = !active;
+      language.hidden=deck.hidden=workshop.hidden=!active;
+      if(!active || !tools.open) openShelf(-1);
       mine.disabled = !active || saving;
       theirs.disabled = !active || shared;
       demo.replaceChildren();
