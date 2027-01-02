@@ -2935,8 +2935,16 @@ ps|خوښي|خپګان|غوسه|ستړیا|لېوالتیا|وېره|حیران|
     editor.addEventListener("input",stop);
     motion.addEventListener("change",stop);
     preview?.addEventListener("lw-preview-stop",stop);
-    startTimer=setTimeout(()=>{
-      if (!ready() || one.querySelector(".lw-token")?.getAnimations().some(a=>a.playState==="running")) return stop();
+    // A late animation frame can leave the return pass in the air at
+    // 3.5 s. Let it land before walking, within the original actor lifetime.
+    let retries=0;
+    startTimer=setTimeout(function approach(){
+      if (!ready()) return stop();
+      if (one.querySelector(".lw-token")?.getAnimations().some(a=>a.playState==="running")) {
+        if (++retries>8) return stop();
+        startTimer=setTimeout(approach,50);
+        return;
+      }
       const rects=actors.map(n=>n.getBoundingClientRect());
       const [a,b]=rects;
       if (rects.some(r=>!r.width || !r.height || r.bottom<=0 || r.top>=innerHeight)) return stop();
