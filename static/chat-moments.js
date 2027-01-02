@@ -28,8 +28,8 @@
     node.className = "chat-moment moment-" + kind;
     node.setAttribute("aria-hidden", "true");
     host.append(node);
-    setTimeout(() => node.remove(), kind === "peek" ? 4400 : kind === "word" ?
-      (node.classList.contains("lw-linked") ? 8500 : 5500) : 3000);
+    queueMicrotask(()=>setTimeout(() => node.remove(), kind === "peek" ? 4400 : kind === "word" ?
+      (node.classList.contains("lw-linked") ? 8500 : 5500) : 3000));
     return node;
   }
 
@@ -60,7 +60,7 @@
 
   // Match complete words only in newly committed, visible plain text.
   // Handle both the optimistic server acknowledgement and later polls once.
-  const normalize = value => value.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
+  const normalize = value => value.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu," ").trim();
   const catalog = `
 love|люблю|кохаю|обожнюю|люблю тебе|кохаю тебе|моє серце|моє кохання|любов|закоханий|закохана|серденько|ти моє щастя|love|i love you|my love|sweetheart
 miss|сумую|скучив|скучила|сумно|сумую за тобою|мені тебе бракує|тужу|мені сумно|не вистачає тебе|засумував|засумувала|скучаю|miss you|i miss you|missing you|lonely
@@ -253,7 +253,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
         ${panda ? sides('<ellipse cx="34" cy="47" rx="11" ry="12" fill="#302943" transform="rotate(27 34 47)"/>') : ""}
         ${animal === "coon" ? sides('<ellipse cx="33" cy="47" rx="13" ry="11" fill="#47517d"/>') : ""}
         ${sides('<ellipse class="lw-cheek" cx="26" cy="56" rx="5" ry="3" fill="#ff92a1"/>')}
-        <g class="lw-eyes"><g class="lw-look">${sides(eye)}</g></g>
+        <g class="lw-eyes"><g class="lw-look">${sides('<g class="lw-wink">'+eye+'</g>')}</g></g>
         ${!frown && id!=="hmm" ? sides('<path class="lw-brow" d="M29 36q5 -4 10 -2" stroke="#42243a" stroke-width="2.4" stroke-linecap="round" fill="none"/>') : ""}
         ${frown ? sides('<path stroke="#392238" stroke-width="4" d="M28 35L42 42"/>') : ""}
         ${id === "hmm" ? '<path stroke="#41284f" stroke-width="4" d="M55 36L68 30"/>' : ""}
@@ -375,6 +375,10 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   }
   // Dialogue rules are directional. Only the current turn and a bounded state are used.
   const stories = [
+    ["helloBack","wave","wave","star","Привіт у відповідь","Wave back","Привіт → Привіт","Hello → Hi"],
+    ["goodDay","hmm","sun","sun","Гарні новини","Feeling good","Як ти? → Чудово","How are you? → Great"],
+    ["roughDay","hmm","rain","rain","Важкий день","Rough day","Як ти? → Так собі","How are you? → Rough day"],
+    ["gratitude","hug","thanks","heart","Дякую за підтримку","Thanks for caring","Я поруч → Дякую","I'm here → Thanks"],
     ["acceptCoffee","coffee","wave","coffee","Кава на двох","Coffee for two","Хочеш кави? → Так","Coffee? → Yes"],
     ["acceptDance","dance","dance","dance","Запрошення на танець","Dance invitation","Потанцюємо? → Залюбки","Shall we dance? → Sure"],
     ["kickoff","ball","run","ball","Початок гри","Kickoff","Зіграємо у футбол? → Давай","Football? → Sure"],
@@ -515,6 +519,134 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     if (directed && any("скучив","скучила","сумую","заскучив","заскучила","бракує","miss","missing","скучаю","tęsknię")) return opening("miss","miss");
     if (directed && any("люблю","кохаю","обожнюю","love","kocham") && !coffee && !football && !any("як","when","коли","за","якби","если","if")) return opening("love","love");
   }
+  // Whole utterances only. Never scan a longer sentence for a short translated "yes".
+  const meanings = ["wave","thanks","night","sun","love","miss","mutual","check","fine","hard","care","sorry","offerCoffee","agree","decline"];
+  const languages = `
+uk|привіт|дякую|добраніч|доброго ранку|люблю тебе|сумую за тобою|я теж|як ти|у мене все добре|важкий день|я поруч|вибач|хочеш кави|так|ні
+en|hello|thanks|good night|good morning|i love you|i miss you|me too|how are you|i'm fine|rough day|i'm here|sorry|want coffee|yes|no
+es|hola|gracias|buenas noches|buenos días|te amo|te extraño|yo también|cómo estás|estoy bien|día difícil|estoy contigo|perdón|quieres café|sí|no
+de|hallo|danke|gute nacht|guten morgen|ich liebe dich|ich vermisse dich|ich auch|wie geht's|mir geht's gut|schwerer tag|ich bin für dich da|tut mir leid|möchtest du kaffee|ja|nein
+fr|salut|merci|bonne nuit|bonjour|je t'aime|tu me manques|moi aussi|comment ça va|ça va bien|journée difficile|je suis là|pardon|tu veux un café|oui|non
+pt|olá|obrigado|boa noite|bom dia|eu te amo|sinto sua falta|eu também|como você está|estou bem|dia difícil|estou com você|desculpa|quer café|sim|não
+it|ciao|grazie|buonanotte|buongiorno|ti amo|mi manchi|anch'io|come stai|sto bene|giornata difficile|sono qui per te|scusa|vuoi un caffè|sì|no
+pl|cześć|dzięki|dobranoc|dzień dobry|kocham cię|tęsknię za tobą|ja też|jak się masz|u mnie dobrze|ciężki dzień|jestem obok|przepraszam|chcesz kawy|tak|nie
+zh|你好|谢谢|晚安|早上好|我爱你|我想你|我也是|你好吗|我很好|今天很累|我在你身边|对不起|想喝咖啡吗|好啊|不要
+ja|こんにちは|ありがとう|おやすみ|おはよう|愛してる|会いたい|私も|元気|元気だよ|大変な一日だった|そばにいるよ|ごめん|コーヒー飲む|うん|いいえ
+ko|안녕|고마워|잘 자|좋은 아침|사랑해|보고 싶어|나도|잘 지내|잘 지내고 있어|힘든 하루였어|내가 곁에 있어|미안해|커피 마실래|응|아니
+hi|नमस्ते|धन्यवाद|शुभ रात्रि|सुप्रभात|मुझे तुमसे प्यार है|तुम्हारी याद आती है|मैं भी|कैसे हो|मैं ठीक हूँ|आज का दिन कठिन था|मैं तुम्हारे साथ हूँ|माफ़ करना|कॉफी लोगे|हाँ|नहीं
+ar|مرحبا|شكرا|تصبح على خير|صباح الخير|أحبك|اشتقت لك|وأنا أيضا|كيف حالك|أنا بخير|يوم صعب|أنا معك|آسف|تريد قهوة|نعم|لا
+he|שלום|תודה|לילה טוב|בוקר טוב|אני אוהב אותך|אני מתגעגע אליך|גם אני|מה שלומך|אני בסדר|יום קשה|אני איתך|סליחה|רוצה קפה|כן|לא
+fa|سلام|ممنون|شب بخیر|صبح بخیر|دوستت دارم|دلم برات تنگ شده|من هم|حالت چطوره|خوبم|روز سختی بود|کنارت هستم|ببخشید|قهوه می‌خوای|بله|نه
+ur|السلام علیکم|شکریہ|شب بخیر|صبح بخیر|مجھے تم سے محبت ہے|تمہاری یاد آتی ہے|میں بھی|کیسے ہو|میں ٹھیک ہوں|آج مشکل دن تھا|میں تمہارے ساتھ ہوں|معاف کرنا|کافی پیو گے|ہاں|نہیں
+tr|merhaba|teşekkürler|iyi geceler|günaydın|seni seviyorum|seni özledim|ben de|nasılsın|iyiyim|zor bir gündü|yanındayım|özür dilerim|kahve ister misin|evet|hayır
+id|halo|terima kasih|selamat malam|selamat pagi|aku cinta kamu|aku kangen kamu|aku juga|apa kabar|aku baik baik saja|hari yang berat|aku di sini|maaf|mau kopi|iya|tidak
+vi|xin chào|cảm ơn|chúc ngủ ngon|chào buổi sáng|anh yêu em|anh nhớ em|em cũng vậy|bạn khỏe không|mình khỏe|một ngày khó khăn|mình ở bên bạn|xin lỗi|uống cà phê không|vâng|không
+ru|привет|спасибо|спокойной ночи|доброе утро|я тебя люблю|скучаю по тебе|я тоже|как дела|у меня всё хорошо|тяжёлый день|я рядом|извини|хочешь кофе|да|нет
+bn|হ্যালো|ধন্যবাদ|শুভ রাত্রি|সুপ্রভাত|আমি তোমাকে ভালোবাসি|তোমাকে মিস করি|আমিও|কেমন আছো|আমি ভালো আছি|আজ কঠিন দিন ছিল|আমি তোমার পাশে আছি|দুঃখিত|কফি খাবে|হ্যাঁ|না
+nl|hallo|bedankt|welterusten|goedemorgen|ik hou van je|ik mis je|ik ook|hoe gaat het|het gaat goed|zware dag|ik ben er voor je|sorry|wil je koffie|ja|nee
+sv|hej|tack|god natt|god morgon|jag älskar dig|jag saknar dig|jag också|hur mår du|jag mår bra|jobbig dag|jag finns här|förlåt|vill du ha kaffe|ja|nej
+cs|ahoj|děkuji|dobrou noc|dobré ráno|miluji tě|chybíš mi|já taky|jak se máš|mám se dobře|těžký den|jsem tu pro tebe|promiň|chceš kávu|ano|ne
+el|γεια|ευχαριστώ|καληνύχτα|καλημέρα|σ' αγαπώ|μου λείπεις|κι εγώ|τι κάνεις|είμαι καλά|δύσκολη μέρα|είμαι δίπλα σου|συγγνώμη|θέλεις καφέ|ναι|όχι
+th|สวัสดี|ขอบคุณ|ฝันดี|อรุณสวัสดิ์|รักนะ|คิดถึงนะ|ฉันก็เหมือนกัน|สบายดีไหม|สบายดี|วันนี้เหนื่อยมาก|อยู่ข้างเธอนะ|ขอโทษ|เอากาแฟไหม|ใช่|ไม่
+sw|habari|asante|usiku mwema|habari za asubuhi|nakupenda|ninakukosa|mimi pia|hujambo|sijambo|siku ngumu|niko pamoja nawe|samahani|unataka kahawa|ndiyo|hapana
+ro|salut|mulțumesc|noapte bună|bună dimineața|te iubesc|mi-e dor de tine|și eu|ce faci|sunt bine|zi grea|sunt aici pentru tine|scuze|vrei cafea|da|nu
+hu|szia|köszönöm|jó éjt|jó reggelt|szeretlek|hiányzol|én is|hogy vagy|jól vagyok|nehéz nap volt|itt vagyok neked|bocsánat|kérsz kávét|igen|nem
+da|hej|tak|godnat|godmorgen|jeg elsker dig|jeg savner dig|også mig|hvordan har du det|jeg har det godt|hård dag|jeg er her for dig|undskyld|vil du have kaffe|ja|nej
+pa|ਸਤ ਸ੍ਰੀ ਅਕਾਲ|ਧੰਨਵਾਦ|ਸ਼ੁਭ ਰਾਤ|ਸ਼ੁਭ ਸਵੇਰ|ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ|ਤੇਰੀ ਯਾਦ ਆਉਂਦੀ ਹੈ|ਮੈਂ ਵੀ|ਕਿਵੇਂ ਹੋ|ਮੈਂ ਠੀਕ ਹਾਂ|ਅੱਜ ਔਖਾ ਦਿਨ ਸੀ|ਮੈਂ ਤੇਰੇ ਨਾਲ ਹਾਂ|ਮਾਫ਼ ਕਰਨਾ|ਕੌਫੀ ਪੀਓਗੇ|ਹਾਂ|ਨਹੀਂ
+mr|नमस्कार|धन्यवाद|शुभ रात्री|शुभ सकाळ|माझं तुझ्यावर प्रेम आहे|तुझी आठवण येते|मी पण|कसा आहेस|मी ठीक आहे|आजचा दिवस कठीण होता|मी तुझ्यासोबत आहे|माफ कर|कॉफी घेणार|हो|नाही
+te|నమస్కారం|ధన్యవాదాలు|శుభ రాత్రి|శుభోదయం|నిన్ను ప్రేమిస్తున్నాను|నువ్వు గుర్తొస్తున్నావు|నేను కూడా|ఎలా ఉన్నావు|నేను బాగున్నాను|ఇవాళ కష్టంగా ఉంది|నేను నీతో ఉన్నాను|క్షమించు|కాఫీ కావాలా|అవును|కాదు
+ta|வணக்கம்|நன்றி|இனிய இரவு|காலை வணக்கம்|நான் உன்னை காதலிக்கிறேன்|உன்னை நினைக்கிறேன்|நானும்|எப்படி இருக்கிறாய்|நான் நன்றாக இருக்கிறேன்|இன்று கடினமான நாள்|நான் உன்னுடன் இருக்கிறேன்|மன்னிக்கவும்|காபி வேண்டுமா|ஆம்|இல்லை
+gu|નમસ્તે|આભાર|શુભ રાત્રી|શુભ સવાર|હું તને પ્રેમ કરું છું|તારી યાદ આવે છે|હું પણ|કેમ છો|હું મજામાં છું|આજનો દિવસ મુશ્કેલ હતો|હું તારી સાથે છું|માફ કરજો|કોફી જોઈએ|હા|ના
+kn|ನಮಸ್ಕಾರ|ಧನ್ಯವಾದಗಳು|ಶುಭ ರಾತ್ರಿ|ಶುಭೋದಯ|ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ|ನಿನ್ನ ನೆನಪಾಗುತ್ತಿದೆ|ನಾನೂ ಕೂಡ|ಹೇಗಿದ್ದೀಯ|ನಾನು ಚೆನ್ನಾಗಿದ್ದೇನೆ|ಇಂದು ಕಷ್ಟದ ದಿನ|ನಾನು ನಿನ್ನ ಜೊತೆ ಇದ್ದೇನೆ|ಕ್ಷಮಿಸು|ಕಾಫಿ ಬೇಕಾ|ಹೌದು|ಇಲ್ಲ
+ml|നമസ്കാരം|നന്ദി|ശുഭ രാത്രി|സുപ്രഭാതം|ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു|നിന്നെ മിസ് ചെയ്യുന്നു|ഞാനും|സുഖമാണോ|സുഖമാണ്|ഇന്ന് പ്രയാസമുള്ള ദിവസമായിരുന്നു|ഞാൻ കൂടെയുണ്ട്|ക്ഷമിക്കണം|കാപ്പി വേണോ|അതെ|ഇല്ല
+ms|hai|terima kasih|selamat malam|selamat pagi|saya sayang awak|saya rindu awak|saya juga|apa khabar|saya baik|hari yang sukar|saya di sini|maaf|nak kopi|ya|tidak
+tl|kumusta|salamat|magandang gabi|magandang umaga|mahal kita|miss kita|ako rin|kumusta ka|mabuti naman|mahirap na araw|nandito ako|pasensya na|gusto mo ng kape|oo|hindi
+ps|سلام|مننه|شپه مو پخیر|سهار مو پخیر|مینه درسره لرم|ته مې یادېږې|زه هم|څنګه یې|زه ښه یم|سخته ورځ وه|زه درسره یم|بخښنه غواړم|قهوه غواړې|هو|نه
+`.trim().split("\n").map(line=>line.split("|"));
+  const lexicon = new Map();
+  const wordKey = s=>normalize(s.replace(/İ/g,"i").replace(/[\u064b-\u065f\u0640]/g,""));
+  function learn(word,kind) {
+    const key = wordKey(word);
+    if (!lexicon.has(key)) lexicon.set(key,new Set());
+    lexicon.get(key).add(kind);
+  }
+  for (const [, ...words] of languages) words.forEach((w,i)=>learn(w,meanings[i]));
+  const informal = {
+    wave:"hi|hey|привітики|здоров|добрий вечір|хелоу|ку ку|йо|привіт усім|hey there|hiya|hey hey|cómo andas|приветик|siema|coucou|olá pessoal|你好呀|嗨|やあ",
+    thanks:"дяки|дяк|дуже дякую|щиро дякую|спасибі тобі|thx|ty|tysm|thank u|thanks a lot|спс|огромное спасибо|dziękuję|muchas gracias|obrigada|merci beaucoup|شكراً|감사합니다|謝謝",
+    check:"як справи|як ти там|як воно|як настрій|як пройшов день|як твій день|шо там|що нового|how are u|how r u|hru|how's it going|what's up|how was your day|как ты|как день|co tam|jak tam|qué tal|ça va|wie geht es dir|tudo bem|你好嗎",
+    fine:"супер|чудово|норм|нормально|все ок|все супер|усе добре|все чудово|все добре|дуже добре|i'm good|all good|pretty good|great|fine|всё отлично|всё хорошо|отлично|dobrze|muy bien|très bien",
+    hard:"так собі|день був важкий|важко сьогодні|день не задався|сьогодні важко|мені сумно|bad day|hard day|not great|so so|так себе|тяжелый день|kiepsko|más o menos",
+    care:"я з тобою|я поряд|я тут для тебе|тримаю за тебе кулаки|i'm here for you|i've got you|я с тобой|jestem z tobą|aquí estoy",
+    night:"солодких снів|добраніч тобі|гарних снів|gn|gnight|night night|споки|сладких снов|おやすみなさい",
+    sun:"доброго раночку|гарного дня|gm|buen día|おはようございます",
+    love:"кохаю тебе|люблю тебе дуже|ily|luv u|love u|te quiero|eu amo você|我愛你|אני אוהבת אותך",
+    miss:"дуже сумую за тобою|скучив за тобою|скучила за тобою|miss u|imy|te echo de menos|我想你了",
+    mutual:"я так само|і я теж|same here|me 2|тоже|moi aussi|ich dich auch",
+    agree:"ага|авжеж|окей|ок|окі|окі докі|окей давай|з радістю|sure thing|yep|yup|ok|okay|давай|конечно|jasne|claro|oui volontiers",
+    decline:"пас|не зараз|не сьогодні|ні дякую|може потім|nope|nah|no thanks|not now|не сейчас|nie teraz|no gracias|non merci"
+  };
+  for (const [kind,words] of Object.entries(informal)) for (const w of words.split("|")) learn(w,kind);
+  const previewScene = {mutual:"hug",check:"hmm",fine:"sun",hard:"rain",care:"hug",sorry:"hmm",offerCoffee:"coffee"};
+  // Local nearest-neighbour matching for minor spelling variations in long greetings.
+  // Do not infer consent, intimacy, distress or refusal from approximate matches.
+  const grams = word=>new Set(Array.from({length:word.length-2},(_,i)=>word.slice(i,i+3)));
+  const samples = [...lexicon].filter(([w,k])=>w.length>=10 && k.size===1 &&
+    ["thanks","wave","check","sun","night"].includes([...k][0])).map(([w,k])=>[w,grams(w),k]);
+  function classify(key) {
+    if (lexicon.has(key)) return lexicon.get(key);
+    if (key.length<10 || key.length>48) return;
+    const query = grams(key);
+    let best=.73, result;
+    for (const [w,features,k] of samples) {
+      if (Math.abs(w.length-key.length)>1 || w[0]!==key[0]) continue;
+      let common=0;
+      for (const part of features) if (query.has(part)) common++;
+      const score=2*common/(features.size+query.size);
+      if (score<=best) continue;
+      let i=0;
+      while (i<w.length && w[i]===key[i]) i++;
+      if (w.slice(i+Number(w.length>=key.length))!==key.slice(i+Number(key.length>=w.length))) continue;
+      best=score;
+      result=k;
+    }
+    return result;
+  }
+  function everyday(raw,prior) {
+    const kinds=classify(wordKey(raw));
+    if (!kinds) return;
+    const ask=/[?？؟]/u.test(raw);
+    const from=prior?.intent;
+    const answer=(id,intent)=>{
+      const scene=storyById.get(id);
+      return {scene,cue:{id:scene.b},depth:prior.depth+1,started:prior.started,intent};
+    };
+    if (kinds.has("decline") || raw.includes("🙄")) return {};
+    if (!ask && prior) {
+      if (kinds.has("mutual") && ["love","miss"].includes(from)) return answer(from==="love"?"echo":"reunion");
+      if (kinds.has("agree") && from==="offerCoffee") return answer("acceptCoffee","order");
+      if (kinds.has("agree") && from==="offerGame") return answer("kickoff","pass");
+      if (kinds.has("agree") && from==="offerDance") return answer("acceptDance");
+      if (kinds.has("agree") && from==="offerHug" && kinds.size===1) return answer("acceptHug");
+      if (kinds.has("fine") && from==="sorry") return answer("peace");
+      if (kinds.has("fine") && from==="check") return answer("goodDay");
+      if (kinds.has("hard") && from==="check") return answer("roughDay","worried");
+      if (kinds.has("care") && from==="worried") return answer("listen","supported");
+      if (kinds.has("care") && from==="tired") return answer("rest");
+      if (kinds.has("thanks") && from==="served") return answer("savour");
+      if (kinds.has("thanks") && from==="supported") return answer("gratitude");
+      if (kinds.has("wave") && from==="hello") return answer("helloBack");
+    }
+    if (kinds.has("check")) return {intent:"check",cue:{id:"hmm"}};
+    if (kinds.has("offerCoffee")) return {intent:"offerCoffee",cue:{id:"coffee"}};
+    if (ask) return {};
+    if (kinds.has("hard")) return {intent:"worried",cue:{id:"rain"}};
+    if (kinds.has("sorry")) return {intent:"sorry",cue:{id:"hmm"}};
+    if (kinds.has("care")) return {cue:{id:"hug"}};
+    for (const id of ["wave","thanks","night","sun","love","miss"]) {
+      if (kinds.has(id)) return {cue:{id},intent:({wave:"hello",sun:"morning",miss:"miss",love:"love"})[id]};
+    }
+  }
   function understand(raw, prior, side, now) {
     if (mode === "off") return {};
     const line = normalize(raw.replace(/☕/gu," кава ").replace(/⚽/gu," футбол ")
@@ -524,6 +656,12 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     if (has("помер|померла|померли|загинув|загинула|смерть|похорон|лікарні|співчуваю|умер|умерла|died|passed away|funeral|zmarł|zmarła|жалоба|відчепись|припини|стоп|stop")) return {};
     if (mode==="all" && ["не можу заснути","я не можу заснути","не могу уснуть","i can t sleep","nie mogę zasnąć"].includes(line)) {
       return {cue:{id:"night"},intent:"tired"};
+    }
+    if (mode==="all") {
+      const context = prior && prior.side!==side && now>=prior.time && now-prior.time<60000 &&
+        now-prior.started<90000 && prior.depth<3 ? prior : null;
+      const common=everyday(raw,context);
+      if (common) return common;
     }
     if (!["не вистачає тебе","мені не вистачає тебе","чому б і ні"].includes(line) && has("не|ні|ніколи|нет|никогда|no|not|never|don t|dont|can t|cannot|nie|nigdy")) return {};
     if (mode === "cats") return {cue:match(raw)};
@@ -565,6 +703,51 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     if (!id) return side ? "fox" : "cat";
   };
   // The travelling object lives inside the launcher's coordinate space so it scrolls with the rows.
+  // One quiet call and response per pause. Geometry, network timing and locale
+  // never choose the initiator. No typing/presence events are sent.
+  const habits = {
+    cat:["ear-flick",".lw-ear","rotate(-22deg)","rotate(9deg)"],
+    fox:["wink",".lw-wink","scaleY(.08)","scaleY(1.12)"],
+    bunny:["paw-wave",".lw-gesture","translateY(-10px) rotate(-23deg)","translateY(-8px) rotate(18deg)"],
+    owl:["tilt",".lw-expression-head","rotate(17deg)","rotate(-6deg)"],
+    coon:["peek",".lw-look","translateX(-3px)","translateX(3px)"],
+    hedgehog:["tuck",".lw-expression-head","translateY(5px) scale(.92)","translateY(-1px)"],
+    bruno:["flop",".lw-ear","rotate(23deg)","rotate(-17deg)"],
+    panda:["rub",".lw-gesture","translate(6px,-17px)","translate(3px,-14px)"],
+    nova:["spin",".lw-orbit","rotate(120deg)","rotate(280deg)"]
+  };
+  let activity=0;
+  function habit(actor,calm=false) {
+    const [name,selector,a,b]=habits[actor.dataset.animal];
+    const parts=actor.querySelectorAll(calm?".lw-expression-head":selector);
+    const beats=calm ? ["none","rotate(5deg) translateY(2px)","none"] :
+      ["none",a,b,name==="spin"?"rotate(360deg)":"none"];
+    actor.dataset.habit=calm?"nod":name;
+    for (const part of parts) {
+      part.style.transformBox="fill-box";
+      part.style.transformOrigin="center";
+      part.animate(beats.map(transform=>({transform})),{id:"lw-habit",
+        duration:780*temperaments[actor.dataset.animal][0],easing:"ease-in-out"});
+      if (name==="wink" || name==="paw-wave") break;
+    }
+  }
+  function pauseAfter(actors,calm=false) {
+    if (frequency==="rare" || mode!=="all" || navigator.connection?.saveData ||
+        !actors[0].closest(".moment-word")) return;
+    const stamp=activity;
+    function ready() {
+      return activity===stamp && !quiet() && performance.now()>=typingUntil && actors.every(n=>{
+        if (!n.isConnected) return false;
+        const rect=n.getBoundingClientRect();
+        return rect.height>0 && rect.bottom>0 && rect.top<innerHeight;
+      });
+    }
+    setTimeout(()=>{
+      if (!ready()) return;
+      habit(actors[0],calm);
+      if (actors[1]) setTimeout(()=>{ if (ready()) habit(actors[1],calm); },880);
+    },actors.length===2?3580:1920);
+  }
   function connectActors(one,two,scene) {
     const actors = [one,two];
     const token = document.createElement("span");
@@ -615,6 +798,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       const soft = scene.prop==="heart" || scene.id==="rest";
       // Keep emotional roles fixed when tapping sends the token back.
       const roles = {
+        roughDay:["attentive","sad"], gratitude:["attentive","tender"],
         listen:["sad","attentive"], steady:["attentive","sad"],
         ease:["tender","relieved"], proud:["surprise","proud"], shareWin:["proud","proud"]
       }[scene.id];
@@ -667,6 +851,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       publish({tap:tapId,count:localCount}).catch(()=>{});
     }
     function interact(local,count) {
+      activity++;
       if (motion.matches || !actors.every(a=>a.isConnected)) return;
       send();
       if (local) localCount++;
@@ -701,6 +886,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
         interact(true);
       });
     }
+    pauseAfter(actors,["listen","steady","roughDay","rest","peace","gratitude"].includes(scene.id));
     // Begin after the entrance. User taps take precedence over the automatic return.
     setTimeout(()=>{ if (!turn) send(); },480);
     setTimeout(()=>{ if (turn===1 && !taps) send(); },2240);
@@ -753,6 +939,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   function onNew(id) {
     if (!Number.isSafeInteger(id) || id <= latest) return;
     latest = id;
+    activity++;
     clearTimeout(wordTimer);
     const prior = previous;
     previous = null;
@@ -823,6 +1010,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       } else {
         draw(node,cue.id,pick(side,cue.id));
         if (turn.intent==="worried") emote(node,"sad");
+        pauseAfter([node],["worried","tired","sorry","miss"].includes(turn.intent) || cue.id==="night");
         node.addEventListener("click",e => { e.stopPropagation(); react(node.firstElementChild); });
       }
       nextWord = performance.now()+intervals[frequency];
@@ -854,6 +1042,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
   }
   editor.addEventListener("input", () => {
     if (editor !== document.activeElement || !editor.value.trim()) { typingUntil = 0; return; }
+    activity++;
     typingUntil = performance.now() + 2800;
     spark();
   });
@@ -894,7 +1083,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     const settings = document.createElement("details");
     settings.className = "moments-settings";
     const title = document.createElement("summary");
-    title.textContent = t("Живі слова 4.0","Living Words 4.0");
+    title.textContent = t("Живі слова 5.0","Living Words 5.0");
     settings.append(title);
     function choice(label, values, labels, selected) {
       const line = document.createElement("label");
@@ -1012,7 +1201,7 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
     preview.setAttribute("aria-label",t("Повторити рух","Replay motion"));
     const lookup = document.createElement("input");
     lookup.type = "search";
-    lookup.placeholder = t("Пошук серед 512 фраз","Search 512 phrases");
+    lookup.placeholder = t("Пошук фраз · 40 мов","Search phrases · 40 languages");
     lookup.setAttribute("aria-label",lookup.placeholder);
     const list = document.createElement("select");
     list.setAttribute("aria-label",t("Сцена","Scene"));
@@ -1034,7 +1223,13 @@ rain|дощ|дощик|злива|гроза|парасоля|ллє|мокро|
       list.replaceChildren();
       for (const scene of catalog) {
         const hit = scene.keys.findIndex(key => key.includes(query));
-        if (hit < 0) continue;
+        if (hit<0) {
+          const alt = [...lexicon].find(([word,kinds])=>word.includes(wordKey(lookup.value)) &&
+            [...kinds].some(k=>(previewScene[k]||k)===scene.id));
+          if (alt) list.add(new Option(alt[0],scene.id));
+          continue;
+        }
+
         const label = query ? scene.words[hit] : t(scene.words[0],scene.words.find(w => /^[a-z]/.test(w)));
         list.add(new Option(label,scene.id));
       }

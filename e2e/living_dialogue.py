@@ -28,9 +28,9 @@ def run():
         page.add_style_tag(path=ROOT / 'chat-moments.css')
         source = (ROOT / 'chat-moments.js').read_text()
         page.add_script_tag(content=source.replace('  let latest = Number(box.dataset.lastId)',
-            '  window.probe={understand,stories,animals,draw,catalog,index,match}; let latest = Number(box.dataset.lastId)'))
+            '  window.probe={understand,stories,animals,draw,catalog,index,match,languages,habit,habits}; let latest = Number(box.dataset.lastId)'))
         page.evaluate("""() => {
-          const {understand,stories,animals,draw,catalog,index,match}=probe;
+          const {understand,stories,animals,draw,catalog,index,match,languages,habit,habits}=probe;
           const test=(ok,n)=>{if(!ok)throw Error(n)};
           test(index.size===512 && catalog.every(s=>s.words.every(w=>match(w)===s)), 'legacy');
           const sequence=(lines,step=900,same=false)=>{
@@ -44,7 +44,26 @@ def run():
             });
             return out.slice(1).join(',');
           };
+          test(new Set(languages.map(row=>row[0])).size===40,'language count');
+          for (const row of languages) {
+            const [lang,hi,thanks,night,morning,love,miss,too,check,good,bad,care,sorry,coffee,yes,no]=row;
+            test(row.length===16,lang);
+            for(const [i,w] of [hi,thanks,night,morning,love,miss,sorry].entries())
+              test(understand(w,null,0,0).cue?.id===['wave','thanks','night','sun','love','miss','hmm'][i],lang+w);
+            test(sequence([hi,hi])==='helloBack',lang+' wave');
+            test(sequence([love,too])==='echo',lang+' love');
+            test(sequence([miss,too])==='reunion',lang+' miss');
+            test(sequence([check,good])==='goodDay',lang+' fine');
+            test(sequence([check,bad,care,thanks])==='roughDay,listen,gratitude',lang+' care');
+            test(sequence([coffee,yes])==='acceptCoffee',lang+' coffee');
+            test(!sequence([coffee,no]),lang+' refusal');
+          }
+          test(understand('Щиро дякуую',null,0,0).cue?.id==='thanks','typo');
+          test(!sequence(['Хочеш кави?','Yess']),'no approximate yes');
           for(const [lines,expected] of [
+            [['Cómo estás?', 'Так собі','我在你身边','شكرا'],'roughDay,listen,gratitude'],
+            [['おはよう','Привіт'],''],[['¿Quieres café?', 'نعم'],'acceptCoffee'],
+            [['Як ти?', 'Норм'],'goodDay'],[['Привіт','Hi!'],'helloBack'],
             [['Я хвилююся','Я поруч','Мені вже краще'],'listen,ease'],
             [['Я нервую','Я слухаю','Досі хвилююся','Я поруч'],'listen,steady,listen'],
             [["I'm nervous","I'm here","Still worried"],'listen,steady'],
@@ -80,6 +99,13 @@ def run():
             test(el.dataset.animal===a && el.querySelector('.lw-mouth') &&
               el.querySelectorAll('.lw-gesture').length===2,a+scene.id);
           }
+          document.body.append(el);
+          for(const a of animals.slice(1)){
+            draw(el,'wave',a,true);
+            habit(el);
+            test(el.querySelector(habits[a][1]).getAnimations().some(x=>x.id==='lw-habit'),a+' habit');
+          }
+          el.remove();
           document.querySelector('dialog').showModal();
         }""")
         page.locator('summary').click()
