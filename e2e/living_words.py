@@ -119,6 +119,11 @@ def check(port, pw):
     other = peer.locator(".moments-settings label select")
     expect(choices.nth(3)).to_be_disabled()
     expect(other.nth(3)).to_be_disabled()
+    memory = page.locator(".lw-memory button")
+    expect(memory).to_have_attribute("aria-pressed","false")
+    memory.tap()
+    expect(memory).to_have_attribute("aria-pressed","true")
+    expect(peer.locator(".lw-memory button")).to_have_attribute("aria-pressed","false")
     choices.nth(2).select_option("bunny")
     other.nth(2).select_option("owl")
     expect(choices.nth(3)).to_have_value("owl", timeout=15000)
@@ -158,6 +163,12 @@ def check(port, pw):
     expect(page.locator(".moment-word")).to_have_count(0)
     expect(other.nth(2)).to_have_value("owl")
     expect(other.nth(3)).to_have_value("bunny")
+    expect(memory).to_have_attribute("aria-pressed","true")
+    assert page.evaluate("""() => {
+        const k=Object.keys(localStorage).find(k=>k.endsWith(':gestures:1'));
+        const state=JSON.parse(localStorage[k]);
+        return Object.keys(state).sort().join() === 'traits,until' && state.traits.reduce((a,b)=>a+b,0)===1;
+    }""")
     # A delayed initial poll must not erase either choice.
     page.evaluate("""() => document.querySelector('.conversation').dispatchEvent(
         new CustomEvent('chatupdate',{detail:{living_cast:[['auto',0],['auto',0]],messages:[]}}))""")
@@ -195,6 +206,12 @@ def check(port, pw):
     expect(page.locator(".moment-word [data-duet=comfort]")).to_have_count(2)
     page.emulate_media(reduced_motion="reduce")
     expect(page.locator(".moment-word")).to_have_count(0)
+    page.emulate_media(reduced_motion="no-preference")
+    page.locator(".chat-more").first.tap()
+    page.locator(".moments-settings summary").tap()
+    memory.tap()
+    expect(memory).to_have_attribute("aria-pressed","false")
+    assert page.evaluate("!Object.keys(localStorage).some(k=>k.endsWith(':gestures:1'))")
     assert not errors, errors
     browser.close()
 
