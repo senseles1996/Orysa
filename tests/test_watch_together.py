@@ -28,6 +28,34 @@ class SourceTests(unittest.TestCase):
                 self.assertEqual(validated, "https://media.example.com/demo/" + name)
                 self.assertEqual(rooms.parse_link(validated), validated)
 
+    def test_public_watch_links_keep_query_and_provider_paths(self):
+        urls = (
+            "https://www.tiktok.com/@creator/video/1234567890123456789?is_from_webapp=1",
+            "https://vimeo.com/123456789?share=copy",
+            "https://www.instagram.com/reel/AbC_123/?igsh=share",
+            "https://media.example.com/live/index.m3u8?quality=720",
+            "https://cdn.example.org/play?id=42&download=1",
+            "https://media.example.com/video.mp4?quality=720#t=5",
+            "https://example.org/",
+        )
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(rooms.parse_watch_link(url), url)
+                self.assertEqual(rooms.parse_watch_link(rooms.parse_watch_link(url)), url)
+        for url in (
+            None, "http://example.org/video", "https://127.0.0.1/video",
+            "https://localhost/video", "https://nas.local/video",
+            "https://evil.com@media.example.org/video", "https://media.example.org:444/video",
+            "https://media.example.org/%2e%2e/video", "https://media.example.org/a%2Fb",
+            "https://media.example.org/video?%74oken=secret",
+            "https://media.example.org/video?signature=secret",
+            "https://media.example.org/video?private=1",
+            "https://media.example.org/video#access_token=secret",
+            "https://media.example.org/video?value=%0a", "https://media.example.org/%zz",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                rooms.parse_watch_link(url)
+
     def test_direct_link_rejects_unsafe_hosts_paths_and_tracking(self):
         for host in ("localhost", "a.localhost", "nas", "nas.home.arpa", "lan.local", "host.internal",
                      "192.168.1.2", "8.8.8.8", "0x7f000001", "127.1", "2130706433", "[::1]",
@@ -252,6 +280,18 @@ class TogetherTests(unittest.TestCase):
                 self.db.execute("UPDATE dm_together SET media=?", ("link:" + DIRECT["url"],))
                 self.db.execute("UPDATE messages SET body='edited' WHERE id=?", (host["id"],))
             self.assertIsNone(self.poll(self.b))
+
+    def test_public_page_invite_keeps_source_pair_scoped(self):
+        a, b = self.ids[:2]
+        with self.db:
+            self.db.executemany("INSERT INTO follows VALUES (?,?,CURRENT_TIMESTAMP)", [(a, b), (b, a)])
+        url = "https://www.tiktok.com/@creator/video/1234567890123456789?is_from_webapp=1"
+        host = self.post(self.a, dict(DIRECT, url=url), 201)
+        self.assertEqual(host["src"], url)
+        self.assertEqual(self.poll(self.b)["src"], url)
+        self.assertFalse(self.poll(self.b)["joined"])
+        body, = self.db.execute("SELECT body FROM messages WHERE id=?", (host["id"],)).fetchone()
+        self.assertNotIn(url, body)
 
     def test_shared_countdown_uses_server_time_and_freezes_until_start(self):
         with patch.object(rooms, "clock", return_value=1_800_000_000_000) as clock:

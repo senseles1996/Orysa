@@ -7562,9 +7562,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "base-uri 'none'; form-action 'self'; object-src 'none'")
             return
         # A signed-in radio view can later mount a direct conversation in
-        # this same document. Only the two opt-in chat embeds are permitted.
+        # this same document. Only the fixed opt-in chat/player origins are permitted.
         view = getattr(self, "_radio_view", False)
-        frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct or view else "'none'"
+        frames = "https://embed.music.apple.com https://www.youtube-nocookie.com https://www.tiktok.com https://player.vimeo.com" if direct or view else "'none'"
         if (not view and getattr(self, "_news_embeds", False)) or page == "/play":
             frames = "https://www.youtube-nocookie.com"
         if page == "/video-editor":
