@@ -92,6 +92,42 @@ def parse_link(url):
     return "https://" + host + "/" + quote("/".join(segments))
 
 
+# A public link is a reference, not a server-side resolver. Never fetch these
+# URLs on the server, and never accept credentials or bearer-style query keys.
+_PRIVATE_LINK_KEY = re.compile(
+    r"(?:token|signature|credential|password|passwd|secret|authorization|session|private|api.?key|access.?key|^sig$|^auth$|^key$|^policy$|^expires$|^x-amz-|^x-goog-)", re.I)
+
+
+def parse_watch_link(url):
+    """Accept public HTTPS page/media URLs; preserve public query parameters."""
+    try:
+        return parse_link(url)
+    except ValueError:
+        pass
+    if (not isinstance(url, str) or len(url) > 2048 or not url.isascii()
+            or re.search(r"[\x00-\x20\x7f\\]", url)
+            or re.search(r"%(?![0-9a-fA-F]{2})", url)):
+        raise ValueError
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        raise ValueError
+    # Reuse the strict public DNS/port allowlist from the old direct parser.
+    origin = parse_link("https://" + parts.netloc + "/video.mp4").removesuffix("/video.mp4")
+    path = parts.path or "/"
+    for segment in path.split("/"):
+        decoded = unquote(segment, errors="strict")
+        if decoded in (".", "..") or re.search(r"[\x00-\x1f\x7f/\\?#]", decoded):
+            raise ValueError
+    for value in (parts.query, parts.fragment):
+        if re.search(r"[\x00-\x1f\x7f\\]", unquote(value, errors="strict")):
+            raise ValueError
+    if any(_PRIVATE_LINK_KEY.search(key) for key in
+           list(parse_qs(parts.query, keep_blank_values=True, max_num_fields=80)) +
+           list(parse_qs(parts.fragment, keep_blank_values=True, max_num_fields=80))):
+        raise ValueError
+    return origin + path + ("?" + parts.query if parts.query else "") + ("#" + parts.fragment if parts.fragment else "")
+
+
 def parse_youtube(url):
     """Recognize one YouTube video, discard tracking, playlist and other options."""
     if not isinstance(url, str) or len(url) > 2048 or re.search(r"[\s\\\x00-\x1f\x7f]", url):
@@ -174,7 +210,7 @@ def _state(conn, uid, pid, floor, now):
         if row["body"] != LINK_INVITE or row["start_ms"] != 0:
             return None
         try:
-            src = parse_link(row["media"][5:])
+            src = parse_watch_link(row["media"][5:])
         except ValueError:
             return None
     elif clip:
@@ -246,7 +282,7 @@ def _invite(conn, uid, pid, floor, data, now, current):
             if not row or row["body"].strip() != data["url"]:
                 raise LookupError
     elif kind == "link" and mid is None:
-        media, start, body = "link:" + parse_link(data.get("url")), 0, LINK_INVITE
+        media, start, body = "link:" + parse_watch_link(data.get("url")), 0, LINK_INVITE
     elif kind == "clip" and mid is None:
         clip = data.get("clip")
         if not isinstance(clip, str) or (clip not in STUDIO_FILMS and

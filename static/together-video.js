@@ -262,7 +262,7 @@
     const end = () => info.trimEnd > start ? Math.min(video.duration, info.trimEnd) : video.duration;
     function seek(ms, tolerance = .08) {
       pending = ms;
-      if (!video.readyState || !validTime(ms)) return;
+      if (!video.readyState || !validTime(ms) || !Number.isFinite(video.duration)) return;
       const next = Math.max(start, Math.min(start + ms * speed / 1000, end() - .02));
       if (Math.abs(video.currentTime - next) > tolerance) {
         seeking = next;
@@ -383,5 +383,174 @@
     };
   }
 
-  window.OrysaVideo = Object.freeze({create, local, direct});
+
+  // A link is never sent to a resolver or loaded without the viewer's consent.
+  // Only the explicitly recognized providers get iframes; other URLs are
+  // attempted as media, not navigated as arbitrary documents.
+  function source(raw) {
+    if (typeof raw !== "string" || raw.length > 2048 || /[^\x21-\x7e]|\\|%(?![0-9a-f]{2})/i.test(raw)) return null;
+    const match = /^https:\/\/([a-z0-9.-]+)(?::443)?(\/[^?#]*)?(?:\?([^#]*))?(?:#(.*))?$/i.exec(raw);
+    if (!match) return null;
+    const host = match[1].toLowerCase(), labels = host.split("."), suffix = labels.at(-1);
+    if (host.length > 253 || labels.length < 2 || !/^[a-z]{2,63}$/.test(suffix) ||
+        /^(localhost|local|localdomain|lan|intranet|private|home|internal|corp|test|example|invalid|onion|arpa|alt)$/.test(suffix) ||
+        labels.some(x => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(x))) return null;
+    const path = match[2] || "/", query = match[3] || "", fragment = match[4] || "";
+    try {
+      if (path.split("/").some(x => {
+        const v = decodeURIComponent(x);
+        return v === "." || v === ".." || /[\x00-\x1f\x7f/\\?#]/.test(v);
+      }) || [query,fragment].some(x => /[\x00-\x1f\x7f\\]/.test(decodeURIComponent(x)))) return null;
+    } catch { return null; }
+    const params = new URLSearchParams(query);
+    const fragmentParams = new URLSearchParams(fragment);
+    if (Array.from(params).length > 80 || Array.from(fragmentParams).length > 80 || [...params.keys(),...fragmentParams.keys()].some(k =>
+      /token|signature|credential|password|passwd|secret|authorization|session|private|api.?key|access.?key|^sig$|^auth$|^key$|^policy$|^expires$|^x-amz-|^x-goog-/i.test(k))) return null;
+    const url = "https://" + host + path + (query ? "?" + query : "") + (fragment ? "#" + fragment : "");
+    const on = (...names) => names.includes(host);
+    if (on("youtu.be","www.youtu.be","youtube.com","www.youtube.com","m.youtube.com","music.youtube.com","youtube-nocookie.com","www.youtube-nocookie.com")) {
+      const p = path.replace(/\/$/, "");
+      const id = on("youtu.be","www.youtu.be") ? p.slice(1) : p === "/watch" ? params.get("v") :
+        /^\/(?:shorts|live|embed)\/([\w-]{11})$/.exec(p)?.[1];
+      const times = [...params.getAll("t"), ...params.getAll("start"), ...(fragment.startsWith("t=") ? [fragment.slice(2)] : [])];
+      let start = 0;
+      if (times.length === 1) {
+        const value = times[0];
+        if (/^[0-9]{1,5}$/.test(value)) start = Number(value);
+        else {
+          const m = /^(?:([0-9]{1,2})h)?(?:([0-9]{1,4})m)?(?:([0-9]{1,5})s)?$/.exec(value);
+          start = value && m ? Number(m[1]||0)*3600+Number(m[2]||0)*60+Number(m[3]||0) : NaN;
+        }
+      }
+      if (/^[\w-]{11}$/.test(id||"") && times.length <= 1 && start < 86400 &&
+          params.getAll("v").length === (p === "/watch" ? 1 : 0)) return {url, kind:"youtube", id, start:start*1000};
+      return {url, kind:"external"};
+    }
+    if (on("www.tiktok.com","tiktok.com","m.tiktok.com")) {
+      const id = /^\/(?:@[^/]+\/video|player\/v1|embed\/v2)\/([0-9]{10,25})\/?$/.exec(path)?.[1];
+      if (id) return {url,kind:"tiktok",id};
+      return {url,kind:"external"};
+    }
+    if (on("vimeo.com","www.vimeo.com","player.vimeo.com")) {
+      const id = /^\/(?:video\/)?([0-9]{1,15})\/?$/.exec(path)?.[1];
+      if (id && !params.has("h")) return {url,kind:"vimeo",id};
+      return {url,kind:"external"};
+    }
+    if (on("vm.tiktok.com","vt.tiktok.com","instagram.com","www.instagram.com","facebook.com","www.facebook.com","fb.watch",
+           "dailymotion.com","www.dailymotion.com","dai.ly","twitch.tv","www.twitch.tv","x.com","twitter.com","www.netflix.com",
+           "netflix.com","drive.google.com","www.dropbox.com","dropbox.com")) return {url,kind:"external"};
+    return {url,kind:/\.(mp4|m4v|webm|mov|ogv|ogg|m3u8)$/i.test(path) ? "file" : "candidate"};
+  }
+
+  // Fixed-origin provider bridge. A provider's native controls are retained.
+  // Never trust messages from sibling windows or any other domain.
+  function provider(mount, info, initial, handlers) {
+    const tik = info.kind === "tiktok";
+    const origin = tik ? "https://www.tiktok.com" : "https://player.vimeo.com";
+    const frame = document.createElement("iframe");
+    frame.className = "together-youtube";
+    frame.title = tik ? "TikTok" : "Vimeo";
+    frame.width = frame.height = "100%";
+    frame.allow = "autoplay; fullscreen; picture-in-picture";
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = "origin";
+    frame.src = origin + (tik ? "/player/v1/"+info.id+"?autoplay=0&loop=0" : "/video/"+info.id+"?autoplay=0&dnt=1");
+    let active = true, ready = false, playing = false, actual = false, position = initial,
+        desired = initial, sampled = 0, suppressed = 0, corrected = 0, lastStatus = "";
+    function report(code) {
+      if (active && code !== lastStatus) { lastStatus = code; handlers.onStatus(code); }
+    }
+    function post(method, value) {
+      if (!active) return;
+      frame.contentWindow?.postMessage(tik ? {"x-tiktok-player":true,type:method,value} :
+        {method,value}, origin);
+    }
+    function seek(ms) {
+      if (!validTime(ms)) return;
+      desired = ms;
+      if (!ready) return;
+      suppressed = performance.now()+1600;
+      post(tik ? "seekTo" : "setCurrentTime",ms/1000);
+    }
+    function apply(play, ms) {
+      playing = play;
+      desired = ms;
+      if (!ready) return;
+      if (Math.abs(position-ms)>600 || !sampled) seek(ms);
+      suppressed = performance.now()+1600;
+      post(play?"play":"pause");
+    }
+    function receive(e) {
+      if (!active || e.origin !== origin || e.source !== frame.contentWindow) return;
+      let data = e.data;
+      try { if(typeof data==="string") data=JSON.parse(data); } catch { return; }
+      if (!data || typeof data!=="object" || (tik && data["x-tiktok-player"]!==true)) return;
+      const type = tik ? data.type : data.event || data.method;
+      if (type === (tik?"onPlayerReady":"ready") || (!tik && type==="ping")) {
+        if (ready) return;
+        ready=true;
+        clearTimeout(timeout);
+        if (!tik) for (const name of ["play","pause","ended","timeupdate","seeked","bufferstart","error"]) post("addEventListener",name);
+        // A paused cue must not autoplay. The room's next play aligns it.
+        if (playing) apply(true,desired);
+        else if(desired>0) seek(desired);
+        report("ready");
+        return;
+      }
+      if (!ready) return;
+      const now=performance.now();
+      if (type === "onCurrentTime" || type === "timeupdate" || type === "seeked") {
+        const seconds = tik ? data.value?.currentTime : data.data?.seconds;
+        if (!validTime(seconds*1000)) return;
+        const next=seconds*1000;
+        // A deliberate seek or discontinuous jump outside a local correction.
+        if (now>suppressed && sampled &&
+            (type==="seeked" || (tik && Math.abs(next-position-(actual?now-sampled:0))>1800)))
+          handlers.onControl("seek",next);
+        position=next; sampled=now;
+        return;
+      }
+      if (type==="onPlayerError" || type==="onError" || type==="error") {
+        report(data.value?.errorCode===3002?"blocked":"error"); return;
+      }
+      const state=tik && type==="onStateChange" ? data.value : !tik ?
+        ({play:1,pause:2,ended:0,bufferstart:3})[type] : undefined;
+      if(state===1) {
+        if(!handlers.canPlay()) { actual=false; playing=false; post("pause"); return; }
+        if(!actual && now>suppressed && !playing) handlers.onControl("play",position);
+        actual=true; report("playing");
+      } else if(state===2) {
+        if(actual && now>suppressed && playing) handlers.onControl("pause",position);
+        actual=false; report("paused");
+      } else if(state===0) { actual=false; report("ended"); }
+      else if(state===3) report("buffering");
+    }
+    window.addEventListener("message",receive);
+    if(!tik) frame.addEventListener("load",()=>post("ping"),{once:true});
+    const timeout=setTimeout(()=>{if(!ready) report("error");},12000);
+    mount.replaceChildren(frame);
+    return {
+      play: ms=>apply(true,ms), pause: ms=>apply(false,ms), seek,
+      sync(ms) {
+        const now=performance.now();
+        if(ready && actual && sampled && now>suppressed && now-corrected>8000 &&
+           Math.abs(position+now-sampled-ms)>1600) {corrected=now;seek(ms);}
+      },
+      destroy(){active=false;clearTimeout(timeout);window.removeEventListener("message",receive);frame.remove();}
+    };
+  }
+
+  function linked(mount, info, initial, handlers) {
+    const link = source(info.src);
+    if (!link || link.kind === "external") {
+      mount.replaceChildren();
+      const timer = setTimeout(()=>handlers.onStatus(link?"external":"error"),0);
+      return {play(){},pause(){},seek(){},sync(){},destroy(){clearTimeout(timer);}};
+    }
+    if (link.kind === "youtube") return create(mount,link.id,initial || link.start,handlers);
+    if (link.kind === "tiktok" || link.kind === "vimeo") return provider(mount,link,initial,handlers);
+    return direct(mount,{src:link.url},initial,handlers);
+  }
+
+  window.OrysaVideo = Object.freeze({create, local, direct, source, linked});
 })();

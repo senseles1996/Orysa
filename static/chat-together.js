@@ -242,7 +242,7 @@
       document.dispatchEvent(new CustomEvent("orysa:resolve"));
     });
     card("youtube","YouTube",t("Дивитися разом","Watch together"),()=>watch());
-    card("link",directTitle,"MP4 · WebM · MOV",directVideo);
+    card("link",directTitle,t("Будь-яке публічне відеопосилання","Any public video link"),directVideo);
     card("radio",t("Радіо","Radio"),t("Соло або вдвох","Solo or together"),music);
     syncMedia();
     window.OrysaBoards.offer?.({hub,body,view,warning,grid});
@@ -326,63 +326,59 @@
       invitation({kind:"youtube",url:value,...(value===url&&mid?{id:mid}:{})});
     };
   }
-  // Preview happens before an invitation exists. Restrict it to the same
-  // simple HTTPS paths as the server. Never strip a signature or a query.
-  function directSource(raw){
-    if(typeof raw!=="string"||raw.length>2048||/[^\x21-\x7e]/.test(raw))return "";
-    const match=/^https:\/\/([a-z0-9.-]+)(?::443)?(\/[^?#@\\]*\.(?:mp4|mov|webm))$/i.exec(raw);
-    if(!match)return "";
-    const host=match[1].toLowerCase(), labels=host.split("."), suffix=labels.at(-1);
-    if(host.length>253||labels.length<2||!/^[a-z]{2,63}$/.test(suffix)||
-      /^(localhost|local|localdomain|lan|intranet|private|home|internal|corp|test|example|invalid|onion|arpa|alt)$/.test(suffix)||
-      labels.some(s=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s)))return "";
-    try{
-      const parts=match[2].slice(1).split("/").map(decodeURIComponent);
-      if(parts.some(s=>s==="."||s===".."||!/^[_\p{L}\p{N}.~ -]+$/u.test(s)))return "";
-      return "https://"+host+"/"+parts.map(encodeURIComponent).join("/");
-    }catch{return "";}
-  }
+  // The same link classifier is used for preview and a joined session.
+  function directSource(raw){return window.OrysaVideo?.source(raw)?.url || "";}
   const openOriginal=t("Відкрити оригінал","Open original");
+  const externalMode = s => s?.kind==="link" && window.OrysaVideo?.source(s.src)?.kind==="external";
   function directVideo(){
     if(room)return options();
     view("link",directTitle);
     const draft=document.getElementById("reply-box")?.value.trim()||"";
-    const {form,input}=videoForm(directSource(draft),"https://…/video.mp4",
-      t("Пряме HTTPS-посилання на MP4, WebM або MOV без додаткових параметрів. Під час перегляду пристрій з’єднається із сайтом відео.",
-        "Use a direct HTTPS link to MP4, WebM or MOV without extra parameters. Watching connects your device to the video site."));
+    const {form,input}=videoForm(directSource(draft),"https://…",
+      t("Встав посилання на YouTube, TikTok, Vimeo, відеофайл, трансляцію або сайт. Якщо джерело не підтримує плеєр, відкриємо оригінал. Не надсилай приватні посилання.",
+        "Paste a YouTube, TikTok, Vimeo, video file, stream or website link. If the source cannot play here, open the original. Do not share private links."));
     const check=el(form,"button","pair-option pair-preview",t("Переглянути перед запрошенням","Preview before inviting"));
     const frame=el(form,"div","pair-preview-frame");
     frame.hidden=true;
     input.oninput=()=>{stopPreview();warning.replaceChildren();};
     function source(){
-      const src=directSource(input.value.trim());
-      if(!src)warning.textContent=t("Перевір посилання. Потрібен відкритий відеофайл без параметрів.","Check the link. Use a public video file without parameters.");
+      const src=window.OrysaVideo.source(input.value.trim());
+      if(!src)warning.textContent=t("Встав публічне HTTPS-посилання без приватних ключів або пароля.","Paste a public HTTPS link without private keys or passwords.");
       return src;
     }
     check.onclick=()=>{
       if(busy||document.hidden||locked)return;
       stopPreview();
       warning.replaceChildren();
-      const src=source();
-      if(!src)return;
+      const link=source();
+      if(!link)return;
+      if(link.kind==="external"){
+        warning.textContent=t("Це посилання відкриється на сайті. Автоматичної синхронізації немає. ","This link opens on its original site. Automatic synchronization is unavailable. ");
+        external(warning,link.url,openOriginal);
+        return;
+      }
       frame.hidden=false;
       check.hidden=true;
-      const demo=window.OrysaVideo.direct(frame,{src},0,{
+      const demo=window.OrysaVideo.linked(frame,{src:link.url},link.start||0,{
         canPlay:()=>hub.open&&!document.hidden&&!locked,
         onControl:()=>{},
         onStatus:code=>{
-          if(code!=="error"||!frame.isConnected||check.hidden===false)return;
+          if(!["error","unsupported","external"].includes(code)||!frame.isConnected||check.hidden===false)return;
           stopPreview();
-          warning.textContent=t("Не вдалося завантажити відео. ","This video could not load. ");
-          external(warning,src,openOriginal);
+          warning.textContent=t("Відео не відтворюється в Orysa. ","This video cannot play in Orysa. ");
+          external(warning,link.url,openOriginal);
         }
       });
       preview={destroy(){demo.destroy();frame.hidden=true;check.hidden=false;}};
     };
     form.onsubmit=e=>{
       e.preventDefault();
-      const url=source();
-      if(url)invitation({kind:"link",url});
+      const link=source();
+      if(!link)return;
+      if(link.kind==="youtube") {
+        const url="https://youtu.be/"+link.id+(link.start?"?t="+link.start/1000:"");
+        invitation({kind:"youtube",url});
+      } else invitation({kind:"link",url:link.url});
     };
   }
   function music(){
@@ -793,6 +789,7 @@
       seconds>0?t("Старт за "+seconds+" с","Starting in "+seconds+"s"):
       room.playing && ["buffering","slow"].includes(videoState)?t("Відео завантажується…","Loading video…"):
       videoState==="blocked" && room.playing?t("Натисни ▶ у відео","Tap ▶ in video"):
+      externalMode(room)?t("Перегляд на сайті","Watch on original site"):
       ["unsupported","error"].includes(videoState)?t("Відео недоступне","Video unavailable"):
       (room.playing?t("Разом","Together"):t("На паузі","Paused"))+" · "+clock();
     if(desc.textContent!==subtitle)desc.textContent=subtitle;
@@ -818,7 +815,7 @@
     dock.classList.toggle("pair-broadcast",radio);
     heading.textContent=tuneTarget?air.stations[tuneTarget].name:name(room);
     info.title=t("Керування сеансом","Session controls");
-    play.hidden=!local || !radio&&!room.peerJoined;
+    play.hidden=!local || !radio&&!room.peerJoined || externalMode(room);
     const label=radio ? active?t("Пауза в мене","Pause here"):t("Слухати ефір","Play live"):
       room.playing?t("Пауза","Pause"):youtube?t("Почати разом","Start together"):t("Відтворити","Play");
     glyph(play,active?"pause":"play",label);
@@ -852,7 +849,7 @@
       if(room.peerJoined && local) el(body,"button","pair-option",live(room)?t("Вийти лише мені","Leave on my side"):t("Вийти й поставити на паузу","Leave and pause")).onclick=safe(()=>send("leave"));
       return;
     }
-    el(body,"p","pair-help",missing(room)?reloadHint:live(room)?t("Гортайте станції свайпом по плеєру вгорі. Обоє бачите, хто слухає, і можете змінювати станції. Пауза діє лише в тебе.","Swipe the player at the top to tune. Both of you can see who's listening and change stations. Pause affects only you."):t("Спільний час","Shared time")+" · "+clock());
+    el(body,"p","pair-help",missing(room)?reloadHint:live(room)?t("Гортайте станції свайпом по плеєру вгорі. Обоє бачите, хто слухає, і можете змінювати станції. Пауза діє лише в тебе.","Swipe the player at the top to tune. Both of you can see who's listening and change stations. Pause affects only you."):externalMode(room)?t("Відкрийте відео на сайті. Синхронізація не підтримується.","Open the video on its original site. Synchronization is unavailable."):t("Спільний час","Shared time")+" · "+clock());
     if(live(room)&&local && window.OrysaRadio.liveTitle)el(body,"p","pair-help",window.OrysaRadio.liveTitle);
     if(room.kind==="link"){
       const url=directSource(room.src);
@@ -886,7 +883,7 @@
         el(copy,"small","",station.genre);
         item.onclick=safe(()=>{hub.close();selectLive(key);});
       }
-    }else if(room.peerJoined){
+    }else if(room.peerJoined && !externalMode(room)){
       const actions=el(body,"div","pair-seek");
       for(const diff of [-10,10]){
         el(actions,"button","pair-option",(diff>0?"+":"")+diff+t(" с"," s")).onclick=safe(()=>send("seek",{position:Math.max(0,position()+diff*1000)}));
@@ -911,7 +908,7 @@
   info.onclick=()=>options(false,info);
   join.onclick=()=>missing(room)?location.reload():room?.kind==="link"?options(false,join):send("join");
   play.onclick=()=>{
-    if(!room||missing(room))return;
+    if(!room||missing(room)||externalMode(room))return;
     if(live(room)){
       const radio=window.OrysaRadio;
       if(["playing","loading"].includes(radio.liveState))radio.pause();
@@ -934,7 +931,7 @@
     videoState=code;
     status();
     alert.replaceChildren();
-    const error=["unsupported","error","blocked","manual","slow"].includes(code);
+    const error=["unsupported","error","blocked","manual","slow","external"].includes(code);
     alert.hidden=!error;
     if(error){
       if((code==="blocked"||code==="slow") && room.playing){
@@ -942,10 +939,11 @@
         const resume=el(alert,"button","pair-resume",t("▶ Наздогнати","▶ Catch up"));
         resume.onclick=()=>{if(room?.playing && local && now()>=sample)player?.play(position());};
       }else{
-        const label=code==="manual"?t("Натисни ▶ у плеєрі.","Tap ▶ in the player."):t("Відео недоступне в чаті.","Can't play here.");
+        const label=code==="manual"?t("Натисни ▶ у плеєрі.","Tap ▶ in the player."):code==="external"?t("Відкрий відео на сайті. Спільне керування недоступне.","Watch on the original site. Shared controls are unavailable."):t("Відео недоступне в чаті.","Can't play here.");
         el(alert,"span","",label);
       }
       videoLink(alert);
+      if(code==="external")mount.hidden=true;
     }
     if(code==="ended" && !busy && room.playing)send("pause",{position:0});
   }
@@ -964,7 +962,7 @@
       mount.hidden=false;
       const direct=room.kind==="link";
       if(direct&&!directSource(room.src)){videoStatus("error");return;}
-      const create=direct?window.OrysaVideo.direct:room.kind==="clip"?window.OrysaVideo.local:window.OrysaVideo.create;
+      const create=direct?window.OrysaVideo.linked:room.kind==="clip"?window.OrysaVideo.local:window.OrysaVideo.create;
       player=create(mount,room.kind==="youtube"?room.video:room,position(),{
         canPlay:()=>activated===ticket && !!room?.peerJoined && !!local && !document.hidden &&
           (!room.playing || now()>=sample),

@@ -15,7 +15,7 @@ def run(port):
     alice, bob = [register(port, name) for name in ("watch_alice", "watch_bob")]
     for user, peer in ((alice, "watch_bob"), (bob, "watch_alice")):
         assert user.post_json(f"/users/{peer}/follow", {})[0] == 200
-    source = "https://media.example.com/demo.webm"
+    source = "https://media.example.com/demo.webm?quality=720"
     unavailable = "https://media.example.com/gone.mp4"
     video = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                                      "color=c=blue:s=160x90:r=10:d=15", "-c:v", "libvpx",
@@ -65,11 +65,17 @@ def run(port):
         a.locator(".together-open:visible").tap()
         hub.locator('[data-activity="link"]').tap()
         url = hub.locator(".together-url")
-        for invalid in ("https://127.0.0.1/film.mp4", source + "?signature=1", "https://nas.local/film.mov"):
+        for invalid in ("https://127.0.0.1/film.mp4", source + "&signature=1", "https://nas.local/film.mov"):
             url.fill(invalid)
             hub.locator(".pair-preview").tap()
             expect(hub.locator(".pair-warning")).to_be_visible()
             expect(hub.locator("iframe")).to_have_count(0)
+        assert not requests
+        social = "https://www.instagram.com/reel/AbC123/?igsh=share"
+        url.fill(social)
+        hub.locator(".pair-preview").tap()
+        expect(hub.locator("a.pair-external")).to_have_attribute("href", social)
+        expect(hub.locator("iframe")).to_have_count(0)
         assert not requests
         url.fill(unavailable)
         hub.locator(".pair-preview").tap()
