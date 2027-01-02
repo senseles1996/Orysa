@@ -102,10 +102,11 @@ _TAB_MODULES = {
 _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "sports-core", "chat-arena", "chat-tower",
                 "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
                 "chat-sky", "chat-catapult", "chat-resolve", "chat-stickers", "chat-boards", "chat-moments")
+_LIVING_SCRIPTS = ("chat-moments.world", "chat-moments.games")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
                    (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends", "duo-feed",
                     "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
-                   for ext in ("css", "js"))
+                   for ext in ("css", "js")) + tuple(f"{name}.js" for name in _LIVING_SCRIPTS)
 
 
 def static_version() -> str:
@@ -8195,8 +8196,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                    ("together-music",) if self._radio_page else ()) + assets
         if "chat-moments" in scripts:
             position = scripts.index("chat-moments")
-            scripts = (scripts[:position] + ("chat-moments.world", "chat-moments.games")
-                       + scripts[position:])
+            scripts = scripts[:position] + _LIVING_SCRIPTS + scripts[position:]
         if self._radio_page:
             scripts = ("radio-player", "radio-library") + scripts
         if current_path == "/live":
