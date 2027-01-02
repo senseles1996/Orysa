@@ -327,3 +327,53 @@ body.direct-chat .lw-deck > select {padding-inline:10px}
 }
 .moments-settings .lw-language[hidden] {display:none}
 .lw-deck [dir="rtl"] {text-align:right}
+
+/* Living Words 8 — local collection and play area. */
+.lw8 {margin:12px 0;min-width:0;max-width:100%;white-space:normal}
+.lw8 [hidden]{display:none!important}
+.lw8-tabs,.lw8-row{display:flex;gap:4px;align-items:stretch;min-width:0}
+.lw8-tabs{padding:4px;background:var(--dm-base,#151525);border-radius:16px;overflow-x:auto;scrollbar-width:none}
+body.direct-chat .lw8 button{
+  appearance:none;display:flex;justify-content:center;align-items:center;gap:4px;
+  margin:0;min-height:42px;min-width:0;width:100%;height:auto;padding:6px;
+  color:inherit;background:var(--fluid-tint,#8b83ff26);border:1px solid transparent;
+  border-radius:14px;font:600 14px/1.2 system-ui;text-align:center;
+  white-space:normal;touch-action:manipulation;cursor:pointer
+}
+body.direct-chat .lw8 button:focus-visible{outline:2px solid var(--dm-accent);outline-offset:-2px}
+body.direct-chat .lw8-tabs button{
+  flex:1 0 auto;width:auto;font-size:12px;min-height:38px;padding:3px 5px;background:transparent
+}
+body.direct-chat .lw8 button[aria-pressed=true],body.direct-chat .lw8 .picked {
+  color:#fff;background:linear-gradient(135deg,#7651d3,#52319c);border-color:#b4a0ff
+}
+body.direct-chat .lw8 button:disabled{cursor:default;opacity:.72}
+body.direct-chat .lw8-shelf {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:9px;text-align:center;
+  border-radius:19px;padding:10px;margin-top:8px;border:1px solid #977de93b;
+  background:radial-gradient(ellipse at 75% 0%,#9280ff23,transparent 75%),var(--dm-base,#191927)
+}
+.lw8-shelf>p{font:600 14px/1.35 system-ui;margin:1px;overflow-wrap:anywhere}
+body.direct-chat .lw8-shelf select{box-sizing:border-box;width:100%;min-width:0;padding-inline:9px;border:1px solid #a997c644}
+.lw8-row select{flex:1}
+.lw8-gallery,.lw8-board,.lw8-icons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+body.direct-chat .lw8 button.lw8-choice{flex-direction:column;min-height:88px;font:600 11px/1.15 system-ui;overflow-wrap:anywhere}
+.lw8 .lw-partner {display:block;position:relative;flex-shrink:0;width:54px;height:54px}
+.lw8 .lw-partner svg{width:100%;height:100%;overflow:visible;display:block}
+.lw8 .lw8-gallery svg g[class]{animation:none!important}
+.lw8 .lw8-gallery :is(.lw-prop,.lw-dust){display:none}
+body.direct-chat .lw8 .lw8-perform{width:108px;height:108px;margin:6px auto;background:transparent;position:relative}
+body.direct-chat .lw8 .lw8-stage{width:100%;height:100px;gap:34px;direction:ltr;background:linear-gradient(130deg,#747af515,#e782e929);overflow:visible}
+.lw8 .lw8-stage .lw-partner{width:68px;height:68px}
+.lw8-icons {grid-template-columns:repeat(auto-fit,minmax(38px,1fr));max-height:148px;overflow-y:auto;overscroll-behavior:contain}
+body.direct-chat .lw8 .lw8-icons button{font-size:22px;padding:1px}
+.lw8-lines{display:grid;gap:4px}
+.lw8-lines p{font:500 13px/1.35 system-ui;padding:6px 9px;max-width:85%;border-radius:14px;margin:0;text-align:start;overflow-wrap:anywhere}
+.lw8-lines .mine{justify-self:end;background:#7451cc;color:white}
+.lw8-lines .other{justify-self:start;background:#9992d32b}
+body.direct-chat .lw8 .lw8-draft{background:#6442b5;color:white}
+.lw8-game-head{display:flex;gap:10px;align-items:center;font:600 14px/1.3 system-ui;text-align:start;min-height:65px}
+body.direct-chat .lw8 .lw8-board button {min-height:52px;font-size:22px;font-weight:700}
+@media (prefers-reduced-motion: no-preference) {
+  body.direct-chat .lw8 button:active {scale:.96}
+}
